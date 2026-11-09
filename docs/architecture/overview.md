@@ -5,7 +5,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 ```
             driving adapters                        driven adapters
    ┌──────────────────────────┐            ┌──────────────────────────────┐
-   │ mapsloth-ui-gpui (UI)    │            │ mapsloth-adapter-file        │ SceneRepository → sloth-format
+   │ mapsloth-ui-<toolkit>    │            │ mapsloth-adapter-file        │ SceneRepository → sloth-format
    │ plugin tools (Tool)      │            │ mapsloth-adapter-assets      │ AssetCatalog, SQLite + CAS, importers
    │ future: CLI / WASM host  │            │ mapsloth-export-foundry/uvtt │ Exporter
    └────────────┬─────────────┘            │ mapsloth-render              │ Viewport / draw-list backend
@@ -34,7 +34,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | Built-in features are implemented through plugin traits. | [0007](../adr/0007-plugin-traits-from-day-one.md) |
 | Map files reference assets by hash + pack id/version; no bundling. | [0008](../adr/0008-no-asset-bundling.md) |
 | Grid-unit floats everywhere; pixels only in `mapsloth-render` and exporters. | [0002](../adr/0002-hexagonal-architecture.md) |
-| Rendering sits behind the `Viewport` port; backend chosen by spike. | [0004](../adr/0004-gpui-and-render-spike.md) |
+| Rendering sits behind the `Viewport` port: our own instanced OpenGL renderer, hosted in GTK4 or Slint. | [0014](../adr/0014-own-gpu-renderer-in-native-toolkit.md) |
 
 ## Performance strategy
 ([ADR-0009](../adr/0009-content-addressed-asset-store.md))
