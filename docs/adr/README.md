@@ -26,3 +26,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
 | [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |
 | [0014](0014-own-gpu-renderer-in-native-toolkit.md) | Own GPU map renderer hosted in a mature native toolkit | Accepted |
+| [0015](0015-ui-toolkit.md) | UI toolkit | Accepted |
+| [0016](0016-spikes-stay-on-feature-branches.md) | Spikes and prototypes stay on feature branches | Accepted |

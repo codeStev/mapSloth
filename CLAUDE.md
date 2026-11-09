@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-MapSloth is a native Rust desktop battlemap editor (own OpenGL map renderer in a mature native toolkit, GTK4 or Slint), the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: planning done, implementation starts with Phase 0.
+MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL map renderer as underlay), the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: planning done, implementation starts with Phase 0.
 
 ## Key documents
 - [TTRPG_FORMAT_SPEC.md](TTRPG_FORMAT_SPEC.md) — map and asset pack data format. Its names `.mapx`/`.mapack` are working titles: read them as `.slothmap`/`.slothpack` ([ADR-0003](docs/adr/0003-file-format-and-crate-naming.md)). Portable/embedded mode does not apply ([ADR-0008](docs/adr/0008-no-asset-bundling.md)).
@@ -16,7 +16,9 @@ MapSloth is a native Rust desktop battlemap editor (own OpenGL map renderer in a
 | Decisions | Every architecturally relevant decision is an ADR (MADR style, immutable, superseded by new ADRs). | [0001](docs/adr/0001-record-architecture-decisions.md) |
 | Architecture | Hexagonal: adapters → application → domain. `mapsloth-app` is the only composition root. | [0002](docs/adr/0002-hexagonal-architecture.md) |
 | Naming | `.slothmap`, `.slothpack`, namespace `app.mapsloth`; crates `sloth-*` (suite-shared) and `mapsloth-*` (app). | [0003](docs/adr/0003-file-format-and-crate-naming.md) |
-| UI / rendering | Own instanced GPU renderer (OpenGL 3.3 / ES 3.0) behind the `Viewport` port, hosted in GTK4 or Slint (decided by UI prototype). GPUI dropped. Only mature dependencies, no WebView. Benchmarks: [spikes/README.md](spikes/README.md). | [0014](docs/adr/0014-own-gpu-renderer-in-native-toolkit.md) |
+| UI / rendering | Own instanced GPU renderer (OpenGL 3.3 / ES 3.0) behind the `Viewport` port. GPUI dropped. Only mature dependencies, no WebView. | [0014](docs/adr/0014-own-gpu-renderer-in-native-toolkit.md) |
+| UI toolkit | Slint 1.x on the FemtoVG (OpenGL) backend; map drawn as underlay. Adapter crate `mapsloth-ui-slint`. | [0015](docs/adr/0015-ui-toolkit.md) |
+| Spikes | Spikes/prototypes live only on `feature/*` branches (`spikes/`) and never merge into `develop` or `main`. | [0016](docs/adr/0016-spikes-stay-on-feature-branches.md) |
 | Model | Own in-memory domain model; file types are DTOs mapped in `mapsloth-adapter-file`. | [0005](docs/adr/0005-domain-model-separate-from-file-dtos.md) |
 | Editing | Every scene mutation is an invertible `Command`. | [0006](docs/adr/0006-command-based-editing.md) |
 | Modding | Plugin traits (`Tool`, `Exporter`, `Importer`, `AssetSource`) from day one, used by built-in features; WASM runtime in v0.4. | [0007](docs/adr/0007-plugin-traits-from-day-one.md) |
@@ -33,4 +35,6 @@ MapSloth is a native Rust desktop battlemap editor (own OpenGL map renderer in a
 - An architecturally relevant change needs a new ADR in `docs/adr/` and an entry in its index. Never edit an accepted ADR's content; supersede it.
 - Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its test in `tests/architecture/<same-name>.rs` in the same change: one test fn per `ASSERT`, ADL line quoted in the doc comment, ADL SHA-256 in the test header. Never commit an ADL without its test or a test without its ADL.
 - Work on `feature/*` branches from `develop`; never commit directly to `main` or `develop`. Use Conventional Commits.
+- Spikes and prototypes stay on their feature branch forever. Decisions and docs derived from them go to `develop` on a separate docs/feature branch, linking to the spike branch on GitHub.
+- Repository: https://github.com/codeStev/mapSloth (private until a license is chosen).
 - Test only with synthetic asset packs, never purchased ones.
