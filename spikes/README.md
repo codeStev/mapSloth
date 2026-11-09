@@ -69,3 +69,37 @@ The 200k stress load only ran for variants that held 120 fps at 20k.
 
 ## Conclusion
 Own instanced GPU renderer, hosted in a mature native toolkit: GTK4 (`GLArea`) or Slint (OpenGL underlay). See ADR-0014.
+
+# UI prototypes: GTK4 vs. Slint (ADR-0015)
+
+Same functionality in both, sharing `proto-common` (asset index over all packs, background decoding with newest-first scheduling, map state, the updatable OpenGL map renderer, metrics):
+
+- Toolbar with tool toggles and asset search; resizable panes: layers | map | asset browser.
+- Virtualized asset grid over **all 126,475 object textures** of the 48 FA packs, thumbnails (96 px) decoded on background threads.
+- Map: our OpenGL renderer (GTK `GLArea` / Slint underlay clipped to the map area); drag to pan, wheel to zoom, click to place the selected asset (decoded and uploaded into the texture array on demand).
+
+```
+PACKS_DIR=<dir> cargo run --release -p proto-gtk     # or proto-slint
+AUTO=1 PACKS_DIR=<dir> ./target/release/proto-gtk    # scripted benchmark
+```
+
+## Results (2026-11-10, same machine, real packs, 3 runs each, typical run shown)
+| Measurement | GTK4 (gtk4-rs 0.11, GTK 4.24) | Slint 1.18 (FemtoVG) |
+|---|---|---|
+| Index 126,475 assets | ~200 ms | ~200 ms |
+| First frame after start | 1.30 s | **1.06 s** |
+| Peak RSS | 1.28–1.41 GB | **0.91–0.93 GB** |
+| Idle | 120 fps | 120 fps |
+| Scroll asset grid at 3000 px/s | 120 fps, p99 8.5 ms | 120 fps, p99 9.6 ms |
+| Scroll grid + pan map | 120 fps, p99 8.6 ms | 120 fps, p99 9.1 ms |
+| Search "tree" + scroll | 92 fps, p95 22 ms | **118 fps**, p95 9.9 ms |
+| Thumbnail latency p50 / p95 | 4 ms / 1.75 s | 2 ms / **80 ms** |
+
+Notes:
+- GTK's `GridView` binds (and therefore requests) far more cells than are visible, so during fast scrolling the decode queue fills with off-screen work; that's where the 1.75 s p95 comes from. Fixable with request throttling on our side, but it's GTK behaviour we'd have to work around.
+- The shared GL renderer and texture array dominate memory in both; the ~400 MB difference is toolkit overhead.
+- GTK's `GLArea` offers no GL function loader; we load through libepoxy (shipped with GTK on all platforms). Slint hands the loader to the rendering notifier, so the same code works on every platform.
+- Slint lacks a splitter and grid view widget; the prototype builds both from primitives in ~30 lines of `.slint`.
+
+## Windows
+No Windows machine is available. `.github/workflows/ui-prototypes.yml` builds both prototypes on Linux and Windows (Slint with MSVC, GTK via MSYS2 UCRT64) and uploads the `.exe`s. Not run yet: the repo has no GitHub remote. Running them in CI needs a software OpenGL drop-in (Mesa llvmpipe) because hosted runners have no GPU.

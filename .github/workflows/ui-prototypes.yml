@@ -1,0 +1,61 @@
+# Builds the GTK4 and Slint UI prototypes on Linux and Windows (ADR-0014
+# follow-up). Build-only: hosted runners have no GPU/OpenGL 3, so running the
+# prototypes needs a software OpenGL drop-in (Mesa llvmpipe), still to do.
+# Spikes never land on develop (ADR-0016), so this only runs on feature branches.
+name: ui-prototypes
+
+on:
+  push:
+    branches: ["feature/**"]
+    paths: ["spikes/**", ".github/workflows/ui-prototypes.yml"]
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: spikes
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libfontconfig1-dev libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: spikes }
+      - run: cargo build --release -p proto-gtk -p proto-slint
+
+  windows-slint:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: spikes }
+      - run: cargo build --release -p proto-slint
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proto-slint-windows
+          path: spikes/target/release/proto-slint.exe
+
+  windows-gtk:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+        working-directory: spikes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-pkgconf
+      - run: cargo build --release -p proto-gtk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: proto-gtk-windows
+          path: spikes/target/release/proto-gtk.exe

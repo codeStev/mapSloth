@@ -1,0 +1,10 @@
+[package]
+name = "proto-common"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bench-common.workspace = true
+glow = "0.18"
+bytemuck.workspace = true

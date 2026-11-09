@@ -2,7 +2,7 @@
 # render-gpui is excluded: it needs a [patch] for xattr (see its README).
 [workspace]
 resolver = "3"
-members = ["bench-common", "render-egui", "render-iced", "render-slint", "render-gtk", "render-tauri"]
+members = ["bench-common", "render-egui", "render-iced", "render-slint", "render-gtk", "render-tauri", "proto-common", "proto-gtk", "proto-slint"]
 exclude = ["render-gpui"]
 
 [workspace.package]

@@ -6296,6 +6296,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "proto-common"
+version = "0.0.0"
+dependencies = [
+ "bench-common",
+ "bytemuck",
+ "glow 0.18.0",
+]
+
+[[package]]
+name = "proto-gtk"
+version = "0.0.0"
+dependencies = [
+ "bench-common",
+ "glow 0.18.0",
+ "gtk4",
+ "libloading 0.8.9",
+ "proto-common",
+]
+
+[[package]]
+name = "proto-slint"
+version = "0.0.0"
+dependencies = [
+ "bench-common",
+ "glow 0.18.0",
+ "proto-common",
+ "slint",
+]
+
+[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
