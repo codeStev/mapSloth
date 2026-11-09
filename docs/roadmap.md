@@ -30,7 +30,9 @@ Scope decided in [ADR-0013](adr/0013-mvp-scope-and-platforms.md).
 - **v1.0:** Pack builder (`.slothpack` + `.dungeondraft_pack`), macOS, extract shared crates into a suite-wide repo.
 
 ## Open questions (resolved in Phase 0 via ADRs)
-- ~~Render path~~ decided in ADR-0014: own OpenGL renderer. Open: GTK4 vs. Slint (UI prototype), GL binding crate (`glow` vs. `gl`).
+- ~~Render path~~ decided in ADR-0014 (own OpenGL renderer); ~~UI toolkit~~ decided in ADR-0015 (Slint). Open: GL binding crate (`glow` vs. `gl`).
+- MapSloth's license (affects which Slint license applies; required before the first public release).
+- Windows runtime verification without a Windows machine (software OpenGL in CI, or testers).
 - Suite brand vs. `sloth` naming for the shared format.
 - Roll20 export feasibility.
 - Foundry target version.

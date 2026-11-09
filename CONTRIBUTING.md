@@ -15,6 +15,7 @@ Rules:
 - No direct pushes to `main` or `develop`. Every change goes through a PR with green CI.
 - Release and hotfix branches are merged with `--no-ff`; the merge into `main` gets the tag `vX.Y.Z`.
 - Versions follow [Semantic Versioning](https://semver.org/).
+- Spikes and prototypes (`spikes/`) live only on their `feature/*` branch and are never merged into `develop` or `main` ([ADR-0016](docs/adr/0016-spikes-stay-on-feature-branches.md)). Put resulting decisions and docs on a separate branch from `develop`.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
 
 ## Architecture

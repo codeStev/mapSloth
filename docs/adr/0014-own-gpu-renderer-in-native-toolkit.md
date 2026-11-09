@@ -5,7 +5,7 @@
 - Supersedes: [0004](0004-gpui-and-render-spike.md)
 
 ## Context
-ADR-0004 chose GPUI and left the viewport rendering to a spike. Two spikes were run ([`spikes/render-gpui`](../../spikes/render-gpui/README.md), [`spikes/README.md`](../../spikes/README.md)):
+ADR-0004 chose GPUI and left the viewport rendering to a spike. Two spikes were run ([`render-gpui`](https://github.com/codeStev/mapSloth/blob/feature/render-spike/spikes/render-gpui/README.md), [benchmark matrix](https://github.com/codeStev/mapSloth/blob/feature/render-spike/spikes/README.md); spikes live only on feature branches, see [0016](0016-spikes-stay-on-feature-branches.md)):
 
 - GPUI 0.2.2 `canvas` primitives: 11 fps with 20k visible sprites (draw-order computation per primitive), no rotation for textured sprites, no blend modes or shaders. GPUI is also pre-1.0 with frequent breaking changes, and its crates.io release doesn't build against current `libc` without a patch.
 - Additional constraints set by the project owner: only **mature** dependencies (stable API plus broad production use) and **no web renderer/WebView**.
