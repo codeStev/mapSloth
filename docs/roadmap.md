@@ -30,7 +30,7 @@ Scope decided in [ADR-0013](adr/0013-mvp-scope-and-platforms.md).
 - **v1.0:** Pack builder (`.slothpack` + `.dungeondraft_pack`), macOS, extract shared crates into a suite-wide repo.
 
 ## Open questions (resolved in Phase 0 via ADRs)
-- GPUI render path (canvas primitives vs. wgpu surface vs. CPU tiles).
+- ~~Render path~~ decided in ADR-0014: own OpenGL renderer. Open: GTK4 vs. Slint (UI prototype), GL binding crate (`glow` vs. `gl`).
 - Suite brand vs. `sloth` naming for the shared format.
 - Roll20 export feasibility.
 - Foundry target version.

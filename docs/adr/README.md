@@ -15,7 +15,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-hexagonal-architecture.md) | Hexagonal architecture (ports & adapters) | Accepted |
 | [0003](0003-file-format-and-crate-naming.md) | File format and crate naming | Accepted |
-| [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Accepted |
+| [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Superseded by 0014 |
 | [0005](0005-domain-model-separate-from-file-dtos.md) | Domain model separate from file DTOs | Accepted |
 | [0006](0006-command-based-editing.md) | Command-based editing | Accepted |
 | [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
@@ -25,3 +25,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted |
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
 | [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |
+| [0014](0014-own-gpu-renderer-in-native-toolkit.md) | Own GPU map renderer hosted in a mature native toolkit | Accepted |

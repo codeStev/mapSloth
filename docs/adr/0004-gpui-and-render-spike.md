@@ -1,6 +1,6 @@
 # 0004. GPUI as UI framework, rendering decided by spike
 
-- Status: Accepted
+- Status: Superseded by [0014](0014-own-gpu-renderer-in-native-toolkit.md)
 - Date: 2026-11-09
 
 ## Context
