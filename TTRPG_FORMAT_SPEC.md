@@ -1,0 +1,200 @@
+# TTRPG Data Format Spec — Maps & Asset Packs
+
+Context: one shared, engine-agnostic format for native Rust TTRPG tools. Export targets (Foundry VTT, Roll20, AlchemyVTT, Universal VTT) are derived from it. This document covers only the data format: map files and asset packs.
+
+## Global principles
+- **Semantics, not rendering.** Store what something *is* (a wall that blocks sight, a river with flow), not how one engine draws it. Engine-specific data is derived at export time or stored under `extensions`.
+- **Modeled after glTF:** a JSON manifest, binary blobs alongside it, namespaced extensions.
+- **Coordinates in grid units (float), never pixels.** Pixels only exist inside exporters.
+- **Stable UUIDs** on every object (used for diffing and for re-exports that update instead of duplicating).
+- **Content-addressed assets:** files are named and referenced by SHA-256 hash (`sha256-<hex>`).
+- **Versioned:** every file has a `schemaVersion`. Readers migrate older versions forward step by step.
+- **Lossless round-trips:** readers preserve unknown fields and unknown `extensions` on save.
+- **Extension namespaces:** reverse-domain or target name (`foundry`, `roll20`, `com.example.weather`). Core readers must never fail on unknown extensions.
+
+---
+
+## 1. Map file (`.mapx`)
+A zip container:
+```
+map.json                      # manifest + scene graph
+assets/sha256-<hash>.<ext>    # embedded assets (portable mode only)
+cache/render-<ppi>.webp       # optional baked previews (may be regenerated)
+```
+
+### Asset reference modes
+- **Project mode:** `map.json` only references assets by hash plus source pack ID/version. The recipient must own the packs.
+- **Portable mode:** the assets are embedded in `assets/`, only if each asset's license allows it. Otherwise they get baked into raster layers.
+
+### `map.json` top level
+```json
+{
+  "schemaVersion": "1.0.0",
+  "id": "uuid",
+  "name": "Sunken Temple",
+  "grid": { "type": "square|hex-row|hex-col|none", "cellSize": 5, "unit": "ft",
+            "origin": [0, 0] },
+  "bounds": { "width": 40, "height": 30 },
+  "assetRefs": [ { "hash": "sha256-…", "pack": "pack-id", "packVersion": "1.2.0" } ],
+  "layers": [], "objects": [], "walls": [], "doors": [], "portals": [],
+  "lights": [], "fluids": [], "notes": [],
+  "ambient": { "darkness": 0.0, "color": "#000000" },
+  "states": {}, "triggers": [],
+  "extensions": {}
+}
+```
+`bounds` is in grid units. `grid.cellSize` + `unit` give the real-world scale.
+
+### Layers
+```json
+{ "id": "uuid", "name": "Floor", "kind": "raster|vector|objects|overhead|gm",
+  "elevation": 0, "blend": "normal", "visible": true, "opacity": 1.0 }
+```
+Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
+
+### Objects (placed assets)
+```json
+{ "id": "uuid", "layer": "layer-id", "asset": "sha256-…",
+  "pos": [5.5, 3.0], "rotation": 90, "scale": [1, 1], "mirror": false,
+  "tint": "#ffffff", "colorMask": { "primary": "#3a5f2b" } }
+```
+
+### Walls
+```json
+{ "id": "uuid", "points": [[3,4],[3,9],[8,9]],
+  "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
+  "oneWay": null | "left" | "right",
+  "height": [0, 10], "style": "sha256-…" }
+```
+Blocking values: `none | limited | full`. `height` = elevation range in units.
+
+### Doors
+Separate objects that sit in a wall segment:
+```json
+{ "id": "uuid", "wall": "wall-id", "segment": 0, "span": [0.3, 0.7],
+  "type": "door|secret|window|portcullis|gate",
+  "state": "closed|open|locked|jammed",
+  "blocksWhen": { "closed": { "move": "full", "sight": "full", "sound": "limited" },
+                  "open": {} },
+  "swing": { "hinge": "start|end", "side": "left|right", "arc": 90 },
+  "lock": { "dc": 15, "key": "free-text-or-id" },
+  "assets": { "closed": "sha256-…", "open": "sha256-…" },
+  "sounds": { "open": "sha256-…", "close": "sha256-…" } }
+```
+`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that.
+
+### Portals
+```json
+{ "id": "uuid",
+  "a": { "id": "anchor-uuid", "scene": "self", "shape": { "rect": [10,4,1,2] }, "facing": 90 },
+  "b": { "id": "anchor-uuid", "scene": "map-uuid", "anchor": "anchor-uuid" },
+  "bidirectional": true,
+  "transmits": { "tokens": true, "sight": false, "light": false, "sound": false },
+  "trigger": "enter|interact|gm",
+  "elevationChange": 0,
+  "state": "active|dormant", "condition": "free-text" }
+```
+Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are portals with `elevationChange`.
+
+### Lights
+```json
+{ "id": "uuid", "pos": [5,6], "bright": 4, "dim": 8,
+  "color": "#ffb060", "intensity": 0.8, "angle": 360, "rotation": 0,
+  "animation": { "type": "torch|pulse|flicker|none", "speed": 0.5 },
+  "elevation": 0, "state": "on" }
+```
+Radii are in grid units.
+
+### Fluids
+```json
+{ "id": "uuid", "polygon": [[…]], "holes": [],
+  "type": "water|lava|swamp|acid|custom", "depth": 1.5,
+  "flow": { "dir": [1,0], "speed": 0.3 } | null,
+  "gameplay": ["difficult-terrain", "swim"],
+  "style": "fluid-style-id-or-hash", "level": 0 }
+```
+Visuals are rendered at export. `gameplay` tags map to e.g. Foundry Region behaviors.
+
+### Keyed notes
+```json
+{ "id": "uuid", "key": "12", "pos": [14,7], "region": null,
+  "title": "Flooded Shrine", "readAloud": "markdown", "gmNotes": "markdown",
+  "handouts": ["sha256-…"], "links": ["lore:uuid"] }
+```
+
+### State model
+Every stateful object (door, portal, light, fluid) has its current `state`. Named scene states plus triggers can switch several objects at once:
+```json
+"states": { "flooded": { "fluid-uuid": { "level": 2 }, "door-uuid": { "state": "locked" },
+                         "light-uuid": { "intensity": 0.2 } } },
+"triggers": [ { "id": "uuid", "name": "Flood the room", "applies": "flooded" } ]
+```
+
+### Export bookkeeping
+`extensions.<target>.idMap` maps our UUIDs to target IDs (e.g. Foundry 16-char document IDs), so re-exports update existing objects.
+
+---
+
+## 2. Asset pack (`.mapack`)
+A single zip file (creators distribute through Patreon, itch.io, DriveThru):
+```
+pack.json
+assets/sha256-<hash>.<ext>
+thumbs/sha256-<hash>.webp
+preview/contact-sheet.webp, preview/example.webp   # optional
+history.json                                       # optional version history
+```
+
+### `pack.json`
+```json
+{
+  "schemaVersion": "1.0.0",
+  "id": "author.pack-slug",
+  "name": "Mossy Ruins", "version": "1.2.0",
+  "author": { "name": "…", "url": "…" },
+  "license": {
+    "spdx": null, "text": "short summary", "url": "…",
+    "allows": { "personalUse": true, "commercialMaps": false,
+                "vttExportBaked": true, "embedInSharedFiles": false,
+                "redistribution": false }
+  },
+  "defaultPxPerCell": 256,
+  "tagSets": { "Vegetation": ["tree", "bush"] },
+  "assets": [ /* asset entries */ ],
+  "styles": { "walls": [], "doors": [], "lights": [], "fluids": [], "terrain": [], "paths": [] }
+}
+```
+`license.allows` is machine-readable. Exporters must enforce it (bake instead of embed when `embedInSharedFiles` is false).
+
+### Asset entry
+```json
+{ "hash": "sha256-…", "file": "assets/sha256-….webp", "name": "Broken Pillar",
+  "category": "object|terrain|wall|path|door|portal|light|material|pattern|token",
+  "tags": ["ruins", "stone"], "pxPerCell": 256, "sizeCells": [1, 2],
+  "tileable": false, "colorMask": "sha256-…" | null,
+  "variants": ["sha256-…"], "origin": { "path": "original/path/in/source.png" } }
+```
+
+### Typed styles (assets with semantics)
+- **Wall style:** texture hash, thickness, end caps, default `blocks`.
+- **Door style:** closed/open textures, default `type`, default `blocksWhen`, sounds.
+- **Light preset:** color, radii, animation, optional sprite.
+- **Fluid style:** textures/shader parameters, shore/edge texture, default `gameplay` tags.
+- **Terrain / path:** tileable texture, blend/edge settings.
+
+### Versioning
+New pack versions are additive by hash: unchanged assets keep their hash, so maps stay valid across versions. `history.json` lists added/removed hashes per version. Removed hashes stay resolvable as long as the user still has the old version.
+
+---
+
+## 3. Local asset store (in every app)
+- Directory of `sha256-<hash>.<ext>` files plus an index database (SQLite recommended) with asset entries, tags, source pack ID/version and license.
+- Dedup by hash across all packs. Re-importing a pack only adds new hashes.
+- Several apps can point at the same store folder.
+- Sources: `.mapack`, `.dungeondraft_pack`, plain image folders. Imported assets are never written back out as a pack unless the license allows it.
+
+## 4. Dungeondraft mapping (import, and pack export from the Pack Builder)
+- `.dungeondraft_pack` = Godot PCK archive (header, file table with offsets, data). Contains `pack.json` and textures by category (objects, terrain, walls, paths, portals, lights, materials, patterns) plus tag files. Map the categories 1:1 onto `category` and typed styles. Store the DD pack ID/version as the source.
+- `.dungeondraft_map` = JSON with walls, portals/doors, lights, water and levels → convert to `.mapx` entities. Levels → layers with `elevation`.
+- The Pack Builder writes both `.mapack` and `.dungeondraft_pack` from the same source data.
+- Test with synthetic packs only, never with purchased ones.

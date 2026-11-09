@@ -1,0 +1,27 @@
+# Architecture Decision Records
+
+Every architecturally relevant decision is recorded here as an ADR in [MADR](https://adr.github.io/madr/) style.
+
+## Rules
+- File name: `NNNN-kebab-case-title.md`, numbered sequentially, never reused.
+- Sections: Status, Date, Context, Considered Options, Decision, Consequences.
+- Status: `Proposed` → `Accepted` → (`Deprecated` | `Superseded by NNNN`).
+- Accepted ADRs are immutable. To change a decision, write a new ADR that supersedes the old one and update the old one's status line only.
+- Any PR that changes crate boundaries, ports, the file format, notable dependencies, or an ADL rule must add or reference an ADR.
+
+## Index
+| # | Title | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-hexagonal-architecture.md) | Hexagonal architecture (ports & adapters) | Accepted |
+| [0003](0003-file-format-and-crate-naming.md) | File format and crate naming | Accepted |
+| [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Accepted |
+| [0005](0005-domain-model-separate-from-file-dtos.md) | Domain model separate from file DTOs | Accepted |
+| [0006](0006-command-based-editing.md) | Command-based editing | Accepted |
+| [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
+| [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
+| [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted |
+| [0010](0010-testing-strategy.md) | Testing strategy | Accepted |
+| [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted |
+| [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
+| [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |

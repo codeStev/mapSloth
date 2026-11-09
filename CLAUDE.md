@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+MapSloth is a native Rust + GPUI desktop battlemap editor, the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: planning done, implementation starts with Phase 0.
+
+## Key documents
+- [TTRPG_FORMAT_SPEC.md](TTRPG_FORMAT_SPEC.md) — map and asset pack data format. Its names `.mapx`/`.mapack` are working titles: read them as `.slothmap`/`.slothpack` ([ADR-0003](docs/adr/0003-file-format-and-crate-naming.md)). Portable/embedded mode does not apply ([ADR-0008](docs/adr/0008-no-asset-bundling.md)).
+- [docs/architecture/overview.md](docs/architecture/overview.md) — hexagonal architecture, crates, ports, performance strategy.
+- [docs/adr/README.md](docs/adr/README.md) — index of all Architecture Decision Records.
+- [docs/testing-strategy.md](docs/testing-strategy.md) — test layers and CI expectations.
+- [docs/roadmap.md](docs/roadmap.md) — MVP scope, phases, open questions.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — gitflow branching and commit conventions.
+
+## Decisions at a glance
+| Topic | Decision | ADR |
+|---|---|---|
+| Decisions | Every architecturally relevant decision is an ADR (MADR style, immutable, superseded by new ADRs). | [0001](docs/adr/0001-record-architecture-decisions.md) |
+| Architecture | Hexagonal: adapters → application → domain. `mapsloth-app` is the only composition root. | [0002](docs/adr/0002-hexagonal-architecture.md) |
+| Naming | `.slothmap`, `.slothpack`, namespace `app.mapsloth`; crates `sloth-*` (suite-shared) and `mapsloth-*` (app). | [0003](docs/adr/0003-file-format-and-crate-naming.md) |
+| UI / rendering | GPUI pinned to a git rev; viewport behind the `Viewport` port; backend chosen by Phase 0 spike. | [0004](docs/adr/0004-gpui-and-render-spike.md) |
+| Model | Own in-memory domain model; file types are DTOs mapped in `mapsloth-adapter-file`. | [0005](docs/adr/0005-domain-model-separate-from-file-dtos.md) |
+| Editing | Every scene mutation is an invertible `Command`. | [0006](docs/adr/0006-command-based-editing.md) |
+| Modding | Plugin traits (`Tool`, `Exporter`, `Importer`, `AssetSource`) from day one, used by built-in features; WASM runtime in v0.4. | [0007](docs/adr/0007-plugin-traits-from-day-one.md) |
+| Assets in maps | Never bundled; hash + pack id/version references; graceful missing-asset handling. | [0008](docs/adr/0008-no-asset-bundling.md) |
+| Asset store | Content-addressed files + SQLite index, private to MapSloth, lazy loading. | [0009](docs/adr/0009-content-addressed-asset-store.md) |
+| Testing | Layered strategy; benchmarks report on PRs, gate on `develop`/`main`; parser fuzzing in MVP. | [0010](docs/adr/0010-testing-strategy.md) |
+| Arch rules | Written in ADL; every ADL has exactly one arch test and vice versa, written strictly from the ADL. | [0011](docs/adr/0011-architecture-rules-as-adl.md) |
+| Branching | Gitflow: `main`, `develop`, `feature/*`, `release/*`, `hotfix/*`. | [0012](docs/adr/0012-gitflow-branching.md) |
+| Scope | MVP = performance + core authoring + Foundry/UVTT export; Linux + Windows; open source. | [0013](docs/adr/0013-mvp-scope-and-platforms.md) |
+
+## Working rules
+- Follow clean code and the hexagonal dependency rule. Domain and application crates must not depend on GPUI, SQLite, `sloth-format` or any adapter.
+- Coordinates are grid-unit floats; pixels exist only in `mapsloth-render` and exporters.
+- An architecturally relevant change needs a new ADR in `docs/adr/` and an entry in its index. Never edit an accepted ADR's content; supersede it.
+- Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its test in `tests/architecture/<same-name>.rs` in the same change: one test fn per `ASSERT`, ADL line quoted in the doc comment, ADL SHA-256 in the test header. Never commit an ADL without its test or a test without its ADL.
+- Work on `feature/*` branches from `develop`; never commit directly to `main` or `develop`. Use Conventional Commits.
+- Test only with synthetic asset packs, never purchased ones.
