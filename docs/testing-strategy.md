@@ -12,7 +12,7 @@ Decided in [ADR-0010](adr/0010-testing-strategy.md).
 | Assets | Synthetic pack generator only, never purchased packs. Import is idempotent; re-import adds only new hashes; missing packs/assets degrade to placeholders; `vttExportBaked` license check on baked exports. |
 | Export | Golden-file snapshots (insta) for Foundry and UVTT plus schema validation. Manual import into a real Foundry instance before each release. |
 | Rendering | Draw-list tests without GPU (culling, LOD selection, atlas eviction). Screenshot regression only after the render spike has picked a backend. |
-| UI | Thin by design; GPUI test support for a few key interactions. |
+| UI | Thin by design; toolkit test support for a few key interactions. |
 | Performance | Criterion benchmarks plus an app-level benchmark on a synthetic mega-pack (100k+ assets). Reported on every PR; gating on `develop` and `main` with a regression threshold. |
 | Fuzzing | cargo-fuzz targets for zip, `.slothmap`, `.slothpack` and Dungeondraft PCK parsers. Part of the MVP. |
 | CI | Linux + Windows matrix; clippy, rustfmt, cargo-deny. |
