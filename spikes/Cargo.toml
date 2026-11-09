@@ -1,0 +1,20 @@
+# Throwaway render benchmarks for ADR-0004. Not part of the product workspace.
+# render-gpui is excluded: it needs a [patch] for xattr (see its README).
+[workspace]
+resolver = "3"
+members = ["bench-common", "render-egui", "render-iced", "render-slint", "render-gtk", "render-tauri"]
+exclude = ["render-gpui"]
+
+[workspace.package]
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+bench-common = { path = "bench-common" }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+rand = "0.9"
+bytemuck = { version = "1", features = ["derive"] }
+
+[profile.release]
+debug = 1
+

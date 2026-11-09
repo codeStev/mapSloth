@@ -1,0 +1,18 @@
+[package]
+name = "spike-render-gpui"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gpui = "=0.2.2"
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+rand = "0.9"
+smallvec = "1"
+
+[profile.release]
+debug = 1
+
+# libc >= 0.2.191 removed ENOATTR on Linux; gpui 0.2.2 -> zed-async-tar -> xattr 0.2.3 still uses it.
+[patch.crates-io]
+xattr = { path = "patches/xattr" }
