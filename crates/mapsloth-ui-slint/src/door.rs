@@ -4,7 +4,7 @@
 use mapsloth_application::{doors, snap::SnapMode};
 use mapsloth_domain::{door::DoorKind, geometry::Point};
 
-use crate::{MainWindow, Shared, State, action, fill, wall::WALL_REACH, with_state};
+use crate::{MainWindow, Shared, State, action, fill, light, wall::WALL_REACH, with_state};
 
 /// Door kinds in the order of the toolbar menu.
 pub const KINDS: [DoorKind; 5] = [
@@ -96,7 +96,10 @@ pub fn highlight(s: &State) -> Option<String> {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_toggle_door(action(ui, state, |_, s| {
+    ui.on_toggle_selected(action(ui, state, |_, s| {
+        if light::toggle_selected(s) {
+            return;
+        }
         let Some(id) = s.selected_door else {
             return;
         };

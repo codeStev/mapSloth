@@ -34,6 +34,9 @@ pub struct MapDocument {
     /// Doors and windows in wall segments.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub doors: Vec<DoorDto>,
+    /// Light sources.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lights: Vec<LightDto>,
     /// Floor fills in draw order (ADR-0026).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillDto>,
@@ -128,6 +131,41 @@ pub struct WallDto {
     /// Other fields (e.g. `oneWay`, `height`, `style`).
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// One entry of `lights`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LightDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Center in grid units.
+    pub pos: [f64; 2],
+    /// Bright radius in grid units.
+    #[serde(default)]
+    pub bright: f64,
+    /// Dim radius in grid units.
+    #[serde(default)]
+    pub dim: f64,
+    /// `#rrggbb`.
+    #[serde(default = "white")]
+    pub color: String,
+    /// 0.0 to 1.0.
+    #[serde(default = "one")]
+    pub intensity: f64,
+    /// `on` or `off`.
+    #[serde(default = "on")]
+    pub state: String,
+    /// Other fields (e.g. `angle`, `rotation`, `animation`, `elevation`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn white() -> String {
+    "#ffffff".into()
+}
+
+fn on() -> String {
+    "on".into()
 }
 
 /// One entry of `doors`: a span of a wall segment.

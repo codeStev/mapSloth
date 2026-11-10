@@ -265,3 +265,25 @@ fn doors_are_typed_and_keep_unknown_fields() {
     );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
+
+#[test]
+fn lights_are_typed_and_keep_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let light = &mut scene.lights[0];
+    assert_eq!((light.bright, light.dim), (4.0, 8.0));
+    assert_eq!(light.color, Color::from_hex("#ffb060").unwrap());
+    light.on = false;
+    light.dim = 10.0;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["lights"][0]["state"], "off");
+    assert_eq!(saved["lights"][0]["dim"], 10.0);
+    assert_eq!(
+        saved["lights"][0]["animation"]["type"], "torch",
+        "unknown fields kept"
+    );
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}

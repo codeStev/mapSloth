@@ -69,6 +69,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         assets: assets.as_ref(),
         camera,
         size: *map_size,
+        light_preview: ui.get_light_preview(),
         rect_px,
     };
     if services.viewport.render(&frame) {

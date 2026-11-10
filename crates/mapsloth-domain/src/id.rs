@@ -33,3 +33,7 @@ id_type!(
     /// Identifies a door (or window) within a scene.
     DoorId
 );
+id_type!(
+    /// Identifies a light within a scene.
+    LightId
+);

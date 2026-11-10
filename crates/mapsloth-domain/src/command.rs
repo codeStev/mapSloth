@@ -11,7 +11,8 @@ use crate::{
     door::Door,
     fill::Fill,
     geometry::Transform,
-    id::{DoorId, FillId, LayerId, ObjectId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, ObjectId, WallId},
+    light::Light,
     scene::{LayerKind, PlacedObject, Scene},
     wall::Wall,
 };
@@ -60,6 +61,10 @@ pub enum CommandError {
     DuplicateDoor(DoorId),
     /// The door's wall segment doesn't exist, or its span isn't within 0..=1.
     DoorOffWall(DoorId),
+    /// The referenced light doesn't exist.
+    UnknownLight(LightId),
+    /// A light with this id already exists.
+    DuplicateLight(LightId),
 }
 
 impl fmt::Display for CommandError {
@@ -79,6 +84,8 @@ impl fmt::Display for CommandError {
             Self::UnknownDoor(id) => write!(f, "door {:032x} doesn't exist", id.0),
             Self::DuplicateDoor(id) => write!(f, "door {:032x} already exists", id.0),
             Self::DoorOffWall(id) => write!(f, "door {:032x} isn't on a wall segment", id.0),
+            Self::UnknownLight(id) => write!(f, "light {:032x} doesn't exist", id.0),
+            Self::DuplicateLight(id) => write!(f, "light {:032x} already exists", id.0),
         }
     }
 }
@@ -379,6 +386,82 @@ impl Command for SetDoorCommand {
     }
 }
 
+/// Adds a light, after the others or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddLightCommand {
+    /// The light to add (its id must be new).
+    pub light: Light,
+    /// Position in the light list; `None` = last.
+    pub at: Option<usize>,
+}
+
+impl Command for AddLightCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.light(self.light.id).is_some() {
+            return Err(CommandError::DuplicateLight(self.light.id));
+        }
+        let index = self
+            .at
+            .unwrap_or(scene.lights.len())
+            .min(scene.lights.len());
+        scene.lights.insert(index, self.light.clone());
+        Ok(Box::new(RemoveLightCommand { id: self.light.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add light"
+    }
+}
+
+/// Removes a light.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveLightCommand {
+    /// The light to remove.
+    pub id: LightId,
+}
+
+impl Command for RemoveLightCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .lights
+            .iter()
+            .position(|l| l.id == self.id)
+            .ok_or(CommandError::UnknownLight(self.id))?;
+        let light = scene.lights.remove(index);
+        Ok(Box::new(AddLightCommand {
+            light,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove light"
+    }
+}
+
+/// Replaces a light (same id): position, radii, color, on/off.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetLightCommand {
+    /// The light's new state.
+    pub light: Light,
+}
+
+impl Command for SetLightCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let light = scene
+            .lights
+            .iter_mut()
+            .find(|l| l.id == self.light.id)
+            .ok_or(CommandError::UnknownLight(self.light.id))?;
+        let previous = std::mem::replace(light, self.light.clone());
+        Ok(Box::new(SetLightCommand { light: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit light"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -588,6 +671,38 @@ mod tests {
         );
         let undo_remove = RemoveDoorCommand { id: DoorId(1) }.apply(&mut s).unwrap();
         undo_remove.apply(&mut s).unwrap();
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn light_commands_are_inverse() {
+        let mut s = scene();
+        let before = s.clone();
+        let torch = Light::torch(LightId(1), Point::new(2.0, 2.0));
+        let undo_add = AddLightCommand {
+            light: torch.clone(),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        assert_eq!(
+            AddLightCommand {
+                light: torch.clone(),
+                at: None
+            }
+            .apply(&mut s)
+            .unwrap_err(),
+            CommandError::DuplicateLight(LightId(1))
+        );
+        let mut off = torch.clone();
+        off.on = false;
+        let undo_set = SetLightCommand { light: off }.apply(&mut s).unwrap();
+        assert!(!s.lights[0].on);
+        undo_set.apply(&mut s).unwrap();
+        let undo_remove = RemoveLightCommand { id: LightId(1) }.apply(&mut s).unwrap();
+        undo_remove.apply(&mut s).unwrap();
+        assert_eq!(s.lights, [torch]);
         undo_add.apply(&mut s).unwrap();
         assert_eq!(s, before);
     }

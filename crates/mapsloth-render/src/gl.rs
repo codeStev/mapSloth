@@ -12,6 +12,7 @@ use crate::{
     atlas::{self, PAGE, PAGES, TILE},
     fills::FLOATS_PER_VERTEX,
     instances::FLOATS_PER_OBJECT,
+    lights::FLOATS_PER_LIGHT_VERTEX,
 };
 
 const CAMERA: &str = r#"
@@ -116,6 +117,41 @@ void main() {
 }
 "#;
 
+/// Light preview: fans with a radial falloff, added onto the map.
+const LIGHT_VS: &str = r#"
+layout(location = 0) in vec2 world;
+layout(location = 1) in vec2 center;
+layout(location = 2) in vec2 radii;
+layout(location = 3) in vec4 color;
+out vec2 v_world;
+flat out vec2 v_center;
+flat out vec2 v_radii;
+flat out vec4 v_color;
+void main() {
+    gl_Position = to_clip(world);
+    v_world = world;
+    v_center = center;
+    v_radii = radii;
+    v_color = color;
+}
+"#;
+const LIGHT_FS: &str = r#"
+in vec2 v_world;
+flat in vec2 v_center;
+flat in vec2 v_radii;
+flat in vec4 v_color;
+out vec4 o;
+void main() {
+    float d = distance(v_world, v_center);
+    // Full strength inside the bright radius, fading out to the dim radius.
+    float bright = 1.0 - smoothstep(v_radii.x * 0.85, v_radii.x, d);
+    float dim = 1.0 - smoothstep(v_radii.x, v_radii.y, d);
+    float a = 0.18 * dim + 0.22 * bright;
+    // Alpha 0 with premultiplied blending: added onto what is below.
+    o = vec4(v_color.rgb * a, 0.0);
+}
+"#;
+
 /// Objects: textured quads from the texture array, or rounded placeholder
 /// tiles (layer < 0); with `u_outline`, only the selection outline.
 const OBJECT_VS: &str = r#"
@@ -199,6 +235,10 @@ pub struct Gpu {
     square_grid: Option<glow::UniformLocation>,
     overlay: Option<glow::UniformLocation>,
     fills: Program,
+    lights: Program,
+    light_vao: glow::VertexArray,
+    light_vbo: glow::Buffer,
+    light_count: i32,
     fill_pages: Option<glow::UniformLocation>,
     fill_vao: glow::VertexArray,
     fill_vbo: glow::Buffer,
@@ -313,6 +353,29 @@ pub fn split_masks(image: &DecodedImage) -> (Vec<u8>, Vec<u8>) {
     (rgba, mask)
 }
 
+/// A vertex array reading per-vertex data (`floats` per vertex, with the
+/// given `(location, size, byte offset)` attributes) from a new buffer.
+unsafe fn attribute_buffer(
+    gl: &glow::Context,
+    floats: usize,
+    attributes: &[(u32, i32, i32)],
+) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    unsafe {
+        let vao = gl.create_vertex_array()?;
+        let vbo = gl.create_buffer()?;
+        gl.bind_vertex_array(Some(vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        let stride = (floats * 4) as i32;
+        for &(location, size, offset) in attributes {
+            gl.enable_vertex_attrib_array(location);
+            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
+        }
+        gl.bind_vertex_array(None);
+        gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        Ok((vao, vbo))
+    }
+}
+
 /// A vertex array reading per-vertex fill data from a new buffer.
 unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
     unsafe {
@@ -383,6 +446,12 @@ impl Gpu {
             let overlay = gl.get_uniform_location(ground.id, "u_overlay");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
+            let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
+            let (light_vao, light_vbo) = attribute_buffer(
+                &gl,
+                FLOATS_PER_LIGHT_VERTEX,
+                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24)],
+            )?;
             let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
             let (fill_vao, fill_vbo) = vertex_buffer(&gl)?;
 
@@ -403,6 +472,10 @@ impl Gpu {
                 square_grid,
                 overlay,
                 fills,
+                lights,
+                light_vao,
+                light_vbo,
+                light_count: 0,
                 fill_pages,
                 fill_vao,
                 fill_vbo,
@@ -437,6 +510,13 @@ impl Gpu {
     pub unsafe fn upload_fills(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.fill_vbo, data) };
         self.fill_count = (data.len() / FLOATS_PER_VERTEX) as i32;
+    }
+
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_lights(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.light_vbo, data) };
+        self.light_count = (data.len() / FLOATS_PER_LIGHT_VERTEX) as i32;
     }
 
     /// # Safety
@@ -561,6 +641,11 @@ impl Gpu {
                     gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, count);
                 }
             }
+            if self.light_count > 0 && frame.light_preview {
+                self.set_camera(&self.lights, frame);
+                gl.bind_vertex_array(Some(self.light_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.light_count);
+            }
 
             gl.disable(glow::SCISSOR_TEST);
             gl.active_texture(glow::TEXTURE1);
@@ -582,6 +667,9 @@ impl Gpu {
             gl.delete_program(self.ground.id);
             gl.delete_program(self.objects.id);
             gl.delete_program(self.fills.id);
+            gl.delete_program(self.lights.id);
+            gl.delete_vertex_array(self.light_vao);
+            gl.delete_buffer(self.light_vbo);
             gl.delete_vertex_array(self.fill_vao);
             gl.delete_buffer(self.fill_vbo);
             gl.delete_vertex_array(self.empty_vao);

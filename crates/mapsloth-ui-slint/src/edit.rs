@@ -4,7 +4,7 @@ use mapsloth_application::selection;
 use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, wall, with_state,
+    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, wall, with_state,
 };
 
 /// Runs a selection edit and reports the outcome in the status bar.
@@ -30,6 +30,7 @@ fn after_history_step(s: &mut State) {
     fill::retain_selected(s);
     wall::retain_selected(s);
     door::retain_selected(s);
+    light::retain_selected(s);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
@@ -93,7 +94,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.status = "Polygon cancelled".into();
         } else if matches!(
             ui.get_tool(),
-            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door
+            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door | Tool::Light
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
@@ -102,6 +103,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.selected_fill = None;
             s.selected_wall = None;
             s.selected_door = None;
+            s.selected_light = None;
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;
@@ -110,7 +112,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     ui.on_delete_selection(action(ui, state, |_, s| {
         if s.selection.is_empty()
-            && (door::delete_selected(s) || wall::delete_selected(s) || fill::delete_selected(s))
+            && (light::delete_selected(s)
+                || door::delete_selected(s)
+                || wall::delete_selected(s)
+                || fill::delete_selected(s))
         {
             return;
         }
@@ -158,6 +163,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_pick_color(with_state(ui, state, |_, s, hex: slint::SharedString| {
         // "" = the asset's original colors.
         let color = Color::from_hex(&hex);
+        if light::recolor_selected(s, color) {
+            return;
+        }
         s.color = color;
         let name = color.map_or("original colors".to_string(), Color::to_hex);
         if s.selection.is_empty() {

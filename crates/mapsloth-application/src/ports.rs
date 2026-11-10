@@ -92,6 +92,8 @@ pub struct ViewportFrame<'a> {
     pub camera: Camera,
     /// Viewport size in logical pixels.
     pub size: Point,
+    /// Whether to draw the light preview.
+    pub light_preview: bool,
     /// Viewport rectangle in physical pixels: x, y (from the bottom-left of
     /// the window, OpenGL convention), width, height.
     pub rect_px: [i32; 4],

@@ -143,6 +143,31 @@ pub fn door_instances(scene: &Scene) -> Vec<f32> {
     out
 }
 
+/// Side of the marker drawn at each light, in grid units.
+const LIGHT_MARKER: f64 = 0.4;
+
+/// A small marker in the light's color at each light (dimmed when off).
+pub fn light_markers(scene: &Scene) -> Vec<f32> {
+    let mut out = Vec::new();
+    for light in &scene.lights {
+        let c = light.color;
+        let k = if light.on { 1.0 } else { 0.35 };
+        push_quad(
+            &mut out,
+            [light.position.x, light.position.y],
+            [LIGHT_MARKER / 2.0; 2],
+            std::f64::consts::FRAC_PI_4,
+            [
+                c.r as f32 / 255.0 * k,
+                c.g as f32 / 255.0 * k,
+                c.b as f32 / 255.0 * k,
+                k,
+            ],
+        );
+    }
+    out
+}
+
 /// Normal walls are light; other blockings get their own hue.
 fn wall_color(blocks: Blocking) -> [f32; 3] {
     match blocks {
