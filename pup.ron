@@ -1,0 +1,325 @@
+(
+    lints: [
+        Module((
+            name: "external-libraries::assert_1::mapsloth_domain",
+            matches: Module("^mapsloth_domain(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^slint(::|$)",
+                        "^glow(::|$)",
+                        "^rusqlite(::|$)",
+                        "^serde(::|$)",
+                        "^serde_json(::|$)",
+                        "^zip(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_1::mapsloth_application",
+            matches: Module("^mapsloth_application(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^slint(::|$)",
+                        "^glow(::|$)",
+                        "^rusqlite(::|$)",
+                        "^serde(::|$)",
+                        "^serde_json(::|$)",
+                        "^zip(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_1::mapsloth_plugin_api",
+            matches: Module("^mapsloth_plugin_api(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^slint(::|$)",
+                        "^glow(::|$)",
+                        "^rusqlite(::|$)",
+                        "^serde(::|$)",
+                        "^serde_json(::|$)",
+                        "^zip(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_2",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_ui_slint(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^slint(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_3",
+            matches: AndMatches(AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_render(::|$)"))), NotMatch(Module("^mapsloth_ui_slint(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^glow(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_4",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_assets(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^rusqlite(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_1",
+            matches: Module("^mapsloth_domain(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_application(::|$)",
+                        "^mapsloth_plugin_api(::|$)",
+                        "^mapsloth_app(::|$)",
+                        "^sloth_format(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_2",
+            matches: Module("^mapsloth_application(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_plugin_api(::|$)",
+                        "^mapsloth_app(::|$)",
+                        "^sloth_format(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_3",
+            matches: Module("^mapsloth_plugin_api(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                        "^sloth_format(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_adapter_file",
+            matches: Module("^mapsloth_adapter_file(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_adapter_assets",
+            matches: Module("^mapsloth_adapter_assets(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_render",
+            matches: Module("^mapsloth_render(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_export_uvtt",
+            matches: Module("^mapsloth_export_uvtt(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_export_foundry",
+            matches: Module("^mapsloth_export_foundry(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_4::mapsloth_ui_slint",
+            matches: Module("^mapsloth_ui_slint(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_5",
+            matches: Module("^sloth_format(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_domain(::|$)",
+                        "^mapsloth_application(::|$)",
+                        "^mapsloth_plugin_api(::|$)",
+                        "^mapsloth_app(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_1",
+            matches: ImplementsTrait("^mapsloth_domain::command::Command$"),
+            rules: [
+                MustBeNamed("^.*Command$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_2",
+            matches: ImplementsTrait("^mapsloth_application::ports::SceneRepository$"),
+            rules: [
+                MustBeNamed("^.*SceneRepository$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_3",
+            matches: ImplementsTrait("^mapsloth_plugin_api::Tool$"),
+            rules: [
+                MustBeNamed("^.*Tool$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_4",
+            matches: ImplementsTrait("^mapsloth_plugin_api::Exporter$"),
+            rules: [
+                MustBeNamed("^.*Exporter$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_5",
+            matches: ImplementsTrait("^mapsloth_plugin_api::Importer$"),
+            rules: [
+                MustBeNamed("^.*Importer$", Error),
+            ],
+        )),
+    ],
+)

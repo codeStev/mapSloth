@@ -16,12 +16,24 @@ Scope decided in [ADR-0013](adr/0013-mvp-scope-and-platforms.md).
 **Out of scope for v0.1:** Roll20, fluids, portals and cross-map links, scene states/triggers, hex grids, `.dungeondraft_map` import, WASM mods, pack builder, paths/roads, macOS.
 
 ## Phases
-| Phase | Duration | Content |
+| Phase | Content | Status |
 |---|---|---|
-| 0 — Foundations & spikes | ~3–4 wks | `git init` with gitflow branches, Cargo workspace, CI, ADL rules with 1:1 architecture tests and traceability meta-test, `sloth-format` round-trip, asset-store prototype on a synthetic mega-pack, GPUI render spike. **Go/no-go on render approach.** |
-| 1 — Walking skeleton | ~4 wks | End-to-end through all layers: place object → undo → save/load. |
-| 2 — Core authoring | ~6–8 wks | Layers, walls, doors, lights, terrain, scatter, asset browser/search, inspector, vision preview. |
-| 3 — Export & polish | ~4–6 wks | Foundry + UVTT exporters, bake pipeline, packaging (AppImage, MSI), docs. **Release v0.1.** |
+| 0 — Foundations & spikes | Gitflow, render spike (ADR-0014), UI prototypes (ADR-0015), Cargo workspace per ADR-0002, ADL rules + cargo-pup (ADR-0017), traceability tests, CI (Linux + Windows, pup, cargo-deny) | done with `feature/workspace-foundation` |
+
+## MVP milestones
+Each milestone is a set of `feature/*` branches into `develop`; each is a usable vertical slice through all layers.
+
+| # | Milestone | Content | New ADRs |
+|---|---|---|---|
+| M1 | Walking skeleton | Slint shell (toolbar, panels, map area) with the OpenGL underlay; grid; pan/zoom; domain `Scene`/`Layer`/`Object`; `Command` bus with undo/redo; place a synthetic object; save/load `.slothmap` v1 subset (grid, layers, objects, asset refs) with round-trip tests | `glow`, `serde`/`serde_json`, `zip`, `uuid` |
+| M2 | Huge packs (core thesis) | Content-addressed asset store + SQLite index; `.dungeondraft_pack` and folder importers; background thumbnail decoding; asset browser with search and tags; object tool (select, move, rotate, scale, multi-select); texture streaming (slots, mips, LRU); missing-asset placeholders; benchmark against Dungeondraft | `rusqlite`, `image` |
+| M3 | Floor fills | Tiled floor/area fills (polygon or rect + tileable texture from packs) so maps aren't empty | — |
+| M4 | VTT semantics | Walls (polyline tool, blocking values), doors/windows as spans on wall segments, lights, 2D vision/light preview, keyed notes | — |
+| M5 | Export | Off-screen bake at chosen ppi (tiled for huge maps) with `vttExportBaked` check; UVTT and Foundry exporters; golden-file tests | maybe an image encoder |
+| M6 | Terrain | Splat-based terrain painting with brushes and blending; scatter tool; overhead/GM layers | — |
+| M7 | MVP polish → v0.1 | Autosave journal, settings, packaging (AppImage, MSI via CI), docs, `release/0.1.0` | — |
+
+Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for dogfooding. Format and baking risks get validated (M4–M5) before the render-heavy terrain work (M6).
 
 ## After the MVP
 - **v0.2:** Roll20 (feasibility research first), fluids, hex grids, paths/roads, Dungeondraft map import.
@@ -30,11 +42,11 @@ Scope decided in [ADR-0013](adr/0013-mvp-scope-and-platforms.md).
 - **v1.0:** Pack builder (`.slothpack` + `.dungeondraft_pack`), macOS, extract shared crates into a suite-wide repo.
 
 ## Open questions (resolved in Phase 0 via ADRs)
-- ~~Render path~~ decided in ADR-0014 (own OpenGL renderer); ~~UI toolkit~~ decided in ADR-0015 (Slint). Open: GL binding crate (`glow` vs. `gl`).
+- ~~Render path~~ decided in ADR-0014 (own OpenGL renderer); ~~UI toolkit~~ decided in ADR-0015 (Slint). Open: GL binding crate (`glow` vs. `gl`), decided with M1.
 - MapSloth's license (affects which Slint license applies; required before the first public release).
 - Windows runtime verification without a Windows machine (software OpenGL in CI, or testers).
 - Suite brand vs. `sloth` naming for the shared format.
 - Roll20 export feasibility.
 - Foundry target version.
 - GPU texture format policy.
-- Architecture test library (Archaven vs. `arch_test_core` vs. custom `syn`-based checker).
+- ~~Architecture test library~~ decided in ADR-0017 (cargo-pup).

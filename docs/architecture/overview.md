@@ -46,4 +46,4 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 - Budgets: 60 fps pan/zoom at 20k visible sprites; cold start under 2 s with 100k indexed assets.
 
 ## Architecture rules
-Rules are written in ADL in this directory (`*.adl`), each with exactly one test in `tests/architecture/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md)). The first ADL file (`hexagonal.adl`) is created together with its test in Phase 0.
+Rules are written in ADL in this directory: [`hexagonal.adl`](hexagonal.adl), [`external-libraries.adl`](external-libraries.adl), [`naming.adl`](naming.adl). Each has exactly one cargo-pup rules file in `xtask/src/rules/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md), [ADR-0017](../adr/0017-architecture-checks-with-cargo-pup.md)). Run `cargo xtask pup`.

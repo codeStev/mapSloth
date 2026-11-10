@@ -1,0 +1,65 @@
+# Dependency policy (ADR-0018), checked by `cargo deny check` in CI.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# Permissive licenses only. MapSloth's own license is still open; Slint's
+# licensing (GPLv3 / royalty-free / commercial) is decided together with it
+# (ADR-0015) and added here when Slint becomes a dependency.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+]
+confidence-threshold = 0.9
+# Allowances for licenses our current dependencies happen not to use yet.
+unused-allowed-license = "allow"
+# Our own crates are unpublished and their license is undecided.
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Frameworks that fail the maturity bar, and WebViews (ADR-0014, ADR-0018).
+    { name = "gpui" },
+    { name = "egui" },
+    { name = "eframe" },
+    { name = "iced" },
+    { name = "bevy" },
+    { name = "tauri" },
+    { name = "wry" },
+    { name = "webkit2gtk" },
+    # Platform libraries only as direct dependencies of their adapter. (`glow` is
+    # covered by the cargo-pup rules instead: Slint's own renderer depends on it.)
+    { name = "slint", wrappers = ["mapsloth-ui-slint", "mapsloth-app"] },
+    { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
+    # Second line of defence for the hexagon at Cargo level (ADR-0002):
+    # adapters are wired only by the composition root.
+    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-adapter-assets", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-render", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },
+    { name = "sloth-format", wrappers = ["mapsloth-adapter-file"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

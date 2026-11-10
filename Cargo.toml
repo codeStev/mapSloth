@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/sloth-format",
+    "crates/mapsloth-domain",
+    "crates/mapsloth-application",
+    "crates/mapsloth-plugin-api",
+    "crates/mapsloth-adapter-file",
+    "crates/mapsloth-adapter-assets",
+    "crates/mapsloth-render",
+    "crates/mapsloth-export-uvtt",
+    "crates/mapsloth-export-foundry",
+    "crates/mapsloth-ui-slint",
+    "crates/mapsloth-app",
+    "xtask",
+]
+# Spikes live only on feature branches (ADR-0016).
+exclude = ["spikes", "xtask/fixtures"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+# MapSloth's license is not decided yet (see docs/roadmap.md).
+license = "LicenseRef-undecided"
+repository = "https://github.com/codeStev/mapSloth"
+
+[workspace.dependencies]
+sloth-format = { path = "crates/sloth-format" }
+mapsloth-domain = { path = "crates/mapsloth-domain" }
+mapsloth-application = { path = "crates/mapsloth-application" }
+mapsloth-plugin-api = { path = "crates/mapsloth-plugin-api" }
+mapsloth-adapter-file = { path = "crates/mapsloth-adapter-file" }
+mapsloth-adapter-assets = { path = "crates/mapsloth-adapter-assets" }
+mapsloth-render = { path = "crates/mapsloth-render" }
+mapsloth-export-uvtt = { path = "crates/mapsloth-export-uvtt" }
+mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
+mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# cargo-pup checks `use` declarations only; force cross-crate paths through `use` (ADR-0017).
+absolute_paths = "warn"

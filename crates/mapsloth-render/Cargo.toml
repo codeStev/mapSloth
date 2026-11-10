@@ -1,0 +1,16 @@
+[package]
+name = "mapsloth-render"
+description = "Driven adapter: OpenGL map renderer behind the Viewport port."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+
+[lints]
+workspace = true

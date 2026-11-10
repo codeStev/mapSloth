@@ -1,0 +1,66 @@
+name: ci
+
+on:
+  push:
+    branches: [main, develop, "feature/**", "release/**", "hotfix/**"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pinned for cargo-pup 0.1.9 (ADR-0017). Only used for the architecture lints.
+  PUP_TOOLCHAIN: nightly-2026-01-22
+  PUP_VERSION: 0.1.9
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Includes the ADL traceability tests and the pup.ron freshness check.
+      - run: cargo test --workspace
+
+  pup:
+    name: architecture (cargo-pup)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.PUP_TOOLCHAIN }}
+          components: rust-src, rustc-dev, llvm-tools-preview
+      # Installed last so it's the default toolchain for `cargo xtask`.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Cache cargo-pup
+        id: pup-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/cargo-pup
+            ~/.cargo/bin/pup-driver
+          key: cargo-pup-${{ env.PUP_VERSION }}-${{ env.PUP_TOOLCHAIN }}
+      - if: steps.pup-cache.outputs.cache-hit != 'true'
+        run: cargo +${{ env.PUP_TOOLCHAIN }} install cargo_pup --version ${{ env.PUP_VERSION }} --locked
+      - name: Architecture lints on the workspace
+        run: cargo xtask pup
+      - name: Every lint must fire on the violating fixture
+        run: cargo xtask pup --fixture
+
+  deny:
+    name: dependency policy (cargo-deny)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: EmbarkStudios/cargo-deny-action@v2

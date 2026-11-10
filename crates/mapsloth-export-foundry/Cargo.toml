@@ -1,0 +1,17 @@
+[package]
+name = "mapsloth-export-foundry"
+description = "Driven adapter: Foundry VTT exporter."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+
+[lints]
+workspace = true
