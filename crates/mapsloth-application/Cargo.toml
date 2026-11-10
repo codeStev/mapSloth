@@ -11,5 +11,8 @@ repository.workspace = true
 [dependencies]
 mapsloth-domain.workspace = true
 
+[dev-dependencies]
+proptest.workspace = true
+
 [lints]
 workspace = true
