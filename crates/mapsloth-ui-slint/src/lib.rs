@@ -4,6 +4,7 @@
 //! calls, and lets the `Viewport` port draw the map underneath the UI.
 
 mod assets;
+mod autosave;
 mod browse;
 mod door;
 mod edit;
@@ -31,10 +32,14 @@ use std::{
 };
 
 use mapsloth_application::{
+    autosave::Autosave as AutosaveState,
     camera::Camera,
     document::{Document, new_scene},
     images::ImageCache,
-    ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
+    ports::{
+        AssetError, AssetImages, AssetLibrary, IdGenerator, RecoveryStore, SceneRepository,
+        Viewport,
+    },
     scatter::Rng,
     selection::Selection,
     walls::WallSnap,
@@ -82,6 +87,8 @@ pub struct Services {
     pub open_library: OpenLibrary,
     /// Export formats offered in the export dialog (first = default).
     pub exporters: Vec<Arc<dyn Exporter>>,
+    /// Keeps autosave recovery copies.
+    pub recovery: Box<dyn RecoveryStore>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -92,6 +99,7 @@ struct Ports {
     open_library: OpenLibrary,
     images: Arc<dyn AssetImages>,
     exporters: Vec<Arc<dyn Exporter>>,
+    recovery: Box<dyn RecoveryStore>,
 }
 
 /// Everything the UI callbacks share.
@@ -135,6 +143,8 @@ struct State {
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
+    /// What was autosaved last.
+    autosave: AutosaveState,
     /// An export is running on a background thread.
     exporting: bool,
     status: String,
@@ -200,6 +210,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         images,
         open_library,
         exporters,
+        recovery,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -226,6 +237,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         open_library,
         images,
         exporters,
+        recovery,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -266,6 +278,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
+        autosave: AutosaveState::default(),
         status,
         assets,
         grid,
@@ -290,6 +303,10 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
+    // Before the window shows: restoring may replace the document.
+    autosave::offer_restore(&mut state.borrow_mut());
+    refresh(&ui, &state.borrow());
+    let _autosave = autosave::start(&ui, &state);
     ui.run().map_err(|e| e.to_string())
 }
 

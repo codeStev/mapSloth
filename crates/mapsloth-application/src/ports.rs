@@ -27,6 +27,40 @@ pub trait SceneRepository {
     fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError>;
 }
 
+/// A recovery copy of a document with unsaved changes (autosave).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recovery {
+    /// Identifies the document (stable across saves).
+    pub key: String,
+    /// The map's name.
+    pub name: String,
+    /// Where the document was stored, if anywhere.
+    pub original: Option<PathBuf>,
+    /// When the copy was written, in seconds since the Unix epoch.
+    pub saved_at: u64,
+}
+
+/// Keeps recovery copies of unsaved documents (implemented by
+/// `mapsloth-adapter-file`, ADR-0029).
+pub trait RecoveryStore {
+    /// Stores (or replaces) the copy for `key`.
+    fn store(
+        &self,
+        key: &str,
+        original: Option<&Path>,
+        scene: &Scene,
+    ) -> Result<(), RepositoryError>;
+
+    /// All copies, newest first.
+    fn list(&self) -> Result<Vec<Recovery>, RepositoryError>;
+
+    /// The scene of copy `key`.
+    fn load(&self, key: &str) -> Result<Scene, RepositoryError>;
+
+    /// Deletes copy `key` (no error if there is none).
+    fn remove(&self, key: &str) -> Result<(), RepositoryError>;
+}
+
 /// Why a scene could not be loaded or saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepositoryError {

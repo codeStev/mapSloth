@@ -78,6 +78,15 @@ impl Document {
         }
     }
 
+    /// A document restored from a recovery copy: it belongs to `original`
+    /// (if any) and counts as unsaved until it is saved.
+    pub fn recovered(scene: Scene, original: Option<PathBuf>) -> Self {
+        let mut doc = Self::new(scene);
+        doc.path = original;
+        doc.saved_revision = u64::MAX;
+        doc
+    }
+
     /// Opens the scene stored at `path`.
     pub fn open(repository: &dyn SceneRepository, path: &Path) -> Result<Self, RepositoryError> {
         let mut doc = Self::new(repository.load(path)?);

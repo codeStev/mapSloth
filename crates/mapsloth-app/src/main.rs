@@ -9,7 +9,7 @@ use std::{
 };
 
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
-use mapsloth_adapter_file::FileSceneRepository;
+use mapsloth_adapter_file::{FileRecoveryStore, FileSceneRepository};
 use mapsloth_application::ports::{AssetLibrary, IdGenerator};
 use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
@@ -27,17 +27,24 @@ impl IdGenerator for RandomIdGenerator {
     }
 }
 
-/// Where the asset library lives: `$XDG_DATA_HOME/mapsloth/assets` (or
-/// `~/.local/share/…`) on Linux, `%APPDATA%\MapSloth\assets` on Windows,
-/// `~/Library/Application Support/MapSloth/assets` on macOS.
+fn env(key: &str) -> Option<PathBuf> {
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Where the asset library lives: `<data dir>/assets`.
 /// `MAPSLOTH_ASSETS_DIR` overrides it (testing, portable setups).
 fn library_dir() -> PathBuf {
-    let env = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(dir) = env("MAPSLOTH_ASSETS_DIR") {
+    env("MAPSLOTH_ASSETS_DIR").unwrap_or_else(|| data_dir().join("assets"))
+}
+
+/// MapSloth's data directory: `$XDG_DATA_HOME/mapsloth` (or
+/// `~/.local/share/…`) on Linux, `%APPDATA%\MapSloth` on Windows,
+/// `~/Library/Application Support/MapSloth` on macOS.
+/// `MAPSLOTH_DATA_DIR` overrides it.
+fn data_dir() -> PathBuf {
+    if let Some(dir) = env("MAPSLOTH_DATA_DIR") {
         return dir;
     }
     let base = if cfg!(windows) {
@@ -50,7 +57,6 @@ fn library_dir() -> PathBuf {
             .map(|p| p.join("mapsloth"))
     };
     base.unwrap_or_else(|| PathBuf::from(".mapsloth"))
-        .join("assets")
 }
 
 /// All ports wired to their adapters, with the asset library in `dir`.
@@ -69,6 +75,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         library: Box::new(library),
         images: Arc::new(images),
         open_library,
+        recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
         exporters: vec![
             Arc::new(UvttExporter),
             Arc::new(FoundryExporter),
