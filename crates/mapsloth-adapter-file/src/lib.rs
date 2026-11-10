@@ -1,14 +1,16 @@
 //! Driven adapter: SceneRepository backed by sloth-format (.slothmap files),
-//! and the autosave recovery store.
+//! the autosave recovery store and the settings file.
 
 mod mapping;
 mod recovery;
+mod settings;
 
 use std::path::Path;
 
 use mapsloth_application::ports::{RepositoryError, SceneRepository};
 use mapsloth_domain::scene::Scene;
 pub use recovery::FileRecoveryStore;
+pub use settings::FileSettingsStore;
 use sloth_format::{FormatError, read_map_file, write_map_file};
 
 /// Stores scenes as `.slothmap` files (ADR-0003, ADR-0020).

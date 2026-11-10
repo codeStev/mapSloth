@@ -35,7 +35,7 @@ Each milestone is a set of `feature/*` branches into `develop`; each is a usable
 | M5 ✅ | Export | CPU bake at a chosen px/cell (up to 16384 px per side, ADR-0027); Universal VTT (`.dd2vtt`), Foundry VTT scene JSON + PNG background, and plain PNG exporters. Follow-ups: tiled bake for very large maps, `vttExportBaked` license check once packs carry licenses, notes as Foundry journal pins, golden files from real VTT imports | [0027](adr/0027-cpu-baking-and-exporters.md) |
 | M6 ✅ | Terrain | Splat-based terrain painting with brushes and blending (4 slots, soft brush, Terrain tool 9, GPU and baked); Scatter tool (0); Layers panel (show/hide, place on Overhead/GM) | [0028](adr/0028-painted-terrain-as-splat-map.md) |
 | M6.5 ✅ | Liquid brushing | Liquid tool (L): water, lava, swamp and acid painted with a soft brush (Shift erases) on a smooth field whose contour becomes the spec's `fluids` (polygons with holes, type, depth, flow, gameplay tags; ids kept while painting); animated surfaces with depth tint and shore foam; baked into exports; Foundry regions with tags in flags. Follow-ups: per-area depth/flow editing, custom liquid styles, Foundry region behaviors | — |
-| M7 | MVP polish → v0.1 | Autosave journal, settings, packaging (AppImage, MSI via CI), docs, `release/0.1.0` | — |
+| M7 | MVP polish → v0.1 | Autosave (done: recovery copies, ADR-0029), settings (done: tool and view options in `settings.json`), packaging (AppImage, MSI via CI), docs, `release/0.1.0` | [0029](adr/0029-autosave-with-recovery-copies.md) |
 
 Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for dogfooding. Format and baking risks get validated (M4–M5) before the render-heavy terrain work (M6).
 

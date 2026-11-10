@@ -9,9 +9,6 @@ use slint::{Timer, TimerMode};
 
 use crate::{MainWindow, Shared, State, with_state};
 
-/// How often unsaved changes are autosaved.
-const INTERVAL: Duration = Duration::from_secs(30);
-
 /// Starts the autosave timer; keep the returned timer alive.
 pub fn start(ui: &MainWindow, state: &Shared) -> Timer {
     let tick = with_state(ui, state, |_, s, ()| {
@@ -25,8 +22,9 @@ pub fn start(ui: &MainWindow, state: &Shared) -> Timer {
             s.status = format!("Autosave failed: {e}");
         }
     });
+    let interval = Duration::from_secs(state.borrow().autosave_seconds.into());
     let timer = Timer::default();
-    timer.start(TimerMode::Repeated, INTERVAL, move || tick(()));
+    timer.start(TimerMode::Repeated, interval, move || tick(()));
     timer
 }
 

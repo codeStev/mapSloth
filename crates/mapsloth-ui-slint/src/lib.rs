@@ -18,6 +18,7 @@ mod light;
 mod liquid;
 mod note;
 mod render;
+mod settings;
 mod terrain;
 mod wall;
 
@@ -42,6 +43,7 @@ use mapsloth_application::{
     },
     scatter::Rng,
     selection::Selection,
+    settings::SettingsStore,
     walls::WallSnap,
 };
 use mapsloth_domain::{
@@ -89,6 +91,8 @@ pub struct Services {
     pub exporters: Vec<Arc<dyn Exporter>>,
     /// Keeps autosave recovery copies.
     pub recovery: Box<dyn RecoveryStore>,
+    /// Keeps user settings.
+    pub settings: Box<dyn SettingsStore>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -100,6 +104,7 @@ struct Ports {
     images: Arc<dyn AssetImages>,
     exporters: Vec<Arc<dyn Exporter>>,
     recovery: Box<dyn RecoveryStore>,
+    settings: Box<dyn SettingsStore>,
 }
 
 /// Everything the UI callbacks share.
@@ -145,6 +150,8 @@ struct State {
     importing: bool,
     /// What was autosaved last.
     autosave: AutosaveState,
+    /// Seconds between autosaves (a setting).
+    autosave_seconds: u32,
     /// An export is running on a background thread.
     exporting: bool,
     status: String,
@@ -211,6 +218,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         open_library,
         exporters,
         recovery,
+        settings,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -238,6 +246,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         images,
         exporters,
         recovery,
+        settings,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -279,6 +288,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         importing: false,
         exporting: false,
         autosave: AutosaveState::default(),
+        autosave_seconds: 30,
         status,
         assets,
         grid,
@@ -303,6 +313,13 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
+    {
+        let mut s = state.borrow_mut();
+        match s.services.settings.load() {
+            Ok(loaded) => settings::apply(&ui, &mut s, &loaded),
+            Err(e) => s.status = e.to_string(),
+        }
+    }
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());

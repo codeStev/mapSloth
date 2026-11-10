@@ -14,6 +14,7 @@ pub mod notes;
 pub mod ports;
 pub mod scatter;
 pub mod selection;
+pub mod settings;
 pub mod snap;
 pub mod terrain;
 pub mod walls;
