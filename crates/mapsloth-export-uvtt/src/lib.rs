@@ -1,1 +1,274 @@
-//! Driven adapter: Universal VTT exporter.
+//! Driven adapter: Universal VTT exporter (`.dd2vtt`, format 0.3; ADR-0027).
+//!
+//! Walls that block sight become `line_of_sight` polylines, split where
+//! doors are; doors become `portals`; lights that are on become `lights`;
+//! the baked map is embedded as a base64 PNG. Coordinates are grid units.
+
+use std::{io::Cursor, path::Path};
+
+use image::{ImageFormat, RgbaImage};
+use mapsloth_application::bake::Baked;
+use mapsloth_domain::{
+    door::{DoorKind, DoorState},
+    geometry::Point,
+    scene::Scene,
+    wall::Block,
+};
+use mapsloth_plugin_api::{ExportError, Exporter};
+use serde_json::{Value, json};
+
+/// Writes Universal VTT files (`.dd2vtt`).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct UvttExporter;
+
+impl Exporter for UvttExporter {
+    fn name(&self) -> &str {
+        "Universal VTT"
+    }
+
+    fn extension(&self) -> &str {
+        "dd2vtt"
+    }
+
+    fn export(&self, scene: &Scene, baked: &Baked, path: &Path) -> Result<(), ExportError> {
+        let png = encode_png(baked)?;
+        let document = uvtt(scene, baked.pixels_per_cell, &base64(&png));
+        let text =
+            serde_json::to_string(&document).map_err(|e| ExportError::Encode(e.to_string()))?;
+        std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+    }
+}
+
+fn encode_png(baked: &Baked) -> Result<Vec<u8>, ExportError> {
+    let image = RgbaImage::from_raw(
+        baked.image.width,
+        baked.image.height,
+        baked.image.rgba.clone(),
+    )
+    .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?;
+    let mut out = Cursor::new(Vec::new());
+    image
+        .write_to(&mut out, ImageFormat::Png)
+        .map_err(|e| ExportError::Encode(e.to_string()))?;
+    Ok(out.into_inner())
+}
+
+fn point(p: Point) -> Value {
+    json!({ "x": p.x, "y": p.y })
+}
+
+/// The `.dd2vtt` document for `scene`, with `image` as base64 PNG.
+pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
+    let mut line_of_sight: Vec<Value> = Vec::new();
+    for wall in scene.walls.iter().filter(|w| w.blocks.sight != Block::None) {
+        // Walk the wall, starting a new polyline after every door gap.
+        let mut current: Vec<Point> = vec![wall.points[0]];
+        for (i, (a, b)) in wall.segments().enumerate() {
+            let mut gaps: Vec<(f64, f64)> = scene
+                .doors
+                .iter()
+                .filter(|d| d.wall == wall.id && d.segment == i)
+                .map(|d| d.span)
+                .collect();
+            gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            for (g0, g1) in gaps {
+                current.push(at(g0));
+                if current.len() >= 2 {
+                    line_of_sight.push(Value::Array(current.iter().copied().map(point).collect()));
+                }
+                current = vec![at(g1)];
+            }
+            current.push(b);
+        }
+        if current.len() >= 2 {
+            line_of_sight.push(Value::Array(current.into_iter().map(point).collect()));
+        }
+    }
+    let portals: Vec<Value> = scene
+        .doors
+        .iter()
+        // Windows let sight through; UVTT portals are doors, so windows are
+        // only a gap in the line of sight.
+        .filter(|d| d.kind != DoorKind::Window)
+        .filter_map(|d| {
+            let (a, b) = d.endpoints(scene.wall(d.wall)?)?;
+            Some(json!({
+                "position": point(Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)),
+                "bounds": [point(a), point(b)],
+                "rotation": (b.y - a.y).atan2(b.x - a.x),
+                "closed": d.state != DoorState::Open,
+                "freestanding": false,
+            }))
+        })
+        .collect();
+    let lights: Vec<Value> = scene
+        .lights
+        .iter()
+        .filter(|l| l.on)
+        .map(|l| {
+            json!({
+                "position": point(l.position),
+                "range": l.dim,
+                "intensity": l.intensity,
+                "color": format!("ff{:02x}{:02x}{:02x}", l.color.r, l.color.g, l.color.b),
+                "shadows": true,
+            })
+        })
+        .collect();
+    json!({
+        "format": 0.3,
+        "resolution": {
+            "map_origin": { "x": 0.0, "y": 0.0 },
+            "map_size": { "x": scene.size.x, "y": scene.size.y },
+            "pixels_per_grid": pixels_per_cell,
+        },
+        "line_of_sight": line_of_sight,
+        "objects_line_of_sight": [],
+        "portals": portals,
+        "environment": { "baked_lighting": false, "ambient_light": "ffffffff" },
+        "lights": lights,
+        "image": image,
+    })
+}
+
+/// Standard base64 with padding.
+pub fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_application::ports::DecodedImage;
+    use mapsloth_domain::{
+        door::Door,
+        id::{DoorId, LightId, SceneId, WallId},
+        light::Light,
+        opaque::Opaque,
+        scene::Grid,
+        wall::{Blocking, Wall},
+    };
+
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_rfc_examples() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    fn scene() -> Scene {
+        let mut s = Scene::new(
+            SceneId(1),
+            "t",
+            Grid::default(),
+            Point::new(10.0, 8.0),
+            vec![],
+        );
+        s.walls.push(Wall {
+            id: WallId(1),
+            points: vec![
+                Point::new(0.0, 0.0),
+                Point::new(4.0, 0.0),
+                Point::new(4.0, 4.0),
+            ],
+            blocks: Blocking::WALL,
+            opaque: Opaque::default(),
+        });
+        s.walls.push(Wall {
+            id: WallId(2),
+            points: vec![Point::new(6.0, 0.0), Point::new(6.0, 4.0)],
+            blocks: Blocking::INVISIBLE,
+            opaque: Opaque::default(),
+        });
+        s.doors.push(Door {
+            id: DoorId(1),
+            wall: WallId(1),
+            segment: 0,
+            span: (0.25, 0.5),
+            kind: DoorKind::Door,
+            state: DoorState::Open,
+            opaque: Opaque::default(),
+        });
+        s.lights
+            .push(Light::torch(LightId(1), Point::new(2.0, 2.0)));
+        let mut off = Light::torch(LightId(2), Point::new(8.0, 2.0));
+        off.on = false;
+        s.lights.push(off);
+        s
+    }
+
+    #[test]
+    fn walls_split_at_doors_which_become_portals() {
+        let doc = uvtt(&scene(), 100, "");
+        let los = doc["line_of_sight"].as_array().unwrap();
+        assert_eq!(
+            los.len(),
+            2,
+            "split at the door; the invisible wall isn't sight-blocking"
+        );
+        assert_eq!(
+            los[0],
+            json!([{ "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }])
+        );
+        assert_eq!(los[1][0], json!({ "x": 2.0, "y": 0.0 }));
+        assert_eq!(
+            los[1].as_array().unwrap().len(),
+            3,
+            "continues around the corner"
+        );
+        let portal = &doc["portals"][0];
+        assert_eq!(portal["position"], json!({ "x": 1.5, "y": 0.0 }));
+        assert_eq!(portal["closed"], false);
+        assert_eq!(
+            doc["lights"].as_array().unwrap().len(),
+            1,
+            "only lights that are on"
+        );
+        assert_eq!(doc["lights"][0]["color"], "ffffb060");
+        assert_eq!(doc["resolution"]["pixels_per_grid"], 100);
+    }
+
+    #[test]
+    fn export_writes_json_with_the_embedded_png() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("map.dd2vtt");
+        let baked = Baked {
+            image: DecodedImage {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 255],
+            },
+            pixels_per_cell: 50,
+            missing: Vec::new(),
+        };
+        UvttExporter.export(&scene(), &baked, &path).unwrap();
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let image = doc["image"].as_str().unwrap();
+        assert!(
+            image.starts_with("iVBORw0KGgo"),
+            "base64 of the PNG signature"
+        );
+        assert_eq!(doc["format"], 0.3);
+    }
+}
