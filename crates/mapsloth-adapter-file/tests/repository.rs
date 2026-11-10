@@ -440,3 +440,27 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
 fn file_json_plain(path: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
+
+#[test]
+fn paths_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("paths.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    let road: sloth_format::PathDto = serde_json::from_value(serde_json::json!({
+        "id": "0d8e2a10-0000-4000-8000-0000000000c1",
+        "points": [[0, 0], [5, 2], [9, 2]],
+        "width": 1.5,
+        "texture": format!("sha256-{}", "e".repeat(64)),
+        "edgeStyle": "rough"
+    }))
+    .unwrap();
+    doc.paths.push(road);
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    assert!(scene.paths[0].smooth, "default");
+    assert_eq!(scene.paths[0].fade, 0.3, "default");
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["paths"][0]["edgeStyle"], "rough");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}

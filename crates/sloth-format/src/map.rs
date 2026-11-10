@@ -43,6 +43,9 @@ pub struct MapDocument {
     /// Fluid areas (always written, like the spec's examples).
     #[serde(default)]
     pub fluids: Vec<FluidDto>,
+    /// Paths (roads, trails) in draw order (ADR-0030).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<PathDto>,
     /// Painted terrain (ADR-0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<TerrainDto>,
@@ -302,6 +305,35 @@ pub struct FlowDto {
     pub dir: [f64; 2],
     /// Speed in grid units per second.
     pub speed: f64,
+}
+
+/// One entry of `paths`: a textured strip along a line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PathDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Control points in grid units.
+    pub points: Vec<[f64; 2]>,
+    /// Width in grid units.
+    pub width: f64,
+    /// Content hash of the texture running along the path.
+    pub texture: String,
+    /// Closed loop.
+    #[serde(default)]
+    pub closed: bool,
+    /// Smooth curve through the points.
+    #[serde(default = "yes")]
+    pub smooth: bool,
+    /// Soft edge width as a fraction of the half width.
+    #[serde(default = "default_fade")]
+    pub fade: f64,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn default_fade() -> f64 {
+    0.3
 }
 
 /// `terrain`: texture slots and a weight map over the whole map.

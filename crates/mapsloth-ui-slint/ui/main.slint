@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid }
+export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path }
 
 // One row of the Layers section (top layer first).
 export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
@@ -213,6 +213,8 @@ export component MainWindow inherits Window {
     in-out property <int> brush-size: 2;
     in-out property <int> brush-strength: 1;
     callback terrain-use-asset();
+    // Path tool width (index into the menu).
+    in-out property <int> path-width: 2;
     // Liquid tool kind (index into the menu: water, lava, swamp, acid).
     in-out property <int> liquid-kind: 0;
     // Scatter tool density (index into the menu).
@@ -270,6 +272,7 @@ export component MainWindow inherits Window {
             if (event.text == "9") { root.tool = Tool.terrain; return accept; }
             if (event.text == "0") { root.tool = Tool.scatter; return accept; }
             if (event.text == "l") { root.tool = Tool.liquid; return accept; }
+            if (event.text == "p") { root.tool = Tool.path; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -319,6 +322,7 @@ export component MainWindow inherits Window {
                         Button { text: "Terrain 9"; primary: root.tool == Tool.terrain; clicked => { root.tool = Tool.terrain; } }
                         Button { text: "Scatter 0"; primary: root.tool == Tool.scatter; clicked => { root.tool = Tool.scatter; } }
                         Button { text: "Liquid L"; primary: root.tool == Tool.liquid; clicked => { root.tool = Tool.liquid; } }
+                        Button { text: "Path P"; primary: root.tool == Tool.path; clicked => { root.tool = Tool.path; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: tool options, view and snapping.
@@ -347,6 +351,12 @@ export component MainWindow inherits Window {
                             selected => { keys.focus(); }
                         }
                         if root.tool == Tool.terrain: Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); } }
+                        if root.tool == Tool.path: ComboBox {
+                            width: 120px;
+                            model: ["Width 0.5", "Width 1", "Width 1.5", "Width 2", "Width 3", "Width 4"];
+                            current-index <=> root.path-width;
+                            selected => { keys.focus(); }
+                        }
                         if root.tool == Tool.liquid: ComboBox {
                             width: 110px;
                             model: ["Water", "Lava", "Swamp", "Acid"];
@@ -394,7 +404,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid || root.tool == Tool.path ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();

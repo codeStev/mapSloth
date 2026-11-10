@@ -45,3 +45,7 @@ id_type!(
     /// Identifies a fluid area (water, lava, …) within a scene.
     FluidId
 );
+id_type!(
+    /// Identifies a path (road, river bank, trail) within a scene.
+    PathId
+);

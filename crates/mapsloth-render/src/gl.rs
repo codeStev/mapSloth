@@ -10,7 +10,7 @@ use mapsloth_application::ports::DecodedImage;
 
 use crate::{
     atlas::{self, PAGE, PAGES, TILE},
-    fills::FLOATS_PER_VERTEX,
+    fills::{FLOATS_PER_PATH_VERTEX, FLOATS_PER_VERTEX},
     instances::FLOATS_PER_OBJECT,
     lights::FLOATS_PER_LIGHT_VERTEX,
 };
@@ -109,6 +109,53 @@ void main() {
     }
     if (sum.a <= 0.001) discard;
     o = sum;
+}
+"#;
+
+/// Paths: a strip with the texture repeating along it and soft edges.
+const PATH_VS: &str = r#"
+layout(location = 0) in vec2 world;
+layout(location = 1) in vec2 coord;
+layout(location = 2) in vec2 uv_min;
+layout(location = 3) in vec2 uv_size;
+layout(location = 4) in float layer;
+layout(location = 5) in float fade;
+out vec2 v_coord;
+flat out vec2 v_uv_min;
+flat out vec2 v_uv_size;
+flat out float v_layer;
+flat out float v_fade;
+void main() {
+    gl_Position = to_clip(world);
+    v_coord = coord;
+    v_uv_min = uv_min;
+    v_uv_size = uv_size;
+    v_layer = layer;
+    v_fade = fade;
+}
+"#;
+const PATH_FS: &str = r#"
+uniform highp sampler2DArray u_pages;
+in vec2 v_coord;
+flat in vec2 v_uv_min;
+flat in vec2 v_uv_size;
+flat in float v_layer;
+flat in float v_fade;
+out vec4 o;
+void main() {
+    float edge = min(v_coord.y, 1.0 - v_coord.y) * 2.0;
+    float a = smoothstep(0.0, v_fade, edge);
+    if (v_layer < 0.0) {
+        o = vec4(0.45, 0.36, 0.25, 1.0) * 0.7 * a;
+        return;
+    }
+    vec2 inset = vec2(0.5 / 4096.0);
+    vec2 local = vec2(fract(v_coord.x), clamp(v_coord.y, 0.0, 1.0));
+    vec2 uv = v_uv_min + inset + local * (v_uv_size - 2.0 * inset);
+    vec2 dx = dFdx(v_coord) * v_uv_size;
+    vec2 dy = dFdy(v_coord) * v_uv_size;
+    vec4 t = textureGrad(u_pages, vec3(uv, v_layer), dx, dy);
+    o = vec4(t.rgb * t.a, t.a) * a;
 }
 "#;
 
@@ -344,6 +391,11 @@ pub struct Gpu {
     fills: Program,
     lights: Program,
     terrain: Program,
+    paths: Program,
+    path_pages: Option<glow::UniformLocation>,
+    path_vao: glow::VertexArray,
+    path_vbo: glow::Buffer,
+    path_count: i32,
     fluid: Program,
     fluid_mask: glow::Texture,
     fluid_uniforms: [Option<glow::UniformLocation>; 4],
@@ -569,6 +621,20 @@ impl Gpu {
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
+            let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
+            let path_pages = gl.get_uniform_location(paths.id, "u_pages");
+            let (path_vao, path_vbo) = attribute_buffer(
+                &gl,
+                FLOATS_PER_PATH_VERTEX,
+                &[
+                    (0, 2, 0),
+                    (1, 2, 8),
+                    (2, 2, 16),
+                    (3, 2, 24),
+                    (4, 1, 32),
+                    (5, 1, 36),
+                ],
+            )?;
             let fluid = compile(&gl, header, GROUND_VS, FLUID_FS)?;
             let fluid_uniforms = ["u_fluids", "u_fluid_size", "u_map_size", "u_time"]
                 .map(|n| gl.get_uniform_location(fluid.id, n));
@@ -639,6 +705,11 @@ impl Gpu {
                 fills,
                 lights,
                 terrain,
+                paths,
+                path_pages,
+                path_vao,
+                path_vbo,
+                path_count: 0,
                 fluid,
                 fluid_mask,
                 fluid_uniforms,
@@ -713,6 +784,13 @@ impl Gpu {
             );
             gl.bind_texture(glow::TEXTURE_2D, None);
         }
+    }
+
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_paths(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.path_vbo, data) };
+        self.path_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
     }
 
     /// Replaces the liquid mask (RGBA: water, lava, swamp, acid); `None` = no liquids.
@@ -890,6 +968,12 @@ impl Gpu {
                 gl.bind_vertex_array(Some(self.fill_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.fill_count);
             }
+            if self.path_count > 0 {
+                self.set_camera(&self.paths, frame);
+                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+                gl.bind_vertex_array(Some(self.path_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.path_count);
+            }
             if let Some((fw, fh)) = self.fluid_size {
                 let [mask, mask_size, map_size, time] = &self.fluid_uniforms;
                 self.set_camera(&self.fluid, frame);
@@ -977,6 +1061,9 @@ impl Gpu {
             gl.delete_program(self.fills.id);
             gl.delete_program(self.lights.id);
             gl.delete_program(self.terrain.id);
+            gl.delete_program(self.paths.id);
+            gl.delete_vertex_array(self.path_vao);
+            gl.delete_buffer(self.path_vbo);
             gl.delete_program(self.fluid.id);
             gl.delete_texture(self.fluid_mask);
             gl.delete_texture(self.weights);

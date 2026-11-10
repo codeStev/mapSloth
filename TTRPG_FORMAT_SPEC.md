@@ -113,6 +113,13 @@ Painted ground: four tileable textures blended by a weight map over the whole ma
 ```
 `weights` is base64 of row-major samples, one byte per slot (summing to 255).
 
+### Paths
+Roads and trails: a texture running along a (smoothed) line, in draw order (ADR-0030):
+```json
+{ "id": "uuid", "points": [[2,26],[12,20],[22,24]], "width": 2, "texture": "sha256-…",
+  "closed": false, "smooth": true, "fade": 0.3 }
+```
+
 ### Fills
 Floors and ground areas covered with a repeating texture, on raster layers, in draw order (ADR-0026):
 ```json

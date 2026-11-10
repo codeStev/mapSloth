@@ -17,6 +17,7 @@ mod layers;
 mod light;
 mod liquid;
 mod note;
+mod path;
 mod render;
 mod settings;
 mod terrain;
@@ -49,7 +50,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{DoorId, FillId, LayerId, LightId, NoteId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, PathId, WallId},
     scene::ContentHash,
     terrain::SLOTS,
 };
@@ -131,6 +132,10 @@ struct State {
     selected_door: Option<DoorId>,
     /// The light selected with the Select tool.
     selected_light: Option<LightId>,
+    /// Points of the path being drawn with the Path tool.
+    path_draft: Vec<Point>,
+    /// The path selected with the Select tool.
+    selected_path: Option<PathId>,
     /// The keyed note selected with the Select tool (shown in the editor).
     selected_note: Option<NoteId>,
     /// Typing in the note editor (an open "edit note" transaction).
@@ -185,6 +190,8 @@ impl State {
         self.selected_door = None;
         self.selected_light = None;
         self.selected_note = None;
+        self.path_draft.clear();
+        self.selected_path = None;
         self.note_typing = false;
         self.camera = None;
         self.gesture = input::Gesture::None;
@@ -279,6 +286,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_light: None,
         vision_from: None,
         selected_note: None,
+        path_draft: Vec::new(),
+        selected_path: None,
         note_typing: false,
         shown_note: Cell::new((None, 0)),
         shown_slots: RefCell::new(None),

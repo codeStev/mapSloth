@@ -6,10 +6,11 @@ use crate::{
     fill::Fill,
     fluid::Fluid,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, SceneId, WallId},
     light::Light,
     note::Note,
     opaque::Opaque,
+    path::Path,
     terrain::Terrain,
     wall::Wall,
 };
@@ -183,6 +184,8 @@ pub struct Scene {
     pub notes: Vec<Note>,
     /// Fluid areas (water, lava, …), drawn above terrain and fills.
     pub fluids: Vec<Fluid>,
+    /// Paths (roads, trails), drawn above fills and below liquids.
+    pub paths: Vec<Path>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
@@ -211,6 +214,7 @@ impl Scene {
             lights: Vec::new(),
             notes: Vec::new(),
             fluids: Vec::new(),
+            paths: Vec::new(),
             terrain: None,
             opaque: Opaque::default(),
         }
@@ -241,6 +245,11 @@ impl Scene {
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
+    }
+
+    /// The path with `id`, if any.
+    pub fn path(&self, id: PathId) -> Option<&Path> {
+        self.paths.iter().find(|p| p.id == id)
     }
 
     /// The note with `id`, if any.

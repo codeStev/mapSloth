@@ -12,9 +12,10 @@ use crate::{
     fill::Fill,
     fluid::Fluid,
     geometry::Transform,
-    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, WallId},
     light::Light,
     note::Note,
+    path::Path,
     scene::{ContentHash, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
@@ -74,6 +75,12 @@ pub enum CommandError {
     DuplicateNote(NoteId),
     /// The scene has no terrain, or the patch lies outside it.
     TerrainMismatch,
+    /// The referenced path doesn't exist.
+    UnknownPath(PathId),
+    /// A path with this id already exists.
+    DuplicatePath(PathId),
+    /// A path needs at least two points and a positive width.
+    DegeneratePath(PathId),
 }
 
 impl fmt::Display for CommandError {
@@ -98,6 +105,11 @@ impl fmt::Display for CommandError {
             Self::UnknownNote(id) => write!(f, "note {:032x} doesn't exist", id.0),
             Self::DuplicateNote(id) => write!(f, "note {:032x} already exists", id.0),
             Self::TerrainMismatch => write!(f, "the terrain doesn't match the edit"),
+            Self::UnknownPath(id) => write!(f, "path {:032x} doesn't exist", id.0),
+            Self::DuplicatePath(id) => write!(f, "path {:032x} already exists", id.0),
+            Self::DegeneratePath(id) => {
+                write!(f, "path {:032x} needs two points and a width", id.0)
+            }
         }
     }
 }
@@ -663,6 +675,88 @@ impl Command for SetFluidsCommand {
     }
 }
 
+fn check_path(path: &Path) -> Result<(), CommandError> {
+    if path.points.len() < 2 || path.width <= 0.0 {
+        return Err(CommandError::DegeneratePath(path.id));
+    }
+    Ok(())
+}
+
+/// Adds a path, on top of the others or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddPathCommand {
+    /// The path to add (its id must be new).
+    pub path: Path,
+    /// Position in draw order; `None` = on top.
+    pub at: Option<usize>,
+}
+
+impl Command for AddPathCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.path(self.path.id).is_some() {
+            return Err(CommandError::DuplicatePath(self.path.id));
+        }
+        check_path(&self.path)?;
+        let index = self.at.unwrap_or(scene.paths.len()).min(scene.paths.len());
+        scene.paths.insert(index, self.path.clone());
+        Ok(Box::new(RemovePathCommand { id: self.path.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add path"
+    }
+}
+
+/// Removes a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovePathCommand {
+    /// The path to remove.
+    pub id: PathId,
+}
+
+impl Command for RemovePathCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .paths
+            .iter()
+            .position(|p| p.id == self.id)
+            .ok_or(CommandError::UnknownPath(self.id))?;
+        let path = scene.paths.remove(index);
+        Ok(Box::new(AddPathCommand {
+            path,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove path"
+    }
+}
+
+/// Replaces a path (same id): points, width, texture, options.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetPathCommand {
+    /// The path's new state.
+    pub path: Path,
+}
+
+impl Command for SetPathCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_path(&self.path)?;
+        let path = scene
+            .paths
+            .iter_mut()
+            .find(|p| p.id == self.path.id)
+            .ok_or(CommandError::UnknownPath(self.path.id))?;
+        let previous = std::mem::replace(path, self.path.clone());
+        Ok(Box::new(SetPathCommand { path: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit path"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -871,6 +965,43 @@ mod tests {
             "the wall has one segment"
         );
         let undo_remove = RemoveDoorCommand { id: DoorId(1) }.apply(&mut s).unwrap();
+        undo_remove.apply(&mut s).unwrap();
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn path_commands_check_and_invert() {
+        let mut s = scene();
+        let before = s.clone();
+        let road = Path {
+            id: PathId(1),
+            points: vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0)],
+            width: 1.5,
+            texture: ContentHash::parse(&format!("sha256-{}", "9".repeat(64))).unwrap(),
+            closed: false,
+            smooth: true,
+            fade: 0.3,
+            opaque: Default::default(),
+        };
+        let undo_add = AddPathCommand {
+            path: road.clone(),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let mut wider = road.clone();
+        wider.width = 3.0;
+        let undo_set = SetPathCommand { path: wider }.apply(&mut s).unwrap();
+        undo_set.apply(&mut s).unwrap();
+        assert_eq!(s.paths[0], road);
+        let mut dot = road.clone();
+        dot.points.pop();
+        assert_eq!(
+            SetPathCommand { path: dot }.apply(&mut s).unwrap_err(),
+            CommandError::DegeneratePath(PathId(1))
+        );
+        let undo_remove = RemovePathCommand { id: PathId(1) }.apply(&mut s).unwrap();
         undo_remove.apply(&mut s).unwrap();
         undo_add.apply(&mut s).unwrap();
         assert_eq!(s, before);

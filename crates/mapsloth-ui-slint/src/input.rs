@@ -2,7 +2,7 @@
 //! handles, snapping, and drag-and-drop from the asset browser.
 
 use mapsloth_application::{
-    doors, fills, lights, notes,
+    doors, fills, lights, notes, paths,
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
@@ -11,13 +11,13 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Appearance,
     geometry::{Point, Rect, Transform},
-    id::{LightId, NoteId, ObjectId, WallId},
+    id::{LightId, NoteId, ObjectId, PathId, WallId},
     scene::ContentHash,
 };
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, terrain, wall,
+    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, terrain, wall,
     with_state,
 };
 
@@ -60,6 +60,16 @@ pub enum Gesture {
     WallClick {
         start: Point,
         dragged: bool,
+    },
+    /// Left press in the Path tool; adds a point on release unless dragged.
+    PathClick {
+        start: Point,
+        dragged: bool,
+    },
+    /// Dragging a point of the selected path.
+    PathPoint {
+        id: PathId,
+        index: usize,
     },
     /// Painting liquid (an open "paint liquid" transaction).
     Liquid(Box<liquid::Stroke>),
@@ -321,6 +331,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Path) => Gesture::PathClick {
+            start: p,
+            dragged: false,
+        },
         (PointerEventButton::Left, Tool::Liquid) => {
             let world = s.screen_to_world(p);
             Gesture::Liquid(Box::new(liquid::start(ui, s, world, keys.shift)))
@@ -374,6 +388,11 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.gesture = Gesture::WallVertex { wall: id, at };
                 return;
             }
+            if let Some((id, index)) = path::point_under(s, p) {
+                s.document.editor_mut().begin_transaction("move path point");
+                s.gesture = Gesture::PathPoint { id, index };
+                return;
+            }
             let note_reach = note::NOTE_REACH / s.camera().zoom;
             if let Some(id) = notes::note_at(s.document.scene(), world, note_reach) {
                 s.selection.clear();
@@ -412,6 +431,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_wall = None;
                 s.selected_light = None;
                 s.selected_note = None;
+                s.selected_path = None;
                 s.selected_door = Some(id);
                 if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
                     && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
@@ -428,6 +448,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_door = None;
                 s.selected_light = None;
                 s.selected_note = None;
+                s.selected_path = None;
                 s.selected_wall = Some(id);
                 if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
                     && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
@@ -450,6 +471,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                     s.selected_door = None;
                     s.selected_light = None;
                     s.selected_note = None;
+                    s.selected_path = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -512,6 +534,8 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
+        Gesture::PathClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::PathPoint { id, index } => path::drag_point(ui, s, *id, *index, p, keys.ctrl),
         Gesture::Liquid(stroke) => {
             let world = s.screen_to_world(p);
             liquid::continue_to(ui, s, stroke, world);
@@ -750,6 +774,11 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Paint { .. } => terrain::end_stroke(s),
         Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
         Gesture::Liquid(_) => liquid::end(s),
+        Gesture::PathClick { dragged: false, .. } => path::click(ui, s, p, keys.ctrl),
+        Gesture::PathPoint { .. } => {
+            s.document.editor_mut().commit_transaction();
+            s.status = "Path point moved".into();
+        }
         Gesture::NoteDrag { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Note moved".into();
@@ -773,6 +802,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_door = None;
             s.selected_light = None;
             s.selected_note = None;
+            s.selected_path = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -793,9 +823,17 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_door = None;
             s.selected_light = None;
             s.selected_note = None;
+            s.selected_path = None;
             let world = s.screen_to_world(p);
-            s.selected_fill = fills::fill_at(s.document.scene(), world);
-            s.status = if s.selected_fill.is_some() {
+            s.selected_path = paths::path_at(s.document.scene(), world, 0.0);
+            s.selected_fill = s
+                .selected_path
+                .is_none()
+                .then(|| fills::fill_at(s.document.scene(), world))
+                .flatten();
+            s.status = if s.selected_path.is_some() {
+                "Path selected – drag its points, Delete removes it".into()
+            } else if s.selected_fill.is_some() {
                 "Fill selected – Delete removes it".into()
             } else {
                 s.selection_status()

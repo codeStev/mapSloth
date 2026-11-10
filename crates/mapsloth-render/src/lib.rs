@@ -70,7 +70,9 @@ impl Viewport for GlViewport {
             .terrain
             .iter()
             .flat_map(|t| t.slots.iter().flatten());
-        let fill_textures = terrain_textures.chain(frame.scene.visible_fills().map(|f| &f.texture));
+        let fill_textures = terrain_textures
+            .chain(frame.scene.visible_fills().map(|f| &f.texture))
+            .chain(frame.scene.paths.iter().map(|p| &p.texture));
         let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
         for hash in fill_textures.chain(object_assets) {
             if !seen.insert(hash) || self.atlas.touch(hash).is_some() {
@@ -103,6 +105,9 @@ impl Viewport for GlViewport {
                 gpu.upload_lights(&lights::light_vertices(frame.scene));
                 gpu.upload_objects(&objects);
                 gpu.upload_fills(&fills::fill_vertices(frame.scene, frame.assets, &|h| {
+                    atlas.get(h)
+                }));
+                gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {
                     atlas.get(h)
                 }));
                 self.uploaded = Some(state);

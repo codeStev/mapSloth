@@ -1,7 +1,7 @@
 //! Floor fills → triangles with tiling parameters. Pure, so it's testable
 //! without a GPU.
 
-use mapsloth_application::{fluids::FluidField, ports::AssetLookup};
+use mapsloth_application::{fluids::FluidField, paths, ports::AssetLookup};
 use mapsloth_domain::{
     fluid::FluidKind,
     geometry::Point,
@@ -155,6 +155,48 @@ pub fn fluid_mask(scene: &Scene) -> Option<(u32, u32, Vec<u8>)> {
         }
     }
     mask.map(|(w, h, bytes)| (w as u32, h as u32, bytes))
+}
+
+/// Floats per path vertex: world position (2), along in tiles and across
+/// (2), slot UV min (2) and size (2), texture layer (1, `-1` = not loaded),
+/// edge fade (1).
+pub const FLOATS_PER_PATH_VERTEX: usize = 10;
+
+/// Triangles for every path, bottom to top.
+pub fn path_vertices(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+) -> Vec<f32> {
+    let mut out = Vec::new();
+    for path in &scene.paths {
+        let base = assets.base_size(&path.texture);
+        // One tile keeps the texture's aspect ratio at the path's width.
+        let tile = (path.width * base.x / base.y.max(0.01)).max(0.01);
+        let (uv_min, uv_size, layer) = match slot(&path.texture) {
+            Some(s) => (
+                s.uv_min,
+                [s.uv_max[0] - s.uv_min[0], s.uv_max[1] - s.uv_min[1]],
+                s.layer,
+            ),
+            None => ([0.0; 2], [1.0; 2], -1.0),
+        };
+        for v in paths::strip(path) {
+            out.extend_from_slice(&[
+                v.position.x as f32,
+                v.position.y as f32,
+                (v.along / tile) as f32,
+                v.across as f32,
+                uv_min[0],
+                uv_min[1],
+                uv_size[0],
+                uv_size[1],
+                layer,
+                path.fade.clamp(0.01, 1.0) as f32,
+            ]);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

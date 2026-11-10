@@ -7,7 +7,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
 
-use crate::{MainWindow, Shared, State, action, door, fill, light, with_state};
+use crate::{MainWindow, Shared, State, action, door, fill, light, path, with_state};
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -129,7 +129,9 @@ pub fn delete_selected(s: &mut State) -> bool {
 
 /// Pushes the outlines of what is being drawn and what is selected.
 pub fn show_outlines(ui: &MainWindow, s: &State) {
-    let draft = if s.wall_draft.is_empty() {
+    let draft = if let Some(d) = path::draft(s) {
+        d
+    } else if s.wall_draft.is_empty() {
         fill::path(s, &s.fill_draft, false)
     } else {
         let points: Vec<Point> = s.wall_draft.iter().map(|w| w.point()).collect();
@@ -137,7 +139,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
     };
     ui.set_draft_path(draft.into());
     let scene = s.document.scene();
-    let highlight = if let Some(light) = light::highlight(s) {
+    let highlight = if let Some(p) = path::highlight(s) {
+        p
+    } else if let Some(light) = light::highlight(s) {
         light
     } else if let Some(door) = door::highlight(s) {
         door
@@ -153,7 +157,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_confirm(action(ui, state, |ui, s| {
-        if !s.wall_draft.is_empty() {
+        if !s.path_draft.is_empty() {
+            path::finish(ui, s);
+        } else if !s.wall_draft.is_empty() {
             finish(ui, s);
         } else if !s.fill_draft.is_empty() {
             fill::finish(s);
