@@ -7,6 +7,7 @@ pub mod editor;
 pub mod fills;
 pub mod images;
 pub mod lights;
+pub mod notes;
 pub mod ports;
 pub mod selection;
 pub mod snap;

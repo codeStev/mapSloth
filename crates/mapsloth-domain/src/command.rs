@@ -11,8 +11,9 @@ use crate::{
     door::Door,
     fill::Fill,
     geometry::Transform,
-    id::{DoorId, FillId, LayerId, LightId, ObjectId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, WallId},
     light::Light,
+    note::Note,
     scene::{LayerKind, PlacedObject, Scene},
     wall::Wall,
 };
@@ -65,6 +66,10 @@ pub enum CommandError {
     UnknownLight(LightId),
     /// A light with this id already exists.
     DuplicateLight(LightId),
+    /// The referenced note doesn't exist.
+    UnknownNote(NoteId),
+    /// A note with this id already exists.
+    DuplicateNote(NoteId),
 }
 
 impl fmt::Display for CommandError {
@@ -86,6 +91,8 @@ impl fmt::Display for CommandError {
             Self::DoorOffWall(id) => write!(f, "door {:032x} isn't on a wall segment", id.0),
             Self::UnknownLight(id) => write!(f, "light {:032x} doesn't exist", id.0),
             Self::DuplicateLight(id) => write!(f, "light {:032x} already exists", id.0),
+            Self::UnknownNote(id) => write!(f, "note {:032x} doesn't exist", id.0),
+            Self::DuplicateNote(id) => write!(f, "note {:032x} already exists", id.0),
         }
     }
 }
@@ -462,6 +469,79 @@ impl Command for SetLightCommand {
     }
 }
 
+/// Adds a keyed note, after the others or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddNoteCommand {
+    /// The note to add (its id must be new).
+    pub note: Note,
+    /// Position in the note list; `None` = last.
+    pub at: Option<usize>,
+}
+
+impl Command for AddNoteCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.note(self.note.id).is_some() {
+            return Err(CommandError::DuplicateNote(self.note.id));
+        }
+        let index = self.at.unwrap_or(scene.notes.len()).min(scene.notes.len());
+        scene.notes.insert(index, self.note.clone());
+        Ok(Box::new(RemoveNoteCommand { id: self.note.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add note"
+    }
+}
+
+/// Removes a keyed note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveNoteCommand {
+    /// The note to remove.
+    pub id: NoteId,
+}
+
+impl Command for RemoveNoteCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .notes
+            .iter()
+            .position(|n| n.id == self.id)
+            .ok_or(CommandError::UnknownNote(self.id))?;
+        let note = scene.notes.remove(index);
+        Ok(Box::new(AddNoteCommand {
+            note,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove note"
+    }
+}
+
+/// Replaces a keyed note (same id): key, position, texts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetNoteCommand {
+    /// The note's new state.
+    pub note: Note,
+}
+
+impl Command for SetNoteCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let note = scene
+            .notes
+            .iter_mut()
+            .find(|n| n.id == self.note.id)
+            .ok_or(CommandError::UnknownNote(self.note.id))?;
+        let previous = std::mem::replace(note, self.note.clone());
+        Ok(Box::new(SetNoteCommand { note: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit note"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -671,6 +751,37 @@ mod tests {
         );
         let undo_remove = RemoveDoorCommand { id: DoorId(1) }.apply(&mut s).unwrap();
         undo_remove.apply(&mut s).unwrap();
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn note_commands_are_inverse() {
+        let mut s = scene();
+        let before = s.clone();
+        let note = Note {
+            id: NoteId(1),
+            key: "1".into(),
+            position: Point::new(3.0, 3.0),
+            title: "Shrine".into(),
+            read_aloud: String::new(),
+            gm_notes: String::new(),
+            opaque: Default::default(),
+        };
+        let undo_add = AddNoteCommand {
+            note: note.clone(),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let mut renamed = note.clone();
+        renamed.title = "Flooded Shrine".into();
+        let undo_set = SetNoteCommand { note: renamed }.apply(&mut s).unwrap();
+        assert_eq!(s.notes[0].title, "Flooded Shrine");
+        undo_set.apply(&mut s).unwrap();
+        let undo_remove = RemoveNoteCommand { id: NoteId(1) }.apply(&mut s).unwrap();
+        undo_remove.apply(&mut s).unwrap();
+        assert_eq!(s.notes, [note]);
         undo_add.apply(&mut s).unwrap();
         assert_eq!(s, before);
     }

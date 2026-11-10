@@ -287,3 +287,37 @@ fn lights_are_typed_and_keep_unknown_fields() {
     );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
+
+#[test]
+fn notes_are_typed_and_keep_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("notes.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    let note: sloth_format::NoteDto = serde_json::from_value(serde_json::json!({
+        "id": "0d8e2a10-0000-4000-8000-0000000000a1",
+        "key": "12",
+        "pos": [14, 7],
+        "title": "Flooded Shrine",
+        "readAloud": "Water laps at the steps.",
+        "gmNotes": "The idol is a mimic.",
+        "handouts": ["sha256-abc"]
+    }))
+    .unwrap();
+    doc.notes.push(note);
+    write_map_file(&path, &doc).unwrap();
+
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    assert_eq!(scene.notes[0].key, "12");
+    assert_eq!(scene.notes[0].gm_notes, "The idol is a mimic.");
+    scene.notes[0].title = "Drowned Shrine".into();
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["notes"][0]["title"], "Drowned Shrine");
+    assert_eq!(saved["notes"][0]["readAloud"], "Water laps at the steps.");
+    assert_eq!(
+        saved["notes"][0]["handouts"][0], "sha256-abc",
+        "unknown fields kept"
+    );
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}

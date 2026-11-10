@@ -1,8 +1,11 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light }
+export enum Tool { select, place, pan, fill, wall, door, light, note }
+
+// A keyed note's marker on the map (map-area coordinates of its center).
+export struct NoteMarker { x: length, y: length, key: string, selected: bool }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
@@ -184,6 +187,17 @@ export component MainWindow inherits Window {
     callback resize-light(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
+    // Keyed notes: markers on the map and the editor of the selected one.
+    in property <[NoteMarker]> note-markers;
+    in property <bool> note-selected;
+    in-out property <string> note-key;
+    in-out property <string> note-title;
+    in-out property <string> note-read-aloud;
+    in-out property <string> note-gm-notes;
+    // field ("key", "title", "read-aloud", "gm-notes"), new text
+    callback note-edited(string, string);
+    // Typing in a note field ended (Enter).
+    callback note-edited-done();
     // Darken what can't be seen from the cursor (walls block sight).
     in-out property <bool> vision-preview: false;
     callback fill-map();
@@ -230,6 +244,7 @@ export component MainWindow inherits Window {
             if (event.text == "5") { root.tool = Tool.wall; return accept; }
             if (event.text == "6") { root.tool = Tool.door; return accept; }
             if (event.text == "7") { root.tool = Tool.light; return accept; }
+            if (event.text == "8") { root.tool = Tool.note; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -252,48 +267,59 @@ export component MainWindow inherits Window {
 
         VerticalLayout {
             toolbar := Rectangle {
-                height: 44px;
+                height: 82px;
                 background: #2b2d30;
-                HorizontalLayout {
+                VerticalLayout {
                     padding: 6px;
-                    spacing: 6px;
-                    Button { text: "New"; clicked => { root.new-map(); } }
-                    Button { text: "Open…"; clicked => { root.open-map(); } }
-                    Button { text: "Save"; clicked => { root.save-map(); } }
-                    Rectangle { width: 12px; }
-                    Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
-                    Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
-                    Rectangle { width: 12px; }
-                    Button { text: "Select (1)"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
-                    Button { text: "Place (2)"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
-                    Button { text: "Pan (3)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
-                    Button { text: "Fill (4)"; primary: root.tool == Tool.fill; clicked => { root.tool = Tool.fill; } }
-                    Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
-                    Button { text: "Wall (5)"; primary: root.tool == Tool.wall; clicked => { root.tool = Tool.wall; } }
-                    Button { text: "Door (6)"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
-                    Button { text: "Light (7)"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
-                    CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
-                    CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
-                    if root.tool == Tool.door || root.door-selected: ComboBox {
-                        model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
-                        current-index <=> root.door-kind;
-                        selected => { root.door-kind-changed(self.current-index); keys.focus(); }
+                    spacing: 4px;
+                    // Row 1: file, history and tools.
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { text: "New"; clicked => { root.new-map(); } }
+                        Button { text: "Open…"; clicked => { root.open-map(); } }
+                        Button { text: "Save"; clicked => { root.save-map(); } }
+                        Rectangle { width: 10px; }
+                        Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
+                        Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
+                        Rectangle { width: 10px; }
+                        Button { text: "Select 1"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
+                        Button { text: "Place 2"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
+                        Button { text: "Pan 3"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
+                        Button { text: "Fill 4"; primary: root.tool == Tool.fill; clicked => { root.tool = Tool.fill; } }
+                        Button { text: "Wall 5"; primary: root.tool == Tool.wall; clicked => { root.tool = Tool.wall; } }
+                        Button { text: "Door 6"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
+                        Button { text: "Light 7"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
+                        Button { text: "Note 8"; primary: root.tool == Tool.note; clicked => { root.tool = Tool.note; } }
+                        Rectangle { horizontal-stretch: 1; }
                     }
-                    if root.tool == Tool.wall || root.wall-selected: ComboBox {
-                        model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
-                        current-index <=> root.wall-preset;
-                        selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
+                    // Row 2: tool options, view and snapping.
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];
+                            current-index <=> root.snap-mode;
+                            selected => { keys.focus(); }
+                        }
+                        CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
+                        CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
+                        CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
+                        if root.tool == Tool.fill: Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
+                        if root.tool == Tool.door || root.door-selected: ComboBox {
+                            width: 150px;
+                            model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
+                            current-index <=> root.door-kind;
+                            selected => { root.door-kind-changed(self.current-index); keys.focus(); }
+                        }
+                        if root.tool == Tool.wall || root.wall-selected: ComboBox {
+                            width: 150px;
+                            model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
+                            current-index <=> root.wall-preset;
+                            selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
                     }
-                    Rectangle { width: 12px; }
-                    Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
-                    Rectangle { width: 12px; }
-                    ComboBox {
-                        model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];
-                        current-index <=> root.snap-mode;
-                        selected => { keys.focus(); }
-                    }
-                    CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
-                    Rectangle { horizontal-stretch: 1; }
                 }
             }
 
@@ -302,7 +328,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -347,6 +373,26 @@ export component MainWindow inherits Window {
                         stroke: #40d0ff;
                         stroke-width: 2px;
                     }
+                    for m in root.note-markers: Rectangle {
+                        x: m.x - 11px;
+                        y: m.y - 11px;
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: m.selected ? #ffd040 : #1d1f22e0;
+                        border-color: #ffd040;
+                        border-width: 2px;
+                        Text {
+                            text: m.key;
+                            color: m.selected ? #1d1f22 : #ffd040;
+                            font-size: 11px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            width: parent.width;
+                            height: parent.height;
+                        }
+                    }
                     if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
                     if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
                     if root.handles-visible && root.tool == Tool.select: Rectangle {
@@ -376,6 +422,39 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
+                        if root.note-selected: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Note"; color: white; font-weight: 700; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    width: 56px;
+                                    text <=> root.note-key;
+                                    placeholder-text: "Key";
+                                    edited(text) => { root.note-edited("key", text); }
+                                    accepted => { root.note-edited-done(); }
+                                }
+                                LineEdit {
+                                    text <=> root.note-title;
+                                    placeholder-text: "Title";
+                                    edited(text) => { root.note-edited("title", text); }
+                                    accepted => { root.note-edited-done(); }
+                                }
+                            }
+                            Text { text: "Read aloud"; color: #9a9a9a; font-size: 11px; }
+                            TextEdit {
+                                height: 64px;
+                                text <=> root.note-read-aloud;
+                                edited(text) => { root.note-edited("read-aloud", text); }
+                            }
+                            Text { text: "GM notes"; color: #9a9a9a; font-size: 11px; }
+                            TextEdit {
+                                height: 64px;
+                                text <=> root.note-gm-notes;
+                                edited(text) => { root.note-edited("gm-notes", text); }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+                        }
                         HorizontalLayout {
                             spacing: 6px;
                             Text { text: "Assets"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }

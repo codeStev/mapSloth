@@ -37,3 +37,7 @@ id_type!(
     /// Identifies a light within a scene.
     LightId
 );
+id_type!(
+    /// Identifies a keyed note within a scene.
+    NoteId
+);

@@ -46,7 +46,13 @@ fn draw(ui: &MainWindow, s: &mut State) {
         ui.get_map_height() as f64,
     );
     s.map_size = Point::new(w.max(1.0), h.max(1.0));
+    // The first frame creates the camera; overlays placed in screen
+    // coordinates (handles, note markers) need one refresh after that.
+    let first = s.camera.is_none();
     let camera = *s.camera();
+    if first {
+        crate::refresh(ui, s);
+    }
     let rect_px = [
         0,
         (window_h - (top + h) * scale).round() as i32,

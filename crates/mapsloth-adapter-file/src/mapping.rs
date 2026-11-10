@@ -6,16 +6,17 @@ use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fill::Fill,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
     light::Light,
+    note::Note,
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
-    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, ObjectDto,
-    SCHEMA_VERSION, WallDto,
+    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, NoteDto,
+    ObjectDto, SCHEMA_VERSION, WallDto,
 };
 use uuid::Uuid;
 
@@ -216,6 +217,21 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let notes = doc
+        .notes
+        .iter()
+        .map(|n| {
+            Ok(Note {
+                id: NoteId(id(&n.id, "note")?),
+                key: n.key.clone(),
+                position: Point::new(n.pos[0], n.pos[1]),
+                title: n.title.clone(),
+                read_aloud: n.read_aloud.clone(),
+                gm_notes: n.gm_notes.clone(),
+                opaque: opaque(n.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -228,6 +244,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.walls = walls;
     scene.doors = doors;
     scene.lights = lights;
+    scene.notes = notes;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -361,6 +378,21 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     intensity: l.intensity,
                     state: if l.on { "on" } else { "off" }.into(),
                     extra: extra(&l.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        notes: scene
+            .notes
+            .iter()
+            .map(|n| {
+                Ok(NoteDto {
+                    id: uuid(n.id.0),
+                    key: n.key.clone(),
+                    pos: [n.position.x, n.position.y],
+                    title: n.title.clone(),
+                    read_aloud: n.read_aloud.clone(),
+                    gm_notes: n.gm_notes.clone(),
+                    extra: extra(&n.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

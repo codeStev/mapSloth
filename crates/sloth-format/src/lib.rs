@@ -12,7 +12,7 @@ pub mod version;
 pub use container::{read_map, read_map_file, write_map, write_map_file};
 pub use error::FormatError;
 pub use map::{
-    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, ObjectDto,
-    WallDto,
+    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, NoteDto,
+    ObjectDto, WallDto,
 };
 pub use version::SCHEMA_VERSION;

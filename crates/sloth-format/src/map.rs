@@ -37,6 +37,9 @@ pub struct MapDocument {
     /// Light sources.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lights: Vec<LightDto>,
+    /// Keyed notes (always written, like the spec's examples).
+    #[serde(default)]
+    pub notes: Vec<NoteDto>,
     /// Floor fills in draw order (ADR-0026).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillDto>,
@@ -129,6 +132,31 @@ pub struct WallDto {
     #[serde(default)]
     pub blocks: BlocksDto,
     /// Other fields (e.g. `oneWay`, `height`, `style`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One entry of `notes`: a keyed note.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Label on the map, e.g. `12`.
+    #[serde(default)]
+    pub key: String,
+    /// Marker position in grid units.
+    pub pos: [f64; 2],
+    /// Title.
+    #[serde(default)]
+    pub title: String,
+    /// Read-aloud text (Markdown).
+    #[serde(default)]
+    pub read_aloud: String,
+    /// GM notes (Markdown).
+    #[serde(default)]
+    pub gm_notes: String,
+    /// Other fields (e.g. `region`, `handouts`, `links`).
     #[serde(flatten)]
     pub extra: Extra,
 }

@@ -7,6 +7,7 @@ pub mod fill;
 pub mod geometry;
 pub mod id;
 pub mod light;
+pub mod note;
 pub mod opaque;
 pub mod scene;
 pub mod wall;

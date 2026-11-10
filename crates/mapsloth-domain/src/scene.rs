@@ -5,8 +5,9 @@ use crate::{
     door::Door,
     fill::Fill,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
     light::Light,
+    note::Note,
     opaque::Opaque,
     wall::Wall,
 };
@@ -176,6 +177,8 @@ pub struct Scene {
     pub doors: Vec<Door>,
     /// Light sources.
     pub lights: Vec<Light>,
+    /// Keyed notes.
+    pub notes: Vec<Note>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -200,6 +203,7 @@ impl Scene {
             walls: Vec::new(),
             doors: Vec::new(),
             lights: Vec::new(),
+            notes: Vec::new(),
             opaque: Opaque::default(),
         }
     }
@@ -229,6 +233,11 @@ impl Scene {
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
+    }
+
+    /// The note with `id`, if any.
+    pub fn note(&self, id: NoteId) -> Option<&Note> {
+        self.notes.iter().find(|n| n.id == id)
     }
 
     /// The light with `id`, if any.
