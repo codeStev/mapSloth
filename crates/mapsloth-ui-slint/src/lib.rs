@@ -3,21 +3,32 @@
 //! Owns the window and the OpenGL context, translates input into use-case
 //! calls, and lets the `Viewport` port draw the map underneath the UI.
 
+mod assets;
 mod edit;
 mod files;
+mod import;
 mod input;
 mod render;
 
-use std::{cell::RefCell, path::PathBuf, rc::Rc};
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use mapsloth_application::{
     camera::Camera,
     document::{Document, new_scene},
-    ports::{IdGenerator, SceneRepository, Viewport},
+    images::ImageCache,
+    ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
     selection::Selection,
 };
-use mapsloth_domain::geometry::Point;
-use slint::{BackendSelector, ComponentHandle};
+use mapsloth_domain::{geometry::Point, scene::ContentHash};
+use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
 mod generated {
@@ -27,6 +38,11 @@ mod generated {
 
 use generated::{MainWindow, Tool};
 
+/// Opens another handle to the asset library, e.g. for importing on a
+/// background thread.
+pub type OpenLibrary =
+    Arc<dyn Fn() -> Result<Box<dyn AssetLibrary + Send>, AssetError> + Send + Sync>;
+
 /// The driven ports the UI works with, provided by the composition root.
 pub struct Services {
     /// Where maps are loaded from and saved to.
@@ -35,11 +51,25 @@ pub struct Services {
     pub ids: Box<dyn IdGenerator>,
     /// Draws the map.
     pub viewport: Box<dyn Viewport>,
+    /// The asset library (searching, sizes).
+    pub library: Box<dyn AssetLibrary>,
+    /// Decodes asset images on worker threads.
+    pub images: Arc<dyn AssetImages>,
+    /// Opens the library again for background imports.
+    pub open_library: OpenLibrary,
+}
+
+/// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
+struct Ports {
+    repository: Box<dyn SceneRepository>,
+    ids: Box<dyn IdGenerator>,
+    viewport: Box<dyn Viewport>,
+    open_library: OpenLibrary,
 }
 
 /// Everything the UI callbacks share.
 struct State {
-    services: Services,
+    services: Ports,
     document: Document,
     selection: Selection,
     /// `None` until the first frame knows the viewport size (then fitted).
@@ -47,8 +77,12 @@ struct State {
     /// Map area size in logical pixels.
     map_size: Point,
     gesture: input::Gesture,
-    placed: u32,
+    /// Asset placed by the Place tool.
+    selected_asset: Option<ContentHash>,
+    importing: bool,
     status: String,
+    assets: Rc<assets::Assets>,
+    grid: Rc<assets::AssetGrid>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -92,7 +126,29 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         .map_err(|e| format!("no OpenGL-capable display backend: {e}"))?;
 
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
-    let mut services = services;
+    let Services {
+        repository,
+        ids,
+        viewport,
+        library,
+        images,
+        open_library,
+    } = services;
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .saturating_sub(1)
+        .clamp(2, 8);
+    let cache = ImageCache::new(images, workers, 384 << 20);
+    wake_on_images(&ui, &cache);
+    let assets = Rc::new(assets::Assets::new(library, cache));
+    let grid = Rc::new(assets::AssetGrid::new(assets.clone()));
+    ui.set_asset_rows(ModelRc::from(grid.clone()));
+    let mut services = Ports {
+        repository,
+        ids,
+        viewport,
+        open_library,
+    };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom.".to_string();
     let document = match open {
         Some(path) => match Document::open(services.repository.as_ref(), &path) {
@@ -114,11 +170,18 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         camera: None,
         map_size: Point::new(1.0, 1.0),
         gesture: input::Gesture::None,
-        placed: 0,
+        selected_asset: None,
+        importing: false,
         status,
+        assets,
+        grid,
     }));
 
+    if state.borrow().grid.count() == 0 {
+        state.borrow_mut().status = "Your asset library is empty: use “Import packs…” (Dungeondraft packs) or “Folder…” (images).".into();
+    }
     files::connect(&ui, &state);
+    import::connect(&ui, &state);
     edit::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
@@ -133,7 +196,34 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
     ui.set_status(state.status.clone().into());
+    ui.set_importing(state.importing);
+    ui.set_selected_asset(
+        state
+            .selected_asset
+            .as_ref()
+            .map(|h| h.as_str().to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+    let count = state.grid.count();
+    ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();
+}
+
+/// Decodes finish on worker threads; post one `images-ready` to the UI
+/// thread per batch.
+fn wake_on_images(ui: &MainWindow, cache: &ImageCache) {
+    let weak = ui.as_weak();
+    let posted = Arc::new(AtomicBool::new(false));
+    cache.set_wake(move || {
+        if !posted.swap(true, Ordering::AcqRel) {
+            let posted = posted.clone();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                posted.store(false, Ordering::Release);
+                ui.invoke_images_ready();
+            });
+        }
+    });
 }
 
 /// A zero-argument callback that needs the window and the mutable state.

@@ -58,6 +58,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         document,
         selection,
         map_size,
+        assets,
         ..
     } = s;
     let frame = ViewportFrame {
@@ -65,9 +66,12 @@ fn draw(ui: &MainWindow, s: &mut State) {
         scene_state: (document.generation(), document.editor().revision()),
         selection: selection.ids(),
         selection_state: selection.revision(),
+        assets: assets.as_ref(),
         camera,
         size: *map_size,
         rect_px,
     };
-    services.viewport.render(&frame);
+    if services.viewport.render(&frame) {
+        ui.window().request_redraw();
+    }
 }

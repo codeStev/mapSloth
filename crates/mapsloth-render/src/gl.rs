@@ -6,7 +6,12 @@ use glow::HasContext;
 use mapsloth_application::ports::ViewportFrame;
 use mapsloth_domain::scene::GridKind;
 
-use crate::instances::FLOATS_PER_OBJECT;
+use mapsloth_application::ports::DecodedImage;
+
+use crate::{
+    atlas::{self, PAGE, PAGES, TILE},
+    instances::FLOATS_PER_OBJECT,
+};
 
 const CAMERA: &str = r#"
 uniform vec2 u_center;
@@ -53,15 +58,21 @@ void main() {
 }
 "#;
 
-/// Objects: rotated rounded tiles with a light border (placeholders until M2).
+/// Objects: textured quads from the texture array, or rounded placeholder
+/// tiles (layer < 0); with `u_outline`, only the selection outline.
 const OBJECT_VS: &str = r#"
 layout(location = 0) in vec2 center;
 layout(location = 1) in vec2 half_size;
 layout(location = 2) in float rotation;
 layout(location = 3) in vec4 color;
+layout(location = 4) in vec2 uv_min;
+layout(location = 5) in vec2 uv_max;
+layout(location = 6) in float layer;
 out vec2 v_local;
 out vec2 v_half_px;
 out vec4 v_color;
+out vec2 v_uv;
+flat out float v_layer;
 void main() {
     vec2 c = C[gl_VertexID];
     vec2 l = c * half_size;
@@ -70,20 +81,22 @@ void main() {
     v_local = c;
     v_half_px = half_size * u_zoom;
     v_color = color;
+    v_uv = mix(uv_min, uv_max, c * 0.5 + 0.5);
+    v_layer = layer;
 }
 "#;
 const OBJECT_FS: &str = r#"
 uniform float u_outline;
+uniform highp sampler2DArray u_pages;
 in vec2 v_local;
 in vec2 v_half_px;
 in vec4 v_color;
+in vec2 v_uv;
+flat in float v_layer;
 out vec4 o;
 void main() {
     vec2 edge = (1.0 - abs(v_local)) * v_half_px;
     float d = min(edge.x, edge.y);
-    float border = 1.0 - smoothstep(1.0, 2.0, d);
-    vec4 fill = v_color * 0.85;
-    vec4 line = vec4(min(v_color.rgb * 1.5, vec3(v_color.a)), v_color.a);
     if (u_outline > 0.5) {
         // Selection: a 2.5 px outline along the inside of the object edge.
         float ring = 1.0 - smoothstep(2.5, 3.5, d);
@@ -91,6 +104,14 @@ void main() {
         o = v_color * ring;
         return;
     }
+    if (v_layer >= 0.0) {
+        vec4 t = texture(u_pages, vec3(v_uv, v_layer));
+        o = vec4(t.rgb * t.a, t.a) * v_color;
+        return;
+    }
+    float border = 1.0 - smoothstep(1.0, 2.0, d);
+    vec4 fill = v_color * 0.85;
+    vec4 line = vec4(min(v_color.rgb * 1.5, vec3(v_color.a)), v_color.a);
     o = mix(fill, line, border);
 }
 "#;
@@ -116,6 +137,9 @@ pub struct Gpu {
     selection_vao: glow::VertexArray,
     selection_vbo: glow::Buffer,
     selection_count: i32,
+    pages: glow::Texture,
+    pages_uniform: Option<glow::UniformLocation>,
+    mips_dirty: bool,
 }
 
 unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Result<Program, String> {
@@ -164,7 +188,15 @@ unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow
         gl.bind_vertex_array(Some(vao));
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
         let stride = (FLOATS_PER_OBJECT * 4) as i32;
-        for (location, size, offset) in [(0, 2, 0), (1, 2, 8), (2, 1, 16), (3, 4, 20)] {
+        for (location, size, offset) in [
+            (0, 2, 0),
+            (1, 2, 8),
+            (2, 1, 16),
+            (3, 4, 20),
+            (4, 2, 36),
+            (5, 2, 44),
+            (6, 1, 52),
+        ] {
             gl.enable_vertex_attrib_array(location);
             gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
             gl.vertex_attrib_divisor(location, 1);
@@ -195,6 +227,41 @@ impl Gpu {
             let empty_vao = gl.create_vertex_array()?;
             let (object_vao, object_vbo) = instance_buffer(&gl)?;
             let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
+            let pages_uniform = gl.get_uniform_location(objects.id, "u_pages");
+
+            // Texture array for asset images; mip levels down to 8 px per slot.
+            let pages = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(pages));
+            let levels = (TILE.ilog2() - 2) as i32;
+            gl.tex_storage_3d(
+                glow::TEXTURE_2D_ARRAY,
+                levels,
+                glow::RGBA8,
+                PAGE as i32,
+                PAGE as i32,
+                PAGES as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D_ARRAY,
+                glow::TEXTURE_MIN_FILTER,
+                glow::LINEAR_MIPMAP_LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D_ARRAY,
+                glow::TEXTURE_MAG_FILTER,
+                glow::LINEAR as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D_ARRAY,
+                glow::TEXTURE_WRAP_S,
+                glow::CLAMP_TO_EDGE as i32,
+            );
+            gl.tex_parameter_i32(
+                glow::TEXTURE_2D_ARRAY,
+                glow::TEXTURE_WRAP_T,
+                glow::CLAMP_TO_EDGE as i32,
+            );
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
             Ok(Self {
                 gl,
                 ground,
@@ -209,6 +276,9 @@ impl Gpu {
                 selection_vao,
                 selection_vbo,
                 selection_count: 0,
+                pages,
+                pages_uniform,
+                mips_dirty: false,
             })
         }
     }
@@ -225,6 +295,45 @@ impl Gpu {
     pub unsafe fn upload_selection(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.selection_vbo, data) };
         self.selection_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+    }
+
+    /// Uploads `image` (at most [`TILE`] per side) into `slot`, padded with
+    /// transparency so no pixels of a previous occupant remain.
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_tile(&mut self, slot: u32, image: &DecodedImage) {
+        let (x, y, layer) = atlas::origin(slot);
+        let (w, h) = (
+            image.width.min(TILE) as usize,
+            image.height.min(TILE) as usize,
+        );
+        let mut tile = vec![0u8; (TILE * TILE * 4) as usize];
+        for row in 0..h {
+            let src = row * image.width as usize * 4;
+            let dst = row * TILE as usize * 4;
+            tile[dst..dst + w * 4].copy_from_slice(&image.rgba[src..src + w * 4]);
+        }
+        let gl = &self.gl;
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_sub_image_3d(
+                glow::TEXTURE_2D_ARRAY,
+                0,
+                x as i32,
+                y as i32,
+                layer as i32,
+                TILE as i32,
+                TILE as i32,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&tile)),
+            );
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+        }
+        self.mips_dirty = true;
     }
 
     fn set_camera(&self, p: &Program, frame: &ViewportFrame) {
@@ -247,7 +356,7 @@ impl Gpu {
     ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn draw(&self, frame: &ViewportFrame) {
+    pub unsafe fn draw(&mut self, frame: &ViewportFrame) {
         let gl = &self.gl;
         let [x, y, w, h] = frame.rect_px;
         unsafe {
@@ -268,7 +377,15 @@ impl Gpu {
 
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            if self.mips_dirty {
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+                gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+                self.mips_dirty = false;
+            }
             self.set_camera(&self.objects, frame);
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
             for (vao, count, outline) in [
                 (self.object_vao, self.object_count, 0.0),
                 (self.selection_vao, self.selection_count, 1.0),
@@ -281,6 +398,7 @@ impl Gpu {
             }
 
             gl.disable(glow::SCISSOR_TEST);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
             gl.bind_vertex_array(None);
             gl.use_program(None);
             gl.enable(glow::BLEND);
@@ -300,6 +418,7 @@ impl Gpu {
             gl.delete_buffer(self.object_vbo);
             gl.delete_vertex_array(self.selection_vao);
             gl.delete_buffer(self.selection_vbo);
+            gl.delete_texture(self.pages);
         }
     }
 }

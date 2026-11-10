@@ -1,23 +1,31 @@
 //! Driven adapter: OpenGL map renderer behind the Viewport port.
 //!
 //! Draws the map background with a per-pixel grid, then all objects in one
-//! instanced draw call. Instance data is rebuilt only when the scene state
-//! changes (ADR-0014, ADR-0021).
+//! instanced draw call, textured from a texture array that streams asset
+//! images in as they're decoded (ADR-0014, ADR-0021).
 
+mod atlas;
 mod gl;
 pub mod instances;
 
-use std::ffi::{CStr, c_void};
+use std::{
+    collections::HashSet,
+    ffi::{CStr, c_void},
+};
 
 use mapsloth_application::ports::{Viewport, ViewportFrame};
+
+/// Texture uploads per frame; more wait for the next frame.
+const UPLOADS_PER_FRAME: usize = 24;
 
 /// OpenGL implementation of the [`Viewport`] port.
 #[derive(Default)]
 pub struct GlViewport {
     gpu: Option<gl::Gpu>,
-    /// Scene state the uploaded instances belong to.
-    uploaded: Option<(u64, u64)>,
-    /// Scene and selection state the uploaded outlines belong to.
+    atlas: atlas::Atlas,
+    /// (scene state, atlas revision) the uploaded instances belong to.
+    uploaded: Option<((u64, u64), u64)>,
+    /// (scene state, selection state) the uploaded outlines belong to.
     uploaded_selection: Option<((u64, u64), u64)>,
 }
 
@@ -26,29 +34,63 @@ impl Viewport for GlViewport {
         // SAFETY: the UI calls `init` with the window's GL context current
         // (contract of the `Viewport` port).
         self.gpu = Some(unsafe { gl::Gpu::new(get_proc_address)? });
+        self.atlas = atlas::Atlas::default();
         self.uploaded = None;
         self.uploaded_selection = None;
         Ok(())
     }
 
-    fn render(&mut self, frame: &ViewportFrame) {
-        let Some(gpu) = self.gpu.as_mut() else { return };
-        // SAFETY: as in `init`, the context is current during `render`.
+    fn render(&mut self, frame: &ViewportFrame) -> bool {
+        let Some(gpu) = self.gpu.as_mut() else {
+            return false;
+        };
+        // Stream in textures of visible assets, within a per-frame budget.
+        self.atlas.begin_frame();
+        let mut seen = HashSet::new();
+        let (mut uploads, mut more) = (0, false);
+        for object in frame.scene.visible_objects() {
+            let hash = &object.asset;
+            if !seen.insert(hash) || self.atlas.touch(hash).is_some() {
+                continue;
+            }
+            let Some(image) = frame.assets.texture(hash) else {
+                continue;
+            };
+            if uploads == UPLOADS_PER_FRAME {
+                more = true;
+                continue;
+            }
+            if let Some(slot) = self.atlas.allocate(hash.clone(), image.width, image.height) {
+                // SAFETY: the context is current during `render`.
+                unsafe { gpu.upload_tile(slot, &image) };
+                uploads += 1;
+            }
+        }
+
+        // SAFETY: as above.
         unsafe {
-            if self.uploaded != Some(frame.scene_state) {
-                gpu.upload_objects(&instances::object_instances(frame.scene));
-                self.uploaded = Some(frame.scene_state);
+            let state = (frame.scene_state, self.atlas.revision());
+            if self.uploaded != Some(state) {
+                let atlas = &self.atlas;
+                gpu.upload_objects(&instances::object_instances(
+                    frame.scene,
+                    frame.assets,
+                    &|h| atlas.get(h),
+                ));
+                self.uploaded = Some(state);
             }
             let selection_state = (frame.scene_state, frame.selection_state);
             if self.uploaded_selection != Some(selection_state) {
                 gpu.upload_selection(&instances::selection_instances(
                     frame.scene,
+                    frame.assets,
                     frame.selection,
                 ));
                 self.uploaded_selection = Some(selection_state);
             }
             gpu.draw(frame);
         }
+        more
     }
 
     fn release(&mut self) {

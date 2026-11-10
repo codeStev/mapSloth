@@ -1,0 +1,117 @@
+//! The asset browser: search, picking assets for the Place tool, imports on
+//! a background thread, and refreshing when decoded images arrive.
+
+use std::path::PathBuf;
+
+use mapsloth_domain::scene::ContentHash;
+use rfd::FileDialog;
+use slint::ComponentHandle;
+
+use crate::{MainWindow, Shared, State, Tool, action, with_state};
+
+/// Imports `paths` one after another on a background thread, reporting
+/// progress in the status bar.
+fn start_import(ui: &MainWindow, s: &mut State, paths: Vec<PathBuf>) {
+    if paths.is_empty() || s.importing {
+        return;
+    }
+    s.importing = true;
+    s.status = format!(
+        "Importing {} source{}…",
+        paths.len(),
+        if paths.len() == 1 { "" } else { "s" }
+    );
+    let open_library = s.services.open_library.clone();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let status = |text: String| {
+            let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
+        };
+        let summary = match open_library() {
+            Err(e) => format!("Could not open the asset library: {e}"),
+            Ok(mut library) => {
+                let (mut imported, mut new_assets, mut errors) = (0, 0, Vec::new());
+                for (i, path) in paths.iter().enumerate() {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    let mut progress = |done: usize, total: usize| {
+                        status(format!(
+                            "Importing {name} ({}/{}): {done} of {total} assets",
+                            i + 1,
+                            paths.len()
+                        ));
+                    };
+                    match library.import(path, &mut progress) {
+                        Ok(report) => {
+                            imported += 1;
+                            new_assets += report.new_assets;
+                        }
+                        Err(e) => errors.push(format!("{name}: {e}")),
+                    }
+                }
+                let mut text = format!(
+                    "Imported {imported} source{}, {new_assets} new assets",
+                    if imported == 1 { "" } else { "s" }
+                );
+                if !errors.is_empty() {
+                    text += &format!(" – {} failed: {}", errors.len(), errors.join("; "));
+                }
+                text
+            }
+        };
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_import_finished(summary.into()));
+    });
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_import_packs(action(ui, state, |ui, s| {
+        let paths = FileDialog::new()
+            .set_title("Import Dungeondraft packs")
+            .add_filter("Dungeondraft pack", &["dungeondraft_pack"])
+            .pick_files()
+            .unwrap_or_default();
+        start_import(ui, s, paths);
+    }));
+
+    ui.on_import_folder(action(ui, state, |ui, s| {
+        let Some(folder) = FileDialog::new()
+            .set_title("Import a folder of images")
+            .pick_folder()
+        else {
+            return;
+        };
+        start_import(ui, s, vec![folder]);
+    }));
+
+    ui.on_import_finished(with_state(
+        ui,
+        state,
+        |_, s, summary: slint::SharedString| {
+            s.importing = false;
+            s.assets.forget_sizes();
+            s.grid.refresh();
+            s.status = summary.into();
+        },
+    ));
+
+    ui.on_search_assets(with_state(ui, state, |_, s, text: slint::SharedString| {
+        s.grid.search(&text);
+    }));
+
+    ui.on_pick_asset(with_state(ui, state, |ui, s, hash: slint::SharedString| {
+        let Some(hash) = ContentHash::parse(&hash) else {
+            return;
+        };
+        let name = s.grid.summary(&hash).map(|a| a.name).unwrap_or_default();
+        s.selected_asset = Some(hash);
+        ui.set_tool(Tool::Place);
+        s.status = format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
+    }));
+
+    ui.on_images_ready(action(ui, state, |_, s| {
+        s.assets.images.borrow_mut().poll();
+        s.grid.thumbnails_arrived();
+    }));
+}

@@ -9,10 +9,10 @@ use mapsloth_domain::{
     },
     geometry::{Point, Rect, Transform, rotate},
     id::ObjectId,
-    scene::{PLACEHOLDER_SIZE, Scene},
+    scene::Scene,
 };
 
-use crate::editor::SceneEditor;
+use crate::{editor::SceneEditor, ports::AssetLookup};
 
 /// The selected objects, in selection order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -86,10 +86,10 @@ impl Selection {
 }
 
 /// The topmost visible object at world position `p`.
-pub fn hit_test(scene: &Scene, p: Point) -> Option<ObjectId> {
+pub fn hit_test(scene: &Scene, assets: &dyn AssetLookup, p: Point) -> Option<ObjectId> {
     scene
         .visible_objects()
-        .filter(|o| o.transform.contains(PLACEHOLDER_SIZE, p))
+        .filter(|o| o.transform.contains(assets.base_size(&o.asset), p))
         .last()
         .map(|o| o.id)
 }
@@ -235,6 +235,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::ports::NoAssets;
 
     const OBJECTS: LayerId = LayerId(1);
     const OVERHEAD: LayerId = LayerId(2);
@@ -287,23 +288,23 @@ mod tests {
             (3, OBJECTS, 5.1, 5.0),
         ]);
         assert_eq!(
-            hit_test(editor.scene(), Point::new(5.1, 5.0)),
+            hit_test(editor.scene(), &NoAssets, Point::new(5.1, 5.0)),
             Some(ObjectId(1)),
             "overhead layer is on top"
         );
         let mut scene = editor.scene().clone();
         scene.layers[1].visible = false;
         assert_eq!(
-            hit_test(&scene, Point::new(5.1, 5.0)),
+            hit_test(&scene, &NoAssets, Point::new(5.1, 5.0)),
             Some(ObjectId(3)),
             "hidden layers aren't hit"
         );
-        assert_eq!(hit_test(&scene, Point::new(15.0, 15.0)), None);
+        assert_eq!(hit_test(&scene, &NoAssets, Point::new(15.0, 15.0)), None);
         editor
             .execute(&RemoveObjectCommand { id: ObjectId(1) })
             .unwrap();
         assert_eq!(
-            hit_test(editor.scene(), Point::new(5.1, 5.0)),
+            hit_test(editor.scene(), &NoAssets, Point::new(5.1, 5.0)),
             Some(ObjectId(3))
         );
     }
