@@ -5,6 +5,7 @@
 use crate::{
     geometry::Rect,
     id::{AnchorId, LevelId, PortalId, SceneId},
+    level::on_level,
     opaque::Opaque,
 };
 
@@ -17,6 +18,9 @@ pub struct Anchor {
     pub rect: Rect,
     /// Direction a token faces after arriving, in degrees.
     pub facing: f64,
+    /// The level a target area is on when it isn't the portal's own
+    /// (stairs to another floor); `None` for the portal's level.
+    pub level: Option<LevelId>,
 }
 
 /// Where a portal leads.
@@ -74,4 +78,20 @@ pub struct Portal {
     pub levels: Vec<LevelId>,
     /// File content not modeled by the domain (transmits, condition, shape, …).
     pub opaque: Opaque,
+}
+
+impl Portal {
+    /// Whether the portal shows on `level`: its start, or a same-map
+    /// target on that level.
+    pub fn shows_on(&self, level: LevelId) -> bool {
+        on_level(&self.levels, level) || self.target_level() == Some(level)
+    }
+
+    /// The other level a same-map target is on, if any.
+    pub fn target_level(&self) -> Option<LevelId> {
+        match &self.target {
+            Target::Here(a) => a.level,
+            _ => None,
+        }
+    }
 }

@@ -370,6 +370,9 @@ pub struct PortalEndDto {
     /// Facing after arrival, in degrees.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub facing: Option<f64>,
+    /// The level the area is on, if not the portal's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     /// The anchor id in the other map.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<String>,

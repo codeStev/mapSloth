@@ -45,7 +45,7 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | Esc | Cancel what's being drawn or dragged; leave the current tool |
 
 ## Levels
-The **Level** menu above the layers switches floors; **+** adds a level above the current one, **−** removes the current level (with the walls, lights and notes only on it), and the name field renames it (Enter). Each level has its own art (floors, objects, terrain, liquids, paths); walls, doors, lights, notes and portals belong to the level they were drawn on.
+The **Level** menu above the layers switches floors; **+** adds a level above the current one, **−** removes the current level (with the walls, lights and notes only on it), and the name field renames it (Enter). Each level has its own art (floors, objects, terrain, liquids, paths); walls, doors, lights, notes and portals belong to the level they were drawn on. **Stairs:** with the Portal tool, drag the entrance, switch to the other level, then drag the target there; *Follow* jumps between the floors.
 
 ## Colors and layers
 - Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. With a light selected, the palette recolors the light.
@@ -57,7 +57,7 @@ The **Level** menu above the layers switches floors; **+** adds a level above th
 ## Exporting
 **Export…** asks for a file; its type picks the format:
 - **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT. A map with several levels writes one file per level (`<name>-<n>-<level>.dd2vtt`), e.g. one Roll20 page each. **Roll20:** *Page Menu → Create Page → Upload Background* and drop the `.dd2vtt` file (walls and lights need a Roll20 subscription); a lower resolution (e.g. 70 px) keeps the file small.
-- **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights and liquids (as regions) are included. Needs Foundry VTT v14 or later: a map with several levels becomes one scene with Scene Levels, one PNG per level (`<name>-<n>-<level>.png`), and walls and lights on their levels.
+- **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights, liquids and portals (as regions) are included: stairs at the same spot become *Change Level* regions, other same-map portals *Teleport Token* regions (if you import into an existing scene with *Import Data*, pick the teleport destinations again). Needs Foundry VTT v14 or later: a map with several levels becomes one scene with Scene Levels, one PNG per level (`<name>-<n>-<level>.png`), and walls and lights on their levels.
 - **Image (PNG)**: one per level, like above.
 
 The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.

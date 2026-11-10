@@ -51,7 +51,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
-    id::{DoorId, FillId, LayerId, LightId, NoteId, PathId, PortalId, WallId},
+    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, PathId, PortalId, WallId},
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
@@ -141,7 +141,8 @@ struct State {
     /// The path selected with the Select tool.
     selected_path: Option<PathId>,
     /// The entrance of the portal being drawn with the Portal tool.
-    portal_draft: Option<Rect>,
+    /// A drawn portal entrance and the level it is on, awaiting its target.
+    portal_draft: Option<(Rect, LevelId)>,
     /// The portal selected with the Select tool.
     selected_portal: Option<PortalId>,
     /// The portal whose label the panel shows.
