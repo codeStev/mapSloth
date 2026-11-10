@@ -6,6 +6,7 @@ pub mod door;
 pub mod fill;
 pub mod geometry;
 pub mod id;
+pub mod light;
 pub mod opaque;
 pub mod scene;
 pub mod wall;

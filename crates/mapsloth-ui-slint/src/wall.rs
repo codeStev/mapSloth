@@ -7,7 +7,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
 
-use crate::{MainWindow, Shared, State, action, door, fill, with_state};
+use crate::{MainWindow, Shared, State, action, door, fill, light, with_state};
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -137,7 +137,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
     };
     ui.set_draft_path(draft.into());
     let scene = s.document.scene();
-    let highlight = if let Some(door) = door::highlight(s) {
+    let highlight = if let Some(light) = light::highlight(s) {
+        light
+    } else if let Some(door) = door::highlight(s) {
         door
     } else if let Some(wall) = s.selected_wall.and_then(|id| scene.wall(id)) {
         fill::path(s, &wall.points, false)

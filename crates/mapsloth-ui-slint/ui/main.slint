@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door }
+export enum Tool { select, place, pan, fill, wall, door, light }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
@@ -178,8 +178,12 @@ export component MainWindow inherits Window {
     in-out property <int> door-kind: 0;
     in property <bool> door-selected;
     callback door-kind-changed(int);
-    // O: open or close the selected door.
-    callback toggle-door();
+    // O: open or close the selected door, or switch the selected light.
+    callback toggle-selected();
+    // [ and ]: shrink or grow the selected light.
+    callback resize-light(float);
+    // Draw the light preview.
+    in-out property <bool> light-preview: true;
     callback fill-map();
     // Enter: finish what is being drawn.
     callback confirm();
@@ -223,7 +227,10 @@ export component MainWindow inherits Window {
             if (event.text == "4") { root.tool = Tool.fill; return accept; }
             if (event.text == "5") { root.tool = Tool.wall; return accept; }
             if (event.text == "6") { root.tool = Tool.door; return accept; }
-            if (event.text == "o") { root.toggle-door(); return accept; }
+            if (event.text == "7") { root.tool = Tool.light; return accept; }
+            if (event.text == "o") { root.toggle-selected(); return accept; }
+            if (event.text == "[") { root.resize-light(0.8); return accept; }
+            if (event.text == "]") { root.resize-light(1.25); return accept; }
             if (event.text == Key.Return) { root.confirm(); return accept; }
             if (event.text == "f") { root.fit-view(); return accept; }
             if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
@@ -261,6 +268,8 @@ export component MainWindow inherits Window {
                     Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
                     Button { text: "Wall (5)"; primary: root.tool == Tool.wall; clicked => { root.tool = Tool.wall; } }
                     Button { text: "Door (6)"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
+                    Button { text: "Light (7)"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
+                    CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                     if root.tool == Tool.door || root.door-selected: ComboBox {
                         model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
                         current-index <=> root.door-kind;
@@ -289,7 +298,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();

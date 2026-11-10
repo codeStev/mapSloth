@@ -11,6 +11,7 @@ mod files;
 mod fill;
 mod import;
 mod input;
+mod light;
 mod render;
 mod wall;
 
@@ -35,7 +36,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{DoorId, FillId, WallId},
+    id::{DoorId, FillId, LightId, WallId},
     scene::ContentHash,
 };
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -103,6 +104,8 @@ struct State {
     selected_wall: Option<WallId>,
     /// The door selected with the Select tool.
     selected_door: Option<DoorId>,
+    /// The light selected with the Select tool.
+    selected_light: Option<LightId>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -135,6 +138,7 @@ impl State {
         self.wall_draft.clear();
         self.selected_wall = None;
         self.selected_door = None;
+        self.selected_light = None;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -217,6 +221,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         wall_draft: Vec::new(),
         selected_wall: None,
         selected_door: None,
+        selected_light: None,
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
@@ -235,6 +240,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     fill::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
+    light::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());

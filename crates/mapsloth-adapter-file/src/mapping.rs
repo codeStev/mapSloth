@@ -6,14 +6,15 @@ use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fill::Fill,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
+    light::Light,
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
-    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto,
+    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, ObjectDto,
     SCHEMA_VERSION, WallDto,
 };
 use uuid::Uuid;
@@ -194,6 +195,27 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let lights = doc
+        .lights
+        .iter()
+        .map(|l| {
+            Ok(Light {
+                id: LightId(id(&l.id, "light")?),
+                position: Point::new(l.pos[0], l.pos[1]),
+                bright: l.bright,
+                dim: l.dim,
+                color: Color::from_hex(&l.color)
+                    .ok_or_else(|| format!("invalid light color {:?}", l.color))?,
+                intensity: l.intensity,
+                on: match l.state.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    other => return Err(format!("unknown light state {other:?}")),
+                },
+                opaque: opaque(l.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -205,6 +227,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.fills = fills;
     scene.walls = walls;
     scene.doors = doors;
+    scene.lights = lights;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -322,6 +345,22 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     }
                     .into(),
                     extra: extra(&d.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        lights: scene
+            .lights
+            .iter()
+            .map(|l| {
+                Ok(LightDto {
+                    id: uuid(l.id.0),
+                    pos: [l.position.x, l.position.y],
+                    bright: l.bright,
+                    dim: l.dim,
+                    color: l.color.to_hex(),
+                    intensity: l.intensity,
+                    state: if l.on { "on" } else { "off" }.into(),
+                    extra: extra(&l.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

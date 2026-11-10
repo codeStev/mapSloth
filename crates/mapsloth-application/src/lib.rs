@@ -6,6 +6,7 @@ pub mod doors;
 pub mod editor;
 pub mod fills;
 pub mod images;
+pub mod lights;
 pub mod ports;
 pub mod selection;
 pub mod snap;
