@@ -4,7 +4,7 @@ Decided in [ADR-0010](adr/0010-testing-strategy.md).
 
 | Layer | Approach |
 |---|---|
-| Architecture | One test per ADL file, written strictly from it ([ADR-0011](adr/0011-architecture-rules-as-adl.md)). Traceability meta-test checks the 1:1 mapping, ADL hashes and ASSERT counts. Crate graph checked via `cargo metadata` and `cargo-deny`. Runs on every PR. |
+| Architecture | One cargo-pup rules file per ADL file, one lint per `ASSERT` ([ADR-0017](adr/0017-architecture-checks-with-cargo-pup.md)); runs like Clippy (`cargo xtask pup`) and must fire on the violating fixture. Traceability tests (`cargo test`) check the 1:1 mapping, ADL hashes, `ASSERT` quotes and `pup.ron` freshness. `cargo-deny` enforces bans, licenses and Cargo-level adapter edges. Every PR. |
 | Domain | Unit and property tests (proptest): `invert(apply(s)) == s` for every command, door spans survive wall edits, spatial index matches a brute-force oracle. Pure, no mocks. |
 | Application | Use-case tests against in-memory fakes of driven ports (fake `SceneRepository`, `AssetCatalog`, fixed `Clock` and `IdGenerator`). |
 | Adapter contracts | One shared contract test suite per port, run against every implementation (e.g. file and in-memory `SceneRepository`). |
@@ -18,6 +18,6 @@ Decided in [ADR-0010](adr/0010-testing-strategy.md).
 | CI | Linux + Windows matrix; clippy, rustfmt, cargo-deny. |
 
 ## Phase 0 exit criteria
-- Architecture tests pass and demonstrably fail when a forbidden dependency is introduced.
-- The traceability meta-test fails when an ADL file or test is orphaned or stale.
+- Architecture lints pass on the workspace and every lint fires on the violating fixture.
+- The traceability tests fail when an ADL or rules file is orphaned or stale.
 - The render spike meets the performance budgets, or a follow-up ADR records the fallback.

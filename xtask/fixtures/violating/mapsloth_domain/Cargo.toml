@@ -1,0 +1,9 @@
+[package]
+name = "mapsloth_domain"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_application = { path = "../mapsloth_application" }
+glow = { path = "../glow" }

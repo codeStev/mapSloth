@@ -1,0 +1,15 @@
+TYPE Structural
+DESCRIPTION Implementors of core traits are named after the trait (ADR-0006, ADR-0007)
+REQUIRES cargo-pup, rules in xtask/src/rules/naming.rs (ADR-0017)
+PROMPT Based on this pseudo-code, write cargo-pup struct lints with naming rules in Rust
+DEFINE SYSTEM MapSloth AS mapsloth
+DEFINE COMPONENT Command AS mapsloth_domain::command::Command
+DEFINE COMPONENT SceneRepository AS mapsloth_application::ports::SceneRepository
+DEFINE COMPONENT Tool AS mapsloth_plugin_api::Tool
+DEFINE COMPONENT Exporter AS mapsloth_plugin_api::Exporter
+DEFINE COMPONENT Importer AS mapsloth_plugin_api::Importer
+ASSERT(CLASSES that implement Command are named *Command)
+ASSERT(CLASSES that implement SceneRepository are named *SceneRepository)
+ASSERT(CLASSES that implement Tool are named *Tool)
+ASSERT(CLASSES that implement Exporter are named *Exporter)
+ASSERT(CLASSES that implement Importer are named *Importer)

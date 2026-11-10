@@ -25,15 +25,24 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Assets in maps | Never bundled; hash + pack id/version references; graceful missing-asset handling. | [0008](docs/adr/0008-no-asset-bundling.md) |
 | Asset store | Content-addressed files + SQLite index, private to MapSloth, lazy loading. | [0009](docs/adr/0009-content-addressed-asset-store.md) |
 | Testing | Layered strategy; benchmarks report on PRs, gate on `develop`/`main`; parser fuzzing in MVP. | [0010](docs/adr/0010-testing-strategy.md) |
-| Arch rules | Written in ADL; every ADL has exactly one arch test and vice versa, written strictly from the ADL. | [0011](docs/adr/0011-architecture-rules-as-adl.md) |
+| Arch rules | Written in ADL (`docs/architecture/*.adl`); each ADL has exactly one cargo-pup rules file `xtask/src/rules/<name>.rs` and vice versa, one named lint per `ASSERT`. pup runs like Clippy. | [0011](docs/adr/0011-architecture-rules-as-adl.md), [0017](docs/adr/0017-architecture-checks-with-cargo-pup.md) |
+| Dependencies | Frameworks: stable 1.x + broad use. Pre-1.0 de-facto-standard libraries allowed with one ADR each. No WebView. Enforced by `cargo-deny` (`deny.toml`). | [0018](docs/adr/0018-dependency-policy.md) |
 | Branching | Gitflow: `main`, `develop`, `feature/*`, `release/*`, `hotfix/*`. | [0012](docs/adr/0012-gitflow-branching.md) |
 | Scope | MVP = performance + core authoring + Foundry/UVTT export; Linux + Windows; open source. | [0013](docs/adr/0013-mvp-scope-and-platforms.md) |
+
+## Commands
+- `cargo xtask check`: fmt, clippy, build, tests, then architecture lints. Run before pushing.
+- `cargo xtask pup`: regenerate `pup.ron` and run cargo-pup; `cargo xtask pup --fixture`: prove every lint fires.
+- `cargo xtask gen`: regenerate `pup.ron` after changing rules.
+- `cargo deny check`: dependency policy.
+- cargo-pup needs `rustup toolchain install nightly-2026-01-22 --component rust-src,rustc-dev,llvm-tools-preview` and `cargo +nightly-2026-01-22 install cargo_pup --locked` (see CONTRIBUTING.md). Product builds stay on stable.
 
 ## Working rules
 - Follow clean code and the hexagonal dependency rule. Domain and application crates must not depend on the UI toolkit, OpenGL, SQLite, `sloth-format` or any adapter.
 - Coordinates are grid-unit floats; pixels exist only in `mapsloth-render` and exporters.
 - An architecturally relevant change needs a new ADR in `docs/adr/` and an entry in its index. Never edit an accepted ADR's content; supersede it.
-- Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its test in `tests/architecture/<same-name>.rs` in the same change: one test fn per `ASSERT`, ADL line quoted in the doc comment, ADL SHA-256 in the test header. Never commit an ADL without its test or a test without its ADL.
+- Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its rules file `xtask/src/rules/<name>.rs` in the same change: one named lint per `ASSERT` via `Rules::assert`/`assert_each` with the `ASSERT` line quoted verbatim, the ADL SHA-256 in the header, then `cargo xtask gen` to refresh `pup.ron`. Every lint must also fire on `xtask/fixtures/violating` (extend the fixture). Never commit an ADL without its rules file or vice versa.
+- Every new pre-1.0 dependency needs its own ADR (ADR-0018).
 - Work on `feature/*` branches from `develop`; never commit directly to `main` or `develop`. Use Conventional Commits.
 - Spikes and prototypes stay on their feature branch forever. Decisions and docs derived from them go to `develop` on a separate docs/feature branch, linking to the spike branch on GitHub.
 - Repository: https://github.com/codeStev/mapSloth (private until a license is chosen).

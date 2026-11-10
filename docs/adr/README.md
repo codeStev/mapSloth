@@ -22,9 +22,12 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
 | [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted |
 | [0010](0010-testing-strategy.md) | Testing strategy | Accepted |
-| [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted |
+| [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted, amended by 0017 |
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
 | [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |
 | [0014](0014-own-gpu-renderer-in-native-toolkit.md) | Own GPU map renderer hosted in a mature native toolkit | Accepted |
 | [0015](0015-ui-toolkit.md) | UI toolkit | Accepted |
 | [0016](0016-spikes-stay-on-feature-branches.md) | Spikes and prototypes stay on feature branches | Accepted |
+| [0017](0017-architecture-checks-with-cargo-pup.md) | Architecture checks with cargo-pup, run like Clippy | Accepted |
+| [0018](0018-dependency-policy.md) | Dependency policy | Accepted |
+| [0019](0019-sha2-for-adl-hashing.md) | `sha2` for ADL hashing | Accepted |
