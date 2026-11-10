@@ -61,7 +61,6 @@ fn unknown_keys_keep_their_order() {
             "assetRefs",
             "portals",
             "fluids",
-            "notes",
             "ambient",
             "states",
             "triggers",

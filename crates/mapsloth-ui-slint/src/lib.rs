@@ -12,11 +12,12 @@ mod fill;
 mod import;
 mod input;
 mod light;
+mod note;
 mod render;
 mod wall;
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -36,7 +37,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{DoorId, FillId, LightId, WallId},
+    id::{DoorId, FillId, LightId, NoteId, WallId},
     scene::ContentHash,
 };
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -106,6 +107,12 @@ struct State {
     selected_door: Option<DoorId>,
     /// The light selected with the Select tool.
     selected_light: Option<LightId>,
+    /// The keyed note selected with the Select tool (shown in the editor).
+    selected_note: Option<NoteId>,
+    /// Typing in the note editor (an open "edit note" transaction).
+    note_typing: bool,
+    /// Note and scene revision the editor fields were last filled from.
+    shown_note: Cell<(Option<NoteId>, u64)>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
     /// Mask color for new colorable objects; `None` keeps the original.
@@ -141,6 +148,8 @@ impl State {
         self.selected_wall = None;
         self.selected_door = None;
         self.selected_light = None;
+        self.selected_note = None;
+        self.note_typing = false;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -196,7 +205,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         viewport,
         open_library,
     };
-    let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom.".to_string();
+    let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
         Some(path) => match Document::open(services.repository.as_ref(), &path) {
             Ok(doc) => {
@@ -225,6 +234,9 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_door: None,
         selected_light: None,
         vision_from: None,
+        selected_note: None,
+        note_typing: false,
+        shown_note: Cell::new((None, 0)),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
@@ -244,6 +256,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
+    note::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -271,6 +284,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     wall::show_outlines(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
+    note::show(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

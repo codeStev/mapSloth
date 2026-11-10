@@ -4,7 +4,8 @@ use mapsloth_application::selection;
 use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, wall, with_state,
+    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, wall,
+    with_state,
 };
 
 /// Runs a selection edit and reports the outcome in the status bar.
@@ -31,11 +32,13 @@ fn after_history_step(s: &mut State) {
     wall::retain_selected(s);
     door::retain_selected(s);
     light::retain_selected(s);
+    note::retain_selected(s);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     for redo in [false, true] {
         let step = action(ui, state, move |_, s| {
+            note::finish_typing(s);
             let editor = s.document.editor_mut();
             let label = if redo {
                 editor.redo_label()
@@ -94,7 +97,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.status = "Polygon cancelled".into();
         } else if matches!(
             ui.get_tool(),
-            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door | Tool::Light
+            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door | Tool::Light | Tool::Note
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
@@ -104,6 +107,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.selected_wall = None;
             s.selected_door = None;
             s.selected_light = None;
+            s.selected_note = None;
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;
@@ -112,7 +116,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     ui.on_delete_selection(action(ui, state, |_, s| {
         if s.selection.is_empty()
-            && (light::delete_selected(s)
+            && (note::delete_selected(s)
+                || light::delete_selected(s)
                 || door::delete_selected(s)
                 || wall::delete_selected(s)
                 || fill::delete_selected(s))

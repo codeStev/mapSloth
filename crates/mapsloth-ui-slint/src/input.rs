@@ -2,7 +2,7 @@
 //! handles, snapping, and drag-and-drop from the asset browser.
 
 use mapsloth_application::{
-    doors, fills, lights,
+    doors, fills, lights, notes,
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
@@ -11,12 +11,12 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Appearance,
     geometry::{Point, Rect, Transform},
-    id::{LightId, ObjectId, WallId},
+    id::{LightId, NoteId, ObjectId, WallId},
     scene::ContentHash,
 };
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, Tool, door, fill, light, wall, with_state};
+use crate::{MainWindow, Shared, State, Tool, door, fill, light, note, wall, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -57,6 +57,17 @@ pub enum Gesture {
     WallClick {
         start: Point,
         dragged: bool,
+    },
+    /// Left press in the Note tool; adds a note on release unless dragged.
+    NoteClick {
+        start: Point,
+        dragged: bool,
+    },
+    /// Dragging a note marker (inside a transaction once moved).
+    NoteDrag {
+        id: NoteId,
+        start: Point,
+        moving: bool,
     },
     /// Left press in the Light tool; places a light on release unless dragged.
     LightClick {
@@ -289,9 +300,14 @@ fn handle_at(s: &mut State, p: Point) -> Option<Gesture> {
 }
 
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, keys: Keys) {
+    note::finish_typing(s);
     let tool = ui.get_tool();
     s.gesture = match (button, tool) {
         (PointerEventButton::Left, Tool::Place) => Gesture::Place {
+            start: p,
+            dragged: false,
+        },
+        (PointerEventButton::Left, Tool::Note) => Gesture::NoteClick {
             start: p,
             dragged: false,
         },
@@ -326,6 +342,22 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.gesture = Gesture::WallVertex { wall: id, at };
                 return;
             }
+            let note_reach = note::NOTE_REACH / s.camera().zoom;
+            if let Some(id) = notes::note_at(s.document.scene(), world, note_reach) {
+                s.selection.clear();
+                s.selected_fill = None;
+                s.selected_wall = None;
+                s.selected_door = None;
+                s.selected_light = None;
+                s.selected_note = Some(id);
+                s.status = "Note selected – edit it on the right, drag it, Delete removes".into();
+                s.gesture = Gesture::NoteDrag {
+                    id,
+                    start: p,
+                    moving: false,
+                };
+                return;
+            }
             let light_reach = light::LIGHT_REACH / s.camera().zoom;
             if let Some(id) = lights::light_at(s.document.scene(), world, light_reach) {
                 s.selection.clear();
@@ -347,6 +379,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_fill = None;
                 s.selected_wall = None;
                 s.selected_light = None;
+                s.selected_note = None;
                 s.selected_door = Some(id);
                 if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
                     && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
@@ -362,6 +395,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_fill = None;
                 s.selected_door = None;
                 s.selected_light = None;
+                s.selected_note = None;
                 s.selected_wall = Some(id);
                 if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
                     && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
@@ -383,6 +417,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                     s.selected_wall = None;
                     s.selected_door = None;
                     s.selected_light = None;
+                    s.selected_note = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -445,6 +480,16 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
+        Gesture::NoteDrag { id, start, moving } => {
+            if !*moving && beyond_slop(*start, p) {
+                *moving = true;
+                s.document.editor_mut().begin_transaction("move note");
+            }
+            if *moving {
+                let to = s.light_point(ui, p, keys.ctrl);
+                note::drag_to(s, *id, to);
+            }
+        }
         Gesture::LightDrag { id, start, moving } => {
             if !*moving && beyond_slop(*start, p) {
                 *moving = true;
@@ -457,7 +502,8 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         }
         Gesture::WallClick { start, dragged }
         | Gesture::DoorClick { start, dragged }
-        | Gesture::LightClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        | Gesture::LightClick { start, dragged }
+        | Gesture::NoteClick { start, dragged } => *dragged |= beyond_slop(*start, p),
         Gesture::WallVertex { wall, at } => {
             let snap = s.wall_snap(ui, p, keys.ctrl, &[*wall]);
             let to = snap.point();
@@ -651,6 +697,11 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
         Gesture::DoorClick { dragged: false, .. } => door::click(ui, s, p, keys.ctrl),
         Gesture::LightClick { dragged: false, .. } => light::click(ui, s, p, keys.ctrl),
+        Gesture::NoteClick { dragged: false, .. } => note::click(ui, s, p, keys.ctrl),
+        Gesture::NoteDrag { moving: true, .. } => {
+            s.document.editor_mut().commit_transaction();
+            s.status = "Note moved".into();
+        }
         Gesture::LightDrag { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Light moved".into();
@@ -669,6 +720,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_wall = None;
             s.selected_door = None;
             s.selected_light = None;
+            s.selected_note = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -688,6 +740,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_wall = None;
             s.selected_door = None;
             s.selected_light = None;
+            s.selected_note = None;
             let world = s.screen_to_world(p);
             s.selected_fill = fills::fill_at(s.document.scene(), world);
             s.status = if s.selected_fill.is_some() {
