@@ -53,7 +53,7 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 
 ## Exporting
 **Export…** asks for a file; its type picks the format:
-- **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT.
+- **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT. **Roll20:** *Page Menu → Create Page → Upload Background* and drop the `.dd2vtt` file (walls and lights need a Roll20 subscription); a lower resolution (e.g. 70 px) keeps the file small.
 - **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights and liquids (as regions) are included.
 - **Image (PNG)**.
 
