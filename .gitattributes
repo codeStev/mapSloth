@@ -1,0 +1,4 @@
+# Hashed or generated files must be byte-identical on every platform (ADR-0017).
+*.adl    text eol=lf
+*.rs     text eol=lf
+pup.ron  text eol=lf
