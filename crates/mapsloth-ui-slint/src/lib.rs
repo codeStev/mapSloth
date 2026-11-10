@@ -54,7 +54,7 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
-use mapsloth_plugin_api::Exporter;
+use mapsloth_plugin_api::{Exporter, Importer};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -94,6 +94,8 @@ pub struct Services {
     pub recovery: Box<dyn RecoveryStore>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
+    /// Map formats of other tools that Open… can import.
+    pub importers: Vec<Arc<dyn Importer>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -106,6 +108,7 @@ struct Ports {
     exporters: Vec<Arc<dyn Exporter>>,
     recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
+    importers: Vec<Arc<dyn Importer>>,
 }
 
 /// Everything the UI callbacks share.
@@ -226,6 +229,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         exporters,
         recovery,
         settings,
+        importers,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -254,6 +258,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         exporters,
         recovery,
         settings,
+        importers,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {

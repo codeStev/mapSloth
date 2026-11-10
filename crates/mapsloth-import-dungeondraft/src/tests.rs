@@ -74,7 +74,7 @@ impl AssetLibrary for Library {
 }
 
 fn level() -> Value {
-    let splat: Vec<String> = (0..(2 * 4) * (1 * 4))
+    let splat: Vec<String> = (0..2 * 4 * 4)
         .flat_map(|i| {
             if i % 2 == 0 {
                 [255, 0, 0, 0]
@@ -86,7 +86,7 @@ fn level() -> Value {
         .collect();
     json!({
         "objects": [
-            { "position": "Vector2( 512, 256 )", "rotation": 1.570796, "scale": "Vector2( 1, 1 )",
+            { "position": "Vector2( 512, 256 )", "rotation": std::f64::consts::FRAC_PI_2, "scale": "Vector2( 1, 1 )",
               "mirror": true, "texture": "res://packs/FA1/textures/objects/Well.webp", "layer": 900,
               "custom_color": "ff3a5f2b" },
             { "position": "Vector2( 256, 256 )", "rotation": 0, "scale": "Vector2( 2, 2 )",
