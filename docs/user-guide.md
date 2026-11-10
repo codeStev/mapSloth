@@ -1,0 +1,66 @@
+# MapSloth user guide
+
+## The window
+- **Toolbar, row 1:** New, Open…, Save, Export…, Undo/Redo, and the tools.
+- **Toolbar, row 2:** fit the view, snapping, export resolution, previews, and the options of the current tool.
+- **Side panel:** Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
+- **Map:** scroll to zoom; drag with the right or middle mouse button to pan.
+
+## Tools
+| Key | Tool | How it works |
+|---|---|---|
+| 1 | Select | Click objects, walls, doors, lights, notes or floor fills to select them; drag objects to move them; drag on empty space for a selection box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps). Drag wall points to reshape walls. |
+| 2 | Place | Click to place the asset picked in the Assets panel. You can also drag an asset from the panel onto the map. |
+| 3 | Pan | Drag to move the view. |
+| 4 | Fill | Drag a rectangle, or click points of a polygon (click the first point or press Enter to close), to cover it with the picked asset as a floor. **Fill map** covers the whole map. |
+| 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). |
+| 6 | Door | Click a wall to put a door into it. The menu sets the kind (door, window, secret door, portcullis, gate). |
+| 7 | Light | Click to place a light. |
+| 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
+| 9 | Terrain | Drag to paint the chosen terrain slot (Shift: back to slot 1). **Use picked asset** puts the asset picked in the Assets panel into the slot. |
+| 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
+| L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
+
+Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to place freely. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
+
+## Shortcuts
+| Keys | Action |
+|---|---|
+| Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
+| Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | New, open, save, save as |
+| Ctrl+A | Select everything visible |
+| Delete / Backspace | Delete the selection |
+| R / Shift+R | Rotate the selection by 15° / −15° |
+| + / − | Scale the selection up / down |
+| Arrow keys (Shift: finer) | Nudge the selection |
+| O | Open/close the selected door, switch the selected light on/off |
+| [ / ] | Shrink / grow the selected light |
+| V | Vision preview: darken what can't be seen from the cursor |
+| F | Fit the map into view |
+| G | Next grid snap mode |
+| Enter | Finish the polygon or wall being drawn |
+| Esc | Cancel what's being drawn or dragged; leave the current tool |
+
+## Colors and layers
+- Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. With a light selected, the palette recolors the light.
+- **Layers:** the checkbox shows or hides a layer; **place here** chooses the layer new objects go on (e.g. Overhead for roofs, GM for things only the game master sees).
+
+## Exporting
+**Export…** asks for a file; its type picks the format:
+- **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT.
+- **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights and liquids (as regions) are included.
+- **Image (PNG)**.
+
+The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
+
+## Where files live
+| What | Linux | Windows |
+|---|---|---|
+| Asset library index | `~/.local/share/mapsloth/assets` | `%APPDATA%\MapSloth\assets` |
+| Autosave copies | `~/.local/share/mapsloth/recovery` | `%APPDATA%\MapSloth\recovery` |
+| Settings | `~/.config/mapsloth/settings.json` | `%APPDATA%\MapSloth\settings.json` |
+
+`MAPSLOTH_DATA_DIR`, `MAPSLOTH_ASSETS_DIR` and `MAPSLOTH_CONFIG_DIR` override these.
+
+## Autosave
+Every 30 seconds (configurable via `autosaveSeconds` in the settings file), unsaved changes are copied to the autosave folder; your map file is only written when you save. After a crash, MapSloth offers to restore the copy at the next start.
