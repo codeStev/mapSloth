@@ -146,10 +146,16 @@ fn imports_a_dungeondraft_pack() {
         "all words must match"
     );
     assert_eq!(
-        lib.count(&query("100%_")).unwrap(),
-        0,
-        "LIKE wildcards are escaped"
+        lib.count(&query("bar")).unwrap(),
+        1,
+        "words match as prefixes"
     );
+    assert_eq!(
+        lib.count(&query("\"oak")).unwrap(),
+        1,
+        "quotes in the input are escaped"
+    );
+    assert_eq!(lib.count(&query("lantern")).unwrap(), 0);
 }
 
 #[test]
