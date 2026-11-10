@@ -14,7 +14,7 @@ use crate::{
     id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, WallId},
     light::Light,
     note::Note,
-    scene::{ContentHash, LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
 };
@@ -621,6 +621,29 @@ impl Command for PaintTerrainCommand {
     }
 }
 
+/// Changes a layer's name, visibility or opacity (same id and kind).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetLayerCommand {
+    /// The layer's new state.
+    pub layer: Layer,
+}
+
+impl Command for SetLayerCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let layer = scene
+            .layers
+            .iter_mut()
+            .find(|l| l.id == self.layer.id)
+            .ok_or(CommandError::UnknownLayer(self.layer.id))?;
+        let previous = std::mem::replace(layer, self.layer.clone());
+        Ok(Box::new(SetLayerCommand { layer: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "change layer"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -831,6 +854,18 @@ mod tests {
         let undo_remove = RemoveDoorCommand { id: DoorId(1) }.apply(&mut s).unwrap();
         undo_remove.apply(&mut s).unwrap();
         undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn layer_changes_are_inverse() {
+        let mut s = scene();
+        let before = s.clone();
+        let mut hidden = s.layers[1].clone();
+        hidden.visible = false;
+        let undo = SetLayerCommand { layer: hidden }.apply(&mut s).unwrap();
+        assert!(!s.layers[1].visible);
+        undo.apply(&mut s).unwrap();
         assert_eq!(s, before);
     }
 

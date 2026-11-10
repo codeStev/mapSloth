@@ -104,6 +104,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 | Tool::Light
                 | Tool::Note
                 | Tool::Terrain
+                | Tool::Scatter
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();

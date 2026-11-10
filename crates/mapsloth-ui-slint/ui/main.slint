@@ -2,7 +2,10 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note, terrain }
+export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter }
+
+// One row of the Layers section (top layer first).
+export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
 
 // A keyed note's marker on the map (map-area coordinates of its center).
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
@@ -210,6 +213,12 @@ export component MainWindow inherits Window {
     in-out property <int> brush-size: 2;
     in-out property <int> brush-strength: 1;
     callback terrain-use-asset();
+    // Scatter tool density (index into the menu).
+    in-out property <int> scatter-density: 1;
+    // Layers: rows, show/hide, choose the layer new objects go on.
+    in property <[LayerRow]> layer-rows;
+    callback layer-visible-toggled(string);
+    callback layer-targeted(string);
     // Export: resolution (index into the menu), start, and the outcome.
     in-out property <int> export-resolution: 2;
     callback export-map();
@@ -257,6 +266,7 @@ export component MainWindow inherits Window {
             if (event.text == "7") { root.tool = Tool.light; return accept; }
             if (event.text == "8") { root.tool = Tool.note; return accept; }
             if (event.text == "9") { root.tool = Tool.terrain; return accept; }
+            if (event.text == "0") { root.tool = Tool.scatter; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -304,6 +314,7 @@ export component MainWindow inherits Window {
                         Button { text: "Light 7"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
                         Button { text: "Note 8"; primary: root.tool == Tool.note; clicked => { root.tool = Tool.note; } }
                         Button { text: "Terrain 9"; primary: root.tool == Tool.terrain; clicked => { root.tool = Tool.terrain; } }
+                        Button { text: "Scatter 0"; primary: root.tool == Tool.scatter; clicked => { root.tool = Tool.scatter; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: tool options, view and snapping.
@@ -332,7 +343,7 @@ export component MainWindow inherits Window {
                             selected => { keys.focus(); }
                         }
                         if root.tool == Tool.terrain: Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); } }
-                        if root.tool == Tool.terrain: ComboBox {
+                        if root.tool == Tool.terrain || root.tool == Tool.scatter: ComboBox {
                             width: 120px;
                             model: ["Brush 0.5", "Brush 1", "Brush 2", "Brush 4", "Brush 8"];
                             current-index <=> root.brush-size;
@@ -342,6 +353,12 @@ export component MainWindow inherits Window {
                             width: 110px;
                             model: ["Soft", "Medium", "Strong"];
                             current-index <=> root.brush-strength;
+                            selected => { keys.focus(); }
+                        }
+                        if root.tool == Tool.scatter: ComboBox {
+                            width: 110px;
+                            model: ["Sparse", "Medium", "Dense"];
+                            current-index <=> root.scatter-density;
                             selected => { keys.focus(); }
                         }
                         if root.tool == Tool.fill: Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
@@ -367,7 +384,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -461,6 +478,33 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
+                        Text { text: "Layers"; color: white; font-weight: 700; }
+                        for layer in root.layer-rows: HorizontalLayout {
+                            height: 22px;
+                            spacing: 6px;
+                            CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
+                            Text { text: layer.name; color: layer.visible ? #ddd : #777; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: layer.kind; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+                            Rectangle {
+                                width: 54px;
+                                border-radius: 3px;
+                                background: layer.target ? #4a3f8c : layer.holds-objects && target-touch.has-hover ? #3a3c40 : transparent;
+                                Text {
+                                    text: layer.target ? "placing" : layer.holds-objects ? "place here" : "";
+                                    color: layer.target ? white : #9a9a9a;
+                                    font-size: 10px;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: parent.width;
+                                    height: parent.height;
+                                }
+                                target-touch := TouchArea {
+                                    enabled: layer.holds-objects;
+                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: #111; }
                         if root.note-selected: VerticalLayout {
                             spacing: 4px;
                             Text { text: "Note"; color: white; font-weight: 700; }

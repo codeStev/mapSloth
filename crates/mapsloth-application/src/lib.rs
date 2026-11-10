@@ -10,6 +10,7 @@ pub mod images;
 pub mod lights;
 pub mod notes;
 pub mod ports;
+pub mod scatter;
 pub mod selection;
 pub mod snap;
 pub mod terrain;
