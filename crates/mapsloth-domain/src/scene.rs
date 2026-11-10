@@ -1,0 +1,181 @@
+//! The scene (a map): grid, layers and placed objects.
+
+use crate::{
+    geometry::{Point, Transform},
+    id::{LayerId, ObjectId, SceneId},
+};
+
+/// Grid geometry and real-world scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Grid {
+    /// Cell shape.
+    pub kind: GridKind,
+    /// Real-world size of one cell, e.g. 5.0 (see `unit`).
+    pub cell_size: f64,
+    /// Real-world unit of `cell_size`.
+    pub unit: DistanceUnit,
+}
+
+/// Cell shape of the grid. Hex grids follow after the MVP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridKind {
+    /// Square cells.
+    Square,
+    /// No grid.
+    None,
+}
+
+/// Unit of the grid's real-world scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DistanceUnit {
+    /// Feet.
+    Feet,
+    /// Meters.
+    Meters,
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self {
+            kind: GridKind::Square,
+            cell_size: 5.0,
+            unit: DistanceUnit::Feet,
+        }
+    }
+}
+
+/// What a layer holds and how it is drawn relative to tokens in a VTT.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerKind {
+    /// Painted ground (floors, terrain).
+    Raster,
+    /// Placed objects below tokens.
+    Objects,
+    /// Placed objects drawn above tokens (roofs, canopies).
+    Overhead,
+    /// Visible to the game master only.
+    Gm,
+}
+
+impl LayerKind {
+    /// Whether objects can be placed on this kind of layer.
+    pub fn holds_objects(self) -> bool {
+        !matches!(self, LayerKind::Raster)
+    }
+}
+
+/// A layer of the scene. The scene's layer order is the draw order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layer {
+    /// Stable id.
+    pub id: LayerId,
+    /// Display name.
+    pub name: String,
+    /// What the layer holds.
+    pub kind: LayerKind,
+    /// Shown in the editor and exports.
+    pub visible: bool,
+    /// 0.0 (transparent) to 1.0 (opaque).
+    pub opacity: f64,
+}
+
+impl Layer {
+    /// A visible, opaque layer.
+    pub fn new(id: LayerId, name: impl Into<String>, kind: LayerKind) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+            visible: true,
+            opacity: 1.0,
+        }
+    }
+}
+
+/// Content hash of an asset (`sha256-<hex>`), the only way objects refer to
+/// assets (ADR-0008, ADR-0009).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ContentHash(String);
+
+impl ContentHash {
+    /// Accepts `sha256-` followed by 64 lowercase hex digits.
+    pub fn parse(value: &str) -> Option<Self> {
+        let hex = value.strip_prefix("sha256-")?;
+        let valid = hex.len() == 64
+            && hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        valid.then(|| Self(value.to_string()))
+    }
+
+    /// The full `sha256-<hex>` string.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// An asset placed on an object layer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacedObject {
+    /// Stable id.
+    pub id: ObjectId,
+    /// Layer the object lives on.
+    pub layer: LayerId,
+    /// The asset's content hash.
+    pub asset: ContentHash,
+    /// Placement.
+    pub transform: Transform,
+}
+
+/// A map: grid, size, layers and placed objects. Changed only through
+/// commands (ADR-0006).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Scene {
+    /// Stable id.
+    pub id: SceneId,
+    /// Display name.
+    pub name: String,
+    /// Grid geometry.
+    pub grid: Grid,
+    /// Width and height in grid units.
+    pub size: Point,
+    /// Layers in draw order (first = bottom).
+    pub layers: Vec<Layer>,
+    /// Objects in draw order within the scene (first = bottom).
+    pub objects: Vec<PlacedObject>,
+}
+
+impl Scene {
+    /// An empty scene with the given layers.
+    pub fn new(
+        id: SceneId,
+        name: impl Into<String>,
+        grid: Grid,
+        size: Point,
+        layers: Vec<Layer>,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            grid,
+            size,
+            layers,
+            objects: Vec::new(),
+        }
+    }
+
+    /// The layer with `id`, if any.
+    pub fn layer(&self, id: LayerId) -> Option<&Layer> {
+        self.layers.iter().find(|l| l.id == id)
+    }
+
+    /// The object with `id`, if any.
+    pub fn object(&self, id: ObjectId) -> Option<&PlacedObject> {
+        self.objects.iter().find(|o| o.id == id)
+    }
+
+    /// Position of object `id` in draw order.
+    pub fn object_index(&self, id: ObjectId) -> Option<usize> {
+        self.objects.iter().position(|o| o.id == id)
+    }
+}

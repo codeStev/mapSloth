@@ -38,6 +38,9 @@ mapsloth-export-uvtt = { path = "crates/mapsloth-export-uvtt" }
 mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
 
+# Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
+proptest = "1.12"
+
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"

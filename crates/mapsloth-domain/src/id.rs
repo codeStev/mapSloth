@@ -1,0 +1,23 @@
+//! Typed identifiers. Values come from the application's `IdGenerator` port,
+//! so the domain stays deterministic and free of random number generation.
+
+macro_rules! id_type {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub struct $name(pub u128);
+    };
+}
+
+id_type!(
+    /// Identifies a scene (a map).
+    SceneId
+);
+id_type!(
+    /// Identifies a layer within a scene.
+    LayerId
+);
+id_type!(
+    /// Identifies a placed object within a scene.
+    ObjectId
+);
