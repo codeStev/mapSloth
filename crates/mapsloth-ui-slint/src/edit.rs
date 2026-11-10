@@ -3,7 +3,7 @@
 use mapsloth_application::selection;
 use mapsloth_domain::{command::CommandError, geometry::Point};
 
-use crate::{MainWindow, Shared, State, action, input::Gesture, with_state};
+use crate::{MainWindow, Shared, State, Tool, action, input::Gesture, with_state};
 
 /// Runs a selection edit and reports the outcome in the status bar.
 fn edit_selection(
@@ -69,6 +69,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             } else {
                 s.status = "Move cancelled".into();
             }
+        } else if ui.get_tool() == Tool::Place {
+            ui.set_tool(Tool::Select);
+            s.status = "Select tool".into();
         } else {
             s.selection.clear();
             s.status = s.selection_status();

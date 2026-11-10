@@ -5,13 +5,14 @@
 use std::{
     ffi::{CStr, c_void},
     fmt,
-    path::Path,
+    path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use mapsloth_domain::{
     geometry::Point,
     id::ObjectId,
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, PLACEHOLDER_SIZE, Scene},
 };
 
 use crate::camera::Camera;
@@ -74,7 +75,7 @@ impl IdGenerator for SequentialIdGenerator {
 }
 
 /// Everything the viewport needs to draw one frame.
-#[derive(Debug, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ViewportFrame<'a> {
     /// The scene to draw.
     pub scene: &'a Scene,
@@ -85,6 +86,8 @@ pub struct ViewportFrame<'a> {
     pub selection: &'a [ObjectId],
     /// Changes whenever the selection changes.
     pub selection_state: u64,
+    /// Asset sizes and pixels.
+    pub assets: &'a dyn AssetLookup,
     /// Current view.
     pub camera: Camera,
     /// Viewport size in logical pixels.
@@ -103,7 +106,9 @@ pub trait Viewport {
     fn init(&mut self, get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<(), String>;
 
     /// Draws one frame into `frame.rect_px` of the current framebuffer.
-    fn render(&mut self, frame: &ViewportFrame);
+    /// Returns `true` if another frame is needed soon (e.g. more textures
+    /// are ready to upload than one frame allows).
+    fn render(&mut self, frame: &ViewportFrame) -> bool;
 
     /// The GPU context is about to go away; release GPU resources.
     fn release(&mut self);
@@ -123,7 +128,7 @@ pub struct PackInfo {
     /// Number of assets in the pack.
     pub assets: usize,
     /// Where the pack was imported from.
-    pub source: std::path::PathBuf,
+    pub source: PathBuf,
 }
 
 /// One asset as listed by the library.
@@ -177,7 +182,7 @@ pub enum AssetError {
         /// Pack id.
         pack: String,
         /// Expected location.
-        path: std::path::PathBuf,
+        path: PathBuf,
     },
     /// The source isn't a supported pack or is damaged.
     Invalid(String),
@@ -250,4 +255,32 @@ pub struct DecodedImage {
 pub trait AssetImages: Send + Sync {
     /// The asset's pixels, downscaled so neither side exceeds `max_side`.
     fn decode(&self, hash: &ContentHash, max_side: u32) -> Result<DecodedImage, AssetError>;
+}
+
+/// Pixels per grid cell of asset images (the Dungeondraft and Forgotten
+/// Adventures convention): a 256 × 512 image covers 1 × 2 cells at scale 1.
+pub const ASSET_PIXELS_PER_CELL: f64 = 256.0;
+
+/// What drawing and hit-testing need to know about assets.
+pub trait AssetLookup {
+    /// Size of the asset at scale 1 in grid cells; the placeholder size if
+    /// the asset isn't in the library.
+    fn base_size(&self, hash: &ContentHash) -> Point;
+
+    /// The asset's pixels for drawing, if decoded; requests them otherwise.
+    fn texture(&self, hash: &ContentHash) -> Option<Arc<DecodedImage>>;
+}
+
+/// [`AssetLookup`] without a library: every asset is a placeholder.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoAssets;
+
+impl AssetLookup for NoAssets {
+    fn base_size(&self, _: &ContentHash) -> Point {
+        PLACEHOLDER_SIZE
+    }
+
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        None
+    }
 }

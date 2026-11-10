@@ -2,12 +2,17 @@
 //!
 //! Usage: `mapsloth-app [map.slothmap]`
 
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+};
 
+use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::FileSceneRepository;
-use mapsloth_application::ports::IdGenerator;
+use mapsloth_application::ports::{AssetLibrary, IdGenerator};
 use mapsloth_render::GlViewport;
-use mapsloth_ui_slint::{Services, run};
+use mapsloth_ui_slint::{OpenLibrary, Services, run};
 use uuid::Uuid;
 
 /// Random UUIDv4 ids for everything created in the app.
@@ -19,14 +24,55 @@ impl IdGenerator for RandomIdGenerator {
     }
 }
 
-fn main() -> ExitCode {
-    let open = std::env::args_os().nth(1).map(PathBuf::from);
-    let services = Services {
+/// Where the asset library lives: `$XDG_DATA_HOME/mapsloth/assets` (or
+/// `~/.local/share/…`) on Linux, `%APPDATA%\MapSloth\assets` on Windows,
+/// `~/Library/Application Support/MapSloth/assets` on macOS.
+/// `MAPSLOTH_ASSETS_DIR` overrides it (testing, portable setups).
+fn library_dir() -> PathBuf {
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dir) = env("MAPSLOTH_ASSETS_DIR") {
+        return dir;
+    }
+    let base = if cfg!(windows) {
+        env("APPDATA").map(|p| p.join("MapSloth"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Application Support/MapSloth"))
+    } else {
+        env("XDG_DATA_HOME")
+            .or_else(|| env("HOME").map(|h| h.join(".local/share")))
+            .map(|p| p.join("mapsloth"))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".mapsloth"))
+        .join("assets")
+}
+
+/// All ports wired to their adapters, with the asset library in `dir`.
+fn services(dir: &Path) -> Result<Services, String> {
+    let library = SqliteAssetLibrary::open(dir)
+        .map_err(|e| format!("asset library at {}: {e}", dir.display()))?;
+    let images = AssetImageDecoder::open(dir).map_err(|e| e.to_string())?;
+    let owned = dir.to_path_buf();
+    let open_library: OpenLibrary = Arc::new(move || {
+        SqliteAssetLibrary::open(&owned).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
+    });
+    Ok(Services {
         repository: Box::new(FileSceneRepository),
         ids: Box::new(RandomIdGenerator),
         viewport: Box::new(GlViewport::default()),
-    };
-    match run(services, open) {
+        library: Box::new(library),
+        images: Arc::new(images),
+        open_library,
+    })
+}
+
+fn main() -> ExitCode {
+    let open = std::env::args_os().nth(1).map(PathBuf::from);
+    let result = services(&library_dir()).and_then(|services| run(services, open));
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("mapsloth: {e}");

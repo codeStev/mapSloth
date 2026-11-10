@@ -27,6 +27,7 @@ Each milestone is a set of `feature/*` branches into `develop`; each is a usable
 |---|---|---|---|
 | M1 ✅ | Walking skeleton | Slint shell (toolbar, panels, map area) with the OpenGL underlay; grid; pan/zoom; domain `Scene`/`Layer`/`Object`; `Command` bus with undo/redo; place a synthetic object; save/load `.slothmap` v1 subset (grid, layers, objects, asset refs) with round-trip tests | `glow`, `serde`/`serde_json`, `zip`, `uuid` |
 | M2 | Huge packs (core thesis) | Content-addressed asset store + SQLite index; `.dungeondraft_pack` and folder importers; background thumbnail decoding; asset browser with search and tags; Select tool (select, move, rotate, scale, multi-select, delete; separate from the Pan tool); texture streaming (slots, mips, LRU); missing-asset placeholders; regression benchmark on a synthetic 100k-asset pack (startup, search, frame times) | `rusqlite`, `image` |
+| M2.5 | Colorable assets | Tint and color-mask support (`tint`, `colorMask`) so Forgotten Adventures "colorable" assets render in their chosen colors instead of raw red masks | — |
 | M3 | Floor fills | Tiled floor/area fills (polygon or rect + tileable texture from packs) so maps aren't empty | — |
 | M4 | VTT semantics | Walls (polyline tool, blocking values), doors/windows as spans on wall segments, lights, 2D vision/light preview, keyed notes | — |
 | M5 | Export | Off-screen bake at chosen ppi (tiled for huge maps) with `vttExportBaked` check; UVTT and Foundry exporters; golden-file tests | maybe an image encoder |

@@ -4,7 +4,6 @@ use mapsloth_application::selection;
 use mapsloth_domain::{
     geometry::{Point, Rect},
     id::ObjectId,
-    scene::ContentHash,
 };
 use slint::platform::PointerEventButton;
 
@@ -47,13 +46,6 @@ fn beyond_slop(a: Point, b: Point) -> bool {
     (a.x - b.x).hypot(a.y - b.y) > CLICK_SLOP
 }
 
-/// A distinct synthetic asset per placement, until the asset browser (M2).
-fn next_placeholder_asset(s: &mut State) -> ContentHash {
-    s.placed += 1;
-    let spread = (s.placed as u128).wrapping_mul(0x9E37_79B9_7F4A_7C15_F39C_C060_5CED_C835);
-    ContentHash::parse(&format!("sha256-{spread:032x}{:032x}", s.placed)).expect("valid hex")
-}
-
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, shift: bool) {
     let tool = ui.get_tool();
     s.gesture = match (button, tool) {
@@ -63,7 +55,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, s
         },
         (PointerEventButton::Left, Tool::Select) => {
             let world = s.screen_to_world(p);
-            match selection::hit_test(s.document.scene(), world) {
+            match selection::hit_test(s.document.scene(), s.assets.as_ref(), world) {
                 Some(id) if shift => {
                     s.selection.toggle(id);
                     s.status = s.selection_status();
@@ -181,13 +173,16 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, snap: bool) {
 fn release(ui: &MainWindow, s: &mut State, p: Point) {
     match std::mem::replace(&mut s.gesture, Gesture::None) {
         Gesture::Place { dragged: false, .. } => {
+            let Some(asset) = s.selected_asset.clone() else {
+                s.status = "Pick an asset in the Assets panel first".into();
+                return;
+            };
             let world = s.screen_to_world(p);
-            let asset = next_placeholder_asset(s);
             let State {
                 services, document, ..
             } = s;
             s.status = match document.place_object(services.ids.as_mut(), asset, world) {
-                Ok(_) => format!("Placed object at x {:.1}, y {:.1}", world.x, world.y),
+                Ok(_) => format!("Placed at x {:.1}, y {:.1}", world.x, world.y),
                 Err(e) => format!("Could not place object: {e}"),
             };
         }
