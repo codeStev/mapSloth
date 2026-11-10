@@ -1,6 +1,6 @@
 //! The SQLite index (ADR-0023, ADR-0024).
 
-use std::path::PathBuf;
+use std::{collections::HashSet, path::PathBuf};
 
 use mapsloth_application::ports::{AssetError, AssetQuery, AssetSummary, PackInfo};
 use mapsloth_domain::scene::ContentHash;
@@ -225,20 +225,30 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
 
 const SUMMARY_COLUMNS: &str = "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height";
 
+/// Matching assets ordered by name, each hash once (under its
+/// alphabetically first name). Streams rows in name order from the name
+/// index and stops as soon as `offset + limit` distinct assets were seen, so
+/// a first page is cheap and a full listing needs no grouping.
 pub fn search(conn: &Connection, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
-    let (clause, mut values) = filter(query);
-    values.push(query.limit.to_string());
-    values.push(query.offset.to_string());
+    let (clause, values) = filter(query);
     let sql = format!(
-        "SELECT {SUMMARY_COLUMNS} FROM locations l JOIN assets a ON a.hash = l.hash {clause}
-         GROUP BY l.hash ORDER BY MIN(l.name), l.hash LIMIT ? OFFSET ?"
+        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height
+         FROM locations l JOIN assets a ON a.hash = l.hash {clause} ORDER BY l.name, l.hash"
     );
     let mut stmt = conn.prepare(&sql).map_err(db)?;
     let params: Vec<&dyn ToSql> = values.iter().map(|v| v as &dyn ToSql).collect();
-    stmt.query_map(params.as_slice(), summary)
-        .map_err(db)?
-        .collect::<Result<_, _>>()
-        .map_err(db)
+    let mut rows = stmt.query_map(params.as_slice(), summary).map_err(db)?;
+    let wanted = query.offset.saturating_add(query.limit);
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    while seen.len() < wanted {
+        let Some(row) = rows.next() else { break };
+        let asset = row.map_err(db)?;
+        if seen.insert(asset.hash.clone()) && seen.len() > query.offset {
+            out.push(asset);
+        }
+    }
+    Ok(out)
 }
 
 pub fn count(conn: &Connection, query: &AssetQuery) -> Result<usize, AssetError> {

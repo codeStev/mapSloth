@@ -50,6 +50,8 @@ export component MainWindow inherits Window {
     callback import-folder();
     // Decoded images arrived (posted from worker threads).
     callback images-ready();
+    // The background search has a result.
+    callback search-ready();
     // A background import finished: message for the status bar.
     callback import-finished(string);
 

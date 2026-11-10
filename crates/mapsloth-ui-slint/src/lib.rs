@@ -141,7 +141,14 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     let cache = ImageCache::new(images, workers, 384 << 20);
     wake_on_images(&ui, &cache);
     let assets = Rc::new(assets::Assets::new(library, cache));
-    let grid = Rc::new(assets::AssetGrid::new(assets.clone()));
+    let library_is_empty = assets
+        .library
+        .borrow()
+        .count(&Default::default())
+        .unwrap_or(0)
+        == 0;
+    let worker = assets::SearchWorker::start(open_library.clone(), &ui);
+    let grid = Rc::new(assets::AssetGrid::new(assets.clone(), worker));
     ui.set_asset_rows(ModelRc::from(grid.clone()));
     let mut services = Ports {
         repository,
@@ -177,7 +184,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         grid,
     }));
 
-    if state.borrow().grid.count() == 0 {
+    if library_is_empty {
         state.borrow_mut().status = "Your asset library is empty: use “Import packs…” (Dungeondraft packs) or “Folder…” (images).".into();
     }
     files::connect(&ui, &state);

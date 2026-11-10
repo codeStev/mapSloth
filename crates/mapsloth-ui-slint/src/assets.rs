@@ -5,6 +5,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
+    sync::{Arc, Mutex, mpsc},
 };
 
 use mapsloth_application::{
@@ -17,9 +18,14 @@ use mapsloth_domain::{
     geometry::Point,
     scene::{ContentHash, PLACEHOLDER_SIZE},
 };
-use slint::{Image, Model, ModelNotify, ModelTracker, Rgba8Pixel, SharedPixelBuffer};
+use slint::{
+    ComponentHandle, Image, Model, ModelNotify, ModelTracker, Rgba8Pixel, SharedPixelBuffer,
+};
 
-use crate::generated::{AssetCell, AssetRow};
+use crate::{
+    OpenLibrary,
+    generated::{AssetCell, AssetRow, MainWindow},
+};
 
 /// Longest side of map textures, matching the renderer's texture slots.
 pub const TEXTURE_SIDE: u32 = 512;
@@ -27,8 +33,6 @@ pub const TEXTURE_SIDE: u32 = 512;
 const THUMBNAIL_SIDE: u32 = 96;
 /// Assets per row of the browser grid.
 pub const COLUMNS: usize = 3;
-/// Search results fetched per query.
-const PAGE: usize = 120;
 
 /// The library plus caches. Each part has its own `RefCell`: Slint calls the
 /// grid model synchronously, so nothing here may be borrowed across UI calls.
@@ -85,13 +89,60 @@ fn slint_image(image: &DecodedImage) -> Image {
     ))
 }
 
-/// The browser grid: rows of [`COLUMNS`] assets, fetched page by page and
-/// with thumbnails requested only for rows Slint actually shows.
+/// Results of the newest search, waiting for the UI thread.
+type Ready = Arc<Mutex<Option<(u64, Vec<AssetSummary>)>>>;
+
+/// Runs searches on a background thread with its own library connection,
+/// so the UI never waits for the index. Only the newest request counts.
+pub struct SearchWorker {
+    requests: mpsc::Sender<(u64, String)>,
+    ready: Ready,
+}
+
+impl SearchWorker {
+    /// Starts the thread; it posts `search-ready` to `ui` for each result.
+    pub fn start(open_library: OpenLibrary, ui: &MainWindow) -> Self {
+        let (requests, inbox) = mpsc::channel::<(u64, String)>();
+        let ready: Ready = Arc::default();
+        let (slot, weak) = (ready.clone(), ui.as_weak());
+        std::thread::spawn(move || {
+            let library = match open_library() {
+                Ok(library) => library,
+                Err(e) => {
+                    let message = format!("Asset search unavailable: {e}");
+                    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
+                    return;
+                }
+            };
+            while let Ok(mut request) = inbox.recv() {
+                // Typing sends many requests; only the newest one matters.
+                while let Ok(newer) = inbox.try_recv() {
+                    request = newer;
+                }
+                let (generation, text) = request;
+                let query = AssetQuery {
+                    text,
+                    limit: usize::MAX,
+                    ..Default::default()
+                };
+                let results = library.search(&query).unwrap_or_default();
+                *slot.lock().unwrap() = Some((generation, results));
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_search_ready());
+            }
+        });
+        Self { requests, ready }
+    }
+}
+
+/// The browser grid: rows of [`COLUMNS`] assets from the current search
+/// result (held in memory), with thumbnails requested only for rows Slint
+/// actually shows.
 pub struct AssetGrid {
     assets: Rc<Assets>,
+    worker: SearchWorker,
     text: RefCell<String>,
-    count: Cell<usize>,
-    pages: RefCell<HashMap<usize, Vec<AssetSummary>>>,
+    generation: Cell<u64>,
+    items: RefCell<Vec<AssetSummary>>,
     thumbnails: RefCell<HashMap<ContentHash, Image>>,
     /// Thumbnails requested but not ready yet → row to refresh.
     waiting: RefCell<HashMap<ContentHash, usize>>,
@@ -99,12 +150,13 @@ pub struct AssetGrid {
 }
 
 impl AssetGrid {
-    pub fn new(assets: Rc<Assets>) -> Self {
+    pub fn new(assets: Rc<Assets>, worker: SearchWorker) -> Self {
         let grid = Self {
             assets,
+            worker,
             text: RefCell::default(),
-            count: Cell::new(0),
-            pages: RefCell::default(),
+            generation: Cell::new(0),
+            items: RefCell::default(),
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
             notify: ModelNotify::default(),
@@ -113,52 +165,42 @@ impl AssetGrid {
         grid
     }
 
-    /// Number of assets matching the current search.
+    /// Number of assets in the current result.
     pub fn count(&self) -> usize {
-        self.count.get()
+        self.items.borrow().len()
     }
 
-    /// Runs a new search (also used to refresh after imports).
+    /// Starts a new search; the result arrives via [`AssetGrid::results_arrived`].
     pub fn search(&self, text: &str) {
         *self.text.borrow_mut() = text.to_string();
-        let query = AssetQuery {
-            text: text.to_string(),
-            ..Default::default()
-        };
-        let count = self.assets.library.borrow().count(&query).unwrap_or(0);
-        self.count.set(count);
-        self.pages.borrow_mut().clear();
-        self.waiting.borrow_mut().clear();
-        self.notify.reset();
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        let _ = self.worker.requests.send((generation, text.to_string()));
     }
 
-    /// Re-runs the current search.
+    /// Re-runs the current search (e.g. after an import).
     pub fn refresh(&self) {
         let text = self.text.borrow().clone();
         self.search(&text);
     }
 
+    /// Takes the newest search result, if it belongs to the newest search.
+    /// Returns `true` if the grid changed.
+    pub fn results_arrived(&self) -> bool {
+        let Some((generation, items)) = self.worker.ready.lock().unwrap().take() else {
+            return false;
+        };
+        if generation != self.generation.get() {
+            return false;
+        }
+        *self.items.borrow_mut() = items;
+        self.waiting.borrow_mut().clear();
+        self.notify.reset();
+        true
+    }
+
     fn item(&self, index: usize) -> Option<AssetSummary> {
-        if index >= self.count.get() {
-            return None;
-        }
-        let page = index / PAGE;
-        if !self.pages.borrow().contains_key(&page) {
-            let query = AssetQuery {
-                text: self.text.borrow().clone(),
-                offset: page * PAGE,
-                limit: PAGE,
-                ..Default::default()
-            };
-            let items = self
-                .assets
-                .library
-                .borrow()
-                .search(&query)
-                .unwrap_or_default();
-            self.pages.borrow_mut().insert(page, items);
-        }
-        self.pages.borrow().get(&page)?.get(index % PAGE).cloned()
+        self.items.borrow().get(index).cloned()
     }
 
     fn cell(&self, index: usize, row: usize) -> AssetCell {
@@ -200,10 +242,9 @@ impl AssetGrid {
 
     /// The asset shown at `hash`, if loaded.
     pub fn summary(&self, hash: &ContentHash) -> Option<AssetSummary> {
-        self.pages
+        self.items
             .borrow()
-            .values()
-            .flatten()
+            .iter()
             .find(|a| &a.hash == hash)
             .cloned()
     }
@@ -235,7 +276,7 @@ impl Model for AssetGrid {
     type Data = AssetRow;
 
     fn row_count(&self) -> usize {
-        self.count.get().div_ceil(COLUMNS)
+        self.count().div_ceil(COLUMNS)
     }
 
     fn row_data(&self, row: usize) -> Option<AssetRow> {
