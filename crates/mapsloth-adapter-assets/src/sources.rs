@@ -2,7 +2,7 @@
 //! Dungeondraft packs and plain image folders.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     fs::File,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -66,6 +66,8 @@ pub struct ScannedPack {
     /// `dungeondraft` or `folder`.
     pub kind: &'static str,
     pub assets: Vec<SourceAsset>,
+    /// Dungeondraft tag sets (empty for folders).
+    pub tag_sets: TagSets,
 }
 
 /// Scans a `.dungeondraft_pack` file or a folder of images.
@@ -120,7 +122,13 @@ struct DungeondraftMeta {
 struct DungeondraftTags {
     #[serde(default)]
     tags: HashMap<String, Vec<String>>,
+    /// Tag set name → tag names, e.g. "[FA] Decor" → ["[FA] Rugs - Circle", …].
+    #[serde(default)]
+    sets: HashMap<String, Vec<String>>,
 }
+
+/// Tag set name → its tag names, sorted.
+pub type TagSets = BTreeMap<String, Vec<String>>;
 
 /// Godot writes JSON with trailing commas; drop those outside strings.
 pub fn strip_trailing_commas(text: &str) -> String {
@@ -162,23 +170,17 @@ fn read_entry(pack: &Path, entry: &pck::Entry) -> Result<Vec<u8>, AssetError> {
     .map_err(|e| AssetError::Io(format!("{}: {e}", pack.display())))
 }
 
-fn scan_dungeondraft(pack: &Path) -> Result<ScannedPack, AssetError> {
-    let entries = pck::read_entries(pack)?;
-    let meta_entry = entries
-        .iter()
-        .find(|e| e.path.starts_with("res://packs/") && e.path.ends_with("/pack.json"))
-        .ok_or_else(|| AssetError::Invalid(format!("{} has no pack.json", pack.display())))?;
-    let meta: DungeondraftMeta = serde_json::from_str(&strip_trailing_commas(
-        &String::from_utf8_lossy(&read_entry(pack, meta_entry)?),
-    ))
-    .map_err(|e| AssetError::Invalid(format!("pack.json: {e}")))?;
-    let prefix = format!("res://packs/{}/", meta.id);
-
-    // Tag name → paths, turned into path (without extension) → tag names.
+/// The pack's tag files: path (without extension) → tag names, and tag sets.
+fn read_tags(
+    pack: &Path,
+    entries: &[pck::Entry],
+    prefix: &str,
+) -> Result<(HashMap<String, Vec<String>>, TagSets), AssetError> {
     let mut tags_by_path: HashMap<String, Vec<String>> = HashMap::new();
+    let mut sets = TagSets::new();
     for entry in entries
         .iter()
-        .filter(|e| e.path.starts_with(&prefix) && e.path.ends_with(".dungeondraft_tags"))
+        .filter(|e| e.path.starts_with(prefix) && e.path.ends_with(".dungeondraft_tags"))
     {
         let text = String::from_utf8_lossy(&read_entry(pack, entry)?).into_owned();
         let tags: DungeondraftTags =
@@ -191,7 +193,44 @@ fn scan_dungeondraft(pack: &Path) -> Result<ScannedPack, AssetError> {
                     .push(tag.clone());
             }
         }
+        for (set, names) in tags.sets {
+            let entry = sets.entry(set).or_default();
+            entry.extend(names);
+            entry.sort();
+            entry.dedup();
+        }
     }
+    Ok((tags_by_path, sets))
+}
+
+/// Only the tag sets of a `.dungeondraft_pack` (to fill in indexes made
+/// before tag sets were stored).
+pub fn dungeondraft_tag_sets(pack: &Path) -> Result<TagSets, AssetError> {
+    let entries = pck::read_entries(pack)?;
+    let (_, prefix) = dungeondraft_meta(pack, &entries)?;
+    Ok(read_tags(pack, &entries, &prefix)?.1)
+}
+
+fn dungeondraft_meta(
+    pack: &Path,
+    entries: &[pck::Entry],
+) -> Result<(DungeondraftMeta, String), AssetError> {
+    let meta_entry = entries
+        .iter()
+        .find(|e| e.path.starts_with("res://packs/") && e.path.ends_with("/pack.json"))
+        .ok_or_else(|| AssetError::Invalid(format!("{} has no pack.json", pack.display())))?;
+    let meta: DungeondraftMeta = serde_json::from_str(&strip_trailing_commas(
+        &String::from_utf8_lossy(&read_entry(pack, meta_entry)?),
+    ))
+    .map_err(|e| AssetError::Invalid(format!("pack.json: {e}")))?;
+    let prefix = format!("res://packs/{}/", meta.id);
+    Ok((meta, prefix))
+}
+
+fn scan_dungeondraft(pack: &Path) -> Result<ScannedPack, AssetError> {
+    let entries = pck::read_entries(pack)?;
+    let (meta, prefix) = dungeondraft_meta(pack, &entries)?;
+    let (tags_by_path, tag_sets) = read_tags(pack, &entries, &prefix)?;
 
     let assets = entries
         .iter()
@@ -230,6 +269,7 @@ fn scan_dungeondraft(pack: &Path) -> Result<ScannedPack, AssetError> {
         author: meta.author,
         kind: "dungeondraft",
         assets,
+        tag_sets,
     })
 }
 
@@ -288,6 +328,7 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
         author: String::new(),
         kind: "folder",
         assets,
+        tag_sets: TagSets::new(),
     })
 }
 

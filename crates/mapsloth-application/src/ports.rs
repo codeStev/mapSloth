@@ -157,10 +157,50 @@ pub struct AssetQuery {
     pub text: String,
     /// Only this category, if set.
     pub category: Option<String>,
+    /// Only assets of this pack (id), if set.
+    pub pack: Option<String>,
+    /// Only assets with at least one of these tags; empty = any.
+    pub tags: Vec<String>,
     /// Skip this many results (paging).
     pub offset: usize,
     /// Return at most this many results.
     pub limit: usize,
+}
+
+/// A value of a browse filter and how many assets match with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FacetCount {
+    /// Filter value: category name, pack id or tag.
+    pub value: String,
+    /// Display label (e.g. the pack name).
+    pub label: String,
+    /// Matching assets.
+    pub count: usize,
+}
+
+/// A named group of tags (Dungeondraft tag set, e.g. "[FA] Decor").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagSet {
+    /// Set name.
+    pub name: String,
+    /// Assets with any of the set's tags.
+    pub count: usize,
+    /// The set's tags that match anything, by name.
+    pub tags: Vec<FacetCount>,
+}
+
+/// Counts for browsing the library, under a query's text search. Each
+/// dimension ignores its own filter, so other values stay selectable.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssetFacets {
+    /// Categories (objects, terrain, walls, …).
+    pub categories: Vec<FacetCount>,
+    /// Packs, by name.
+    pub packs: Vec<FacetCount>,
+    /// Tag sets with their tags, by name.
+    pub tag_sets: Vec<TagSet>,
+    /// All tags, by name.
+    pub tags: Vec<FacetCount>,
 }
 
 /// Outcome of an import.
@@ -233,6 +273,9 @@ pub trait AssetLibrary {
 
     /// Number of assets matching `query` (ignoring offset and limit).
     fn count(&self, query: &AssetQuery) -> Result<usize, AssetError>;
+
+    /// Category, pack and tag counts for browsing, under `query`.
+    fn facets(&self, query: &AssetQuery) -> Result<AssetFacets, AssetError>;
 
     /// The asset with `hash`, if it's in the library.
     fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError>;

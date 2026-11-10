@@ -15,8 +15,8 @@ use std::{
 };
 
 use mapsloth_application::ports::{
-    AssetError, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage, ImportReport,
-    PackInfo,
+    AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
+    ImportReport, PackInfo,
 };
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::Connection;
@@ -32,9 +32,14 @@ impl SqliteAssetLibrary {
     pub fn open(dir: &Path) -> Result<Self, AssetError> {
         std::fs::create_dir_all(dir)
             .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
-        Ok(Self {
-            conn: index::open(&dir.join("index.sqlite"))?,
-        })
+        let mut conn = index::open(&dir.join("index.sqlite"))?;
+        // Indexes made before tag sets were stored: read them from the packs
+        // once (a pack that is gone stays without sets until re-imported).
+        for (id, source) in index::packs_missing_tag_sets(&conn)? {
+            let sets = sources::dungeondraft_tag_sets(Path::new(&source)).unwrap_or_default();
+            index::store_tag_sets(&mut conn, &id, &sets)?;
+        }
+        Ok(Self { conn })
     }
 }
 
@@ -144,7 +149,13 @@ impl AssetLibrary for SqliteAssetLibrary {
         }
         let rows = hash_assets(scanned.assets, progress)?;
         pack.assets = rows.len();
-        let new_assets = index::store_pack(&mut self.conn, &pack, scanned.kind, &rows)?;
+        let new_assets = index::store_pack(
+            &mut self.conn,
+            &pack,
+            scanned.kind,
+            &rows,
+            &scanned.tag_sets,
+        )?;
         Ok(ImportReport {
             pack,
             new_assets,
@@ -162,6 +173,10 @@ impl AssetLibrary for SqliteAssetLibrary {
 
     fn count(&self, query: &AssetQuery) -> Result<usize, AssetError> {
         index::count(&self.conn, query)
+    }
+
+    fn facets(&self, query: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        index::facets(&self.conn, query)
     }
 
     fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {

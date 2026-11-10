@@ -4,6 +4,7 @@
 //! calls, and lets the `Viewport` port draw the map underneath the UI.
 
 mod assets;
+mod browse;
 mod edit;
 mod files;
 mod fill;
@@ -94,6 +95,7 @@ struct State {
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
+    browse: Rc<browse::FilterTree>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -163,6 +165,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     let worker = assets::SearchWorker::start(open_library.clone(), &ui);
     let grid = Rc::new(assets::AssetGrid::new(assets.clone(), worker));
     ui.set_asset_rows(ModelRc::from(grid.clone()));
+    let browse = Rc::new(browse::FilterTree::new(grid.clone()));
+    ui.set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
         repository,
         ids,
@@ -198,6 +202,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         status,
         assets,
         grid,
+        browse,
     }));
 
     if library_is_empty {
@@ -206,6 +211,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
+    browse::connect(&ui, &state);
     fill::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
@@ -232,6 +238,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     );
     show_handles(ui, state);
     fill::show_outlines(ui, state);
+    ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();

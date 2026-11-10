@@ -2,14 +2,16 @@
 
 use std::{collections::HashSet, path::PathBuf};
 
-use mapsloth_application::ports::{AssetError, AssetQuery, AssetSummary, PackInfo};
+use mapsloth_application::ports::{
+    AssetError, AssetFacets, AssetQuery, AssetSummary, FacetCount, PackInfo, TagSet,
+};
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 
-use crate::sources::Location;
+use crate::sources::{Location, TagSets};
 
 /// Bumped when the schema changes incompatibly; older indexes are rebuilt.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = "
 CREATE TABLE packs (
@@ -18,7 +20,9 @@ CREATE TABLE packs (
     version TEXT NOT NULL,
     author  TEXT NOT NULL,
     kind    TEXT NOT NULL,
-    source  TEXT NOT NULL
+    source  TEXT NOT NULL,
+    -- 0 = tag sets not read yet (index migrated from schema 2).
+    tag_sets_read INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE assets (
     hash   TEXT PRIMARY KEY,
@@ -46,6 +50,23 @@ CREATE INDEX locations_name ON locations(name);
 CREATE VIRTUAL TABLE locations_fts USING fts5(search);
 ";
 
+/// Tables added in schema 3: tags per location, and Dungeondraft tag sets.
+const TAG_TABLES: &str = "
+CREATE TABLE asset_tags (
+    pack TEXT NOT NULL,
+    path TEXT NOT NULL,
+    tag  TEXT NOT NULL,
+    PRIMARY KEY (pack, path, tag)
+);
+CREATE INDEX asset_tags_tag ON asset_tags(tag);
+CREATE TABLE tag_sets (
+    pack TEXT NOT NULL REFERENCES packs(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    tag  TEXT NOT NULL,
+    PRIMARY KEY (pack, name, tag)
+);
+";
+
 fn db(e: rusqlite::Error) -> AssetError {
     AssetError::Index(e.to_string())
 }
@@ -58,17 +79,93 @@ pub fn open(path: &std::path::Path) -> Result<Connection, AssetError> {
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(db)?;
-    if version != SCHEMA_VERSION {
+    if version == 2 {
+        migrate_from_2(&conn)?;
+    } else if version != SCHEMA_VERSION {
         conn.execute_batch(
             "DROP TABLE IF EXISTS locations_fts; DROP TABLE IF EXISTS locations;
-             DROP TABLE IF EXISTS assets; DROP TABLE IF EXISTS packs;",
+             DROP TABLE IF EXISTS assets; DROP TABLE IF EXISTS packs;
+             DROP TABLE IF EXISTS asset_tags; DROP TABLE IF EXISTS tag_sets;",
         )
         .map_err(db)?;
         conn.execute_batch(SCHEMA).map_err(db)?;
+        conn.execute_batch(TAG_TABLES).map_err(db)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .map_err(db)?;
     }
     Ok(conn)
+}
+
+/// Schema 2 → 3: adds the tag tables, filled from the stored tag lists.
+/// Tag sets aren't in schema 2; [`packs_missing_tag_sets`] lists the packs
+/// to read them from.
+fn migrate_from_2(conn: &Connection) -> Result<(), AssetError> {
+    conn.execute_batch(&format!(
+        "BEGIN;
+         {TAG_TABLES}
+         ALTER TABLE packs ADD COLUMN tag_sets_read INTEGER NOT NULL DEFAULT 0;
+         UPDATE packs SET tag_sets_read = 1 WHERE kind <> 'dungeondraft';"
+    ))
+    .map_err(db)?;
+    {
+        let mut select = conn
+            .prepare("SELECT pack, path, tags FROM locations WHERE tags <> ''")
+            .map_err(db)?;
+        let mut insert = conn
+            .prepare("INSERT OR IGNORE INTO asset_tags (pack, path, tag) VALUES (?1, ?2, ?3)")
+            .map_err(db)?;
+        let rows = select
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(db)?;
+        for row in rows {
+            let (pack, path, tags) = row.map_err(db)?;
+            for tag in tags.lines() {
+                insert.execute(params![pack, path, tag]).map_err(db)?;
+            }
+        }
+    }
+    conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"))
+        .map_err(db)
+}
+
+/// Dungeondraft packs whose tag sets haven't been read yet: (id, source).
+pub fn packs_missing_tag_sets(conn: &Connection) -> Result<Vec<(String, String)>, AssetError> {
+    let mut stmt = conn
+        .prepare("SELECT id, source FROM packs WHERE tag_sets_read = 0")
+        .map_err(db)?;
+    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(db)?
+        .collect::<Result<_, _>>()
+        .map_err(db)
+}
+
+/// Stores pack `id`'s tag sets (replacing any) and marks them read.
+pub fn store_tag_sets(conn: &mut Connection, id: &str, sets: &TagSets) -> Result<(), AssetError> {
+    let tx = conn.transaction().map_err(db)?;
+    write_tag_sets(&tx, id, sets)?;
+    tx.execute("UPDATE packs SET tag_sets_read = 1 WHERE id = ?1", [id])
+        .map_err(db)?;
+    tx.commit().map_err(db)
+}
+
+fn write_tag_sets(conn: &Connection, id: &str, sets: &TagSets) -> Result<(), AssetError> {
+    conn.execute("DELETE FROM tag_sets WHERE pack = ?1", [id])
+        .map_err(db)?;
+    let mut insert = conn
+        .prepare("INSERT OR IGNORE INTO tag_sets (pack, name, tag) VALUES (?1, ?2, ?3)")
+        .map_err(db)?;
+    for (name, tags) in sets {
+        for tag in tags {
+            insert.execute(params![id, name, tag]).map_err(db)?;
+        }
+    }
+    Ok(())
 }
 
 /// A hashed asset ready to be stored.
@@ -90,6 +187,7 @@ pub fn store_pack(
     pack: &PackInfo,
     kind: &str,
     rows: &[Row],
+    tag_sets: &TagSets,
 ) -> Result<usize, AssetError> {
     let tx = conn.transaction().map_err(db)?;
     tx.execute(
@@ -99,9 +197,12 @@ pub fn store_pack(
     .map_err(db)?;
     tx.execute("DELETE FROM locations WHERE pack = ?1", [&pack.id])
         .map_err(db)?;
+    tx.execute("DELETE FROM asset_tags WHERE pack = ?1", [&pack.id])
+        .map_err(db)?;
     tx.execute(
         "INSERT INTO packs (id, name, version, author, kind, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT(id) DO UPDATE SET name = ?2, version = ?3, author = ?4, kind = ?5, source = ?6",
+         ON CONFLICT(id) DO UPDATE SET name = ?2, version = ?3, author = ?4, kind = ?5, source = ?6,
+             tag_sets_read = 1",
         params![pack.id, pack.name, pack.version, pack.author, kind, pack.source.to_string_lossy()],
     )
     .map_err(db)?;
@@ -116,7 +217,13 @@ pub fn store_pack(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             )
             .map_err(db)?;
+        let mut tag = tx
+            .prepare("INSERT OR IGNORE INTO asset_tags (pack, path, tag) VALUES (?1, ?2, ?3)")
+            .map_err(db)?;
         for r in rows {
+            for t in &r.tags {
+                tag.execute(params![pack.id, r.path, t]).map_err(db)?;
+            }
             new += asset
                 .execute(params![r.hash, r.format, r.width, r.height])
                 .map_err(db)?;
@@ -143,6 +250,7 @@ pub fn store_pack(
         [&pack.id],
     )
     .map_err(db)?;
+    write_tag_sets(&tx, &pack.id, tag_sets)?;
     tx.commit().map_err(db)?;
     Ok(new)
 }
@@ -199,6 +307,17 @@ fn filter(query: &AssetQuery) -> (String, Vec<String>) {
     if let Some(category) = &query.category {
         clauses.push("l.category = ?".to_string());
         values.push(category.clone());
+    }
+    if let Some(pack) = &query.pack {
+        clauses.push("l.pack = ?".to_string());
+        values.push(pack.clone());
+    }
+    if !query.tags.is_empty() {
+        let marks = vec!["?"; query.tags.len()].join(", ");
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM asset_tags t WHERE t.pack = l.pack AND t.path = l.path AND t.tag IN ({marks}))"
+        ));
+        values.extend(query.tags.iter().cloned());
     }
     let clause = if clauses.is_empty() {
         String::new()
@@ -298,4 +417,106 @@ pub fn locations(
     .map_err(db)?
     .collect::<Result<_, _>>()
     .map_err(db)
+}
+
+/// Runs a `(value, label, count)` grouping query.
+fn grouped(conn: &Connection, sql: &str, values: &[String]) -> Result<Vec<FacetCount>, AssetError> {
+    let mut stmt = conn.prepare(sql).map_err(db)?;
+    let params: Vec<&dyn ToSql> = values.iter().map(|v| v as &dyn ToSql).collect();
+    stmt.query_map(params.as_slice(), |r| {
+        Ok(FacetCount {
+            value: r.get(0)?,
+            label: r.get(1)?,
+            count: r.get::<_, i64>(2)? as usize,
+        })
+    })
+    .map_err(db)?
+    .collect::<Result<_, _>>()
+    .map_err(db)
+}
+
+/// Category, pack, tag-set and tag counts under `query`; each dimension
+/// ignores its own filter.
+pub fn facets(conn: &Connection, query: &AssetQuery) -> Result<AssetFacets, AssetError> {
+    let (clause, values) = filter(&AssetQuery {
+        category: None,
+        ..query.clone()
+    });
+    let categories = grouped(
+        conn,
+        &format!(
+            "SELECT l.category, l.category, COUNT(DISTINCT l.hash) FROM locations l {clause}
+             GROUP BY l.category ORDER BY l.category"
+        ),
+        &values,
+    )?;
+    let (clause, values) = filter(&AssetQuery {
+        pack: None,
+        ..query.clone()
+    });
+    let packs = grouped(
+        conn,
+        &format!(
+            "SELECT l.pack, p.name, COUNT(DISTINCT l.hash) FROM locations l JOIN packs p ON p.id = l.pack
+             {clause} GROUP BY l.pack ORDER BY p.name"
+        ),
+        &values,
+    )?;
+    let (clause, values) = filter(&AssetQuery {
+        tags: Vec::new(),
+        ..query.clone()
+    });
+    let tags = grouped(
+        conn,
+        &format!(
+            "SELECT t.tag, t.tag, COUNT(DISTINCT l.hash)
+             FROM locations l JOIN asset_tags t ON t.pack = l.pack AND t.path = l.path
+             {clause} GROUP BY t.tag ORDER BY t.tag"
+        ),
+        &values,
+    )?;
+    let set_counts = grouped(
+        conn,
+        &format!(
+            "SELECT s.name, s.name, COUNT(DISTINCT l.hash)
+             FROM locations l JOIN asset_tags t ON t.pack = l.pack AND t.path = l.path
+             JOIN (SELECT DISTINCT name, tag FROM tag_sets) s ON s.tag = t.tag
+             {clause} GROUP BY s.name ORDER BY s.name"
+        ),
+        &values,
+    )?;
+    let mut members: TagSets = TagSets::new();
+    {
+        let mut stmt = conn
+            .prepare("SELECT DISTINCT name, tag FROM tag_sets")
+            .map_err(db)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(db)?;
+        for row in rows {
+            let (name, tag) = row.map_err(db)?;
+            members.entry(name).or_default().push(tag);
+        }
+    }
+    let tag_sets = set_counts
+        .into_iter()
+        .map(|set| {
+            let names = members.get(&set.value).cloned().unwrap_or_default();
+            TagSet {
+                tags: tags
+                    .iter()
+                    .filter(|t| names.contains(&t.value))
+                    .cloned()
+                    .collect(),
+                name: set.value,
+                count: set.count,
+            }
+        })
+        .collect();
+    Ok(AssetFacets {
+        categories,
+        packs,
+        tag_sets,
+        tags,
+    })
 }
