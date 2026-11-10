@@ -44,6 +44,27 @@ impl Terrain {
         }
     }
 
+    /// This terrain for a map of `size` cells, anchored at the top left:
+    /// samples outside are cut off, new ones get all weight on slot 0.
+    pub fn resized(&self, size: Point) -> Self {
+        let mut out = Self::new(size);
+        let spc = self.samples_per_cell.max(1);
+        out.samples_per_cell = spc;
+        out.width = (size.x.max(0.0) * spc as f64).ceil() as u32 + 1;
+        out.height = (size.y.max(0.0) * spc as f64).ceil() as u32 + 1;
+        out.weights = vec![[255, 0, 0, 0]; (out.width * out.height) as usize];
+        for y in 0..out.height.min(self.height) {
+            for x in 0..out.width.min(self.width) {
+                let to = out.index(x, y);
+                out.weights[to] = self.weights[self.index(x, y)];
+            }
+        }
+        out.slots = self.slots.clone();
+        out.scales = self.scales;
+        out.opaque = self.opaque.clone();
+        out
+    }
+
     /// Whether any slot has a texture.
     pub fn is_used(&self) -> bool {
         self.slots.iter().any(Option::is_some)

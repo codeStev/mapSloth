@@ -2,12 +2,13 @@
 
 use std::path::Path;
 
-use mapsloth_application::document::{Document, SaveError, new_scene};
+use mapsloth_application::document::{Document, SaveError, new_scene_of};
+use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::Importer;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use crate::{MainWindow, Shared, State, action, autosave, settings};
+use crate::{MainWindow, Shared, State, action, autosave, settings, with_state};
 
 const FILE_FILTER: (&str, &[&str]) = ("MapSloth map", &["slothmap"]);
 
@@ -123,13 +124,15 @@ fn import_map(s: &mut State, importer: &dyn Importer, path: &Path) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_new_map(action(ui, state, |_, s| {
+    let new_map = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
         if confirm_discard(s) {
-            let scene = new_scene(s.services.ids.as_mut());
+            let size = Point::new(f64::from(width.max(1)), f64::from(height.max(1)));
+            let scene = new_scene_of(s.services.ids.as_mut(), size);
             s.set_document(Document::new(scene));
-            s.status = "New map".into();
+            s.status = format!("New map, {width} × {height} cells");
         }
-    }));
+    });
+    ui.on_new_map(move |width, height| new_map((width, height)));
     ui.on_open_map(action(ui, state, |_, s| {
         if !confirm_discard(s) {
             return;

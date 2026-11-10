@@ -3,7 +3,7 @@
 use mapsloth_application::selection;
 use mapsloth_domain::{
     color::Color,
-    command::{CommandError, SetGridCommand},
+    command::{CommandError, ResizeMapCommand, SetGridCommand},
     geometry::Point,
     scene::{Grid, GridKind},
 };
@@ -89,6 +89,21 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not change the grid: {e}"),
         };
     }));
+
+    let resize = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
+        let size = Point::new(f64::from(width), f64::from(height));
+        if s.document.scene().size == size {
+            return;
+        }
+        s.status = match s.document.editor_mut().execute(&ResizeMapCommand::to(size)) {
+            Ok(()) => {
+                s.camera = None;
+                format!("Map resized to {width} × {height} cells")
+            }
+            Err(e) => format!("Could not resize the map: {e}"),
+        };
+    });
+    ui.on_map_resized(move |width, height| resize((width, height)));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
 
@@ -242,4 +257,18 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not recolor: {e}"),
         };
     }));
+}
+
+/// Shows the map size in the Map size row when it changed (undo, another
+/// document), leaving what is being typed alone otherwise.
+pub fn show_size(ui: &MainWindow, s: &State) {
+    let key = (s.document.generation(), s.document.scene().size);
+    if s.shown_size.get() == Some(key) {
+        return;
+    }
+    s.shown_size.set(Some(key));
+    ui.set_map_cells_x(key.1.x.round() as i32);
+    ui.set_map_cells_y(key.1.y.round() as i32);
+    ui.set_new_map_width(key.1.x.round() as i32);
+    ui.set_new_map_height(key.1.y.round() as i32);
 }

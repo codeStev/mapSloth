@@ -1,6 +1,6 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, SpinBox, TextEdit } from "std-widgets.slint";
 
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
@@ -266,7 +266,13 @@ export component MainWindow inherits Window {
     callback export-map();
     callback export-finished(string);
 
-    callback new-map();
+    // New map popup: size in cells. Map size row: the open map's size.
+    callback new-map(int, int);
+    in-out property <int> new-map-width: 40;
+    in-out property <int> new-map-height: 30;
+    in-out property <int> map-cells-x: 40;
+    in-out property <int> map-cells-y: 30;
+    callback map-resized(int, int);
     callback open-map();
     callback save-map();
     callback save-map-as();
@@ -287,6 +293,45 @@ export component MainWindow inherits Window {
 
     init => { keys.focus(); }
 
+    new-map-popup := PopupWindow {
+        x: 8px;
+        y: 40px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #2b2d30;
+            border-color: #111;
+            border-width: 1px;
+            border-radius: 4px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                Text { text: "New map"; color: white; font-weight: 700; }
+                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: #9a9a9a; font-size: 11px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: "Width"; color: #ddd; vertical-alignment: center; }
+                    SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-width; }
+                    Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                    SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    Button { text: "Cancel"; clicked => { new-map-popup.close(); keys.focus(); } }
+                    Button {
+                        text: "Create";
+                        primary: true;
+                        clicked => {
+                            new-map-popup.close();
+                            root.new-map(root.new-map-width, root.new-map-height);
+                            keys.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     keys := FocusScope {
         key-pressed(event) => {
             if (event.modifiers.control) {
@@ -295,7 +340,7 @@ export component MainWindow inherits Window {
                 if (event.text == "s" && !event.modifiers.shift) { root.save-map(); return accept; }
                 if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
                 if (event.text == "o") { root.open-map(); return accept; }
-                if (event.text == "n") { root.new-map(); return accept; }
+                if (event.text == "n") { new-map-popup.show(); return accept; }
                 if (event.text == "a") { root.select-all(); return accept; }
                 return reject;
             }
@@ -343,7 +388,7 @@ export component MainWindow inherits Window {
                     // Row 1: file, history and tools.
                     HorizontalLayout {
                         spacing: 6px;
-                        Button { text: "New"; clicked => { root.new-map(); } }
+                        Button { text: "New"; clicked => { new-map-popup.show(); } }
                         Button { text: "Open…"; clicked => { root.open-map(); } }
                         Button { text: "Save"; clicked => { root.save-map(); } }
                         Button { text: "Export…"; clicked => { root.export-map(); } }
@@ -588,6 +633,14 @@ export component MainWindow inherits Window {
                             text <=> root.level-name;
                             placeholder-text: "Level name (Enter to rename)";
                             accepted(text) => { root.level-renamed(text); keys.focus(); }
+                        }
+                        Text { text: "Map size (cells)"; color: white; font-weight: 700; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            SpinBox { minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
+                            Text { text: "×"; color: #ddd; vertical-alignment: center; }
+                            SpinBox { minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
+                            Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
                         }
                         Text { text: "Layers"; color: white; font-weight: 700; }
                         Text {

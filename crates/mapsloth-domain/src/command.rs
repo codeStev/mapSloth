@@ -11,7 +11,7 @@ use crate::{
     door::Door,
     fill::Fill,
     fluid::Fluid,
-    geometry::Transform,
+    geometry::{Point, Transform},
     id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
     level::{Level, LevelInfo},
     light::Light,
@@ -93,6 +93,8 @@ pub enum CommandError {
     DuplicateLevel(LevelId),
     /// The current level can't be removed; switch to another one first.
     CurrentLevel(LevelId),
+    /// A map must be between 1 and [`MAX_MAP_CELLS`] cells along each side.
+    InvalidMapSize,
 }
 
 impl fmt::Display for CommandError {
@@ -122,6 +124,9 @@ impl fmt::Display for CommandError {
             Self::UnknownLevel(id) => write!(f, "level {:032x} doesn't exist", id.0),
             Self::DuplicateLevel(id) => write!(f, "level {:032x} already exists", id.0),
             Self::CurrentLevel(_) => write!(f, "the current level can't be removed"),
+            Self::InvalidMapSize => {
+                write!(f, "a map must be 1 to {MAX_MAP_CELLS} cells wide and high")
+            }
             Self::UnknownPortal(id) => write!(f, "portal {:032x} doesn't exist", id.0),
             Self::DuplicatePortal(id) => write!(f, "portal {:032x} already exists", id.0),
             Self::DegeneratePath(id) => {
@@ -792,6 +797,64 @@ impl Command for SetGridCommand {
     }
 }
 
+/// Largest map side, in cells.
+pub const MAX_MAP_CELLS: f64 = 1000.0;
+
+/// Changes the map size (in cells), keeping the top-left corner. Every
+/// level's terrain is cropped or extended; undo restores it exactly.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResizeMapCommand {
+    /// The new size in cells.
+    pub size: Point,
+    /// Terrain of every level (current first, then `other_levels`) to put
+    /// back instead of resizing (used by undo).
+    pub restore: Option<Vec<Option<Terrain>>>,
+}
+
+impl ResizeMapCommand {
+    /// Resizes the map to `size` cells.
+    pub fn to(size: Point) -> Self {
+        Self {
+            size,
+            restore: None,
+        }
+    }
+}
+
+impl Command for ResizeMapCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let valid = |v: f64| v.is_finite() && (1.0..=MAX_MAP_CELLS).contains(&v);
+        if !valid(self.size.x) || !valid(self.size.y) {
+            return Err(CommandError::InvalidMapSize);
+        }
+        let terrains: Vec<&mut Option<Terrain>> = std::iter::once(&mut scene.terrain)
+            .chain(scene.other_levels.iter_mut().map(|l| &mut l.terrain))
+            .collect();
+        if let Some(restore) = &self.restore
+            && restore.len() != terrains.len()
+        {
+            return Err(CommandError::InvalidMapSize);
+        }
+        let mut previous = Vec::with_capacity(terrains.len());
+        for (i, terrain) in terrains.into_iter().enumerate() {
+            let next = match &self.restore {
+                Some(restore) => restore[i].clone(),
+                None => terrain.as_ref().map(|t| t.resized(self.size)),
+            };
+            previous.push(std::mem::replace(terrain, next));
+        }
+        let size = std::mem::replace(&mut scene.size, self.size);
+        Ok(Box::new(ResizeMapCommand {
+            size,
+            restore: Some(previous),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "resize map"
+    }
+}
+
 /// Adds a portal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddPortalCommand {
@@ -1249,6 +1312,48 @@ mod tests {
         undo_remove.apply(&mut s).unwrap();
         undo_add.apply(&mut s).unwrap();
         assert_eq!(s, before);
+    }
+
+    #[test]
+    fn resizing_crops_and_extends_terrain_and_undo_restores_it() {
+        let mut s = scene();
+        s.size = Point::new(4.0, 4.0);
+        let mut terrain = Terrain::new(s.size);
+        let corner = terrain.index(terrain.width - 1, terrain.height - 1);
+        terrain.weights[corner] = [0, 0, 0, 255];
+        let first = terrain.index(1, 1);
+        terrain.weights[first] = [0, 255, 0, 0];
+        s.terrain = Some(terrain);
+        let before = s.clone();
+
+        let undo = ResizeMapCommand::to(Point::new(2.0, 6.0))
+            .apply(&mut s)
+            .unwrap();
+        assert_eq!(s.size, Point::new(2.0, 6.0));
+        let t = s.terrain.as_ref().unwrap();
+        assert_eq!(
+            (t.width, t.height),
+            (2 * t.samples_per_cell + 1, 6 * t.samples_per_cell + 1)
+        );
+        assert_eq!(
+            t.weights[t.index(1, 1)],
+            [0, 255, 0, 0],
+            "kept at the top left"
+        );
+        assert_eq!(
+            t.weights[t.index(0, t.height - 1)],
+            [255, 0, 0, 0],
+            "new rows: slot 1"
+        );
+        undo.apply(&mut s).unwrap();
+        assert_eq!(s, before, "the cropped corner is back");
+
+        for bad in [Point::new(0.0, 5.0), Point::new(5.0, MAX_MAP_CELLS + 1.0)] {
+            assert_eq!(
+                ResizeMapCommand::to(bad).apply(&mut s).unwrap_err(),
+                CommandError::InvalidMapSize
+            );
+        }
     }
 
     #[test]

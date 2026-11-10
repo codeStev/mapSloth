@@ -3,7 +3,7 @@
 ## The window
 - **Toolbar, row 1:** New, Open…, Save, Export…, Undo/Redo, and the tools.
 - **Toolbar, row 2:** fit the view, snapping, export resolution, previews, and the options of the current tool.
-- **Side panel:** Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
+- **Side panel:** Map size, Level, Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
 - **Map:** scroll to zoom; drag with the right or middle mouse button to pan.
 
 ## Tools
@@ -45,6 +45,9 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | G | Next grid snap mode |
 | Enter | Finish the polygon or wall being drawn |
 | Esc | Cancel what's being drawn or dragged; leave the current tool |
+
+## Map size
+**New** (Ctrl+N) asks for the map's width and height in grid cells. To change it later, set **Map size (cells)** in the side panel and press **Apply** (undoable). The map grows or shrinks to the right and bottom; the top-left corner stays. Terrain is cut off or extended (new areas get the first terrain slot) on every level; objects, walls and other elements outside the new size stay where they are, so you can grow the map again or move them in.
 
 ## Levels
 The **Level** menu above the layers switches floors; **+** adds a level above the current one, **−** removes the current level (with the walls, lights and notes only on it), and the name field renames it (Enter). Each level has its own art (floors, objects, terrain, liquids, paths); walls, doors, lights, notes and portals belong to the level they were drawn on. **Stairs:** with the Portal tool, drag the entrance, switch to the other level, then drag the target there; *Follow* jumps between the floors.
