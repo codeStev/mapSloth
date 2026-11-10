@@ -8,7 +8,11 @@ use std::{
     path::Path,
 };
 
-use mapsloth_domain::{geometry::Point, id::ObjectId, scene::Scene};
+use mapsloth_domain::{
+    geometry::Point,
+    id::ObjectId,
+    scene::{ContentHash, Scene},
+};
 
 use crate::camera::Camera;
 
@@ -103,4 +107,129 @@ pub trait Viewport {
 
     /// The GPU context is about to go away; release GPU resources.
     fn release(&mut self);
+}
+
+/// An imported asset pack (or folder of images).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackInfo {
+    /// Stable id, e.g. a Dungeondraft pack id.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Pack version, e.g. `3.16`.
+    pub version: String,
+    /// Author or publisher.
+    pub author: String,
+    /// Number of assets in the pack.
+    pub assets: usize,
+    /// Where the pack was imported from.
+    pub source: std::path::PathBuf,
+}
+
+/// One asset as listed by the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetSummary {
+    /// Content hash: how maps reference the asset.
+    pub hash: ContentHash,
+    /// Display name (file name without extension).
+    pub name: String,
+    /// Kind, e.g. `objects`, `terrain`, `walls`, `paths`.
+    pub category: String,
+    /// Id of the pack it was found in.
+    pub pack: String,
+    /// Pixel size.
+    pub width: u32,
+    /// Pixel size.
+    pub height: u32,
+}
+
+/// What to list: all words of `text` must occur in the name, path or tags.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AssetQuery {
+    /// Search words (case-insensitive); empty = everything.
+    pub text: String,
+    /// Only this category, if set.
+    pub category: Option<String>,
+    /// Skip this many results (paging).
+    pub offset: usize,
+    /// Return at most this many results.
+    pub limit: usize,
+}
+
+/// Outcome of an import.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportReport {
+    /// The imported pack.
+    pub pack: PackInfo,
+    /// Assets whose content was new to the library.
+    pub new_assets: usize,
+    /// `true` if this pack version was already imported (nothing changed).
+    pub already_imported: bool,
+}
+
+/// Why an asset operation failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AssetError {
+    /// The asset isn't in the library.
+    UnknownAsset(ContentHash),
+    /// The file the asset lives in was moved or deleted; re-import the pack.
+    SourceMissing {
+        /// Pack id.
+        pack: String,
+        /// Expected location.
+        path: std::path::PathBuf,
+    },
+    /// The source isn't a supported pack or is damaged.
+    Invalid(String),
+    /// Reading files failed.
+    Io(String),
+    /// The library's index failed.
+    Index(String),
+}
+
+impl fmt::Display for AssetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownAsset(h) => write!(f, "asset {} is not in the library", h.as_str()),
+            Self::SourceMissing { pack, path } => {
+                write!(
+                    f,
+                    "pack {pack} is no longer at {}; import it again",
+                    path.display()
+                )
+            }
+            Self::Invalid(e) => write!(f, "not a supported asset pack: {e}"),
+            Self::Io(e) => write!(f, "could not read asset files: {e}"),
+            Self::Index(e) => write!(f, "asset index error: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for AssetError {}
+
+/// The user's asset library: imported packs and the assets in them
+/// (implemented by `mapsloth-adapter-assets`, ADR-0009, ADR-0023).
+pub trait AssetLibrary {
+    /// Imports a `.dungeondraft_pack` file or a folder of images.
+    /// `progress(done, total)` is called while assets are hashed.
+    fn import(
+        &mut self,
+        source: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError>;
+
+    /// All imported packs.
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError>;
+
+    /// Assets matching `query`, ordered by name.
+    fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError>;
+
+    /// Number of assets matching `query` (ignoring offset and limit).
+    fn count(&self, query: &AssetQuery) -> Result<usize, AssetError>;
+
+    /// The asset with `hash`, if it's in the library.
+    fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError>;
+
+    /// The asset's file content (PNG, WebP or JPEG bytes).
+    fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError>;
 }

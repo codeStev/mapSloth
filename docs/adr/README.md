@@ -20,7 +20,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0006](0006-command-based-editing.md) | Command-based editing | Accepted |
 | [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
 | [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
-| [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted |
+| [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted, amended by 0023 |
 | [0010](0010-testing-strategy.md) | Testing strategy | Accepted |
 | [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted, amended by 0017 |
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
@@ -34,3 +34,6 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted |
 | [0021](0021-glow-opengl-bindings.md) | OpenGL via `glow`, and why not Vulkan | Accepted |
 | [0022](0022-rfd-native-dialogs.md) | Native file and message dialogs via `rfd` | Accepted |
+| [0023](0023-asset-store-indexes-packs-in-place.md) | The asset store indexes packs in place | Accepted |
+| [0024](0024-rusqlite-for-the-asset-index.md) | `rusqlite` for the asset index | Accepted |
+| [0025](0025-image-for-decoding-assets.md) | `image` for decoding assets | Accepted |

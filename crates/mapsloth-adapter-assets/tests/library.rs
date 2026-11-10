@@ -1,0 +1,337 @@
+//! `SqliteAssetLibrary` against synthetic packs written by the tests
+//! (never purchased packs).
+
+use std::{
+    io::Cursor,
+    path::{Path, PathBuf},
+};
+
+use image::{ImageFormat, Rgba, RgbaImage};
+use mapsloth_adapter_assets::SqliteAssetLibrary;
+use mapsloth_application::ports::{AssetError, AssetLibrary, AssetQuery};
+use mapsloth_domain::scene::ContentHash;
+use sha2::{Digest, Sha256};
+
+fn png(w: u32, h: u32, shade: u8) -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    RgbaImage::from_pixel(w, h, Rgba([shade, 80, 40, 255]))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+fn hash_of(bytes: &[u8]) -> ContentHash {
+    let hex: String = Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    ContentHash::parse(&format!("sha256-{hex}")).unwrap()
+}
+
+/// Writes a Godot 3 PCK (format 1) with the given files.
+fn write_pck(path: &Path, files: &[(String, Vec<u8>)]) {
+    let mut table = Vec::new();
+    let header_len = 4 + 4 * 4 + 16 * 4 + 4;
+    let table_len: usize = files.iter().map(|(p, _)| 4 + p.len() + 8 + 8 + 16).sum();
+    let mut offset = (header_len + table_len) as u64;
+    let mut data = Vec::new();
+    for (p, bytes) in files {
+        table.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        table.extend_from_slice(p.as_bytes());
+        table.extend_from_slice(&offset.to_le_bytes());
+        table.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        table.extend_from_slice(&[0; 16]);
+        offset += bytes.len() as u64;
+        data.extend_from_slice(bytes);
+    }
+    let mut out = b"GDPC".to_vec();
+    for v in [1u32, 3, 2, 1] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&[0; 64]);
+    out.extend_from_slice(&(files.len() as u32).to_le_bytes());
+    out.extend(table);
+    out.extend(data);
+    std::fs::write(path, out).unwrap();
+}
+
+/// A Dungeondraft-style pack. Tags use `.png` for a `.webp`-named texture on
+/// purpose (real packs do this) and the JSON has trailing commas.
+fn dd_pack(
+    dir: &Path,
+    file: &str,
+    id: &str,
+    version: &str,
+    textures: &[(&str, Vec<u8>)],
+) -> PathBuf {
+    let prefix = format!("res://packs/{id}");
+    let mut files = vec![
+        (format!("{prefix}.json"), b"{}".to_vec()),
+        (
+            format!("{prefix}/pack.json"),
+            format!(r#"{{"name": "Test {id}", "id": "{id}", "version": "{version}", "author": "Tester",}}"#).into_bytes(),
+        ),
+        (
+            format!("{prefix}/data/default.dungeondraft_tags"),
+            br#"{"tags": {"Barrels": ["textures/objects/Barrel_Oak.png",], "Wood": ["textures/objects/Barrel_Oak.png", "textures/objects/Crate.png",],}, "sets": {},}"#.to_vec(),
+        ),
+        (format!("{prefix}/preview.png"), png(4, 4, 1)),
+    ];
+    for (path, bytes) in textures {
+        files.push((format!("{prefix}/{path}"), bytes.clone()));
+    }
+    let path = dir.join(file);
+    write_pck(&path, &files);
+    path
+}
+
+fn query(text: &str) -> AssetQuery {
+    AssetQuery {
+        text: text.into(),
+        limit: 100,
+        ..Default::default()
+    }
+}
+
+fn no_progress() -> impl FnMut(usize, usize) {
+    |_, _| {}
+}
+
+#[test]
+fn imports_a_dungeondraft_pack() {
+    let dir = tempfile::tempdir().unwrap();
+    let barrel = png(256, 512, 10);
+    let pack = dd_pack(
+        dir.path(),
+        "a.dungeondraft_pack",
+        "TEST0001",
+        "1.0",
+        &[
+            ("textures/objects/Barrel_Oak.webp", barrel.clone()),
+            ("textures/objects/Crate.png", png(256, 256, 20)),
+            ("textures/terrain/Grass.png", png(512, 512, 30)),
+        ],
+    );
+    let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    let mut calls = 0;
+    let report = lib.import(&pack, &mut |_, _| calls += 1).unwrap();
+    assert!(!report.already_imported);
+    assert_eq!(report.new_assets, 3, "preview.png is not an asset");
+    assert_eq!(report.pack.name, "Test TEST0001");
+    assert!(calls > 0);
+
+    let all = lib.search(&query("")).unwrap();
+    let names: Vec<&str> = all.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["Barrel Oak", "Crate", "Grass"]);
+
+    let barrel_summary = &lib.search(&query("barrels")).unwrap()[0];
+    assert_eq!(
+        barrel_summary.name, "Barrel Oak",
+        "tag matched although the tag file says .png"
+    );
+    assert_eq!((barrel_summary.width, barrel_summary.height), (256, 512));
+    assert_eq!(barrel_summary.hash, hash_of(&barrel));
+    assert_eq!(lib.read(&barrel_summary.hash).unwrap(), barrel);
+
+    assert_eq!(lib.count(&query("wood")).unwrap(), 2);
+    let terrain = AssetQuery {
+        category: Some("terrain".into()),
+        limit: 10,
+        ..Default::default()
+    };
+    assert_eq!(lib.search(&terrain).unwrap()[0].name, "Grass");
+    assert_eq!(
+        lib.count(&query("oak barrel")).unwrap(),
+        1,
+        "all words must match"
+    );
+    assert_eq!(
+        lib.count(&query("100%_")).unwrap(),
+        0,
+        "LIKE wildcards are escaped"
+    );
+}
+
+#[test]
+fn reimport_is_a_no_op_and_new_versions_replace_locations() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let v1 = dd_pack(
+        dir.path(),
+        "v1.dungeondraft_pack",
+        "TEST0002",
+        "1.0",
+        &[
+            ("textures/objects/Crate.png", png(8, 8, 1)),
+            ("textures/objects/Barrel_Oak.png", png(8, 8, 2)),
+        ],
+    );
+    let mut lib = SqliteAssetLibrary::open(&store).unwrap();
+    lib.import(&v1, &mut no_progress()).unwrap();
+    let again = lib.import(&v1, &mut no_progress()).unwrap();
+    assert!(again.already_imported);
+
+    let v2 = dd_pack(
+        dir.path(),
+        "v2.dungeondraft_pack",
+        "TEST0002",
+        "2.0",
+        &[
+            ("textures/objects/Crate.png", png(8, 8, 1)),
+            ("textures/objects/Lantern.png", png(8, 8, 3)),
+        ],
+    );
+    let report = lib.import(&v2, &mut no_progress()).unwrap();
+    assert_eq!(report.new_assets, 1, "the unchanged crate keeps its hash");
+    let names: Vec<String> = lib
+        .search(&query(""))
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect();
+    assert_eq!(names, ["Crate", "Lantern"]);
+    let packs = lib.packs().unwrap();
+    assert_eq!(
+        (packs.len(), packs[0].version.as_str(), packs[0].assets),
+        (1, "2.0", 2)
+    );
+
+    drop(lib);
+    let reopened = SqliteAssetLibrary::open(&store).unwrap();
+    assert_eq!(reopened.count(&query("")).unwrap(), 2, "the index persists");
+}
+
+#[test]
+fn duplicates_across_packs_are_one_asset() {
+    let dir = tempfile::tempdir().unwrap();
+    let same = png(16, 16, 9);
+    let a = dd_pack(
+        dir.path(),
+        "a.dungeondraft_pack",
+        "PACKAAAA",
+        "1",
+        &[("textures/objects/Crate.png", same.clone())],
+    );
+    let b = dd_pack(
+        dir.path(),
+        "b.dungeondraft_pack",
+        "PACKBBBB",
+        "1",
+        &[("textures/objects/Box.png", same.clone())],
+    );
+    let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    assert_eq!(lib.import(&a, &mut no_progress()).unwrap().new_assets, 1);
+    assert_eq!(lib.import(&b, &mut no_progress()).unwrap().new_assets, 0);
+    assert_eq!(lib.count(&query("")).unwrap(), 1);
+
+    std::fs::remove_file(&a).unwrap();
+    assert_eq!(
+        lib.read(&hash_of(&same)).unwrap(),
+        same,
+        "served from the other pack"
+    );
+}
+
+#[test]
+fn imports_a_folder_of_images() {
+    let dir = tempfile::tempdir().unwrap();
+    let images = dir.path().join("My_Images");
+    std::fs::create_dir_all(images.join("Trees")).unwrap();
+    std::fs::write(images.join("Trees/Big_Oak.png"), png(32, 32, 5)).unwrap();
+    std::fs::write(images.join("rock.png"), png(16, 16, 6)).unwrap();
+    std::fs::write(images.join("notes.txt"), b"not an image").unwrap();
+    let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    let report = lib.import(&images, &mut no_progress()).unwrap();
+    assert_eq!(
+        (report.pack.name.as_str(), report.new_assets),
+        ("My_Images", 2)
+    );
+    assert_eq!(
+        lib.search(&query("trees")).unwrap()[0].name,
+        "Big Oak",
+        "folders become tags"
+    );
+}
+
+#[test]
+fn missing_sources_and_invalid_files_are_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let crate_png = png(8, 8, 4);
+    let pack = dd_pack(
+        dir.path(),
+        "gone.dungeondraft_pack",
+        "GONEGONE",
+        "1",
+        &[("textures/objects/Crate.png", crate_png.clone())],
+    );
+    let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    lib.import(&pack, &mut no_progress()).unwrap();
+    std::fs::remove_file(&pack).unwrap();
+    assert!(matches!(
+        lib.read(&hash_of(&crate_png)).unwrap_err(),
+        AssetError::SourceMissing { pack, .. } if pack == "GONEGONE"
+    ));
+    assert!(matches!(
+        lib.read(&hash_of(b"nothing")).unwrap_err(),
+        AssetError::UnknownAsset(_)
+    ));
+
+    let junk = dir.path().join("junk.dungeondraft_pack");
+    std::fs::write(&junk, b"definitely not a pack").unwrap();
+    assert!(matches!(
+        lib.import(&junk, &mut no_progress()).unwrap_err(),
+        AssetError::Invalid(_)
+    ));
+    assert!(matches!(
+        lib.import(&dir.path().join("nope"), &mut no_progress())
+            .unwrap_err(),
+        AssetError::Io(_)
+    ));
+}
+
+/// Real packs, local only: `PACKS_DIR=… cargo test -p mapsloth-adapter-assets --release -- --ignored --nocapture`
+#[test]
+#[ignore = "needs real packs in PACKS_DIR"]
+fn import_real_packs() {
+    let Ok(dir) = std::env::var("PACKS_DIR") else {
+        return;
+    };
+    let store = tempfile::tempdir().unwrap();
+    let mut lib = SqliteAssetLibrary::open(store.path()).unwrap();
+    let mut packs: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "dungeondraft_pack"))
+        .collect();
+    packs.sort();
+    let start = std::time::Instant::now();
+    let mut new = 0;
+    for p in &packs {
+        new += lib.import(p, &mut no_progress()).unwrap().new_assets;
+    }
+    let import = start.elapsed();
+    let t = std::time::Instant::now();
+    let found = lib.count(&query("tree")).unwrap();
+    let search = t.elapsed();
+    let t = std::time::Instant::now();
+    let page = lib
+        .search(&AssetQuery {
+            text: "tree".into(),
+            limit: 60,
+            ..Default::default()
+        })
+        .unwrap();
+    let page_time = t.elapsed();
+    let t = std::time::Instant::now();
+    let bytes = lib.read(&page[0].hash).unwrap().len();
+    println!(
+        "{} packs, {} unique assets ({} total) imported in {:.1} s | count 'tree' = {found} in {:.0} ms | first page in {:.0} ms | read {bytes} B in {:.1} ms",
+        packs.len(),
+        new,
+        lib.count(&query("")).unwrap(),
+        import.as_secs_f32(),
+        search.as_secs_f32() * 1000.0,
+        page_time.as_secs_f32() * 1000.0,
+        t.elapsed().as_secs_f32() * 1000.0
+    );
+}
