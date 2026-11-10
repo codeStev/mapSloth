@@ -403,3 +403,40 @@ fn recovery_copies_are_stored_listed_loaded_and_removed() {
         "keys can't escape"
     );
 }
+
+#[test]
+fn settings_round_trip_with_defaults_and_unknown_keys() {
+    use mapsloth_adapter_file::FileSettingsStore;
+    use mapsloth_application::settings::{Settings, SettingsStore};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config/settings.json");
+    let store = FileSettingsStore::new(&path);
+    assert_eq!(store.load().unwrap(), Settings::default(), "no file yet");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        r#"{"brushSize": 4, "snapMode": 42, "fromTheFuture": [1]}"#,
+    )
+    .unwrap();
+    let loaded = store.load().unwrap();
+    assert_eq!(loaded.brush_size, 4);
+    assert_eq!(
+        loaded.snap_mode,
+        Settings::default().snap_mode,
+        "out of range"
+    );
+    let changed = Settings {
+        light_preview: false,
+        color: String::new(),
+        ..loaded
+    };
+    store.save(&changed).unwrap();
+    assert_eq!(store.load().unwrap(), changed);
+    let raw = file_json_plain(&path);
+    assert_eq!(raw["fromTheFuture"][0], 1, "unknown keys kept");
+}
+
+fn file_json_plain(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}

@@ -37,7 +37,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Scope | MVP = performance + core authoring + Foundry/UVTT export; Linux + Windows; open source. | [0013](docs/adr/0013-mvp-scope-and-platforms.md) |
 
 ## Commands
-- `cargo run --release -p mapsloth-app [map.slothmap]`: run the app. `MAPSLOTH_DATA_DIR=<dir>` uses another data directory (default `~/.local/share/mapsloth`: asset library in `assets/`, autosave copies in `recovery/`); `MAPSLOTH_ASSETS_DIR=<dir>` only another asset library.
+- `cargo run --release -p mapsloth-app [map.slothmap]`: run the app. `MAPSLOTH_DATA_DIR=<dir>` uses another data directory (default `~/.local/share/mapsloth`: asset library in `assets/`, autosave copies in `recovery/`); `MAPSLOTH_ASSETS_DIR=<dir>` only another asset library. Settings live in `~/.config/mapsloth/settings.json` (`MAPSLOTH_CONFIG_DIR` overrides).
 - `cargo run --release -p mapsloth-adapter-assets --example import -- <library dir> <packs…>`: import packs from the command line.
 - `cargo xtask check`: fmt, clippy, build, tests, then architecture lints. Run before pushing.
 - `cargo xtask pup`: regenerate `pup.ron` and run cargo-pup; `cargo xtask pup --fixture`: prove every lint fires.

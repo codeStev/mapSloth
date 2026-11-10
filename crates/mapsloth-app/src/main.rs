@@ -9,7 +9,7 @@ use std::{
 };
 
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
-use mapsloth_adapter_file::{FileRecoveryStore, FileSceneRepository};
+use mapsloth_adapter_file::{FileRecoveryStore, FileSceneRepository, FileSettingsStore};
 use mapsloth_application::ports::{AssetLibrary, IdGenerator};
 use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
@@ -59,6 +59,25 @@ fn data_dir() -> PathBuf {
     base.unwrap_or_else(|| PathBuf::from(".mapsloth"))
 }
 
+/// Where settings live: `$XDG_CONFIG_HOME/mapsloth` (or `~/.config/…`) on
+/// Linux, `%APPDATA%\MapSloth` on Windows, `~/Library/Preferences/MapSloth`
+/// on macOS. `MAPSLOTH_CONFIG_DIR` overrides it.
+fn config_dir() -> PathBuf {
+    if let Some(dir) = env("MAPSLOTH_CONFIG_DIR") {
+        return dir;
+    }
+    let base = if cfg!(windows) {
+        env("APPDATA").map(|p| p.join("MapSloth"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Preferences/MapSloth"))
+    } else {
+        env("XDG_CONFIG_HOME")
+            .or_else(|| env("HOME").map(|h| h.join(".config")))
+            .map(|p| p.join("mapsloth"))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".mapsloth"))
+}
+
 /// All ports wired to their adapters, with the asset library in `dir`.
 fn services(dir: &Path) -> Result<Services, String> {
     let library = SqliteAssetLibrary::open(dir)
@@ -76,6 +95,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         images: Arc::new(images),
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
+        settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
         exporters: vec![
             Arc::new(UvttExporter),
             Arc::new(FoundryExporter),

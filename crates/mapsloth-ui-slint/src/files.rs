@@ -6,7 +6,7 @@ use mapsloth_application::document::{Document, SaveError, new_scene};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use crate::{MainWindow, Shared, State, action, autosave};
+use crate::{MainWindow, Shared, State, action, autosave, settings};
 
 const FILE_FILTER: (&str, &[&str]) = ("MapSloth map", &["slothmap"]);
 
@@ -131,9 +131,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         save(s, true);
     }));
 
-    let state = state.clone();
+    let (state, weak) = (state.clone(), ui.as_weak());
     ui.window().on_close_requested(move || {
-        if confirm_discard(&mut state.borrow_mut()) {
+        let mut s = state.borrow_mut();
+        if confirm_discard(&mut s) {
+            if let Some(ui) = weak.upgrade() {
+                settings::save(&ui, &mut s);
+            }
             CloseRequestResponse::HideWindow
         } else {
             CloseRequestResponse::KeepWindowShown
