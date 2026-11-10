@@ -43,6 +43,9 @@ pub struct MapDocument {
     /// Fluid areas (always written, like the spec's examples).
     #[serde(default)]
     pub fluids: Vec<FluidDto>,
+    /// Portals (always written, like the spec's examples).
+    #[serde(default)]
+    pub portals: Vec<PortalDto>,
     /// Paths (roads, trails) in draw order (ADR-0030).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<PathDto>,
@@ -305,6 +308,70 @@ pub struct FlowDto {
     pub dir: [f64; 2],
     /// Speed in grid units per second.
     pub speed: f64,
+}
+
+/// One entry of `portals`: from anchor `a` to `b`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortalDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Where it starts.
+    pub a: PortalEndDto,
+    /// Where it leads (absent while unlinked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub b: Option<PortalEndDto>,
+    /// Works both ways.
+    #[serde(default = "yes")]
+    pub bidirectional: bool,
+    /// `enter`, `interact` or `gm`.
+    #[serde(default = "enter")]
+    pub trigger: String,
+    /// Elevation change in the grid's unit.
+    #[serde(default)]
+    pub elevation_change: f64,
+    /// `active` or `dormant`.
+    #[serde(default = "active")]
+    pub state: String,
+    /// Other fields (e.g. `transmits`, `condition`, `label`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One end of a portal: an area on this map (`scene: "self"`, `shape`) or
+/// an anchor in another map (`scene: <map id>`, `anchor`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PortalEndDto {
+    /// Anchor id (UUID) of an area on this map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// `self` or the other map's id.
+    #[serde(default = "this_scene")]
+    pub scene: String,
+    /// The area: `{ "rect": [x, y, w, h] }`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<Value>,
+    /// Facing after arrival, in degrees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facing: Option<f64>,
+    /// The anchor id in the other map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
+    /// Other fields (e.g. `file`, `label`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn enter() -> String {
+    "enter".into()
+}
+
+fn active() -> String {
+    "active".into()
+}
+
+fn this_scene() -> String {
+    "self".into()
 }
 
 /// One entry of `paths`: a textured strip along a line.

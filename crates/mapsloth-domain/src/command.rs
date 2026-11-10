@@ -12,10 +12,11 @@ use crate::{
     fill::Fill,
     fluid::Fluid,
     geometry::Transform,
-    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
     light::Light,
     note::Note,
     path::Path,
+    portal::Portal,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
@@ -81,6 +82,10 @@ pub enum CommandError {
     DuplicatePath(PathId),
     /// A path needs at least two points and a positive width.
     DegeneratePath(PathId),
+    /// The referenced portal doesn't exist.
+    UnknownPortal(PortalId),
+    /// A portal with this id already exists.
+    DuplicatePortal(PortalId),
 }
 
 impl fmt::Display for CommandError {
@@ -107,6 +112,8 @@ impl fmt::Display for CommandError {
             Self::TerrainMismatch => write!(f, "the terrain doesn't match the edit"),
             Self::UnknownPath(id) => write!(f, "path {:032x} doesn't exist", id.0),
             Self::DuplicatePath(id) => write!(f, "path {:032x} already exists", id.0),
+            Self::UnknownPortal(id) => write!(f, "portal {:032x} doesn't exist", id.0),
+            Self::DuplicatePortal(id) => write!(f, "portal {:032x} already exists", id.0),
             Self::DegeneratePath(id) => {
                 write!(f, "path {:032x} needs two points and a width", id.0)
             }
@@ -772,6 +779,82 @@ impl Command for SetGridCommand {
 
     fn label(&self) -> &'static str {
         "change grid"
+    }
+}
+
+/// Adds a portal.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddPortalCommand {
+    /// The portal to add (its id must be new).
+    pub portal: Portal,
+    /// Position in the list; `None` = last.
+    pub at: Option<usize>,
+}
+
+impl Command for AddPortalCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.portal(self.portal.id).is_some() {
+            return Err(CommandError::DuplicatePortal(self.portal.id));
+        }
+        let index = self
+            .at
+            .unwrap_or(scene.portals.len())
+            .min(scene.portals.len());
+        scene.portals.insert(index, self.portal.clone());
+        Ok(Box::new(RemovePortalCommand { id: self.portal.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add portal"
+    }
+}
+
+/// Removes a portal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemovePortalCommand {
+    /// The portal to remove.
+    pub id: PortalId,
+}
+
+impl Command for RemovePortalCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .portals
+            .iter()
+            .position(|p| p.id == self.id)
+            .ok_or(CommandError::UnknownPortal(self.id))?;
+        let portal = scene.portals.remove(index);
+        Ok(Box::new(AddPortalCommand {
+            portal,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove portal"
+    }
+}
+
+/// Replaces a portal (same id).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetPortalCommand {
+    /// The portal's new state.
+    pub portal: Portal,
+}
+
+impl Command for SetPortalCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let portal = scene
+            .portals
+            .iter_mut()
+            .find(|p| p.id == self.portal.id)
+            .ok_or(CommandError::UnknownPortal(self.portal.id))?;
+        let previous = std::mem::replace(portal, self.portal.clone());
+        Ok(Box::new(SetPortalCommand { portal: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit portal"
     }
 }
 

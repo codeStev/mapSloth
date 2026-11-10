@@ -18,6 +18,7 @@ mod light;
 mod liquid;
 mod note;
 mod path;
+mod portal;
 mod render;
 mod settings;
 mod terrain;
@@ -49,8 +50,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::Color,
-    geometry::Point,
-    id::{DoorId, FillId, LayerId, LightId, NoteId, PathId, WallId},
+    geometry::{Point, Rect},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, PathId, PortalId, WallId},
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
@@ -139,6 +140,14 @@ struct State {
     path_draft: Vec<Point>,
     /// The path selected with the Select tool.
     selected_path: Option<PathId>,
+    /// The entrance of the portal being drawn with the Portal tool.
+    portal_draft: Option<Rect>,
+    /// The portal selected with the Select tool.
+    selected_portal: Option<PortalId>,
+    /// The portal whose label the panel shows.
+    shown_portal: Cell<Option<PortalId>>,
+    /// Another map loaded to pick a link target from.
+    link_choice: Option<portal::LinkChoice>,
     /// The keyed note selected with the Select tool (shown in the editor).
     selected_note: Option<NoteId>,
     /// Typing in the note editor (an open "edit note" transaction).
@@ -195,6 +204,9 @@ impl State {
         self.selected_note = None;
         self.path_draft.clear();
         self.selected_path = None;
+        self.portal_draft = None;
+        self.selected_portal = None;
+        self.link_choice = None;
         self.note_typing = false;
         self.camera = None;
         self.gesture = input::Gesture::None;
@@ -293,6 +305,10 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_note: None,
         path_draft: Vec::new(),
         selected_path: None,
+        portal_draft: None,
+        selected_portal: None,
+        shown_portal: Cell::new(None),
+        link_choice: None,
         note_typing: false,
         shown_note: Cell::new((None, 0)),
         shown_slots: RefCell::new(None),
@@ -324,6 +340,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     note::connect(&ui, &state);
     terrain::connect(&ui, &state);
     layers::connect(&ui, &state);
+    portal::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -370,6 +387,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     });
     note::show(ui, state);
     terrain::show(ui, state);
+    portal::show(ui, state);
     layers::show(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();

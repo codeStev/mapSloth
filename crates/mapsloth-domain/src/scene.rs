@@ -6,11 +6,15 @@ use crate::{
     fill::Fill,
     fluid::Fluid,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, SceneId, WallId},
+    id::{
+        AnchorId, DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, SceneId,
+        WallId,
+    },
     light::Light,
     note::Note,
     opaque::Opaque,
     path::Path,
+    portal::{Portal, Target},
     terrain::Terrain,
     wall::Wall,
 };
@@ -186,6 +190,8 @@ pub struct Scene {
     pub fluids: Vec<Fluid>,
     /// Paths (roads, trails), drawn above fills and below liquids.
     pub paths: Vec<Path>,
+    /// Portals (stairs, teleporters, links to other maps).
+    pub portals: Vec<Portal>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
@@ -215,6 +221,7 @@ impl Scene {
             notes: Vec::new(),
             fluids: Vec::new(),
             paths: Vec::new(),
+            portals: Vec::new(),
             terrain: None,
             opaque: Opaque::default(),
         }
@@ -245,6 +252,18 @@ impl Scene {
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
+    }
+
+    /// The portal with `id`, if any.
+    pub fn portal(&self, id: PortalId) -> Option<&Portal> {
+        self.portals.iter().find(|p| p.id == id)
+    }
+
+    /// The portal with an anchor `id` (its start or a same-map target).
+    pub fn portal_with_anchor(&self, id: AnchorId) -> Option<&Portal> {
+        self.portals
+            .iter()
+            .find(|p| p.anchor.id == id || matches!(&p.target, Target::Here(a) if a.id == id))
     }
 
     /// The path with `id`, if any.

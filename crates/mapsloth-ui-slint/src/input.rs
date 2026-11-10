@@ -2,7 +2,7 @@
 //! handles, snapping, and drag-and-drop from the asset browser.
 
 use mapsloth_application::{
-    doors, fills, lights, notes, paths,
+    doors, fills, lights, notes, paths, portals,
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
@@ -17,8 +17,8 @@ use mapsloth_domain::{
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, terrain, wall,
-    with_state,
+    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, portal,
+    terrain, wall, with_state,
 };
 
 /// A press that moves more than this many logical pixels is a drag.
@@ -60,6 +60,11 @@ pub enum Gesture {
     WallClick {
         start: Point,
         dragged: bool,
+    },
+    /// Left press in the Portal tool: an area once dragged.
+    PortalDrag {
+        start: Point,
+        active: bool,
     },
     /// Left press in the Path tool; adds a point on release unless dragged.
     PathClick {
@@ -331,6 +336,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Portal) => Gesture::PortalDrag {
+            start: p,
+            active: false,
+        },
         (PointerEventButton::Left, Tool::Path) => Gesture::PathClick {
             start: p,
             dragged: false,
@@ -409,6 +418,19 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 };
                 return;
             }
+            if let Some(id) = portals::portal_at(s.document.scene(), world) {
+                s.selection.clear();
+                s.selected_fill = None;
+                s.selected_wall = None;
+                s.selected_door = None;
+                s.selected_light = None;
+                s.selected_note = None;
+                s.selected_path = None;
+                s.selected_portal = Some(id);
+                s.status = "Portal selected – edit and link it in the panel, Delete removes".into();
+                s.gesture = Gesture::None;
+                return;
+            }
             let light_reach = light::LIGHT_REACH / s.camera().zoom;
             if let Some(id) = lights::light_at(s.document.scene(), world, light_reach) {
                 s.selection.clear();
@@ -432,6 +454,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_light = None;
                 s.selected_note = None;
                 s.selected_path = None;
+                s.selected_portal = None;
                 s.selected_door = Some(id);
                 if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
                     && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
@@ -449,6 +472,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selected_light = None;
                 s.selected_note = None;
                 s.selected_path = None;
+                s.selected_portal = None;
                 s.selected_wall = Some(id);
                 if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
                     && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
@@ -472,6 +496,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                     s.selected_light = None;
                     s.selected_note = None;
                     s.selected_path = None;
+                    s.selected_portal = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -535,6 +560,12 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             }
         }
         Gesture::PathClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::PortalDrag { start, active } => {
+            *active |= beyond_slop(*start, p);
+            if *active {
+                fill::show_rect(ui, s, *start, p, keys.ctrl);
+            }
+        }
         Gesture::PathPoint { id, index } => path::drag_point(ui, s, *id, *index, p, keys.ctrl),
         Gesture::Liquid(stroke) => {
             let world = s.screen_to_world(p);
@@ -775,6 +806,13 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
         Gesture::Liquid(_) => liquid::end(s),
         Gesture::PathClick { dragged: false, .. } => path::click(ui, s, p, keys.ctrl),
+        Gesture::PortalDrag {
+            start,
+            active: true,
+        } => {
+            ui.set_box_visible(false);
+            portal::dragged(ui, s, start, p, keys.ctrl);
+        }
         Gesture::PathPoint { .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Path point moved".into();
@@ -803,6 +841,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_light = None;
             s.selected_note = None;
             s.selected_path = None;
+            s.selected_portal = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -824,6 +863,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             s.selected_light = None;
             s.selected_note = None;
             s.selected_path = None;
+            s.selected_portal = None;
             let world = s.screen_to_world(p);
             s.selected_path = paths::path_at(s.document.scene(), world, 0.0);
             s.selected_fill = s
