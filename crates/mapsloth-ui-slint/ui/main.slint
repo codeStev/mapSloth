@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 
-export enum Tool { select, place, pan }
+export enum Tool { select, place, pan, fill }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
@@ -118,6 +118,14 @@ export component MainWindow inherits Window {
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
+    // Fill tool: outline of the polygon being drawn and of the selected fill
+    // (path commands in map-area coordinates).
+    in property <string> draft-path;
+    in property <string> selected-fill-path;
+    callback fill-map();
+    // Enter: finish what is being drawn.
+    callback confirm();
+
     callback new-map();
     callback open-map();
     callback save-map();
@@ -154,6 +162,8 @@ export component MainWindow inherits Window {
             if (event.text == "1") { root.tool = Tool.select; return accept; }
             if (event.text == "2") { root.tool = Tool.place; return accept; }
             if (event.text == "3") { root.tool = Tool.pan; return accept; }
+            if (event.text == "4") { root.tool = Tool.fill; return accept; }
+            if (event.text == Key.Return) { root.confirm(); return accept; }
             if (event.text == "f") { root.fit-view(); return accept; }
             if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
             if (event.text == Key.Escape) { root.cancel(); return accept; }
@@ -186,6 +196,8 @@ export component MainWindow inherits Window {
                     Button { text: "Select (1)"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
                     Button { text: "Place (2)"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
                     Button { text: "Pan (3)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
+                    Button { text: "Fill (4)"; primary: root.tool == Tool.fill; clicked => { root.tool = Tool.fill; } }
+                    Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
                     Rectangle { width: 12px; }
                     Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
                     Rectangle { width: 12px; }
@@ -204,7 +216,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -228,6 +240,26 @@ export component MainWindow inherits Window {
                         background: #ffd04020;
                         border-color: #ffd040;
                         border-width: 1px;
+                    }
+                    if root.selected-fill-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.selected-fill-path;
+                        stroke: #ffd040;
+                        stroke-width: 2px;
+                    }
+                    if root.draft-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-path;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
                     }
                     if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
                     if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }

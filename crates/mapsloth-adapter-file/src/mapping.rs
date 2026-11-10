@@ -3,13 +3,14 @@
 
 use mapsloth_domain::{
     color::{Appearance, Color},
+    fill::Fill,
     geometry::{Point, Transform},
-    id::{LayerId, ObjectId, SceneId},
+    id::{FillId, LayerId, ObjectId, SceneId},
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
 };
 use serde_json::{Map, Value, json};
-use sloth_format::{BoundsDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION};
+use sloth_format::{BoundsDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
@@ -127,6 +128,22 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let fills = doc
+        .fills
+        .iter()
+        .map(|f| {
+            Ok(Fill {
+                id: FillId(id(&f.id, "fill")?),
+                layer: LayerId(id(&f.layer, "layer")?),
+                polygon: f.polygon.iter().map(|p| Point::new(p[0], p[1])).collect(),
+                texture: ContentHash::parse(&f.texture)
+                    .ok_or_else(|| format!("invalid texture hash {:?}", f.texture))?,
+                scale: f.scale,
+                tint: f.tint.as_deref().and_then(Color::from_hex),
+                opaque: opaque(f.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -135,6 +152,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
         layers,
     );
     scene.objects = objects;
+    scene.fills = fills;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -205,6 +223,21 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     scale: [o.transform.scale.x, o.transform.scale.y],
                     mirror: o.transform.mirror,
                     extra: with_appearance(extra(&o.opaque)?, &o.appearance),
+                })
+            })
+            .collect::<Result<_>>()?,
+        fills: scene
+            .fills
+            .iter()
+            .map(|f| {
+                Ok(FillDto {
+                    id: uuid(f.id.0),
+                    layer: uuid(f.layer.0),
+                    polygon: f.polygon.iter().map(|p| [p.x, p.y]).collect(),
+                    texture: f.texture.as_str().to_string(),
+                    scale: f.scale,
+                    tint: f.tint.map(Color::to_hex),
+                    extra: extra(&f.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

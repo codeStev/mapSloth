@@ -7,10 +7,11 @@ use std::{
 };
 
 use mapsloth_domain::{
-    color::Appearance,
-    command::{CommandError, PlaceObjectCommand},
+    color::{Appearance, Color},
+    command::{AddFillCommand, CommandError, PlaceObjectCommand},
+    fill::Fill,
     geometry::{Point, Transform},
-    id::{LayerId, ObjectId, SceneId},
+    id::{FillId, LayerId, ObjectId, SceneId},
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
 };
 
@@ -177,6 +178,39 @@ impl Document {
     }
 }
 
+impl Document {
+    /// Covers `polygon` with `texture` (repeated at `scale`) on the bottom
+    /// raster layer, on top of the existing fills. One undo step.
+    pub fn add_fill(
+        &mut self,
+        ids: &mut dyn IdGenerator,
+        texture: ContentHash,
+        polygon: Vec<Point>,
+        scale: f64,
+        tint: Option<Color>,
+    ) -> Result<FillId, CommandError> {
+        let layer = self
+            .scene()
+            .layers
+            .iter()
+            .find(|l| l.kind == LayerKind::Raster)
+            .map(|l| l.id)
+            .ok_or(CommandError::UnknownLayer(LayerId(0)))?;
+        let id = FillId(ids.next_id());
+        let fill = Fill {
+            id,
+            layer,
+            polygon,
+            texture,
+            scale,
+            tint,
+            opaque: Default::default(),
+        };
+        self.editor.execute(&AddFillCommand { fill, at: None })?;
+        Ok(id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{cell::RefCell, collections::HashMap};
@@ -278,6 +312,25 @@ mod tests {
             Document::open(&repo, Path::new("/maps/missing.slothmap")).unwrap_err(),
             RepositoryError::NotFound
         );
+    }
+
+    #[test]
+    fn add_fill_lands_on_the_floor_layer() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let square = vec![
+            Point::new(0.0, 0.0),
+            Point::new(2.0, 0.0),
+            Point::new(2.0, 2.0),
+            Point::new(0.0, 2.0),
+        ];
+        let id = doc.add_fill(&mut ids, asset(), square, 1.0, None).unwrap();
+        let fill = doc.scene().fill(id).unwrap();
+        assert_eq!(
+            doc.scene().layer(fill.layer).unwrap().kind,
+            LayerKind::Raster
+        );
+        assert_eq!(doc.editor().undo_label(), Some("add fill"));
     }
 
     #[test]

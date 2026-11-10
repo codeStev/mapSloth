@@ -191,3 +191,35 @@ fn errors_are_mapped() {
         matches!(repo.load(&bad_hash).unwrap_err(), RepositoryError::Invalid(e) if e.contains("asset hash"))
     );
 }
+
+#[test]
+fn fills_round_trip_with_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fills.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    let fill: sloth_format::FillDto = serde_json::from_value(serde_json::json!({
+        "id": "0d8e2a10-0000-4000-8000-0000000000f1",
+        "layer": "0d8e2a10-0000-4000-8000-000000000001",
+        "polygon": [[0, 0], [6, 0], [6, 4], [0, 4]],
+        "texture": format!("sha256-{}", "c".repeat(64)),
+        "scale": 0.5,
+        "tint": "#d0c0a0",
+        "holes": [[[1, 1], [2, 1], [2, 2]]]
+    }))
+    .unwrap();
+    doc.fills.push(fill);
+    write_map_file(&path, &doc).unwrap();
+
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    let f = &scene.fills[0];
+    assert_eq!(f.polygon.len(), 4);
+    assert_eq!(f.scale, 0.5);
+    assert_eq!(f.tint, Color::from_hex("#d0c0a0"));
+
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["fills"][0]["holes"][0][2][0], 2.0, "holes kept");
+    assert_eq!(saved["fills"][0]["tint"], "#d0c0a0");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}

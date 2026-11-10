@@ -105,6 +105,14 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
 ```
 Radii are in grid units.
 
+### Fills
+Floors and ground areas covered with a repeating texture, on raster layers, in draw order (ADR-0026):
+```json
+{ "id": "uuid", "layer": "layer-id", "polygon": [[0,0],[12,0],[12,8],[0,8]], "holes": [],
+  "texture": "sha256-…", "scale": 1.0, "tint": "#ffffff" }
+```
+`scale` 1.0 repeats the texture at its native size (256 px per grid cell). `holes` is reserved.
+
 ### Fluids
 ```json
 { "id": "uuid", "polygon": [[…]], "holes": [],

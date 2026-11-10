@@ -10,6 +10,7 @@ use mapsloth_application::ports::DecodedImage;
 
 use crate::{
     atlas::{self, PAGE, PAGES, TILE},
+    fills::FLOATS_PER_VERTEX,
     instances::FLOATS_PER_OBJECT,
 };
 
@@ -38,23 +39,80 @@ const GROUND_FS: &str = r#"
 uniform float u_zoom;
 uniform vec2 u_map_size;
 uniform float u_square_grid;
+// 0: background; 1: grid lines and border only (drawn above floor fills).
+uniform float u_overlay;
 in vec2 v_world;
 out vec4 o;
 void main() {
     vec2 px = fwidth(v_world);
     bool inside = all(greaterThanEqual(v_world, vec2(0.0))) && all(lessThanEqual(v_world, u_map_size));
-    vec3 color = inside ? vec3(0.16, 0.20, 0.16) : vec3(0.09, 0.10, 0.11);
-    if (inside && u_square_grid > 0.5) {
+    if (u_overlay < 0.5) {
+        o = vec4(inside ? vec3(0.16, 0.20, 0.16) : vec3(0.09, 0.10, 0.11), 1.0);
+        return;
+    }
+    if (!inside) discard;
+    vec4 c = vec4(0.0);
+    if (u_square_grid > 0.5) {
         vec2 d = abs(fract(v_world + 0.5) - 0.5) / px;
         float line = 1.0 - clamp(min(d.x, d.y), 0.0, 1.0);
         float fade = smoothstep(4.0, 10.0, u_zoom);
-        color = mix(color, vec3(0.32, 0.38, 0.32), line * fade * 0.8);
+        float a = line * fade * 0.45;
+        c = vec4(vec3(0.45, 0.52, 0.45) * a, a);
     }
-    if (inside) {
-        vec2 e = min(v_world, u_map_size - v_world) / px;
-        color = mix(color, vec3(0.58, 0.66, 0.58), 1.0 - clamp(min(e.x, e.y) - 1.0, 0.0, 1.0));
+    vec2 e = min(v_world, u_map_size - v_world) / px;
+    float border = 1.0 - clamp(min(e.x, e.y) - 1.0, 0.0, 1.0);
+    c = mix(c, vec4(0.58, 0.66, 0.58, 1.0), border);
+    if (c.a <= 0.0) discard;
+    o = c;
+}
+"#;
+
+/// Floor fills: triangles with a texture repeated every `tile` grid units.
+const FILL_VS: &str = r#"
+layout(location = 0) in vec2 world;
+layout(location = 1) in vec2 uv_min;
+layout(location = 2) in vec2 uv_size;
+layout(location = 3) in vec2 tile;
+layout(location = 4) in float layer;
+layout(location = 5) in vec4 color;
+out vec2 v_tiles;
+flat out vec2 v_uv_min;
+flat out vec2 v_uv_size;
+flat out float v_layer;
+flat out vec4 v_color;
+void main() {
+    gl_Position = to_clip(world);
+    v_tiles = world / tile;
+    v_uv_min = uv_min;
+    v_uv_size = uv_size;
+    v_layer = layer;
+    v_color = color;
+}
+"#;
+const FILL_FS: &str = r#"
+uniform highp sampler2DArray u_pages;
+in vec2 v_tiles;
+flat in vec2 v_uv_min;
+flat in vec2 v_uv_size;
+flat in float v_layer;
+flat in vec4 v_color;
+out vec4 o;
+void main() {
+    if (v_layer < 0.0) {
+        // Texture not loaded yet: a soft checkerboard.
+        vec2 cell = floor(v_tiles * 2.0);
+        float check = mod(cell.x + cell.y, 2.0);
+        o = v_color * (0.75 + 0.25 * check);
+        return;
     }
-    o = vec4(color, 1.0);
+    // Stay half a texel inside the slot so filtering never reads neighbors.
+    vec2 inset = vec2(0.5 / 4096.0);
+    vec2 uv = v_uv_min + inset + fract(v_tiles) * (v_uv_size - 2.0 * inset);
+    // Gradients of the continuous coordinate avoid mip seams at tile edges.
+    vec2 dx = dFdx(v_tiles) * v_uv_size;
+    vec2 dy = dFdy(v_tiles) * v_uv_size;
+    vec4 t = textureGrad(u_pages, vec3(uv, v_layer), dx, dy);
+    o = vec4(t.rgb * t.a, t.a) * v_color;
 }
 "#;
 
@@ -139,6 +197,12 @@ pub struct Gpu {
     ground: Program,
     map_size: Option<glow::UniformLocation>,
     square_grid: Option<glow::UniformLocation>,
+    overlay: Option<glow::UniformLocation>,
+    fills: Program,
+    fill_pages: Option<glow::UniformLocation>,
+    fill_vao: glow::VertexArray,
+    fill_vbo: glow::Buffer,
+    fill_count: i32,
     objects: Program,
     outline: Option<glow::UniformLocation>,
     empty_vao: glow::VertexArray,
@@ -249,6 +313,31 @@ pub fn split_masks(image: &DecodedImage) -> (Vec<u8>, Vec<u8>) {
     (rgba, mask)
 }
 
+/// A vertex array reading per-vertex fill data from a new buffer.
+unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    unsafe {
+        let vao = gl.create_vertex_array()?;
+        let vbo = gl.create_buffer()?;
+        gl.bind_vertex_array(Some(vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        let stride = (FLOATS_PER_VERTEX * 4) as i32;
+        for (location, size, offset) in [
+            (0, 2, 0),
+            (1, 2, 8),
+            (2, 2, 16),
+            (3, 2, 24),
+            (4, 1, 32),
+            (5, 4, 36),
+        ] {
+            gl.enable_vertex_attrib_array(location);
+            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
+        }
+        gl.bind_vertex_array(None);
+        gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        Ok((vao, vbo))
+    }
+}
+
 /// A vertex array reading per-instance object data from a new buffer.
 unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
     unsafe {
@@ -291,7 +380,11 @@ impl Gpu {
             let ground = compile(&gl, header, GROUND_VS, GROUND_FS)?;
             let map_size = gl.get_uniform_location(ground.id, "u_map_size");
             let square_grid = gl.get_uniform_location(ground.id, "u_square_grid");
+            let overlay = gl.get_uniform_location(ground.id, "u_overlay");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
+            let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
+            let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
+            let (fill_vao, fill_vbo) = vertex_buffer(&gl)?;
 
             let outline = gl.get_uniform_location(objects.id, "u_outline");
             let empty_vao = gl.create_vertex_array()?;
@@ -308,6 +401,12 @@ impl Gpu {
                 ground,
                 map_size,
                 square_grid,
+                overlay,
+                fills,
+                fill_pages,
+                fill_vao,
+                fill_vbo,
+                fill_count: 0,
                 objects,
                 outline,
                 empty_vao,
@@ -331,6 +430,13 @@ impl Gpu {
     pub unsafe fn upload_objects(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.object_vbo, data) };
         self.object_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+    }
+
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_fills(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.fill_vbo, data) };
+        self.fill_count = (data.len() / FLOATS_PER_VERTEX) as i32;
     }
 
     /// # Safety
@@ -411,6 +517,7 @@ impl Gpu {
             gl.uniform_2_f32(self.map_size.as_ref(), size.x as f32, size.y as f32);
             let square = frame.scene.grid.kind == GridKind::Square;
             gl.uniform_1_f32(self.square_grid.as_ref(), if square { 1.0 } else { 0.0 });
+            gl.uniform_1_f32(self.overlay.as_ref(), 0.0);
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
 
@@ -423,6 +530,20 @@ impl Gpu {
                 }
                 self.mips_dirty = false;
             }
+            // Floor fills, then the grid above them, then objects.
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            if self.fill_count > 0 {
+                self.set_camera(&self.fills, frame);
+                gl.uniform_1_i32(self.fill_pages.as_ref(), 0);
+                gl.bind_vertex_array(Some(self.fill_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.fill_count);
+            }
+            self.set_camera(&self.ground, frame);
+            gl.uniform_1_f32(self.overlay.as_ref(), 1.0);
+            gl.bind_vertex_array(Some(self.empty_vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 6);
+
             self.set_camera(&self.objects, frame);
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
@@ -460,6 +581,9 @@ impl Gpu {
         unsafe {
             gl.delete_program(self.ground.id);
             gl.delete_program(self.objects.id);
+            gl.delete_program(self.fills.id);
+            gl.delete_vertex_array(self.fill_vao);
+            gl.delete_buffer(self.fill_vbo);
             gl.delete_vertex_array(self.empty_vao);
             gl.delete_vertex_array(self.object_vao);
             gl.delete_buffer(self.object_vbo);
