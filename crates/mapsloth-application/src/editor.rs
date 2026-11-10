@@ -1,7 +1,7 @@
 //! Use case: edit a scene through commands, with undo and redo (ADR-0006).
 
 use mapsloth_domain::{
-    command::{Command, CommandError},
+    command::{Command, CommandError, CompositeCommand},
     scene::Scene,
 };
 
@@ -21,6 +21,8 @@ pub struct SceneEditor {
     undo: Vec<Step>,
     redo: Vec<Step>,
     revision: u64,
+    /// Open transaction: undo-stack length at its start, and its label.
+    transaction: Option<(usize, &'static str)>,
 }
 
 impl SceneEditor {
@@ -31,6 +33,7 @@ impl SceneEditor {
             undo: Vec::new(),
             redo: Vec::new(),
             revision: 0,
+            transaction: None,
         }
     }
 
@@ -54,6 +57,56 @@ impl SceneEditor {
         });
         self.redo.clear();
         self.revision += 1;
+        Ok(())
+    }
+
+    /// Starts grouping the following commands into one undo step (e.g. all
+    /// moves of a drag). The scene changes live; does nothing if a
+    /// transaction is already open.
+    pub fn begin_transaction(&mut self, label: &'static str) {
+        if self.transaction.is_none() {
+            self.transaction = Some((self.undo.len(), label));
+        }
+    }
+
+    /// Whether a transaction is open.
+    pub fn in_transaction(&self) -> bool {
+        self.transaction.is_some()
+    }
+
+    /// Folds everything since [`SceneEditor::begin_transaction`] into one undo step.
+    pub fn commit_transaction(&mut self) {
+        let Some((start, label)) = self.transaction.take() else {
+            return;
+        };
+        if self.undo.len() <= start {
+            return;
+        }
+        // Undoing the group applies the steps' inverses last to first.
+        let commands = self
+            .undo
+            .split_off(start)
+            .into_iter()
+            .rev()
+            .map(|s| s.command)
+            .collect();
+        self.undo.push(Step {
+            label,
+            command: Box::new(CompositeCommand { label, commands }),
+        });
+    }
+
+    /// Reverts everything since [`SceneEditor::begin_transaction`] and drops
+    /// it from the history (e.g. a drag cancelled with Esc).
+    pub fn rollback_transaction(&mut self) -> Result<(), CommandError> {
+        let Some((start, _)) = self.transaction.take() else {
+            return Ok(());
+        };
+        while self.undo.len() > start {
+            let step = self.undo.pop().expect("length checked");
+            step.command.apply(&mut self.scene)?;
+            self.revision += 1;
+        }
         Ok(())
     }
 
@@ -188,6 +241,54 @@ mod tests {
             .execute(&PlaceObjectCommand::on_top(object(2, 2.0, 2.0)))
             .unwrap();
         assert_eq!(editor.redo_label(), None);
+    }
+
+    #[test]
+    fn transaction_is_one_undo_step() {
+        let mut editor = SceneEditor::new(scene());
+        editor
+            .execute(&PlaceObjectCommand::on_top(object(1, 1.0, 1.0)))
+            .unwrap();
+        let before = editor.scene().clone();
+        editor.begin_transaction("move object");
+        for x in 2..6 {
+            let t = Transform::at(Point::new(x as f64, 1.0));
+            editor
+                .execute(&TransformObjectCommand {
+                    id: ObjectId(1),
+                    transform: t,
+                })
+                .unwrap();
+        }
+        editor.commit_transaction();
+        let after = editor.scene().clone();
+        assert_eq!(editor.undo_label(), Some("move object"));
+
+        assert!(editor.undo().unwrap());
+        assert_eq!(editor.scene(), &before, "one undo reverts the whole drag");
+        assert!(editor.redo().unwrap());
+        assert_eq!(editor.scene(), &after);
+    }
+
+    #[test]
+    fn rollback_reverts_and_forgets_the_transaction() {
+        let mut editor = SceneEditor::new(scene());
+        editor
+            .execute(&PlaceObjectCommand::on_top(object(1, 1.0, 1.0)))
+            .unwrap();
+        let before = editor.scene().clone();
+        editor.begin_transaction("move object");
+        let t = Transform::at(Point::new(9.0, 9.0));
+        editor
+            .execute(&TransformObjectCommand {
+                id: ObjectId(1),
+                transform: t,
+            })
+            .unwrap();
+        editor.rollback_transaction().unwrap();
+        assert_eq!(editor.scene(), &before);
+        assert_eq!(editor.undo_label(), Some("place object"));
+        assert!(!editor.in_transaction());
     }
 
     #[test]

@@ -1,0 +1,131 @@
+//! New, open and save, with native dialogs (ADR-0022).
+
+use std::path::Path;
+
+use mapsloth_application::document::{Document, SaveError, new_scene};
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+use slint::{CloseRequestResponse, ComponentHandle};
+
+use crate::{MainWindow, Shared, State, action};
+
+const FILE_FILTER: (&str, &[&str]) = ("MapSloth map", &["slothmap"]);
+
+pub fn error_dialog(title: &str, message: &str) {
+    MessageDialog::new()
+        .set_level(MessageLevel::Error)
+        .set_title(title)
+        .set_description(message)
+        .show();
+}
+
+/// Asks to save unsaved changes. Returns `false` if the user cancelled.
+fn confirm_discard(state: &mut State) -> bool {
+    if !state.document.is_dirty() {
+        return true;
+    }
+    let answer = MessageDialog::new()
+        .set_level(MessageLevel::Warning)
+        .set_title("Unsaved changes")
+        .set_description(format!(
+            "Save changes to “{}” first?",
+            state.document.title().trim_end_matches(" *")
+        ))
+        .set_buttons(MessageButtons::YesNoCancel)
+        .show();
+    match answer {
+        MessageDialogResult::Yes => save(state, false),
+        MessageDialogResult::No => true,
+        _ => false,
+    }
+}
+
+/// Saves the document, asking for a path if needed. Returns `true` on success.
+fn save(state: &mut State, ask_path: bool) -> bool {
+    let State {
+        services,
+        document,
+        status,
+        ..
+    } = state;
+    let repo = services.repository.as_ref();
+    let result = match (ask_path, document.path().is_some()) {
+        (false, true) => document.save(repo).map_err(|e| match e {
+            SaveError::Repository(e) => e.to_string(),
+            SaveError::NoPath => "no file name".into(),
+        }),
+        _ => {
+            let name = format!("{}.slothmap", document.title().trim_end_matches(" *"));
+            let Some(mut path) = FileDialog::new()
+                .add_filter(FILE_FILTER.0, FILE_FILTER.1)
+                .set_file_name(name)
+                .save_file()
+            else {
+                return false;
+            };
+            if path.extension().is_none() {
+                path.set_extension("slothmap");
+            }
+            document.save_as(repo, &path).map_err(|e| e.to_string())
+        }
+    };
+    match result {
+        Ok(()) => {
+            *status = format!(
+                "Saved to {}",
+                document
+                    .path()
+                    .map(Path::display)
+                    .map(|d| d.to_string())
+                    .unwrap_or_default()
+            );
+            true
+        }
+        Err(e) => {
+            error_dialog("Could not save map", &e);
+            false
+        }
+    }
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_new_map(action(ui, state, |_, s| {
+        if confirm_discard(s) {
+            let scene = new_scene(s.services.ids.as_mut());
+            s.set_document(Document::new(scene));
+            s.status = "New map".into();
+        }
+    }));
+    ui.on_open_map(action(ui, state, |_, s| {
+        if !confirm_discard(s) {
+            return;
+        }
+        let Some(path) = FileDialog::new()
+            .add_filter(FILE_FILTER.0, FILE_FILTER.1)
+            .pick_file()
+        else {
+            return;
+        };
+        match Document::open(s.services.repository.as_ref(), &path) {
+            Ok(doc) => {
+                s.set_document(doc);
+                s.status = format!("Opened {}", path.display());
+            }
+            Err(e) => error_dialog("Could not open map", &format!("{}: {e}", path.display())),
+        }
+    }));
+    ui.on_save_map(action(ui, state, |_, s| {
+        save(s, false);
+    }));
+    ui.on_save_map_as(action(ui, state, |_, s| {
+        save(s, true);
+    }));
+
+    let state = state.clone();
+    ui.window().on_close_requested(move || {
+        if confirm_discard(&mut state.borrow_mut()) {
+            CloseRequestResponse::HideWindow
+        } else {
+            CloseRequestResponse::KeepWindowShown
+        }
+    });
+}

@@ -73,6 +73,7 @@ void main() {
 }
 "#;
 const OBJECT_FS: &str = r#"
+uniform float u_outline;
 in vec2 v_local;
 in vec2 v_half_px;
 in vec4 v_color;
@@ -83,6 +84,13 @@ void main() {
     float border = 1.0 - smoothstep(1.0, 2.0, d);
     vec4 fill = v_color * 0.85;
     vec4 line = vec4(min(v_color.rgb * 1.5, vec3(v_color.a)), v_color.a);
+    if (u_outline > 0.5) {
+        // Selection: a 2.5 px outline along the inside of the object edge.
+        float ring = 1.0 - smoothstep(2.5, 3.5, d);
+        if (ring <= 0.0) discard;
+        o = v_color * ring;
+        return;
+    }
     o = mix(fill, line, border);
 }
 "#;
@@ -100,10 +108,14 @@ pub struct Gpu {
     map_size: Option<glow::UniformLocation>,
     square_grid: Option<glow::UniformLocation>,
     objects: Program,
+    outline: Option<glow::UniformLocation>,
     empty_vao: glow::VertexArray,
     object_vao: glow::VertexArray,
     object_vbo: glow::Buffer,
     object_count: i32,
+    selection_vao: glow::VertexArray,
+    selection_vbo: glow::Buffer,
+    selection_count: i32,
 }
 
 unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Result<Program, String> {
@@ -135,6 +147,34 @@ unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Resul
     }
 }
 
+unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
+    let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
+    unsafe {
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::DYNAMIC_DRAW);
+        gl.bind_buffer(glow::ARRAY_BUFFER, None);
+    }
+}
+
+/// A vertex array reading per-instance object data from a new buffer.
+unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    unsafe {
+        let vao = gl.create_vertex_array()?;
+        let vbo = gl.create_buffer()?;
+        gl.bind_vertex_array(Some(vao));
+        gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+        let stride = (FLOATS_PER_OBJECT * 4) as i32;
+        for (location, size, offset) in [(0, 2, 0), (1, 2, 8), (2, 1, 16), (3, 4, 20)] {
+            gl.enable_vertex_attrib_array(location);
+            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
+            gl.vertex_attrib_divisor(location, 1);
+        }
+        gl.bind_vertex_array(None);
+        gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        Ok((vao, vbo))
+    }
+}
+
 impl Gpu {
     /// # Safety
     /// The GL context must be current.
@@ -151,29 +191,24 @@ impl Gpu {
             let square_grid = gl.get_uniform_location(ground.id, "u_square_grid");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
 
+            let outline = gl.get_uniform_location(objects.id, "u_outline");
             let empty_vao = gl.create_vertex_array()?;
-            let object_vao = gl.create_vertex_array()?;
-            let object_vbo = gl.create_buffer()?;
-            gl.bind_vertex_array(Some(object_vao));
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(object_vbo));
-            let stride = (FLOATS_PER_OBJECT * 4) as i32;
-            for (location, size, offset) in [(0, 2, 0), (1, 2, 8), (2, 1, 16), (3, 4, 20)] {
-                gl.enable_vertex_attrib_array(location);
-                gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
-                gl.vertex_attrib_divisor(location, 1);
-            }
-            gl.bind_vertex_array(None);
-            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+            let (object_vao, object_vbo) = instance_buffer(&gl)?;
+            let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
             Ok(Self {
                 gl,
                 ground,
                 map_size,
                 square_grid,
                 objects,
+                outline,
                 empty_vao,
                 object_vao,
                 object_vbo,
                 object_count: 0,
+                selection_vao,
+                selection_vbo,
+                selection_count: 0,
             })
         }
     }
@@ -181,15 +216,15 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_objects(&mut self, data: &[f32]) {
-        let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
-        unsafe {
-            self.gl
-                .bind_buffer(glow::ARRAY_BUFFER, Some(self.object_vbo));
-            self.gl
-                .buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::DYNAMIC_DRAW);
-            self.gl.bind_buffer(glow::ARRAY_BUFFER, None);
-        }
+        unsafe { upload(&self.gl, self.object_vbo, data) };
         self.object_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+    }
+
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_selection(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.selection_vbo, data) };
+        self.selection_count = (data.len() / FLOATS_PER_OBJECT) as i32;
     }
 
     fn set_camera(&self, p: &Program, frame: &ViewportFrame) {
@@ -231,12 +266,18 @@ impl Gpu {
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
 
-            if self.object_count > 0 {
-                gl.enable(glow::BLEND);
-                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-                self.set_camera(&self.objects, frame);
-                gl.bind_vertex_array(Some(self.object_vao));
-                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, self.object_count);
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            self.set_camera(&self.objects, frame);
+            for (vao, count, outline) in [
+                (self.object_vao, self.object_count, 0.0),
+                (self.selection_vao, self.selection_count, 1.0),
+            ] {
+                if count > 0 {
+                    gl.uniform_1_f32(self.outline.as_ref(), outline);
+                    gl.bind_vertex_array(Some(vao));
+                    gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, count);
+                }
             }
 
             gl.disable(glow::SCISSOR_TEST);
@@ -257,6 +298,8 @@ impl Gpu {
             gl.delete_vertex_array(self.empty_vao);
             gl.delete_vertex_array(self.object_vao);
             gl.delete_buffer(self.object_vbo);
+            gl.delete_vertex_array(self.selection_vao);
+            gl.delete_buffer(self.selection_vbo);
         }
     }
 }
