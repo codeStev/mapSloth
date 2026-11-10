@@ -26,6 +26,11 @@ pub const NEW_MAP_SIZE: Point = Point::new(40.0, 30.0);
 /// A new, empty map with the standard layers (bottom to top): floor,
 /// objects, overhead, GM.
 pub fn new_scene(ids: &mut dyn IdGenerator) -> Scene {
+    new_scene_of(ids, NEW_MAP_SIZE)
+}
+
+/// A new, empty map of `size` cells with the standard layers.
+pub fn new_scene_of(ids: &mut dyn IdGenerator, size: Point) -> Scene {
     let layers = [
         ("Floor", LayerKind::Raster),
         ("Objects", LayerKind::Objects),
@@ -39,7 +44,7 @@ pub fn new_scene(ids: &mut dyn IdGenerator) -> Scene {
         SceneId(ids.next_id()),
         "Untitled map",
         Grid::default(),
-        NEW_MAP_SIZE,
+        size,
         layers,
     )
 }

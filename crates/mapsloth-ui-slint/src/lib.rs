@@ -163,6 +163,8 @@ struct State {
     shown_note: Cell<(Option<NoteId>, u64)>,
     /// Scene state and target layer the layer rows were last built from.
     shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
+    /// Map size last pushed to the Map size row (so typing isn't overwritten).
+    shown_size: Cell<Option<(u64, Point)>>,
     /// Randomness for the Scatter tool.
     rng: Rng,
     /// Terrain slots the slot menu was last filled from.
@@ -323,6 +325,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_note: Cell::new((None, 0)),
         shown_slots: RefCell::new(None),
         shown_layers: Cell::new(None),
+        shown_size: Cell::new(None),
         rng: Rng::new(seed),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
@@ -401,6 +404,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     portal::show(ui, state);
     stamp::show(ui, state);
     layers::show(ui, state);
+    edit::show_size(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
