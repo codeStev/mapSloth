@@ -6,16 +6,17 @@ use mapsloth_application::{
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
+    walls,
 };
 use mapsloth_domain::{
     color::Appearance,
     geometry::{Point, Rect, Transform},
-    id::ObjectId,
+    id::{ObjectId, WallId},
     scene::ContentHash,
 };
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, Tool, fill, with_state};
+use crate::{MainWindow, Shared, State, Tool, fill, wall, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -48,6 +49,16 @@ pub enum Gesture {
         origin: Rect,
         was_selected: bool,
         moving: bool,
+    },
+    /// Left press in the Wall tool; adds a point on release unless dragged.
+    WallClick {
+        start: Point,
+        dragged: bool,
+    },
+    /// Dragging a point of the selected wall (and the walls joined there).
+    WallVertex {
+        wall: WallId,
+        at: Point,
     },
     /// Left press in the Fill tool: a rectangle once dragged, else a polygon point.
     FillRect {
@@ -239,6 +250,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
+            start: p,
+            dragged: false,
+        },
         (PointerEventButton::Left, Tool::Fill) => Gesture::FillRect {
             start: p,
             active: false,
@@ -249,6 +264,28 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 return;
             }
             let world = s.screen_to_world(p);
+            let reach = wall::WALL_REACH / s.camera().zoom;
+            if let Some(id) = s.selected_wall
+                && let Some(index) = walls::vertex_at(s.document.scene(), id, world, reach)
+                && let Some(at) = s.document.scene().wall(id).map(|w| w.points[index])
+            {
+                s.document.editor_mut().begin_transaction("move wall point");
+                s.gesture = Gesture::WallVertex { wall: id, at };
+                return;
+            }
+            if let Some(id) = walls::wall_at(s.document.scene(), world, reach) {
+                s.selection.clear();
+                s.selected_fill = None;
+                s.selected_wall = Some(id);
+                if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
+                    && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
+                {
+                    ui.set_wall_preset(i as i32);
+                }
+                s.status = "Wall selected – drag its points, Delete removes it".into();
+                s.gesture = Gesture::None;
+                return;
+            }
             match selection::hit_test(s.document.scene(), s.assets.as_ref(), world) {
                 Some(id) if keys.shift => {
                     s.selection.toggle(id);
@@ -257,6 +294,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 }
                 Some(id) => {
                     s.selected_fill = None;
+                    s.selected_wall = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -317,6 +355,17 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             }
             if *moving {
                 move_grabbed(ui, s, *start, *origin, p, keys);
+            }
+        }
+        Gesture::WallClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::WallVertex { wall, at } => {
+            let snap = s.wall_snap(ui, p, keys.ctrl, &[*wall]);
+            let to = snap.point();
+            if to != *at {
+                match walls::move_vertex(s.document.editor_mut(), *at, to) {
+                    Ok(()) => *at = to,
+                    Err(e) => s.status = format!("Could not move the wall point: {e}"),
+                }
             }
         }
         Gesture::FillRect { start, active } => {
@@ -470,6 +519,11 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             fill::create_rect(ui, s, start, p, keys.ctrl);
         }
         Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
+        Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
+        Gesture::WallVertex { .. } => {
+            s.document.editor_mut().commit_transaction();
+            s.status = "Wall point moved".into();
+        }
         Gesture::Box {
             start,
             additive,
@@ -477,6 +531,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         } => {
             ui.set_box_visible(false);
             s.selected_fill = None;
+            s.selected_wall = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -493,6 +548,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         } => {
             // A click on empty space selects the floor fill there, if any.
             s.selection.clear();
+            s.selected_wall = None;
             let world = s.screen_to_world(p);
             s.selected_fill = fills::fill_at(s.document.scene(), world);
             s.status = if s.selected_fill.is_some() {

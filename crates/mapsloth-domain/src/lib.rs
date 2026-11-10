@@ -7,3 +7,4 @@ pub mod geometry;
 pub mod id;
 pub mod opaque;
 pub mod scene;
+pub mod wall;

@@ -4,8 +4,9 @@ use crate::{
     color::Appearance,
     fill::Fill,
     geometry::{Point, Transform},
-    id::{FillId, LayerId, ObjectId, SceneId},
+    id::{FillId, LayerId, ObjectId, SceneId, WallId},
     opaque::Opaque,
+    wall::Wall,
 };
 
 /// Grid geometry and real-world scale.
@@ -167,6 +168,8 @@ pub struct Scene {
     pub objects: Vec<PlacedObject>,
     /// Floor fills in draw order (first = bottom), drawn below all objects.
     pub fills: Vec<Fill>,
+    /// Walls (VTT line of sight and movement).
+    pub walls: Vec<Wall>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -188,6 +191,7 @@ impl Scene {
             layers,
             objects: Vec::new(),
             fills: Vec::new(),
+            walls: Vec::new(),
             opaque: Opaque::default(),
         }
     }
@@ -212,6 +216,11 @@ impl Scene {
             .iter()
             .filter(|l| l.visible)
             .flat_map(move |l| self.fills.iter().filter(move |f| f.layer == l.id))
+    }
+
+    /// The wall with `id`, if any.
+    pub fn wall(&self, id: WallId) -> Option<&Wall> {
+        self.walls.iter().find(|w| w.id == id)
     }
 
     /// The fill with `id`, if any.

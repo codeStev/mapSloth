@@ -11,6 +11,7 @@ mod fill;
 mod import;
 mod input;
 mod render;
+mod wall;
 
 use std::{
     cell::RefCell,
@@ -28,8 +29,14 @@ use mapsloth_application::{
     images::ImageCache,
     ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
     selection::Selection,
+    walls::WallSnap,
 };
-use mapsloth_domain::{color::Color, geometry::Point, id::FillId, scene::ContentHash};
+use mapsloth_domain::{
+    color::Color,
+    geometry::Point,
+    id::{FillId, WallId},
+    scene::ContentHash,
+};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -89,6 +96,10 @@ struct State {
     fill_draft: Vec<Point>,
     /// The floor fill selected with the Select tool.
     selected_fill: Option<FillId>,
+    /// Points of the wall being drawn with the Wall tool.
+    wall_draft: Vec<WallSnap>,
+    /// The wall selected with the Select tool.
+    selected_wall: Option<WallId>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -118,6 +129,8 @@ impl State {
         self.selection.clear();
         self.fill_draft.clear();
         self.selected_fill = None;
+        self.wall_draft.clear();
+        self.selected_wall = None;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -197,6 +210,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_asset: None,
         fill_draft: Vec::new(),
         selected_fill: None,
+        wall_draft: Vec::new(),
+        selected_wall: None,
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
@@ -213,6 +228,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     edit::connect(&ui, &state);
     browse::connect(&ui, &state);
     fill::connect(&ui, &state);
+    wall::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -237,7 +253,8 @@ fn refresh(ui: &MainWindow, state: &State) {
             .into(),
     );
     show_handles(ui, state);
-    fill::show_outlines(ui, state);
+    wall::show_outlines(ui, state);
+    ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

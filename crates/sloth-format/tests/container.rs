@@ -32,7 +32,11 @@ fn container(json: &str) -> Vec<u8> {
 fn round_trip_keeps_every_field() {
     let doc = read_map(Cursor::new(container(FIXTURE))).unwrap();
     assert_eq!(doc.objects.len(), 2);
-    assert!(doc.extra.contains_key("walls"));
+    assert_eq!(doc.walls.len(), 1, "walls are typed");
+    assert!(
+        doc.walls[0].extra.contains_key("oneWay"),
+        "unknown wall fields kept"
+    );
     assert!(doc.objects[0].extra.contains_key("colorMask"));
 
     let mut out = Cursor::new(Vec::new());
@@ -55,7 +59,6 @@ fn unknown_keys_keep_their_order() {
         keys,
         [
             "assetRefs",
-            "walls",
             "doors",
             "portals",
             "lights",

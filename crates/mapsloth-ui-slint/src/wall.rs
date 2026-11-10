@@ -1,0 +1,172 @@
+//! The Wall tool and wall editing: draw walls point by point (snapping to
+//! other walls), select a wall, drag its points, change what it blocks.
+
+use mapsloth_application::{
+    snap::SnapMode,
+    walls::{self, WallSnap},
+};
+use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
+
+use crate::{MainWindow, Shared, State, action, fill, with_state};
+
+/// How close (logical pixels) points snap to walls and clicks hit them.
+pub const WALL_REACH: f64 = 8.0;
+
+/// Blocking presets in the order of the toolbar menu.
+pub const PRESETS: [Blocking; 4] = [
+    Blocking::WALL,
+    Blocking::TERRAIN,
+    Blocking::INVISIBLE,
+    Blocking::ETHEREAL,
+];
+
+impl State {
+    /// `screen` snapped for walls (Ctrl: grid snapping off, walls still attract).
+    pub fn wall_snap(
+        &mut self,
+        ui: &MainWindow,
+        screen: Point,
+        ctrl: bool,
+        ignore: &[WallId],
+    ) -> WallSnap {
+        let world = self.screen_to_world(screen);
+        let reach = WALL_REACH / self.camera().zoom;
+        let mode = if ctrl {
+            SnapMode::Off
+        } else {
+            usize::try_from(ui.get_snap_mode())
+                .ok()
+                .and_then(|i| SnapMode::ALL.get(i).copied())
+                .unwrap_or_default()
+        };
+        walls::snap_wall_point(self.document.scene(), world, reach, mode, ignore)
+    }
+
+    /// The preset picked in the toolbar.
+    fn wall_preset(ui: &MainWindow) -> Blocking {
+        usize::try_from(ui.get_wall_preset())
+            .ok()
+            .and_then(|i| PRESETS.get(i).copied())
+            .unwrap_or(Blocking::WALL)
+    }
+}
+
+/// A click in the Wall tool: adds a point; clicking the last point again
+/// finishes the wall, clicking the first point closes it into a loop.
+pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
+    let near = |s: &mut State, p: Point| {
+        let q = s.world_to_screen(p);
+        (q.x - screen.x).hypot(q.y - screen.y) <= WALL_REACH
+    };
+    if let Some(last) = s.wall_draft.last().map(|w| w.point())
+        && s.wall_draft.len() >= 2
+        && near(s, last)
+    {
+        finish(ui, s);
+        return;
+    }
+    if let Some(first) = s.wall_draft.first().copied()
+        && s.wall_draft.len() >= 2
+        && near(s, first.point())
+    {
+        s.wall_draft.push(WallSnap::Vertex(first.point()));
+        finish(ui, s);
+        return;
+    }
+    let snap = s.wall_snap(ui, screen, ctrl, &[]);
+    s.wall_draft.push(snap);
+    s.status = format!(
+        "{} points – click the last point again or press Enter to finish, Esc to cancel",
+        s.wall_draft.len()
+    );
+}
+
+/// Turns the points drawn so far into a wall.
+pub fn finish(ui: &MainWindow, s: &mut State) {
+    let points = std::mem::take(&mut s.wall_draft);
+    if points.len() < 2 {
+        s.status = "A wall needs at least two points".into();
+        return;
+    }
+    let blocks = State::wall_preset(ui);
+    let State {
+        services, document, ..
+    } = s;
+    s.status = match walls::add_wall(
+        document.editor_mut(),
+        services.ids.as_mut(),
+        &points,
+        blocks,
+    ) {
+        Ok(id) => {
+            s.selected_wall = Some(id);
+            "Wall added – keep clicking for the next one".into()
+        }
+        Err(e) => format!("Could not add the wall: {e}"),
+    };
+}
+
+/// Forgets a selected wall that no longer exists (e.g. after undo).
+pub fn retain_selected(s: &mut State) {
+    if let Some(id) = s.selected_wall
+        && s.document.scene().wall(id).is_none()
+    {
+        s.selected_wall = None;
+    }
+}
+
+/// Removes the selected wall. Returns `false` if none is selected.
+pub fn delete_selected(s: &mut State) -> bool {
+    let Some(id) = s.selected_wall.take() else {
+        return false;
+    };
+    s.status = match walls::remove_wall(s.document.editor_mut(), id) {
+        Ok(()) => "Wall deleted".into(),
+        Err(e) => format!("Could not delete the wall: {e}"),
+    };
+    true
+}
+
+/// Pushes the outlines of what is being drawn and what is selected.
+pub fn show_outlines(ui: &MainWindow, s: &State) {
+    let draft = if s.wall_draft.is_empty() {
+        fill::path(s, &s.fill_draft, false)
+    } else {
+        let points: Vec<Point> = s.wall_draft.iter().map(|w| w.point()).collect();
+        fill::path(s, &points, false)
+    };
+    ui.set_draft_path(draft.into());
+    let scene = s.document.scene();
+    let highlight = if let Some(wall) = s.selected_wall.and_then(|id| scene.wall(id)) {
+        fill::path(s, &wall.points, false)
+    } else if let Some(f) = s.selected_fill.and_then(|id| scene.fill(id)) {
+        fill::path(s, &f.polygon, true)
+    } else {
+        String::new()
+    };
+    ui.set_highlight_path(highlight.into());
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_confirm(action(ui, state, |ui, s| {
+        if !s.wall_draft.is_empty() {
+            finish(ui, s);
+        } else if !s.fill_draft.is_empty() {
+            fill::finish(s);
+        }
+    }));
+    ui.on_wall_preset_changed(with_state(ui, state, |_, s, index: i32| {
+        let Some(blocks) = usize::try_from(index)
+            .ok()
+            .and_then(|i| PRESETS.get(i).copied())
+        else {
+            return;
+        };
+        if let Some(id) = s.selected_wall {
+            s.status = match walls::set_blocking(s.document.editor_mut(), id, blocks) {
+                Ok(()) => "Wall changed".into(),
+                Err(e) => format!("Could not change the wall: {e}"),
+            };
+        }
+    }));
+}

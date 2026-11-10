@@ -8,3 +8,4 @@ pub mod images;
 pub mod ports;
 pub mod selection;
 pub mod snap;
+pub mod walls;
