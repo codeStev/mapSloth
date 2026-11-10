@@ -90,7 +90,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
     let mut services = services;
     let mut status =
-        "New map. Click to place objects, drag with right/middle mouse to pan, scroll to zoom."
+        "New map. Place tool (2): click to place. Pan tool (1) or right/middle drag: pan. Scroll: zoom."
             .to_string();
     let document = match open {
         Some(path) => match Document::open(services.repository.as_ref(), &path) {
@@ -317,7 +317,7 @@ fn connect_map_input(ui: &MainWindow, state: &Rc<RefCell<State>>) {
         let Some(ui) = weak.upgrade() else { return };
         let p = Point::new(x as f64, y as f64);
         let mut s = st.borrow_mut();
-        let select_tool = ui.get_tool() == Tool::Select;
+        let pan_tool = ui.get_tool() == Tool::Pan;
         let mut pan = None;
         if let Gesture::Pressed {
             button,
@@ -326,7 +326,7 @@ fn connect_map_input(ui: &MainWindow, state: &Rc<RefCell<State>>) {
             panning,
         } = &mut s.gesture
         {
-            let may_pan = *button != PointerEventButton::Left || select_tool;
+            let may_pan = *button != PointerEventButton::Left || pan_tool;
             if may_pan && !*panning && ((p.x - start.x).hypot(p.y - start.y) > CLICK_SLOP) {
                 *panning = true;
             }

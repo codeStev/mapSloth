@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button } from "std-widgets.slint";
 
-export enum Tool { select, place }
+export enum Tool { pan, place }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -46,7 +46,7 @@ export component MainWindow inherits Window {
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { root.new-map(); return accept; }
             } else {
-                if (event.text == "1") { root.tool = Tool.select; return accept; }
+                if (event.text == "1") { root.tool = Tool.pan; return accept; }
                 if (event.text == "2") { root.tool = Tool.place; return accept; }
                 if (event.text == "f") { root.fit-view(); return accept; }
             }
@@ -67,7 +67,7 @@ export component MainWindow inherits Window {
                     Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
                     Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
                     Rectangle { width: 12px; }
-                    Button { text: "Select (1)"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
+                    Button { text: "Pan (1)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
                     Button { text: "Place (2)"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
                     Rectangle { width: 12px; }
                     Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
@@ -78,7 +78,7 @@ export component MainWindow inherits Window {
             map := Rectangle {
                 vertical-stretch: 1;
                 TouchArea {
-                    mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : MouseCursor.default;
+                    mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : MouseCursor.grab;
                     pointer-event(event) => {
                         if (event.kind == PointerEventKind.down) {
                             root.map-press(event.button, self.mouse-x, self.mouse-y);
