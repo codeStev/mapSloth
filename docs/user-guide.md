@@ -48,6 +48,9 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 - Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. With a light selected, the palette recolors the light.
 - **Layers:** the checkbox shows or hides a layer; **place here** chooses the layer new objects go on (e.g. Overhead for roofs, GM for things only the game master sees).
 
+## Importing Dungeondraft maps
+**Open…** also accepts `.dungeondraft_map` files. They open as a new, unsaved map; save it as a `.slothmap`. Taken over from the first level: objects (with their colors; layers from 900 up go to Overhead), walls with doors and windows, floor patterns, terrain, water and lights. The status bar lists what wasn't: other levels, roofs, caves, texts, paths, Dungeondraft's built-in assets, and assets whose packs aren't imported yet (import them first, then open the map again).
+
 ## Exporting
 **Export…** asks for a file; its type picks the format:
 - **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT.

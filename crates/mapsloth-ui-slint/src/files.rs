@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use mapsloth_application::document::{Document, SaveError, new_scene};
+use mapsloth_plugin_api::Importer;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
@@ -98,6 +99,29 @@ fn save(state: &mut State, ask_path: bool) -> bool {
     }
 }
 
+/// Opens a map from another tool as a new, unsaved map; what couldn't be
+/// taken over goes to the status bar.
+fn import_map(s: &mut State, importer: &dyn Importer, path: &Path) {
+    let State {
+        services, assets, ..
+    } = s;
+    let library = assets.library.borrow();
+    let result = importer.import(path, services.ids.as_mut(), library.as_ref());
+    drop(library);
+    match result {
+        Ok(imported) => {
+            s.set_document(Document::recovered(imported.scene, None));
+            let notes = if imported.warnings.is_empty() {
+                String::new()
+            } else {
+                format!(" – {}", imported.warnings.join("; "))
+            };
+            s.status = format!("Imported {}{notes}", path.display());
+        }
+        Err(e) => error_dialog("Could not import map", &format!("{}: {e}", path.display())),
+    }
+}
+
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_new_map(action(ui, state, |_, s| {
         if confirm_discard(s) {
@@ -110,12 +134,27 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         if !confirm_discard(s) {
             return;
         }
-        let Some(path) = FileDialog::new()
-            .add_filter(FILE_FILTER.0, FILE_FILTER.1)
-            .pick_file()
-        else {
+        let mut dialog = FileDialog::new().add_filter(FILE_FILTER.0, FILE_FILTER.1);
+        for importer in &s.services.importers {
+            dialog = dialog.add_filter(importer.name(), &[importer.extension()]);
+        }
+        let Some(path) = dialog.pick_file() else {
             return;
         };
+        let extension = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_lowercase);
+        let importer = s
+            .services
+            .importers
+            .iter()
+            .find(|i| extension.as_deref() == Some(i.extension()))
+            .cloned();
+        if let Some(importer) = importer {
+            import_map(s, importer.as_ref(), &path);
+            return;
+        }
         match Document::open(s.services.repository.as_ref(), &path) {
             Ok(doc) => {
                 s.set_document(doc);

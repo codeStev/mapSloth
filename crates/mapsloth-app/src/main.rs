@@ -14,6 +14,7 @@ use mapsloth_application::ports::{AssetLibrary, IdGenerator};
 use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
+use mapsloth_import_dungeondraft::DungeondraftImporter;
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run};
 use uuid::Uuid;
@@ -95,6 +96,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         images: Arc::new(images),
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
+        importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
         exporters: vec![
             Arc::new(UvttExporter),
