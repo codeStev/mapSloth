@@ -142,6 +142,8 @@ pub struct AssetGrid {
     worker: SearchWorker,
     text: RefCell<String>,
     generation: Cell<u64>,
+    /// The search text changed since the last result: scroll to the top.
+    text_changed: Cell<bool>,
     items: RefCell<Vec<AssetSummary>>,
     thumbnails: RefCell<HashMap<ContentHash, Image>>,
     /// Thumbnails requested but not ready yet → row to refresh.
@@ -156,6 +158,7 @@ impl AssetGrid {
             worker,
             text: RefCell::default(),
             generation: Cell::new(0),
+            text_changed: Cell::new(false),
             items: RefCell::default(),
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
@@ -172,6 +175,9 @@ impl AssetGrid {
 
     /// Starts a new search; the result arrives via [`AssetGrid::results_arrived`].
     pub fn search(&self, text: &str) {
+        if *self.text.borrow() != text {
+            self.text_changed.set(true);
+        }
         *self.text.borrow_mut() = text.to_string();
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
@@ -185,7 +191,8 @@ impl AssetGrid {
     }
 
     /// Takes the newest search result, if it belongs to the newest search.
-    /// Returns `true` if the grid changed.
+    /// Returns `true` if the view should scroll to the top (the search text
+    /// changed; refreshes after imports keep the position).
     pub fn results_arrived(&self) -> bool {
         let Some((generation, items)) = self.worker.ready.lock().unwrap().take() else {
             return false;
@@ -196,7 +203,7 @@ impl AssetGrid {
         *self.items.borrow_mut() = items;
         self.waiting.borrow_mut().clear();
         self.notify.reset();
-        true
+        self.text_changed.replace(false)
     }
 
     fn item(&self, index: usize) -> Option<AssetSummary> {

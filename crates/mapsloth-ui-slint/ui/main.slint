@@ -44,6 +44,8 @@ export component MainWindow inherits Window {
     in property <string> asset-count;
     in property <string> selected-asset;
     in property <bool> importing;
+    // Scroll position of the asset list (0 = top).
+    in-out property <length> asset-scroll <=> asset-list.content-y;
     callback search-assets(string);
     callback pick-asset(string);
     callback import-packs();
@@ -189,7 +191,7 @@ export component MainWindow inherits Window {
                             edited(text) => { root.search-assets(text); }
                         }
                         Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
-                        ListView {
+                        asset-list := ListView {
                             vertical-stretch: 1;
                             for row in root.asset-rows: HorizontalLayout {
                                 height: 104px;

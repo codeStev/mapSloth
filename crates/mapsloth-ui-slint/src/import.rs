@@ -110,8 +110,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         s.status = format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
     }));
 
-    ui.on_search_ready(action(ui, state, |_, s| {
-        s.grid.results_arrived();
+    ui.on_search_ready(action(ui, state, |ui, s| {
+        if s.grid.results_arrived() {
+            ui.set_asset_scroll(0.0);
+        }
     }));
 
     ui.on_images_ready(action(ui, state, |_, s| {
