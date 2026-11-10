@@ -373,3 +373,33 @@ fn fluids_round_trip_with_holes_flow_and_unknown_fields() {
     assert_eq!(saved["fluids"][0]["level"], 0.0, "unknown fields kept");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
+
+#[test]
+fn recovery_copies_are_stored_listed_loaded_and_removed() {
+    use mapsloth_adapter_file::FileRecoveryStore;
+    use mapsloth_application::ports::RecoveryStore;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FileRecoveryStore::new(dir.path().join("recovery"));
+    assert!(store.list().unwrap().is_empty(), "no directory yet");
+    let scene = FileSceneRepository.load(&fixture_file(dir.path())).unwrap();
+    store
+        .store("00ff", Some(Path::new("/maps/temple.slothmap")), &scene)
+        .unwrap();
+    let found = store.list().unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].name, scene.name);
+    assert_eq!(
+        found[0].original.as_deref(),
+        Some(Path::new("/maps/temple.slothmap"))
+    );
+    assert!(found[0].saved_at > 0);
+    assert_eq!(store.load("00ff").unwrap(), scene);
+    store.remove("00ff").unwrap();
+    store.remove("00ff").unwrap();
+    assert!(store.list().unwrap().is_empty());
+    assert!(
+        store.store("../evil", None, &scene).is_err(),
+        "keys can't escape"
+    );
+}

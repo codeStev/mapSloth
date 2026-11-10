@@ -6,7 +6,7 @@ use mapsloth_application::document::{Document, SaveError, new_scene};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use crate::{MainWindow, Shared, State, action};
+use crate::{MainWindow, Shared, State, action, autosave};
 
 const FILE_FILTER: (&str, &[&str]) = ("MapSloth map", &["slothmap"]);
 
@@ -18,8 +18,19 @@ pub fn error_dialog(title: &str, message: &str) {
         .show();
 }
 
-/// Asks to save unsaved changes. Returns `false` if the user cancelled.
+/// Asks to save unsaved changes and drops the autosave copy unless the
+/// user cancelled. Returns `false` if the user cancelled.
 fn confirm_discard(state: &mut State) -> bool {
+    let go_on = ask_to_save(state);
+    if go_on {
+        // Saved, deliberately discarded or never changed: no copy needed.
+        autosave::discard(state);
+    }
+    go_on
+}
+
+/// Asks to save unsaved changes. Returns `false` if the user cancelled.
+fn ask_to_save(state: &mut State) -> bool {
     if !state.document.is_dirty() {
         return true;
     }

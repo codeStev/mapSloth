@@ -40,3 +40,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Proposed |
 | [0027](0027-cpu-baking-and-exporters.md) | Baking on the CPU, exporters as plugin-API adapters | Proposed |
 | [0028](0028-painted-terrain-as-splat-map.md) | Painted terrain as a splat map in the map file | Proposed |
+| [0029](0029-autosave-with-recovery-copies.md) | Autosave with recovery copies | Proposed |
