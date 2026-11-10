@@ -167,6 +167,10 @@ impl AssetLibrary for SqliteAssetLibrary {
         index::packs(&self.conn)
     }
 
+    fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {
+        index::find(&self.conn, pack, path)
+    }
+
     fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError> {
         if source.is_file() {
             sources::dungeondraft_denies_third_party(source)

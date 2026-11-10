@@ -582,3 +582,29 @@ fn packs_asking_not_to_be_read_are_reported_but_still_import() {
         "importing is never refused (ADR-0031)"
     );
 }
+
+#[test]
+fn assets_are_found_by_pack_path_even_with_another_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = two_packs(dir.path());
+    let barrel = lib
+        .find("TEST0001", "textures/objects/Barrel_Oak.webp")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        lib.find("TEST0001", "textures/objects/Barrel_Oak.png")
+            .unwrap(),
+        Some(barrel.clone()),
+        "maps sometimes name .webp files .png"
+    );
+    assert_ne!(
+        lib.find("TEST0002", "textures/objects/Barrel_Oak.webp")
+            .unwrap(),
+        Some(barrel),
+        "per pack"
+    );
+    assert_eq!(
+        lib.find("TEST0001", "textures/objects/Nope.png").unwrap(),
+        None
+    );
+}
