@@ -14,10 +14,11 @@ pub fn asserts(adl: &str) -> Vec<String> {
         .collect()
 }
 
-/// Lowercase hex SHA-256 of a file's bytes.
+/// Lowercase hex SHA-256 of a file's text with line endings normalized to
+/// LF, so the hash is the same on every platform and git `autocrlf` setting.
 pub fn sha256_hex(path: &Path) -> std::io::Result<String> {
-    let bytes = std::fs::read(path)?;
-    Ok(Sha256::digest(&bytes)
+    let text = std::fs::read_to_string(path)?.replace("\r\n", "\n");
+    Ok(Sha256::digest(text.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect())

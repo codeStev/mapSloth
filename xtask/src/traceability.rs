@@ -104,7 +104,9 @@ mod tests {
         write_pup_config(&fresh, Severity::Error).unwrap();
         let expected = fs::read_to_string(&fresh).unwrap();
         let _ = fs::remove_file(&fresh);
-        let committed = fs::read_to_string(repo_root().join("pup.ron")).unwrap_or_default();
+        let committed = fs::read_to_string(repo_root().join("pup.ron"))
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         assert!(
             committed == expected,
             "pup.ron is stale: run `cargo xtask gen`"
