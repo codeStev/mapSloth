@@ -309,6 +309,11 @@ pub trait AssetLibrary {
     /// All imported packs.
     fn packs(&self) -> Result<Vec<PackInfo>, AssetError>;
 
+    /// The pack's name if its author asks other mapping software not to
+    /// read it (Dungeondraft's `allow_3rd_party_mapping_software_to_read:
+    /// false`). Informational only: imports are never refused (ADR-0031).
+    fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError>;
+
     /// Assets matching `query`, ordered by name.
     fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError>;
 

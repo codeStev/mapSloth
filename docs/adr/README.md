@@ -42,3 +42,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0028](0028-painted-terrain-as-splat-map.md) | Painted terrain as a splat map in the map file | Proposed |
 | [0029](0029-autosave-with-recovery-copies.md) | Autosave with recovery copies | Proposed |
 | [0030](0030-paths-in-the-map-format.md) | Paths in the map format | Proposed |
+| [0031](0031-pack-reading-wishes-are-informational.md) | Pack authors' reading wishes are shown, not enforced | Accepted |
