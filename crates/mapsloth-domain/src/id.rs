@@ -21,3 +21,7 @@ id_type!(
     /// Identifies a placed object within a scene.
     ObjectId
 );
+id_type!(
+    /// Identifies a floor fill within a scene.
+    FillId
+);

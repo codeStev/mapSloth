@@ -2,6 +2,7 @@
 //! handles, snapping, and drag-and-drop from the asset browser.
 
 use mapsloth_application::{
+    fills,
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
@@ -14,7 +15,7 @@ use mapsloth_domain::{
 };
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, Tool, with_state};
+use crate::{MainWindow, Shared, State, Tool, fill, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -47,6 +48,11 @@ pub enum Gesture {
         origin: Rect,
         was_selected: bool,
         moving: bool,
+    },
+    /// Left press in the Fill tool: a rectangle once dragged, else a polygon point.
+    FillRect {
+        start: Point,
+        active: bool,
     },
     /// Left press on empty space in the Select tool; a selection box once dragged.
     Box {
@@ -90,7 +96,7 @@ struct Keys {
 }
 
 impl State {
-    fn world_to_screen(&mut self, p: Point) -> Point {
+    pub fn world_to_screen(&mut self, p: Point) -> Point {
         let size = self.map_size;
         self.camera().world_to_screen(p, size)
     }
@@ -233,6 +239,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Fill) => Gesture::FillRect {
+            start: p,
+            active: false,
+        },
         (PointerEventButton::Left, Tool::Select) => {
             if let Some(gesture) = handle_at(s, p) {
                 s.gesture = gesture;
@@ -246,6 +256,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                     Gesture::None
                 }
                 Some(id) => {
+                    s.selected_fill = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -306,6 +317,12 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             }
             if *moving {
                 move_grabbed(ui, s, *start, *origin, p, keys);
+            }
+        }
+        Gesture::FillRect { start, active } => {
+            *active |= beyond_slop(*start, p);
+            if *active {
+                fill::show_rect(ui, s, *start, p, keys.ctrl);
             }
         }
         Gesture::Box { start, active, .. } => {
@@ -445,12 +462,21 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Scale { .. } | Gesture::Rotate { .. } => {
             s.document.editor_mut().commit_transaction();
         }
+        Gesture::FillRect {
+            start,
+            active: true,
+        } => {
+            ui.set_box_visible(false);
+            fill::create_rect(ui, s, start, p, keys.ctrl);
+        }
+        Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
         Gesture::Box {
             start,
             additive,
             active: true,
         } => {
             ui.set_box_visible(false);
+            s.selected_fill = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -465,8 +491,15 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             active: false,
             ..
         } => {
+            // A click on empty space selects the floor fill there, if any.
             s.selection.clear();
-            s.status = s.selection_status();
+            let world = s.screen_to_world(p);
+            s.selected_fill = fills::fill_at(s.document.scene(), world);
+            s.status = if s.selected_fill.is_some() {
+                "Fill selected – Delete removes it".into()
+            } else {
+                s.selection_status()
+            };
         }
         _ => {}
     }

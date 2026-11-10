@@ -6,6 +6,7 @@
 mod assets;
 mod edit;
 mod files;
+mod fill;
 mod import;
 mod input;
 mod render;
@@ -27,7 +28,7 @@ use mapsloth_application::{
     ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
     selection::Selection,
 };
-use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
+use mapsloth_domain::{color::Color, geometry::Point, id::FillId, scene::ContentHash};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -83,6 +84,10 @@ struct State {
     gesture: input::Gesture,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
+    /// Points of the polygon being drawn with the Fill tool.
+    fill_draft: Vec<Point>,
+    /// The floor fill selected with the Select tool.
+    selected_fill: Option<FillId>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -109,6 +114,8 @@ impl State {
     fn set_document(&mut self, document: Document) {
         self.document = document;
         self.selection.clear();
+        self.fill_draft.clear();
+        self.selected_fill = None;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -184,6 +191,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         map_size: Point::new(1.0, 1.0),
         gesture: input::Gesture::None,
         selected_asset: None,
+        fill_draft: Vec::new(),
+        selected_fill: None,
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
@@ -197,6 +206,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
+    fill::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -221,6 +231,7 @@ fn refresh(ui: &MainWindow, state: &State) {
             .into(),
     );
     show_handles(ui, state);
+    fill::show_outlines(ui, state);
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();

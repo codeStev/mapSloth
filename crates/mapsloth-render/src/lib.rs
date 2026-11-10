@@ -1,10 +1,11 @@
 //! Driven adapter: OpenGL map renderer behind the Viewport port.
 //!
-//! Draws the map background with a per-pixel grid, then all objects in one
-//! instanced draw call, textured from a texture array that streams asset
+//! Draws the map background, floor fills, a per-pixel grid, then all
+//! objects in one instanced draw call, textured from a texture array that streams asset
 //! images in as they're decoded (ADR-0014, ADR-0021).
 
 mod atlas;
+pub mod fills;
 mod gl;
 pub mod instances;
 
@@ -48,8 +49,9 @@ impl Viewport for GlViewport {
         self.atlas.begin_frame();
         let mut seen = HashSet::new();
         let (mut uploads, mut more) = (0, false);
-        for object in frame.scene.visible_objects() {
-            let hash = &object.asset;
+        let fill_textures = frame.scene.visible_fills().map(|f| &f.texture);
+        let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
+        for hash in fill_textures.chain(object_assets) {
             if !seen.insert(hash) || self.atlas.touch(hash).is_some() {
                 continue;
             }
@@ -77,6 +79,9 @@ impl Viewport for GlViewport {
                     frame.assets,
                     &|h| atlas.get(h),
                 ));
+                gpu.upload_fills(&fills::fill_vertices(frame.scene, frame.assets, &|h| {
+                    atlas.get(h)
+                }));
                 self.uploaded = Some(state);
             }
             let selection_state = (frame.scene_state, frame.selection_state);

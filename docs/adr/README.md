@@ -37,3 +37,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0023](0023-asset-store-indexes-packs-in-place.md) | The asset store indexes packs in place | Accepted |
 | [0024](0024-rusqlite-for-the-asset-index.md) | `rusqlite` for the asset index | Accepted |
 | [0025](0025-image-for-decoding-assets.md) | `image` for decoding assets | Accepted |
+| [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Proposed |

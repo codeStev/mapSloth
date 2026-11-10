@@ -8,9 +8,10 @@ use std::fmt;
 
 use crate::{
     color::Appearance,
+    fill::Fill,
     geometry::Transform,
-    id::{LayerId, ObjectId},
-    scene::{PlacedObject, Scene},
+    id::{FillId, LayerId, ObjectId},
+    scene::{LayerKind, PlacedObject, Scene},
 };
 
 /// An invertible mutation of the scene. Every change to a scene goes through
@@ -37,6 +38,14 @@ pub enum CommandError {
     UnknownObject(ObjectId),
     /// An object with this id already exists.
     DuplicateObject(ObjectId),
+    /// Fills go on raster layers only.
+    LayerHoldsNoFills(LayerId),
+    /// The referenced fill doesn't exist.
+    UnknownFill(FillId),
+    /// A fill with this id already exists.
+    DuplicateFill(FillId),
+    /// A fill outline needs at least three points.
+    DegenerateFill(FillId),
 }
 
 impl fmt::Display for CommandError {
@@ -46,6 +55,10 @@ impl fmt::Display for CommandError {
             Self::LayerHoldsNoObjects(id) => write!(f, "layer {:032x} can't hold objects", id.0),
             Self::UnknownObject(id) => write!(f, "object {:032x} doesn't exist", id.0),
             Self::DuplicateObject(id) => write!(f, "object {:032x} already exists", id.0),
+            Self::LayerHoldsNoFills(id) => write!(f, "layer {:032x} can't hold fills", id.0),
+            Self::UnknownFill(id) => write!(f, "fill {:032x} doesn't exist", id.0),
+            Self::DuplicateFill(id) => write!(f, "fill {:032x} already exists", id.0),
+            Self::DegenerateFill(id) => write!(f, "fill {:032x} has fewer than 3 points", id.0),
         }
     }
 }
@@ -113,6 +126,65 @@ impl Command for RemoveObjectCommand {
 
     fn label(&self) -> &'static str {
         "remove object"
+    }
+}
+
+/// Adds a floor fill, on top of the fills or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddFillCommand {
+    /// The fill to add (its id must be new).
+    pub fill: Fill,
+    /// Position in draw order; `None` = on top.
+    pub at: Option<usize>,
+}
+
+impl Command for AddFillCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let layer = scene
+            .layer(self.fill.layer)
+            .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
+        if layer.kind != LayerKind::Raster {
+            return Err(CommandError::LayerHoldsNoFills(layer.id));
+        }
+        if scene.fill(self.fill.id).is_some() {
+            return Err(CommandError::DuplicateFill(self.fill.id));
+        }
+        if self.fill.polygon.len() < 3 {
+            return Err(CommandError::DegenerateFill(self.fill.id));
+        }
+        let index = self.at.unwrap_or(scene.fills.len()).min(scene.fills.len());
+        scene.fills.insert(index, self.fill.clone());
+        Ok(Box::new(RemoveFillCommand { id: self.fill.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add fill"
+    }
+}
+
+/// Removes a floor fill.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveFillCommand {
+    /// The fill to remove.
+    pub id: FillId,
+}
+
+impl Command for RemoveFillCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .fills
+            .iter()
+            .position(|f| f.id == self.id)
+            .ok_or(CommandError::UnknownFill(self.id))?;
+        let fill = scene.fills.remove(index);
+        Ok(Box::new(AddFillCommand {
+            fill,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove fill"
     }
 }
 
@@ -245,6 +317,71 @@ mod tests {
             appearance: Default::default(),
             opaque: Default::default(),
         }
+    }
+
+    fn floor_fill(id: u128, layer: LayerId) -> Fill {
+        Fill {
+            id: FillId(id),
+            layer,
+            polygon: vec![
+                Point::new(0.0, 0.0),
+                Point::new(4.0, 0.0),
+                Point::new(4.0, 4.0),
+            ],
+            texture: ContentHash::parse(&format!("sha256-{}", "b".repeat(64))).unwrap(),
+            scale: 1.0,
+            tint: None,
+            opaque: Default::default(),
+        }
+    }
+
+    #[test]
+    fn add_and_remove_fill_are_inverse() {
+        let mut s = scene();
+        AddFillCommand {
+            fill: floor_fill(1, FLOOR),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let before = s.clone();
+        let inverse = AddFillCommand {
+            fill: floor_fill(2, FLOOR),
+            at: Some(0),
+        }
+        .apply(&mut s)
+        .unwrap();
+        assert_eq!(s.fills[0].id, FillId(2), "inserted at the bottom");
+        inverse.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+        let undo = RemoveFillCommand { id: FillId(1) }.apply(&mut s).unwrap();
+        assert!(s.fills.is_empty());
+        undo.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn fills_need_a_raster_layer_and_three_points() {
+        let mut s = scene();
+        let on_objects = AddFillCommand {
+            fill: floor_fill(1, OBJECTS),
+            at: None,
+        };
+        assert_eq!(
+            on_objects.apply(&mut s).unwrap_err(),
+            CommandError::LayerHoldsNoFills(OBJECTS)
+        );
+        let mut line = floor_fill(2, FLOOR);
+        line.polygon.pop();
+        let degenerate = AddFillCommand {
+            fill: line,
+            at: None,
+        };
+        assert_eq!(
+            degenerate.apply(&mut s).unwrap_err(),
+            CommandError::DegenerateFill(FillId(2))
+        );
+        assert!(s.fills.is_empty());
     }
 
     #[test]

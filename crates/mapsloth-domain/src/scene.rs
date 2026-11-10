@@ -2,8 +2,9 @@
 
 use crate::{
     color::Appearance,
+    fill::Fill,
     geometry::{Point, Transform},
-    id::{LayerId, ObjectId, SceneId},
+    id::{FillId, LayerId, ObjectId, SceneId},
     opaque::Opaque,
 };
 
@@ -164,6 +165,8 @@ pub struct Scene {
     pub layers: Vec<Layer>,
     /// Objects in draw order within the scene (first = bottom).
     pub objects: Vec<PlacedObject>,
+    /// Floor fills in draw order (first = bottom), drawn below all objects.
+    pub fills: Vec<Fill>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -184,6 +187,7 @@ impl Scene {
             size,
             layers,
             objects: Vec::new(),
+            fills: Vec::new(),
             opaque: Opaque::default(),
         }
     }
@@ -200,6 +204,19 @@ impl Scene {
             .iter()
             .filter(|l| l.visible)
             .flat_map(move |l| self.objects.iter().filter(move |o| o.layer == l.id))
+    }
+
+    /// Fills on visible layers, bottom to top (layers in order).
+    pub fn visible_fills(&self) -> impl Iterator<Item = &Fill> {
+        self.layers
+            .iter()
+            .filter(|l| l.visible)
+            .flat_map(move |l| self.fills.iter().filter(move |f| f.layer == l.id))
+    }
+
+    /// The fill with `id`, if any.
+    pub fn fill(&self, id: FillId) -> Option<&Fill> {
+        self.fills.iter().find(|f| f.id == id)
     }
 
     /// The object with `id`, if any.

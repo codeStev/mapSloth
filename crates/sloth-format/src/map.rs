@@ -28,6 +28,9 @@ pub struct MapDocument {
     /// Placed assets in draw order.
     #[serde(default)]
     pub objects: Vec<ObjectDto>,
+    /// Floor fills in draw order (ADR-0026).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<FillDto>,
     /// Everything else: `assetRefs`, `walls`, `doors`, `lights`, `extensions`, …
     #[serde(flatten)]
     pub extra: Extra,
@@ -102,6 +105,29 @@ pub struct ObjectDto {
     #[serde(default)]
     pub mirror: bool,
     /// Other fields (e.g. `tint`, `colorMask`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One entry of `fills`: a polygon on a raster layer covered with a
+/// repeating texture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FillDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Id of the raster layer it's on.
+    pub layer: String,
+    /// Outline in grid units, closed implicitly.
+    pub polygon: Vec<[f64; 2]>,
+    /// Content hash `sha256-<hex>` of the tileable texture.
+    pub texture: String,
+    /// Texture scale; 1.0 repeats it at its native size (256 px per cell).
+    #[serde(default = "one")]
+    pub scale: f64,
+    /// Color multiplied onto the texture, `#rrggbb[aa]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tint: Option<String>,
+    /// Other fields (e.g. `holes`).
     #[serde(flatten)]
     pub extra: Extra,
 }
