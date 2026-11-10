@@ -2,7 +2,10 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path }
+export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal }
+
+// A portal area on the map (map-area coordinates).
+export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
 
 // One row of the Layers section (top layer first).
 export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
@@ -216,6 +219,20 @@ export component MainWindow inherits Window {
     // Grid kind (index: square, hex rows, hex columns, none), from the map.
     in property <int> grid-kind;
     callback grid-kind-changed(int);
+    // Portals: areas and same-map links on the map, and the panel.
+    in property <[PortalMarker]> portal-markers;
+    in property <string> portal-links;
+    in property <bool> portal-selected;
+    in-out property <string> portal-label;
+    in property <int> portal-trigger;
+    in property <string> portal-target;
+    in property <[string]> link-choices;
+    callback portal-label-accepted(string);
+    callback portal-trigger-changed(int);
+    callback portal-choose-map();
+    callback portal-link(int);
+    callback portal-follow();
+    callback portal-unlink();
     // Path tool width (index into the menu).
     in-out property <int> path-width: 2;
     // Liquid tool kind (index into the menu: water, lava, swamp, acid).
@@ -276,6 +293,7 @@ export component MainWindow inherits Window {
             if (event.text == "0") { root.tool = Tool.scatter; return accept; }
             if (event.text == "l") { root.tool = Tool.liquid; return accept; }
             if (event.text == "p") { root.tool = Tool.path; return accept; }
+            if (event.text == "t") { root.tool = Tool.portal; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -326,6 +344,7 @@ export component MainWindow inherits Window {
                         Button { text: "Scatter 0"; primary: root.tool == Tool.scatter; clicked => { root.tool = Tool.scatter; } }
                         Button { text: "Liquid L"; primary: root.tool == Tool.liquid; clicked => { root.tool = Tool.liquid; } }
                         Button { text: "Path P"; primary: root.tool == Tool.path; clicked => { root.tool = Tool.path; } }
+                        Button { text: "Portal T"; primary: root.tool == Tool.portal; clicked => { root.tool = Tool.portal; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: tool options, view and snapping.
@@ -413,7 +432,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid || root.tool == Tool.path ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid || root.tool == Tool.path || root.tool == Tool.portal ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -457,6 +476,32 @@ export component MainWindow inherits Window {
                         commands: root.draft-path;
                         stroke: #40d0ff;
                         stroke-width: 2px;
+                    }
+                    for m in root.portal-markers: Rectangle {
+                        x: m.x;
+                        y: m.y;
+                        width: m.width;
+                        height: m.height;
+                        background: m.selected ? #40d0ff30 : #40d0ff14;
+                        border-color: #40d0ff;
+                        border-width: m.selected ? 2px : 1px;
+                        Text {
+                            x: 3px;
+                            y: 2px;
+                            text: m.label;
+                            color: #b8ecff;
+                            font-size: 10px;
+                        }
+                    }
+                    if root.portal-links != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.portal-links;
+                        stroke: #40d0ff;
+                        stroke-width: 1.5px;
                     }
                     for m in root.note-markers: Rectangle {
                         x: m.x - 11px;
@@ -534,6 +579,33 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 1px; background: #111; }
+                        if root.portal-selected: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Portal"; color: white; font-weight: 700; }
+                            LineEdit {
+                                text <=> root.portal-label;
+                                placeholder-text: "Label (Enter to apply)";
+                                accepted(text) => { root.portal-label-accepted(text); keys.focus(); }
+                            }
+                            ComboBox {
+                                model: ["On entering", "On interaction", "GM only"];
+                                current-index: root.portal-trigger;
+                                selected => { root.portal-trigger-changed(self.current-index); keys.focus(); }
+                            }
+                            Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "Link to map…"; clicked => { root.portal-choose-map(); } }
+                                Button { text: "Go to target"; clicked => { root.portal-follow(); } }
+                                Button { text: "Unlink"; clicked => { root.portal-unlink(); } }
+                            }
+                            if root.link-choices.length > 0: HorizontalLayout {
+                                spacing: 4px;
+                                choice := ComboBox { model: root.link-choices; horizontal-stretch: 1; }
+                                Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+                        }
                         if root.note-selected: VerticalLayout {
                             spacing: 4px;
                             Text { text: "Note"; color: white; font-weight: 700; }

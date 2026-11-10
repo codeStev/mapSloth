@@ -9,8 +9,8 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, wall,
-    with_state,
+    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, portal,
+    wall, with_state,
 };
 
 /// Runs a selection edit and reports the outcome in the status bar.
@@ -39,6 +39,7 @@ fn after_history_step(s: &mut State) {
     light::retain_selected(s);
     note::retain_selected(s);
     path::retain_selected(s);
+    portal::retain_selected(s);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
@@ -115,6 +116,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
+        } else if s.portal_draft.is_some() {
+            s.portal_draft = None;
+            s.status = "Portal cancelled".into();
         } else if !s.path_draft.is_empty() {
             s.path_draft.clear();
             s.status = "Path cancelled".into();
@@ -136,6 +140,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 | Tool::Scatter
                 | Tool::Liquid
                 | Tool::Path
+                | Tool::Portal
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
@@ -147,6 +152,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.selected_light = None;
             s.selected_note = None;
             s.selected_path = None;
+            s.selected_portal = None;
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;
@@ -155,7 +161,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     ui.on_delete_selection(action(ui, state, |_, s| {
         if s.selection.is_empty()
-            && (path::delete_selected(s)
+            && (portal::delete_selected(s)
+                || path::delete_selected(s)
                 || note::delete_selected(s)
                 || light::delete_selected(s)
                 || door::delete_selected(s)

@@ -49,3 +49,11 @@ id_type!(
     /// Identifies a path (road, river bank, trail) within a scene.
     PathId
 );
+id_type!(
+    /// Identifies a portal (stairs, teleporter, map link) within a scene.
+    PortalId
+);
+id_type!(
+    /// Identifies a portal's anchor; other maps link to it by this id.
+    AnchorId
+);

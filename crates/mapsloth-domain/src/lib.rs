@@ -11,6 +11,7 @@ pub mod light;
 pub mod note;
 pub mod opaque;
 pub mod path;
+pub mod portal;
 pub mod scene;
 pub mod terrain;
 pub mod wall;

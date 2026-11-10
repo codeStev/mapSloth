@@ -14,6 +14,6 @@ pub use container::{read_map, read_map_file, write_map, write_map_file};
 pub use error::FormatError;
 pub use map::{
     BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LightDto,
-    MapDocument, NoteDto, ObjectDto, PathDto, TerrainDto, WallDto,
+    MapDocument, NoteDto, ObjectDto, PathDto, PortalDto, PortalEndDto, TerrainDto, WallDto,
 };
 pub use version::SCHEMA_VERSION;

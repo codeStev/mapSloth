@@ -13,6 +13,7 @@ pub mod images;
 pub mod lights;
 pub mod notes;
 pub mod paths;
+pub mod portals;
 pub mod ports;
 pub mod scatter;
 pub mod selection;

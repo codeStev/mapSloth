@@ -59,7 +59,6 @@ fn unknown_keys_keep_their_order() {
         keys,
         [
             "assetRefs",
-            "portals",
             "ambient",
             "states",
             "triggers",

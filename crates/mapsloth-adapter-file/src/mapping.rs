@@ -6,12 +6,16 @@ use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
-    geometry::{Point, Transform},
-    id::{DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, PathId, SceneId, WallId},
+    geometry::{Point, Rect, Transform},
+    id::{
+        AnchorId, DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId,
+        SceneId, WallId,
+    },
     light::Light,
     note::Note,
     opaque::Opaque,
     path::Path,
+    portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
     wall::{Block, Blocking, Wall},
@@ -19,7 +23,8 @@ use mapsloth_domain::{
 use serde_json::{Map, Value, json};
 use sloth_format::{
     BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LightDto,
-    MapDocument, NoteDto, ObjectDto, PathDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
+    MapDocument, NoteDto, ObjectDto, PathDto, PortalDto, PortalEndDto, SCHEMA_VERSION, TerrainDto,
+    WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -279,6 +284,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let portals = doc.portals.iter().map(portal).collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -295,6 +301,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.terrain = terrain;
     scene.fluids = fluids;
     scene.paths = paths;
+    scene.portals = portals;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -472,6 +479,11 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                 })
             })
             .collect::<Result<_>>()?,
+        portals: scene
+            .portals
+            .iter()
+            .map(portal_dto)
+            .collect::<Result<_>>()?,
         paths: scene
             .paths
             .iter()
@@ -562,6 +574,160 @@ fn terrain_dto(t: &Terrain) -> Result<TerrainDto> {
         height: t.height,
         weights: base64::encode(&bytes),
         extra: extra(&t.opaque)?,
+    })
+}
+
+/// Unknown fields of a portal's ends travel in its `Opaque` under these keys.
+const A_EXTRA: &str = "_a";
+const B_EXTRA: &str = "_b";
+
+fn anchor(end: &PortalEndDto) -> Result<Anchor> {
+    let anchor_id = end
+        .id
+        .as_deref()
+        .ok_or_else(|| "a portal area has no id".to_string())?;
+    let rect = end
+        .shape
+        .as_ref()
+        .and_then(|s| s.get("rect"))
+        .and_then(Value::as_array)
+        .and_then(|r| r.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>())
+        .filter(|r| r.len() == 4)
+        .ok_or_else(|| "only rectangular portal areas are supported".to_string())?;
+    Ok(Anchor {
+        id: AnchorId(id(anchor_id, "anchor")?),
+        rect: Rect::spanning(
+            Point::new(rect[0], rect[1]),
+            Point::new(rect[0] + rect[2], rect[1] + rect[3]),
+        ),
+        facing: end.facing.unwrap_or(0.0),
+    })
+}
+
+fn anchor_end(a: &Anchor, extra: Map<String, Value>) -> PortalEndDto {
+    let r = a.rect;
+    PortalEndDto {
+        id: Some(uuid(a.id.0)),
+        scene: "self".into(),
+        shape: Some(json!({ "rect": [r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y] })),
+        facing: Some(a.facing),
+        anchor: None,
+        extra,
+    }
+}
+
+fn text(v: Option<Value>) -> Option<String> {
+    match v {
+        Some(Value::String(s)) => Some(s),
+        _ => None,
+    }
+}
+
+fn portal(p: &PortalDto) -> Result<Portal> {
+    let mut extra = p.extra.clone();
+    let label = text(extra.shift_remove("label")).unwrap_or_default();
+    if !p.a.extra.is_empty() {
+        extra.insert(A_EXTRA.into(), Value::Object(p.a.extra.clone()));
+    }
+    let target = match &p.b {
+        None => Target::None,
+        Some(b) if b.scene == "self" => {
+            if !b.extra.is_empty() {
+                extra.insert(B_EXTRA.into(), Value::Object(b.extra.clone()));
+            }
+            Target::Here(anchor(b)?)
+        }
+        Some(b) => {
+            let mut b_extra = b.extra.clone();
+            let file = text(b_extra.shift_remove("file"));
+            let target_label = text(b_extra.shift_remove("label")).unwrap_or_default();
+            if !b_extra.is_empty() {
+                extra.insert(B_EXTRA.into(), Value::Object(b_extra));
+            }
+            let linked = b
+                .anchor
+                .as_deref()
+                .ok_or_else(|| "a map link has no anchor".to_string())?;
+            Target::Elsewhere {
+                scene: SceneId(id(&b.scene, "linked map")?),
+                anchor: AnchorId(id(linked, "linked anchor")?),
+                file,
+                label: target_label,
+            }
+        }
+    };
+    Ok(Portal {
+        id: PortalId(id(&p.id, "portal")?),
+        label,
+        anchor: anchor(&p.a)?,
+        target,
+        bidirectional: p.bidirectional,
+        trigger: match p.trigger.as_str() {
+            "enter" => Trigger::Enter,
+            "interact" => Trigger::Interact,
+            "gm" => Trigger::Gm,
+            other => return Err(format!("unknown portal trigger {other:?}")),
+        },
+        elevation_change: p.elevation_change,
+        active: match p.state.as_str() {
+            "active" => true,
+            "dormant" => false,
+            other => return Err(format!("unknown portal state {other:?}")),
+        },
+        opaque: opaque(extra),
+    })
+}
+
+fn portal_dto(p: &Portal) -> Result<PortalDto> {
+    let mut extra = extra(&p.opaque)?;
+    let part = |extra: &mut Map<String, Value>, key: &str| match extra.shift_remove(key) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    let a_extra = part(&mut extra, A_EXTRA);
+    let mut b_extra = part(&mut extra, B_EXTRA);
+    if !p.label.is_empty() {
+        extra.insert("label".into(), Value::String(p.label.clone()));
+    }
+    let b = match &p.target {
+        Target::None => None,
+        Target::Here(anchor) => Some(anchor_end(anchor, b_extra)),
+        Target::Elsewhere {
+            scene,
+            anchor,
+            file,
+            label,
+        } => {
+            if let Some(f) = file {
+                b_extra.insert("file".into(), Value::String(f.clone()));
+            }
+            if !label.is_empty() {
+                b_extra.insert("label".into(), Value::String(label.clone()));
+            }
+            Some(PortalEndDto {
+                id: None,
+                scene: uuid(scene.0),
+                shape: None,
+                facing: None,
+                anchor: Some(uuid(anchor.0)),
+                extra: b_extra,
+            })
+        }
+    };
+    Ok(PortalDto {
+        id: uuid(p.id.0),
+        a: anchor_end(&p.anchor, a_extra),
+        b,
+        bidirectional: p.bidirectional,
+        trigger: match p.trigger {
+            Trigger::Enter => "enter",
+            Trigger::Interact => "interact",
+            Trigger::Gm => "gm",
+        }
+        .into(),
+        elevation_change: p.elevation_change,
+        state: if p.active { "active" } else { "dormant" }.into(),
+        extra,
     })
 }
 

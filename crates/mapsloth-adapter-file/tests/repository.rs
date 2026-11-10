@@ -14,6 +14,7 @@ use mapsloth_domain::{
     door::DoorState,
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
+    portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::Terrain,
     wall::Block,
@@ -462,5 +463,55 @@ fn paths_round_trip() {
     assert_eq!(scene.paths[0].fade, 0.3, "default");
     repo.save(&scene, &path).unwrap();
     assert_eq!(file_json(&path)["paths"][0]["edgeStyle"], "rough");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn portals_round_trip_same_map_and_map_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("portals.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    for p in [
+        serde_json::json!({
+            "id": "0d8e2a10-0000-4000-8000-0000000000d1",
+            "label": "Stairs down",
+            "a": { "id": "0d8e2a10-0000-4000-8000-0000000000e1", "scene": "self",
+                   "shape": { "rect": [10, 4, 1, 2] }, "facing": 90 },
+            "b": { "id": "0d8e2a10-0000-4000-8000-0000000000e2", "scene": "self",
+                   "shape": { "rect": [20, 4, 1, 1] }, "facing": 0 },
+            "transmits": { "tokens": true, "sight": false },
+            "trigger": "interact", "elevationChange": -10, "state": "active"
+        }),
+        serde_json::json!({
+            "id": "0d8e2a10-0000-4000-8000-0000000000d2",
+            "a": { "id": "0d8e2a10-0000-4000-8000-0000000000e3", "scene": "self",
+                   "shape": { "rect": [0, 0, 1, 1] }, "glow": true },
+            "b": { "scene": "0d8e2a10-0000-4000-8000-0000000000f9",
+                   "anchor": "0d8e2a10-0000-4000-8000-0000000000fa",
+                   "file": "cellar.slothmap", "label": "Cellar door" },
+            "bidirectional": true, "trigger": "enter", "elevationChange": 0, "state": "dormant"
+        }),
+    ] {
+        doc.portals.push(serde_json::from_value(p).unwrap());
+    }
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.portals[0].label, "Stairs down");
+    assert_eq!(scene.portals[0].anchor.rect.max, Point::new(11.0, 6.0));
+    assert!(
+        matches!(scene.portals[1].target, Target::Elsewhere { ref label, .. } if label == "Cellar door")
+    );
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(
+        saved["portals"][0]["transmits"]["tokens"], true,
+        "unknown fields kept"
+    );
+    assert_eq!(
+        saved["portals"][1]["a"]["glow"], true,
+        "unknown fields of an end kept"
+    );
+    assert_eq!(saved["portals"][1]["b"]["file"], "cellar.slothmap");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
