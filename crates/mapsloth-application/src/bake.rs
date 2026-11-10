@@ -7,9 +7,12 @@ use std::{collections::HashMap, fmt, sync::Arc};
 
 use mapsloth_domain::{
     color::Color,
+    command::{Command, SwitchLevelCommand},
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, rotate},
+    id::LevelId,
+    level::LevelInfo,
     path::Path,
     scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
@@ -229,6 +232,42 @@ impl AssetLookup for LibraryLookup<'_> {
     fn wall_mounted(&self, hash: &ContentHash) -> bool {
         self.info(hash).2
     }
+}
+
+/// One level's baked image.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LevelBake {
+    /// The level.
+    pub info: LevelInfo,
+    /// Its art, baked.
+    pub baked: Baked,
+}
+
+/// `scene` seen from level `id`: that level's art in the art fields, so
+/// the level-filtered views give its walls, lights and portals.
+pub fn level_view(scene: &Scene, id: LevelId) -> Option<Scene> {
+    let mut view = scene.clone();
+    SwitchLevelCommand { to: id }.apply(&mut view).ok()?;
+    Some(view)
+}
+
+/// Bakes every level, bottom first.
+pub fn bake_levels(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Vec<LevelBake>, BakeError> {
+    let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    ids.into_iter()
+        .filter_map(|id| level_view(scene, id))
+        .map(|view| {
+            Ok(LevelBake {
+                info: view.level.clone(),
+                baked: bake(&view, assets, images, options)?,
+            })
+        })
+        .collect()
 }
 
 /// Bakes `scene` at `options.pixels_per_cell`.
@@ -592,6 +631,8 @@ mod tests {
         scene::{Grid, Layer, LayerKind},
     };
 
+    use mapsloth_domain::level::Level;
+
     use super::*;
     use crate::ports::AssetError;
 
@@ -672,6 +713,45 @@ mod tests {
         Fake {
             decodes: AtomicUsize::new(0),
         }
+    }
+
+    #[test]
+    fn every_level_is_baked_with_its_own_art() {
+        let f = fake();
+        let mut s = scene();
+        s.objects.push(object(1, 1, 0.5, 0.5));
+        let upper = Level {
+            info: LevelInfo {
+                id: LevelId(7),
+                name: "Upper".into(),
+                elevation: 10.0,
+                height: 10.0,
+            },
+            layers: s.layers.clone(),
+            objects: Vec::new(),
+            fills: Vec::new(),
+            terrain: None,
+            fluids: Vec::new(),
+            paths: Vec::new(),
+            opaque: Opaque::default(),
+        };
+        s.other_levels.push(upper);
+        let bakes = bake_levels(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let names: Vec<&str> = bakes.iter().map(|b| b.info.name.as_str()).collect();
+        assert_eq!(names, ["Ground floor", "Upper"]);
+        assert!(
+            pixel(&bakes[0].baked, 1, 5)[0] > 200,
+            "the object is on the ground floor"
+        );
+        assert_eq!(pixel(&bakes[1].baked, 1, 5), BACKGROUND, "not upstairs");
     }
 
     #[test]

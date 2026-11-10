@@ -4,10 +4,13 @@
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use mapsloth_application::{
-    bake::Baked,
+    bake::LevelBake,
     ports::{AssetLibrary, IdGenerator},
 };
 use mapsloth_domain::scene::Scene;
@@ -44,9 +47,45 @@ pub trait Exporter: Send + Sync {
     /// File extension of the main output file, without the dot.
     fn extension(&self) -> &str;
 
-    /// Writes `scene` and `baked` to `path` (and files next to it, if the
-    /// format needs them).
-    fn export(&self, scene: &Scene, baked: &Baked, path: &Path) -> Result<(), ExportError>;
+    /// Writes `scene` with its baked levels (bottom first) to `path`, and
+    /// files next to it if the format needs them (e.g. one per level).
+    fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError>;
+}
+
+/// The file for level `index` when exporting `levels` to `path`: `path`
+/// itself for a single level, else `<stem>-<level name>.<ext>` next to it.
+pub fn level_path(path: &Path, levels: &[LevelBake], index: usize) -> PathBuf {
+    if levels.len() <= 1 {
+        return path.to_path_buf();
+    }
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
+    let name: String = levels
+        .get(index)
+        .map(|l| l.info.name.as_str())
+        .unwrap_or("level")
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let name = name.trim_matches('-');
+    let name = if name.is_empty() {
+        format!("level-{}", index + 1)
+    } else {
+        format!("{}-{name}", index + 1)
+    };
+    let ext = path.extension().map(|e| e.to_string_lossy().into_owned());
+    let file = match ext {
+        Some(ext) => format!("{stem}-{name}.{ext}"),
+        None => format!("{stem}-{name}"),
+    };
+    path.with_file_name(file)
 }
 
 /// A map read from another tool, with notes on what couldn't be taken over.

@@ -8,15 +8,16 @@
 use std::path::Path;
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::Baked;
+use mapsloth_application::bake::{LevelBake, level_view};
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
     geometry::Point,
+    id::LevelId,
     scene::{DistanceUnit, GridKind, Scene},
     wall::{Block, Blocking},
 };
-use mapsloth_plugin_api::{ExportError, Exporter};
+use mapsloth_plugin_api::{ExportError, Exporter, level_path};
 use serde_json::{Value, json};
 
 /// Writes Foundry VTT scene data and its background image.
@@ -32,21 +33,28 @@ impl Exporter for FoundryExporter {
         "json"
     }
 
-    fn export(&self, scene: &Scene, baked: &Baked, path: &Path) -> Result<(), ExportError> {
-        let image_path = path.with_extension("png");
-        let image_name = image_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "map.png".into());
-        RgbaImage::from_raw(
-            baked.image.width,
-            baked.image.height,
-            baked.image.rgba.clone(),
-        )
-        .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
-        .save_with_format(&image_path, ImageFormat::Png)
-        .map_err(|e| ExportError::Io(format!("{}: {e}", image_path.display())))?;
-        let document = foundry(scene, baked, &image_name);
+    /// One Foundry v14 scene with a level per MapSloth level; each level's
+    /// image is written next to the JSON.
+    fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        let mut images = Vec::with_capacity(levels.len());
+        for (i, level) in levels.iter().enumerate() {
+            let baked = &level.baked;
+            let image_path = level_path(&path.with_extension("png"), levels, i);
+            RgbaImage::from_raw(
+                baked.image.width,
+                baked.image.height,
+                baked.image.rgba.clone(),
+            )
+            .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
+            .save_with_format(&image_path, ImageFormat::Png)
+            .map_err(|e| ExportError::Io(format!("{}: {e}", image_path.display())))?;
+            images.push(
+                image_path
+                    .file_name()
+                    .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned()),
+            );
+        }
+        let document = foundry(scene, levels, &images);
         let text = serde_json::to_string_pretty(&document)
             .map_err(|e| ExportError::Encode(e.to_string()))?;
         std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
@@ -104,12 +112,50 @@ fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value {
     })
 }
 
-/// The scene data for `scene` with `background` (file name of the image).
-pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
+/// Foundry document id (16 alphanumerics) of a level.
+fn level_doc_id(id: LevelId) -> String {
+    format!("{:016x}", id.0 as u64)
+}
+
+/// The scene data for `scene`: one Foundry level per baked level (`images`
+/// are their file names), walls, lights and regions with their levels.
+pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value {
+    let Some(first) = levels.first() else {
+        return Value::Null;
+    };
+    let baked = &first.baked;
     let ppc = baked.pixels_per_cell as f64;
     let px = |p: Point| Point::new(p.x * ppc, p.y * ppc);
+    let all: Vec<String> = levels.iter().map(|l| level_doc_id(l.info.id)).collect();
+    // An empty level set means every level.
+    let on = |set: &[LevelId]| -> Vec<String> {
+        if set.is_empty() {
+            all.clone()
+        } else {
+            set.iter().map(|id| level_doc_id(*id)).collect()
+        }
+    };
+    let foundry_levels: Vec<Value> = levels
+        .iter()
+        .zip(images)
+        .enumerate()
+        .map(|(i, (l, image))| {
+            json!({
+                "_id": level_doc_id(l.info.id),
+                "name": l.info.name,
+                "elevation": { "bottom": l.info.elevation, "top": l.info.elevation + l.info.height },
+                "background": { "src": image },
+                "sort": i,
+            })
+        })
+        .collect();
     let mut walls: Vec<Value> = Vec::new();
-    for w in scene.level_walls() {
+    let mut push_wall = |mut doc: Value, levels: &[String]| {
+        doc["levels"] = json!(levels);
+        walls.push(doc);
+    };
+    for w in &scene.walls {
+        let wall_levels = on(&w.levels);
         for (i, (a, b)) in w.segments().enumerate() {
             let mut doors: Vec<&Door> = scene
                 .doors
@@ -121,22 +167,27 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
             let mut start = 0.0;
             for d in doors {
                 if d.span.0 > start {
-                    walls.push(wall(at(start), at(d.span.0), w.blocks, None));
+                    push_wall(wall(at(start), at(d.span.0), w.blocks, None), &wall_levels);
                 }
-                walls.push(wall(at(d.span.0), at(d.span.1), w.blocks, Some(d)));
+                push_wall(
+                    wall(at(d.span.0), at(d.span.1), w.blocks, Some(d)),
+                    &wall_levels,
+                );
                 start = d.span.1;
             }
             if start < 1.0 {
-                walls.push(wall(at(start), at(1.0), w.blocks, None));
+                push_wall(wall(at(start), at(1.0), w.blocks, None), &wall_levels);
             }
         }
     }
     let distance = scene.grid.cell_size;
     let lights: Vec<Value> = scene
-        .level_lights()
+        .lights
+        .iter()
         .map(|l| {
             let p = px(l.position);
             json!({
+                "levels": on(&l.levels),
                 "x": p.x.round(),
                 "y": p.y.round(),
                 "hidden": !l.on,
@@ -149,10 +200,15 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
             })
         })
         .collect();
-    let regions: Vec<Value> = scene
-        .fluids
+    // Liquids are art: each level's own become regions on that level.
+    let views: Vec<(String, Scene)> = levels
         .iter()
-        .map(|f| {
+        .filter_map(|l| Some((level_doc_id(l.info.id), level_view(scene, l.info.id)?)))
+        .collect();
+    let regions: Vec<Value> = views
+        .iter()
+        .flat_map(|(level, view)| view.fluids.iter().map(move |f| (level, f)))
+        .map(|(level, f)| {
             let ring = |r: &[Point], hole: bool| {
                 let points: Vec<f64> = r
                     .iter()
@@ -177,6 +233,7 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
                 "name": name,
                 "color": color,
                 "shapes": shapes,
+                "levels": [level],
                 "flags": { "mapsloth": {
                     "gameplay": f.gameplay,
                     "depth": f.depth,
@@ -193,7 +250,8 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
         "width": baked.image.width,
         "height": baked.image.height,
         "padding": 0,
-        "background": { "src": background },
+        "background": { "src": images.first().cloned().unwrap_or_default() },
+        "levels": foundry_levels,
         "grid": {
             // Foundry: gridless 0, square 1, odd-r rows 2, odd-q columns 4.
             "type": match scene.grid.kind {
@@ -219,10 +277,11 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::ports::DecodedImage;
+    use mapsloth_application::{bake::Baked, ports::DecodedImage};
     use mapsloth_domain::{
         fluid::Fluid,
         id::{DoorId, FluidId, LightId, SceneId, WallId},
+        level::LevelInfo,
         light::Light,
         opaque::Opaque,
         scene::Grid,
@@ -230,6 +289,17 @@ mod tests {
     };
 
     use super::*;
+
+    fn one(baked: Baked) -> Vec<LevelBake> {
+        vec![LevelBake {
+            info: LevelInfo::ground(),
+            baked,
+        }]
+    }
+
+    fn images() -> Vec<String> {
+        vec!["crypt.png".into()]
+    }
 
     fn baked() -> Baked {
         Baked {
@@ -279,7 +349,7 @@ mod tests {
 
     #[test]
     fn walls_are_split_into_door_and_window_pieces() {
-        let doc = foundry(&scene(), &baked(), "crypt.png");
+        let doc = foundry(&scene(), &one(baked()), &images());
         let walls = doc["walls"].as_array().unwrap();
         assert_eq!(walls.len(), 4, "wall, secret door, wall, window");
         assert_eq!(walls[0]["c"], json!([0.0, 0.0, 100.0, 0.0]));
@@ -295,7 +365,7 @@ mod tests {
 
     #[test]
     fn scene_settings_and_lights_use_foundry_units() {
-        let doc = foundry(&scene(), &baked(), "crypt.png");
+        let doc = foundry(&scene(), &one(baked()), &images());
         assert_eq!(doc["grid"]["size"], 100);
         assert_eq!(doc["grid"]["distance"], 5.0);
         assert_eq!(doc["background"]["src"], "crypt.png");
@@ -329,7 +399,7 @@ mod tests {
             gameplay: FluidKind::Swamp.default_gameplay(),
             opaque: Opaque::default(),
         });
-        let doc = foundry(&s, &baked(), "crypt.png");
+        let doc = foundry(&s, &one(baked()), &images());
         let region = &doc["regions"][0];
         assert_eq!(region["name"], "Swamp");
         assert_eq!(
@@ -344,6 +414,45 @@ mod tests {
     }
 
     #[test]
+    fn levels_become_foundry_levels_with_walls_and_lights_on_them() {
+        let mut s = scene();
+        let upper = LevelInfo {
+            id: LevelId(0xab),
+            name: "Upper floor".into(),
+            elevation: 10.0,
+            height: 10.0,
+        };
+        s.walls[0].levels = vec![upper.id];
+        let levels = vec![
+            LevelBake {
+                info: LevelInfo::ground(),
+                baked: baked(),
+            },
+            LevelBake {
+                info: upper.clone(),
+                baked: baked(),
+            },
+        ];
+        let images = vec!["crypt-1.png".to_string(), "crypt-2.png".to_string()];
+        let doc = foundry(&s, &levels, &images);
+        let fl = doc["levels"].as_array().unwrap();
+        assert_eq!(fl.len(), 2);
+        assert_eq!(fl[1]["name"], "Upper floor");
+        assert_eq!(fl[1]["elevation"], json!({ "bottom": 10.0, "top": 20.0 }));
+        assert_eq!(fl[1]["background"]["src"], "crypt-2.png");
+        assert_eq!(
+            doc["walls"][0]["levels"],
+            json!(["00000000000000ab"]),
+            "upper floor only"
+        );
+        assert_eq!(
+            doc["lights"][0]["levels"],
+            json!(["0000000000000000", "00000000000000ab"]),
+            "no level set: every level"
+        );
+    }
+
+    #[test]
     fn export_writes_the_json_and_the_background() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("crypt.json");
@@ -353,7 +462,7 @@ mod tests {
             height: 1,
             rgba: vec![0; 8],
         };
-        FoundryExporter.export(&scene(), &b, &path).unwrap();
+        FoundryExporter.export(&scene(), &one(b), &path).unwrap();
         assert!(dir.path().join("crypt.png").exists());
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(doc["name"], "Crypt");

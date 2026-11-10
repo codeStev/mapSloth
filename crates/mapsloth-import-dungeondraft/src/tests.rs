@@ -121,7 +121,11 @@ fn level() -> Value {
 }
 
 fn map() -> Value {
-    json!({ "world": { "width": 2, "height": 1, "levels": { "0": level(), "1": {} } } })
+    let upper = json!({
+        "label": "Attic",
+        "walls": [{ "points": "PoolVector2Array( 0, 0, 256, 0 )", "loop": false, "portals": [] }]
+    });
+    json!({ "world": { "width": 2, "height": 1, "levels": { "0": level(), "1": upper } } })
 }
 
 fn import() -> Imported {
@@ -195,10 +199,39 @@ fn floors_terrain_water_and_lights_come_along() {
 }
 
 #[test]
+fn every_level_comes_along_with_its_walls() {
+    let Imported { scene, .. } = import();
+    let levels = scene.levels();
+    let names: Vec<&str> = levels.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Level 1", "Attic"]);
+    assert_eq!(levels[1].elevation, 10.0);
+    let (ground, attic) = (levels[0].id, levels[1].id);
+    assert_eq!(scene.level.id, ground);
+    assert_eq!(scene.walls.len(), 2);
+    assert_eq!(scene.walls[0].levels, [ground]);
+    assert_eq!(scene.walls[1].levels, [attic]);
+    assert_eq!(scene.level_walls().count(), 1);
+    assert_eq!(scene.lights[0].levels, [ground]);
+    assert!(
+        scene.other_levels[0].objects.is_empty(),
+        "the attic has its own art"
+    );
+}
+
+#[test]
+fn a_single_level_stays_plain() {
+    let mut ids = SequentialIdGenerator::default();
+    let map = json!({ "world": { "width": 2, "height": 1, "levels": { "0": level() } } });
+    let Imported { scene, .. } = convert(&map, "Village", &mut ids, &Library).unwrap();
+    assert_eq!(scene.levels().len(), 1);
+    assert_eq!(scene.level, LevelInfo::ground());
+    assert!(scene.walls.iter().all(|w| w.levels.is_empty()));
+}
+
+#[test]
 fn what_isnt_imported_is_reported() {
     let Imported { warnings, .. } = import();
     let text = warnings.join("\n");
-    assert!(text.contains("first of 2 levels"), "{text}");
     assert!(text.contains("1 roofs"), "{text}");
     assert!(text.contains("assets aren't in your library"), "{text}");
     assert!(!text.contains("cave"), "an empty cave isn't mentioned");
