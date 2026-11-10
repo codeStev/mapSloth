@@ -538,3 +538,47 @@ fn schema_2_indexes_are_migrated_with_tags_and_sets() {
     );
     assert_eq!(f.tag_sets.len(), 2, "tag sets read from the pack files");
 }
+
+#[test]
+fn packs_asking_not_to_be_read_are_reported_but_still_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let prefix = "res://packs/TEST0009";
+    let path = dir.path().join("strict.dungeondraft_pack");
+    write_pck(
+        &path,
+        &[
+            (
+                format!("{prefix}/pack.json"),
+                br#"{"name": "Strict Pack", "id": "TEST0009", "version": "1", "allow_3rd_party_mapping_software_to_read": false,}"#.to_vec(),
+            ),
+            (format!("{prefix}/textures/objects/Crate.png"), png(256, 256, 9)),
+        ],
+    );
+    let plain = dd_pack(
+        dir.path(),
+        "plain.dungeondraft_pack",
+        "TEST0001",
+        "1.0",
+        &[],
+    );
+    let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    assert_eq!(
+        lib.denies_third_party(&path).unwrap().as_deref(),
+        Some("Strict Pack")
+    );
+    assert_eq!(
+        lib.denies_third_party(&plain).unwrap(),
+        None,
+        "no flag, no wish"
+    );
+    assert_eq!(
+        lib.denies_third_party(dir.path()).unwrap(),
+        None,
+        "folders have no flag"
+    );
+    let report = lib.import(&path, &mut no_progress()).unwrap();
+    assert_eq!(
+        report.new_assets, 1,
+        "importing is never refused (ADR-0031)"
+    );
+}

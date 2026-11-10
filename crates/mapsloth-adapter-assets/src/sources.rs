@@ -116,6 +116,10 @@ struct DungeondraftMeta {
     version: String,
     #[serde(default)]
     author: String,
+    /// The pack author's wish about other mapping software reading the
+    /// pack (absent in most packs).
+    #[serde(default)]
+    allow_3rd_party_mapping_software_to_read: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -201,6 +205,14 @@ fn read_tags(
         }
     }
     Ok((tags_by_path, sets))
+}
+
+/// The name of the `.dungeondraft_pack` at `pack` if its `pack.json`
+/// explicitly asks other mapping software not to read it (ADR-0031).
+pub fn dungeondraft_denies_third_party(pack: &Path) -> Result<Option<String>, AssetError> {
+    let entries = pck::read_entries(pack)?;
+    let (meta, _) = dungeondraft_meta(pack, &entries)?;
+    Ok((meta.allow_3rd_party_mapping_software_to_read == Some(false)).then_some(meta.name))
 }
 
 /// Only the tag sets of a `.dungeondraft_pack` (to fill in indexes made

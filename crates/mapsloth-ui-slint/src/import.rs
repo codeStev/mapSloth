@@ -4,15 +4,50 @@
 use std::path::PathBuf;
 
 use mapsloth_domain::scene::ContentHash;
-use rfd::FileDialog;
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::ComponentHandle;
 
 use crate::{MainWindow, Shared, State, Tool, action, with_state};
+
+/// Packs whose author asks other mapping software not to read them get
+/// one confirmation listing them all; the import is never refused
+/// (ADR-0031). Returns `false` if the user cancelled.
+fn confirm_restricted(s: &State, paths: &[PathBuf]) -> bool {
+    let library = s.assets.library.borrow();
+    let names: Vec<String> = paths
+        .iter()
+        .filter_map(|p| library.denies_third_party(p).ok().flatten())
+        .collect();
+    if names.is_empty() {
+        return true;
+    }
+    let list = names
+        .iter()
+        .map(|n| format!("• {n}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    MessageDialog::new()
+        .set_level(MessageLevel::Info)
+        .set_title("Packs asking not to be read")
+        .set_description(format!(
+            "The authors of these packs ask other mapping software not to read them:\n\n{list}\n\nImport them anyway for your own use?"
+        ))
+        .set_buttons(MessageButtons::OkCancelCustom(
+            "Import anyway".into(),
+            "Cancel".into(),
+        ))
+        .show()
+        == MessageDialogResult::Custom("Import anyway".into())
+}
 
 /// Imports `paths` one after another on a background thread, reporting
 /// progress in the status bar.
 fn start_import(ui: &MainWindow, s: &mut State, paths: Vec<PathBuf>) {
     if paths.is_empty() || s.importing {
+        return;
+    }
+    if !confirm_restricted(s, &paths) {
+        s.status = "Import cancelled".into();
         return;
     }
     s.importing = true;
