@@ -1,0 +1,8 @@
+[package]
+name = "mapsloth_import_dungeondraft"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_app = { path = "../mapsloth_app" }

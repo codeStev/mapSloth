@@ -412,6 +412,48 @@ pub fn asset(conn: &Connection, hash: &ContentHash) -> Result<Option<AssetSummar
         .map_err(db)
 }
 
+/// The hash at `path` in `pack`; else one whose path differs only in the
+/// image extension.
+pub fn find(conn: &Connection, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {
+    let exact: Option<String> = conn
+        .query_row(
+            "SELECT hash FROM locations WHERE pack = ?1 AND path = ?2",
+            [pack, path],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db)?;
+    let hash = match exact {
+        Some(h) => Some(h),
+        None => {
+            let stem = path.rsplit_once('.').map_or(path, |(s, _)| s);
+            let mut stmt = conn
+                .prepare(
+                    "SELECT hash, path FROM locations WHERE pack = ?1 AND path >= ?2 AND path < ?3",
+                )
+                .map_err(db)?;
+            let lower = format!("{stem}.");
+            let upper = format!("{stem}/");
+            let rows = stmt
+                .query_map([pack, lower.as_str(), upper.as_str()], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })
+                .map_err(db)?;
+            let mut found = None;
+            for row in rows {
+                let (hash, p) = row.map_err(db)?;
+                // Same name, another extension (no further dots).
+                if !p[lower.len()..].contains(['.', '/']) {
+                    found = Some(hash);
+                    break;
+                }
+            }
+            found
+        }
+    };
+    Ok(hash.and_then(|h| ContentHash::parse(&h)))
+}
+
 /// Every place `hash` can be read from, with the owning pack id.
 pub fn locations(
     conn: &Connection,

@@ -1,0 +1,221 @@
+//! The importer against a synthetic Dungeondraft map and a fake library.
+
+use std::path::Path;
+
+use mapsloth_application::ports::{
+    AssetError, AssetFacets, AssetQuery, AssetSummary, ImportReport, PackInfo,
+    SequentialIdGenerator,
+};
+use serde_json::json;
+
+use super::*;
+
+fn hash(n: u8) -> ContentHash {
+    ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap()
+}
+
+/// Knows pack `FA1` with a well (2 × 1 cells), a door (1 cell wide) and a
+/// window texture; everything else is missing.
+struct Library;
+
+impl AssetLibrary for Library {
+    fn import(
+        &mut self,
+        _: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        unimplemented!()
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
+        Ok(None)
+    }
+    fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
+        Ok(0)
+    }
+    fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        Ok(AssetFacets::default())
+    }
+    fn asset(&self, h: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        let (width, height) = if *h == hash(1) {
+            (512, 256)
+        } else {
+            (256, 256)
+        };
+        Ok(Some(AssetSummary {
+            hash: h.clone(),
+            name: String::new(),
+            category: "objects".into(),
+            pack: "FA1".into(),
+            width,
+            height,
+            colorable: false,
+            wall_mounted: false,
+        }))
+    }
+    fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {
+        Ok(match (pack, path) {
+            ("FA1", "textures/objects/Well.webp") => Some(hash(1)),
+            ("FA1", "textures/portals/Door.webp") => Some(hash(2)),
+            ("FA1", "textures/portals/Window_A.webp") => Some(hash(3)),
+            ("FA1", "textures/tilesets/Stone.webp") => Some(hash(4)),
+            ("FA1", "textures/terrain/Grass.png") => Some(hash(5)),
+            _ => None,
+        })
+    }
+    fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        unimplemented!()
+    }
+}
+
+fn level() -> Value {
+    let splat: Vec<String> = (0..(2 * 4) * (1 * 4))
+        .flat_map(|i| {
+            if i % 2 == 0 {
+                [255, 0, 0, 0]
+            } else {
+                [0, 255, 0, 0]
+            }
+        })
+        .map(|b: i32| b.to_string())
+        .collect();
+    json!({
+        "objects": [
+            { "position": "Vector2( 512, 256 )", "rotation": 1.570796, "scale": "Vector2( 1, 1 )",
+              "mirror": true, "texture": "res://packs/FA1/textures/objects/Well.webp", "layer": 900,
+              "custom_color": "ff3a5f2b" },
+            { "position": "Vector2( 256, 256 )", "rotation": 0, "scale": "Vector2( 2, 2 )",
+              "mirror": false, "texture": "res://packs/FA1/textures/objects/Well.webp", "layer": 100 },
+            { "position": "Vector2( 0, 0 )", "rotation": 0, "scale": "Vector2( 1, 1 )",
+              "mirror": false, "texture": "res://packs/XX/textures/objects/Gone.webp", "layer": 100 }
+        ],
+        "walls": [{
+            "points": "PoolVector2Array( 0, 0, 1024, 0, 1024, 1024 )", "loop": false,
+            "texture": "res://packs/FA1/textures/walls/Stone.png",
+            "portals": [
+                { "position": "Vector2( 512, 0 )", "texture": "res://packs/FA1/textures/portals/Door.webp",
+                  "closed": false, "point_index": 0 },
+                { "position": "Vector2( 1024, 512 )", "texture": "res://packs/FA1/textures/portals/Window_A.webp",
+                  "closed": true, "point_index": 1 }
+            ]
+        }],
+        "patterns": [{ "points": "PoolVector2Array( 0, 0, 512, 0, 512, 256 )", "color": "ffffffff",
+                       "texture": "res://packs/FA1/textures/tilesets/Stone.webp" }],
+        "terrain": { "enabled": true, "texture_1": "res://packs/FA1/textures/terrain/Grass.png",
+                     "texture_2": "res://textures/terrain/terrain_dirt.png",
+                     "splat": format!("PoolByteArray( {} )", splat.join(", ")) },
+        "water": { "tree": { "polygon": "PoolVector2Array(  )", "children": [{
+            "polygon": "PoolVector2Array( 0, 0, 512, 0, 512, 512, 0, 512 )",
+            "children": [{ "polygon": "PoolVector2Array( 128, 128, 256, 128, 256, 256 )" }]
+        }]}},
+        "lights": [{ "position": "Vector2( 256, 128 )", "range": 6, "intensity": 0.5, "color": "ff112233" }],
+        "roofs": { "roofs": [{}] },
+        "texts": [],
+        "cave": { "bitmap": "PoolByteArray( 0, 0 )" }
+    })
+}
+
+fn map() -> Value {
+    json!({ "world": { "width": 2, "height": 1, "levels": { "0": level(), "1": {} } } })
+}
+
+fn import() -> Imported {
+    let mut ids = SequentialIdGenerator::default();
+    convert(&map(), "Village", &mut ids, &Library).unwrap()
+}
+
+#[test]
+fn objects_keep_their_placement_layer_and_color() {
+    let Imported { scene, .. } = import();
+    assert_eq!(scene.name, "Village");
+    assert_eq!(scene.size, Point::new(2.0, 1.0));
+    assert_eq!(scene.objects.len(), 2, "the missing asset is skipped");
+    let last = &scene.objects[1];
+    assert_eq!(last.transform.position, Point::new(2.0, 1.0));
+    assert!((last.transform.rotation - 90.0).abs() < 1e-4);
+    assert!(last.transform.mirror);
+    assert_eq!(last.appearance.mask_color, Color::from_hex("#3a5f2b"));
+    assert_eq!(
+        scene.layer(last.layer).unwrap().kind,
+        LayerKind::Overhead,
+        "layer 900 is above roofs"
+    );
+    assert_eq!(
+        scene.objects[0].transform.scale,
+        Point::new(2.0, 2.0),
+        "drawn by layer"
+    );
+}
+
+#[test]
+fn walls_get_their_doors_and_windows() {
+    let Imported { scene, .. } = import();
+    let wall = &scene.walls[0];
+    assert_eq!(
+        wall.points,
+        [
+            Point::new(0.0, 0.0),
+            Point::new(4.0, 0.0),
+            Point::new(4.0, 4.0)
+        ]
+    );
+    let door = &scene.doors[0];
+    assert_eq!(
+        (door.segment, door.span),
+        (0, (0.375, 0.625)),
+        "1 cell wide, centered at 2"
+    );
+    assert_eq!((door.kind, door.state), (DoorKind::Door, DoorState::Open));
+    assert_eq!(scene.doors[1].kind, DoorKind::Window);
+    assert_eq!(scene.doors[1].segment, 1);
+}
+
+#[test]
+fn floors_terrain_water_and_lights_come_along() {
+    let Imported { scene, .. } = import();
+    assert_eq!(scene.fills[0].polygon.len(), 3);
+    assert_eq!(scene.fills[0].tint, None, "white means untinted");
+    let t = scene.terrain.as_ref().unwrap();
+    assert_eq!(t.slots[0], Some(hash(5)));
+    assert_eq!(
+        t.slots[1], None,
+        "Dungeondraft's own textures aren't in packs"
+    );
+    assert_eq!(t.weights[t.index(0, 0)], [255, 0, 0, 0]);
+    assert_eq!(t.weights[t.index(1, 0)], [0, 255, 0, 0]);
+    assert_eq!(scene.fluids[0].holes.len(), 1, "the island");
+    let light = &scene.lights[0];
+    assert_eq!((light.dim, light.intensity), (6.0, 0.5));
+    assert_eq!(light.color, Color::rgb(0x11, 0x22, 0x33));
+}
+
+#[test]
+fn what_isnt_imported_is_reported() {
+    let Imported { warnings, .. } = import();
+    let text = warnings.join("\n");
+    assert!(text.contains("first of 2 levels"), "{text}");
+    assert!(text.contains("1 roofs"), "{text}");
+    assert!(text.contains("assets aren't in your library"), "{text}");
+    assert!(!text.contains("cave"), "an empty cave isn't mentioned");
+    assert!(
+        text.contains("1 of Dungeondraft's built-in assets"),
+        "{text}"
+    );
+}
+
+#[test]
+fn files_that_are_no_maps_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x.dungeondraft_map");
+    std::fs::write(&path, "{}").unwrap();
+    let mut ids = SequentialIdGenerator::default();
+    assert!(matches!(
+        DungeondraftImporter.import(&path, &mut ids, &Library),
+        Err(ImportError::Invalid(_))
+    ));
+}

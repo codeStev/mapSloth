@@ -2778,6 +2778,7 @@ dependencies = [
  "mapsloth-export-foundry",
  "mapsloth-export-image",
  "mapsloth-export-uvtt",
+ "mapsloth-import-dungeondraft",
  "mapsloth-plugin-api",
  "mapsloth-render",
  "mapsloth-ui-slint",
@@ -2824,6 +2825,17 @@ name = "mapsloth-export-uvtt"
 version = "0.0.0"
 dependencies = [
  "image",
+ "mapsloth-application",
+ "mapsloth-domain",
+ "mapsloth-plugin-api",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "mapsloth-import-dungeondraft"
+version = "0.0.0"
+dependencies = [
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",

@@ -326,6 +326,12 @@ pub trait AssetLibrary {
     /// The asset with `hash`, if it's in the library.
     fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError>;
 
+    /// The asset stored at `path` (relative to the pack, e.g.
+    /// `textures/objects/Barrel.webp`) in pack `pack`, if imported. If no
+    /// file has exactly that name, one with the same name and another
+    /// image extension is accepted (packs mix `.png` and `.webp` names).
+    fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError>;
+
     /// The asset's file content (PNG, WebP or JPEG bytes).
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError>;
 }
