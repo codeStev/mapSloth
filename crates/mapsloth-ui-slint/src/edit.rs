@@ -4,7 +4,7 @@ use mapsloth_application::selection;
 use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, wall,
+    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, wall,
     with_state,
 };
 
@@ -33,6 +33,7 @@ fn after_history_step(s: &mut State) {
     door::retain_selected(s);
     light::retain_selected(s);
     note::retain_selected(s);
+    path::retain_selected(s);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
@@ -89,6 +90,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
+        } else if !s.path_draft.is_empty() {
+            s.path_draft.clear();
+            s.status = "Path cancelled".into();
         } else if !s.wall_draft.is_empty() {
             s.wall_draft.clear();
             s.status = "Wall cancelled".into();
@@ -106,6 +110,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 | Tool::Terrain
                 | Tool::Scatter
                 | Tool::Liquid
+                | Tool::Path
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
@@ -116,6 +121,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.selected_door = None;
             s.selected_light = None;
             s.selected_note = None;
+            s.selected_path = None;
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;
@@ -124,7 +130,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     ui.on_delete_selection(action(ui, state, |_, s| {
         if s.selection.is_empty()
-            && (note::delete_selected(s)
+            && (path::delete_selected(s)
+                || note::delete_selected(s)
                 || light::delete_selected(s)
                 || door::delete_selected(s)
                 || wall::delete_selected(s)

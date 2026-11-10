@@ -10,12 +10,14 @@ use mapsloth_domain::{
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, rotate},
+    path::Path,
     scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
 };
 
 use crate::{
     fluids::FluidField,
+    paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain,
 };
@@ -267,6 +269,9 @@ pub fn bake(
         let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
         draw_fill(&mut canvas, fill, assets, &mut images, ppc, opacity);
     }
+    for path in &scene.paths {
+        draw_path(&mut canvas, path, assets, &mut images, ppc);
+    }
     draw_fluids(&mut canvas, scene, ppc);
     for object in scene.visible_objects() {
         let opacity = scene.layer(object.layer).map_or(1.0, |l| l.opacity) as f32;
@@ -319,6 +324,55 @@ fn draw_terrain(
                 }
             }
             canvas.blend(x, y, sum);
+        }
+    }
+}
+
+/// Draws a path: for each pixel near it, where it lies along and across
+/// the centerline picks the texel; edges fade like on screen.
+fn draw_path(
+    canvas: &mut Canvas,
+    path: &Path,
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+) {
+    let line = paths::centerline(path);
+    let Some(first) = line.first().copied() else {
+        return;
+    };
+    let base = assets.base_size(&path.texture);
+    let tile = (path.width * base.x / base.y.max(0.01)).max(0.01);
+    let Some(texture) = images.get(&path.texture, (path.width.max(tile) * ppc).ceil() as u32)
+    else {
+        return;
+    };
+    let half = path.width / 2.0;
+    let (mut min, mut max) = (first, first);
+    for p in &line {
+        min = Point::new(min.x.min(p.x), min.y.min(p.y));
+        max = Point::new(max.x.max(p.x), max.y.max(p.y));
+    }
+    let x0 = ((min.x - half) * ppc).floor().max(0.0) as u32;
+    let x1 = (((max.x + half) * ppc).ceil().min(canvas.width as f64)).max(0.0) as u32;
+    let y0 = ((min.y - half) * ppc).floor().max(0.0) as u32;
+    let y1 = (((max.y + half) * ppc).ceil().min(canvas.height as f64)).max(0.0) as u32;
+    let fade = path.fade.clamp(0.01, 1.0) as f32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
+            let Some((d, along, side)) = paths::locate(&line, p) else {
+                continue;
+            };
+            if d > half {
+                continue;
+            }
+            let across = (0.5 - side * d / path.width).clamp(0.0, 1.0);
+            let edge = (across.min(1.0 - across) * 2.0) as f32;
+            let a = smoothstep(0.0, fade, edge);
+            let u = (along / tile).rem_euclid(1.0);
+            let c = sample(&texture, u, across, true);
+            canvas.blend(x, y, [c[0] * a, c[1] * a, c[2] * a, c[3] * a]);
         }
     }
 }
@@ -533,7 +587,7 @@ mod tests {
     use mapsloth_domain::{
         fluid::Fluid,
         geometry::Transform,
-        id::{FillId, FluidId, LayerId, ObjectId, SceneId},
+        id::{FillId, FluidId, LayerId, ObjectId, PathId, SceneId},
         opaque::Opaque,
         scene::{Grid, Layer, LayerKind},
     };
@@ -732,6 +786,39 @@ mod tests {
             (120..=136).contains(&right[0]) && right[2] < 10,
             "slot 1 on the right: {right:?}"
         );
+    }
+
+    #[test]
+    fn paths_follow_their_line_with_soft_edges() {
+        let f = fake();
+        let mut s = scene();
+        s.paths.push(Path {
+            id: PathId(1),
+            points: vec![Point::new(0.0, 1.0), Point::new(4.0, 1.0)],
+            width: 1.0,
+            texture: hash(1),
+            closed: false,
+            smooth: false,
+            fade: 0.5,
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let middle = pixel(&b, 2, 10);
+        assert!(
+            middle[0] > 200,
+            "left half of the texture is red: {middle:?}"
+        );
+        assert_eq!(pixel(&b, 2, 2), BACKGROUND, "outside the path");
+        let edge = pixel(&b, 2, 14);
+        assert!(edge[0] < middle[0], "faded edge: {edge:?}");
     }
 
     #[test]

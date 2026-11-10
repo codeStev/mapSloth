@@ -7,10 +7,11 @@ use mapsloth_domain::{
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Transform},
-    id::{DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, PathId, SceneId, WallId},
     light::Light,
     note::Note,
     opaque::Opaque,
+    path::Path,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
     wall::{Block, Blocking, Wall},
@@ -18,7 +19,7 @@ use mapsloth_domain::{
 use serde_json::{Map, Value, json};
 use sloth_format::{
     BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LightDto,
-    MapDocument, NoteDto, ObjectDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
+    MapDocument, NoteDto, ObjectDto, PathDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -261,6 +262,23 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let paths = doc
+        .paths
+        .iter()
+        .map(|p| {
+            Ok(Path {
+                id: PathId(id(&p.id, "path")?),
+                points: p.points.iter().map(|q| Point::new(q[0], q[1])).collect(),
+                width: p.width,
+                texture: ContentHash::parse(&p.texture)
+                    .ok_or_else(|| format!("invalid path texture {:?}", p.texture))?,
+                closed: p.closed,
+                smooth: p.smooth,
+                fade: p.fade,
+                opaque: opaque(p.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -276,6 +294,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.notes = notes;
     scene.terrain = terrain;
     scene.fluids = fluids;
+    scene.paths = paths;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -450,6 +469,22 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     }),
                     gameplay: f.gameplay.clone(),
                     extra: extra(&f.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        paths: scene
+            .paths
+            .iter()
+            .map(|p| {
+                Ok(PathDto {
+                    id: uuid(p.id.0),
+                    points: p.points.iter().map(|q| [q.x, q.y]).collect(),
+                    width: p.width,
+                    texture: p.texture.as_str().to_string(),
+                    closed: p.closed,
+                    smooth: p.smooth,
+                    fade: p.fade,
+                    extra: extra(&p.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

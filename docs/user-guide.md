@@ -20,6 +20,7 @@
 | 9 | Terrain | Drag to paint the chosen terrain slot (Shift: back to slot 1). **Use picked asset** puts the asset picked in the Assets panel into the slot. |
 | 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
+| P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
 
 Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to place freely. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
 
