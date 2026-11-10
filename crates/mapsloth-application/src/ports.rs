@@ -61,6 +61,32 @@ pub trait RecoveryStore {
     fn remove(&self, key: &str) -> Result<(), RepositoryError>;
 }
 
+/// A stored prefab: its key in the store and its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrefabInfo {
+    /// Identifies the prefab in the store.
+    pub key: String,
+    /// Shown in the prefab list.
+    pub name: String,
+}
+
+/// Keeps prefabs: small scenes of objects (and their lights) around the
+/// origin, stamped into maps (implemented by `mapsloth-adapter-file`,
+/// ADR-0034).
+pub trait PrefabStore {
+    /// Stores `prefab` (replacing one with the same scene id) and returns its key.
+    fn save(&self, prefab: &Scene) -> Result<String, RepositoryError>;
+
+    /// All prefabs, by name.
+    fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError>;
+
+    /// The prefab stored under `key`.
+    fn load(&self, key: &str) -> Result<Scene, RepositoryError>;
+
+    /// Deletes prefab `key` (no error if there is none).
+    fn remove(&self, key: &str) -> Result<(), RepositoryError>;
+}
+
 /// Why a scene could not be loaded or saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepositoryError {

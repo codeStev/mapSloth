@@ -17,7 +17,7 @@ use mapsloth_domain::{
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, portal,
+    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, portal, stamp,
     terrain, wall, with_state,
 };
 
@@ -68,6 +68,11 @@ pub enum Gesture {
     },
     /// Left press in the Path tool; adds a point on release unless dragged.
     PathClick {
+        start: Point,
+        dragged: bool,
+    },
+    /// Left press in the Stamp tool; stamps on release unless dragged.
+    StampClick {
         start: Point,
         dragged: bool,
     },
@@ -336,6 +341,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Stamp) => Gesture::StampClick {
+            start: p,
+            dragged: false,
+        },
         (PointerEventButton::Left, Tool::Portal) => Gesture::PortalDrag {
             start: p,
             active: false,
@@ -559,7 +568,9 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
-        Gesture::PathClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::PathClick { start, dragged } | Gesture::StampClick { start, dragged } => {
+            *dragged |= beyond_slop(*start, p)
+        }
         Gesture::PortalDrag { start, active } => {
             *active |= beyond_slop(*start, p);
             if *active {
@@ -806,6 +817,10 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
         Gesture::Liquid(_) => liquid::end(s),
         Gesture::PathClick { dragged: false, .. } => path::click(ui, s, p, keys.ctrl),
+        Gesture::StampClick { dragged: false, .. } => {
+            let world = s.screen_to_world(p);
+            stamp::place(ui, s, world, keys.ctrl);
+        }
         Gesture::PortalDrag {
             start,
             active: true,
