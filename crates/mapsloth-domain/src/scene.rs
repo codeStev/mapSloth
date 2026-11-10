@@ -3,10 +3,11 @@
 use crate::{
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
+    opaque::Opaque,
 };
 
 /// Grid geometry and real-world scale.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Grid {
     /// Cell shape.
     pub kind: GridKind,
@@ -16,22 +17,28 @@ pub struct Grid {
     pub unit: DistanceUnit,
 }
 
-/// Cell shape of the grid. Hex grids follow after the MVP.
+/// Cell shape of the grid. Hex grids are stored now; editing support follows after the MVP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GridKind {
     /// Square cells.
     Square,
+    /// Hexagons in rows (pointy top).
+    HexRow,
+    /// Hexagons in columns (flat top).
+    HexColumn,
     /// No grid.
     None,
 }
 
 /// Unit of the grid's real-world scale.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DistanceUnit {
     /// Feet.
     Feet,
     /// Meters.
     Meters,
+    /// Any other unit, e.g. miles on a world map.
+    Other(String),
 }
 
 impl Default for Grid {
@@ -49,6 +56,8 @@ impl Default for Grid {
 pub enum LayerKind {
     /// Painted ground (floors, terrain).
     Raster,
+    /// Vector shapes (paths, areas).
+    Vector,
     /// Placed objects below tokens.
     Objects,
     /// Placed objects drawn above tokens (roofs, canopies).
@@ -60,7 +69,7 @@ pub enum LayerKind {
 impl LayerKind {
     /// Whether objects can be placed on this kind of layer.
     pub fn holds_objects(self) -> bool {
-        !matches!(self, LayerKind::Raster)
+        !matches!(self, LayerKind::Raster | LayerKind::Vector)
     }
 }
 
@@ -77,6 +86,8 @@ pub struct Layer {
     pub visible: bool,
     /// 0.0 (transparent) to 1.0 (opaque).
     pub opacity: f64,
+    /// File content not modeled by the domain.
+    pub opaque: Opaque,
 }
 
 impl Layer {
@@ -88,6 +99,7 @@ impl Layer {
             kind,
             visible: true,
             opacity: 1.0,
+            opaque: Opaque::default(),
         }
     }
 }
@@ -125,6 +137,8 @@ pub struct PlacedObject {
     pub asset: ContentHash,
     /// Placement.
     pub transform: Transform,
+    /// File content not modeled by the domain (e.g. tint, color masks).
+    pub opaque: Opaque,
 }
 
 /// A map: grid, size, layers and placed objects. Changed only through
@@ -143,6 +157,8 @@ pub struct Scene {
     pub layers: Vec<Layer>,
     /// Objects in draw order within the scene (first = bottom).
     pub objects: Vec<PlacedObject>,
+    /// File content not modeled by the domain yet (walls, lights, notes, …).
+    pub opaque: Opaque,
 }
 
 impl Scene {
@@ -161,6 +177,7 @@ impl Scene {
             size,
             layers,
             objects: Vec::new(),
+            opaque: Opaque::default(),
         }
     }
 

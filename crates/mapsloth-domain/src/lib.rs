@@ -3,4 +3,5 @@
 pub mod command;
 pub mod geometry;
 pub mod id;
+pub mod opaque;
 pub mod scene;

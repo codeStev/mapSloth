@@ -1,0 +1,211 @@
+//! Mapping between `sloth-format` DTOs and the domain (ADR-0005). Fields the
+//! domain doesn't model travel as `Opaque` JSON and are written back as-is.
+
+use mapsloth_domain::{
+    geometry::{Point, Transform},
+    id::{LayerId, ObjectId, SceneId},
+    opaque::Opaque,
+    scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
+};
+use serde_json::{Map, Value, json};
+use sloth_format::{BoundsDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION};
+use uuid::Uuid;
+
+type Result<T> = std::result::Result<T, String>;
+
+fn id(text: &str, what: &str) -> Result<u128> {
+    Uuid::parse_str(text)
+        .map(|u| u.as_u128())
+        .map_err(|e| format!("invalid {what} id {text:?}: {e}"))
+}
+
+fn uuid(id: u128) -> String {
+    Uuid::from_u128(id).hyphenated().to_string()
+}
+
+fn opaque(extra: Map<String, Value>) -> Opaque {
+    if extra.is_empty() {
+        Opaque::default()
+    } else {
+        Opaque::new(Value::Object(extra).to_string())
+    }
+}
+
+fn extra(opaque: &Opaque) -> Result<Map<String, Value>> {
+    if opaque.is_empty() {
+        return Ok(Map::new());
+    }
+    match serde_json::from_str(opaque.as_str()) {
+        Ok(Value::Object(map)) => Ok(map),
+        _ => Err("opaque data is not a JSON object".into()),
+    }
+}
+
+/// Scene-level data the domain doesn't model, kept in `Scene::opaque`.
+fn scene_opaque(doc: &MapDocument) -> Opaque {
+    let nothing_to_keep = doc.schema_version == SCHEMA_VERSION
+        && doc.extra.is_empty()
+        && doc.grid.extra.is_empty()
+        && doc.bounds.extra.is_empty();
+    if nothing_to_keep {
+        return Opaque::default();
+    }
+    let parts = json!({
+        "schemaVersion": doc.schema_version,
+        "map": doc.extra,
+        "grid": doc.grid.extra,
+        "bounds": doc.bounds.extra,
+    });
+    Opaque::new(parts.to_string())
+}
+
+/// Reads one part of [`scene_opaque`] (empty if the scene was created in MapSloth).
+fn scene_part(scene: &Scene, key: &str) -> Result<Map<String, Value>> {
+    let parts = extra(&scene.opaque)?;
+    match parts.get(key) {
+        None => Ok(Map::new()),
+        Some(Value::Object(m)) => Ok(m.clone()),
+        Some(_) => Err(format!("opaque part {key} is not an object")),
+    }
+}
+
+pub fn to_domain(doc: MapDocument) -> Result<Scene> {
+    let grid = Grid {
+        kind: match doc.grid.kind.as_str() {
+            "square" => GridKind::Square,
+            "hex-row" => GridKind::HexRow,
+            "hex-col" => GridKind::HexColumn,
+            "none" => GridKind::None,
+            other => return Err(format!("unknown grid type {other:?}")),
+        },
+        cell_size: doc.grid.cell_size,
+        unit: match doc.grid.unit.as_str() {
+            "ft" => DistanceUnit::Feet,
+            "m" => DistanceUnit::Meters,
+            other => DistanceUnit::Other(other.to_string()),
+        },
+    };
+    let layers = doc
+        .layers
+        .iter()
+        .map(|l| {
+            Ok(Layer {
+                id: LayerId(id(&l.id, "layer")?),
+                name: l.name.clone(),
+                kind: match l.kind.as_str() {
+                    "raster" => LayerKind::Raster,
+                    "vector" => LayerKind::Vector,
+                    "objects" => LayerKind::Objects,
+                    "overhead" => LayerKind::Overhead,
+                    "gm" => LayerKind::Gm,
+                    other => return Err(format!("unknown layer kind {other:?}")),
+                },
+                visible: l.visible,
+                opacity: l.opacity,
+                opaque: opaque(l.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let objects = doc
+        .objects
+        .iter()
+        .map(|o| {
+            Ok(PlacedObject {
+                id: ObjectId(id(&o.id, "object")?),
+                layer: LayerId(id(&o.layer, "layer")?),
+                asset: ContentHash::parse(&o.asset)
+                    .ok_or_else(|| format!("invalid asset hash {:?}", o.asset))?,
+                transform: Transform {
+                    position: Point::new(o.pos[0], o.pos[1]),
+                    rotation: o.rotation,
+                    scale: Point::new(o.scale[0], o.scale[1]),
+                    mirror: o.mirror,
+                },
+                opaque: opaque(o.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut scene = Scene::new(
+        SceneId(id(&doc.id, "map")?),
+        doc.name.clone(),
+        grid,
+        Point::new(doc.bounds.width, doc.bounds.height),
+        layers,
+    );
+    scene.objects = objects;
+    scene.opaque = scene_opaque(&doc);
+    Ok(scene)
+}
+
+pub fn to_document(scene: &Scene) -> Result<MapDocument> {
+    let parts = extra(&scene.opaque)?;
+    let schema_version = parts
+        .get("schemaVersion")
+        .and_then(Value::as_str)
+        .unwrap_or(SCHEMA_VERSION)
+        .to_string();
+    Ok(MapDocument {
+        schema_version,
+        id: uuid(scene.id.0),
+        name: scene.name.clone(),
+        grid: GridDto {
+            kind: match scene.grid.kind {
+                GridKind::Square => "square",
+                GridKind::HexRow => "hex-row",
+                GridKind::HexColumn => "hex-col",
+                GridKind::None => "none",
+            }
+            .into(),
+            cell_size: scene.grid.cell_size,
+            unit: match &scene.grid.unit {
+                DistanceUnit::Feet => "ft".into(),
+                DistanceUnit::Meters => "m".into(),
+                DistanceUnit::Other(u) => u.clone(),
+            },
+            extra: scene_part(scene, "grid")?,
+        },
+        bounds: BoundsDto {
+            width: scene.size.x,
+            height: scene.size.y,
+            extra: scene_part(scene, "bounds")?,
+        },
+        layers: scene
+            .layers
+            .iter()
+            .map(|l| {
+                Ok(LayerDto {
+                    id: uuid(l.id.0),
+                    name: l.name.clone(),
+                    kind: match l.kind {
+                        LayerKind::Raster => "raster",
+                        LayerKind::Vector => "vector",
+                        LayerKind::Objects => "objects",
+                        LayerKind::Overhead => "overhead",
+                        LayerKind::Gm => "gm",
+                    }
+                    .into(),
+                    visible: l.visible,
+                    opacity: l.opacity,
+                    extra: extra(&l.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        objects: scene
+            .objects
+            .iter()
+            .map(|o| {
+                Ok(ObjectDto {
+                    id: uuid(o.id.0),
+                    layer: uuid(o.layer.0),
+                    asset: o.asset.as_str().to_string(),
+                    pos: [o.transform.position.x, o.transform.position.y],
+                    rotation: o.transform.rotation,
+                    scale: [o.transform.scale.x, o.transform.scale.y],
+                    mirror: o.transform.mirror,
+                    extra: extra(&o.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        extra: scene_part(scene, "map")?,
+    })
+}

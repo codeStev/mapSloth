@@ -1,0 +1,49 @@
+{
+  "schemaVersion": "1.2.0",
+  "id": "6f1c2b9e-4d3a-4f6b-9a8e-1c2d3e4f5a6b",
+  "name": "Sunken Temple",
+  "grid": { "type": "square", "cellSize": 5, "unit": "ft", "origin": [0, 0] },
+  "bounds": { "width": 40, "height": 30 },
+  "assetRefs": [
+    { "hash": "sha256-1111111111111111111111111111111111111111111111111111111111111111", "pack": "author.mossy-ruins", "packVersion": "1.2.0" }
+  ],
+  "layers": [
+    { "id": "0d8e2a10-0000-4000-8000-000000000001", "name": "Floor", "kind": "raster", "elevation": 0, "blend": "normal", "visible": true, "opacity": 1.0 },
+    { "id": "0d8e2a10-0000-4000-8000-000000000002", "name": "Objects", "kind": "objects", "elevation": 0, "blend": "normal", "visible": true, "opacity": 0.8 },
+    { "id": "0d8e2a10-0000-4000-8000-000000000003", "name": "Canopy", "kind": "overhead", "elevation": 10, "blend": "multiply", "visible": false, "opacity": 1.0 }
+  ],
+  "objects": [
+    { "id": "9a7b0c11-0000-4000-8000-0000000000a1", "layer": "0d8e2a10-0000-4000-8000-000000000002",
+      "asset": "sha256-1111111111111111111111111111111111111111111111111111111111111111",
+      "pos": [5.5, 3.0], "rotation": 90, "scale": [1, 1], "mirror": false,
+      "tint": "#ffffff", "colorMask": { "primary": "#3a5f2b" } },
+    { "id": "9a7b0c11-0000-4000-8000-0000000000a2", "layer": "0d8e2a10-0000-4000-8000-000000000003",
+      "asset": "sha256-1111111111111111111111111111111111111111111111111111111111111111",
+      "pos": [12.25, 7.75], "rotation": 0, "scale": [2, 1.5], "mirror": true,
+      "com.example.futureField": [1, 2, 3] }
+  ],
+  "walls": [
+    { "id": "aa000000-0000-4000-8000-000000000001", "points": [[3, 4], [3, 9], [8, 9]],
+      "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
+      "oneWay": null, "height": [0, 10] }
+  ],
+  "doors": [
+    { "id": "dd000000-0000-4000-8000-000000000001", "wall": "aa000000-0000-4000-8000-000000000001", "segment": 0, "span": [0.3, 0.7],
+      "type": "door", "state": "closed", "swing": { "hinge": "start", "side": "left", "arc": 90 } }
+  ],
+  "portals": [],
+  "lights": [
+    { "id": "11000000-0000-4000-8000-000000000001", "pos": [5, 6], "bright": 4, "dim": 8, "color": "#ffb060", "intensity": 0.8,
+      "angle": 360, "rotation": 0, "animation": { "type": "torch", "speed": 0.5 }, "elevation": 0, "state": "on" }
+  ],
+  "fluids": [],
+  "notes": [],
+  "ambient": { "darkness": 0.2, "color": "#000000" },
+  "states": {},
+  "triggers": [],
+  "extensions": {
+    "foundry": { "idMap": { "9a7b0c11-0000-4000-8000-0000000000a1": "a1b2c3d4e5f6g7h8" } },
+    "com.example.weather": { "rain": true }
+  },
+  "com.example.topLevelFuture": { "nested": [true, null, "x"] }
+}

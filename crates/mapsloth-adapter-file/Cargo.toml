@@ -12,6 +12,11 @@ repository.workspace = true
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 sloth-format.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

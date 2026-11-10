@@ -38,8 +38,14 @@ mapsloth-export-uvtt = { path = "crates/mapsloth-export-uvtt" }
 mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
 
+# File format (ADR-0020).
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+zip = { version = "9.5", default-features = false, features = ["deflate"] }
+uuid = "1.29"
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"
+tempfile = "3"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -22,6 +22,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Model | Own in-memory domain model; file types are DTOs mapped in `mapsloth-adapter-file`. | [0005](docs/adr/0005-domain-model-separate-from-file-dtos.md) |
 | Editing | Every scene mutation is an invertible `Command`. | [0006](docs/adr/0006-command-based-editing.md) |
 | Modding | Plugin traits (`Tool`, `Exporter`, `Importer`, `AssetSource`) from day one, used by built-in features; WASM runtime in v0.4. | [0007](docs/adr/0007-plugin-traits-from-day-one.md) |
+| File format libs | `serde`/`serde_json` (preserve order), `zip` (deflate), `uuid`; only in `sloth-format` and `mapsloth-adapter-file`. Unknown fields kept losslessly via `extra` + domain `Opaque`. | [0020](docs/adr/0020-file-format-libraries.md) |
 | Assets in maps | Never bundled; hash + pack id/version references; graceful missing-asset handling. | [0008](docs/adr/0008-no-asset-bundling.md) |
 | Asset store | Content-addressed files + SQLite index, private to MapSloth, lazy loading. | [0009](docs/adr/0009-content-addressed-asset-store.md) |
 | Testing | Layered strategy; benchmarks report on PRs, gate on `develop`/`main`; parser fuzzing in MVP. | [0010](docs/adr/0010-testing-strategy.md) |

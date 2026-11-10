@@ -39,6 +39,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
 - **v0.2:** Roll20 (feasibility research first), fluids, hex grids, paths/roads, Dungeondraft map import.
 - **v0.3:** Portals and multi-map links, scene states/triggers, rich notes, prefabs/stamps.
 - **v0.4 — Modding:** freeze `mapsloth-plugin-api` as 1.0; WASM runtime (wasmtime, component model, WIT), capability permissions, mod manager UI, example mods.
+- **MCP server plugin** (first official plugin, with v0.4): exposes MapSloth to AI assistants via the Model Context Protocol. Tools to inspect the scene and assets, and to place, transform and remove objects or draw walls, doors and lights. Edits run as regular `Command`s through the plugin API, so they're undoable and journaled. Screenshots of the viewport, and asset search across the store. Implemented as a plugin (driving adapter) using only `mapsloth-plugin-api`, with permissions from the plugin capability model. Needs: plugin API access to queries and commands, a plugin-hosted server process (stdio/HTTP), and an ADR for the MCP library (the official Rust SDK `rmcp` is pre-1.0, ADR-0018).
 - **v1.0:** Pack builder (`.slothpack` + `.dungeondraft_pack`), macOS, extract shared crates into a suite-wide repo.
 
 ## Open questions (resolved in Phase 0 via ADRs)
