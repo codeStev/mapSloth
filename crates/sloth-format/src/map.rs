@@ -1,0 +1,119 @@
+//! DTOs of `map.json`. Fields the DTOs don't name are kept in `extra` and
+//! written back unchanged; walls, doors, lights etc. live there until their
+//! milestone gives them typed fields.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+/// Unknown fields of a JSON object, in their original order.
+pub type Extra = Map<String, Value>;
+
+/// The manifest of a `.slothmap` file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MapDocument {
+    /// Semantic version of the schema, e.g. `1.0.0`.
+    pub schema_version: String,
+    /// Stable map id (UUID).
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Grid geometry and scale.
+    pub grid: GridDto,
+    /// Map size in grid units.
+    pub bounds: BoundsDto,
+    /// Layers in draw order.
+    #[serde(default)]
+    pub layers: Vec<LayerDto>,
+    /// Placed assets in draw order.
+    #[serde(default)]
+    pub objects: Vec<ObjectDto>,
+    /// Everything else: `assetRefs`, `walls`, `doors`, `lights`, `extensions`, …
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `grid`: type, real-world cell size and unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridDto {
+    /// `square`, `hex-row`, `hex-col` or `none`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Real-world size of one cell.
+    pub cell_size: f64,
+    /// Unit of `cell_size`, e.g. `ft`.
+    pub unit: String,
+    /// Other fields (e.g. `origin`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `bounds`: width and height in grid units.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BoundsDto {
+    /// Width in grid units.
+    pub width: f64,
+    /// Height in grid units.
+    pub height: f64,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One entry of `layers`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LayerDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// `raster`, `vector`, `objects`, `overhead` or `gm`.
+    pub kind: String,
+    /// Shown in editor and exports.
+    #[serde(default = "yes")]
+    pub visible: bool,
+    /// 0.0 to 1.0.
+    #[serde(default = "one")]
+    pub opacity: f64,
+    /// Other fields (e.g. `elevation`, `blend`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// One entry of `objects`: a placed asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ObjectDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Id of the layer it's on.
+    pub layer: String,
+    /// Content hash `sha256-<hex>`.
+    pub asset: String,
+    /// Center in grid units.
+    pub pos: [f64; 2],
+    /// Clockwise rotation in degrees.
+    #[serde(default)]
+    pub rotation: f64,
+    /// Scale factors.
+    #[serde(default = "unit_scale")]
+    pub scale: [f64; 2],
+    /// Mirrored horizontally.
+    #[serde(default)]
+    pub mirror: bool,
+    /// Other fields (e.g. `tint`, `colorMask`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+fn unit_scale() -> [f64; 2] {
+    [1.0, 1.0]
+}

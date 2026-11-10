@@ -31,3 +31,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0017](0017-architecture-checks-with-cargo-pup.md) | Architecture checks with cargo-pup, run like Clippy | Accepted |
 | [0018](0018-dependency-policy.md) | Dependency policy | Accepted |
 | [0019](0019-sha2-for-adl-hashing.md) | `sha2` for ADL hashing | Accepted |
+| [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted |

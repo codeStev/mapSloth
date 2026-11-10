@@ -1,0 +1,164 @@
+//! `FileSceneRepository` against real files: lossless through the domain,
+//! domain round trips, edits keep unmodeled data, and error mapping.
+
+use std::path::Path;
+
+use mapsloth_adapter_file::FileSceneRepository;
+use mapsloth_application::{
+    editor::SceneEditor,
+    ports::{RepositoryError, SceneRepository},
+};
+use mapsloth_domain::{
+    command::PlaceObjectCommand,
+    geometry::{Point, Transform},
+    id::{LayerId, ObjectId, SceneId},
+    scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
+};
+use serde_json::Value;
+use sloth_format::{MapDocument, read_map_file, write_map_file};
+
+const FIXTURE: &str = include_str!("../../sloth-format/tests/fixtures/sunken-temple.json");
+
+fn normalize(v: Value) -> Value {
+    match v {
+        Value::Number(n) => serde_json::json!(n.as_f64().unwrap()),
+        Value::Array(a) => Value::Array(a.into_iter().map(normalize).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, normalize(v))).collect()),
+        other => other,
+    }
+}
+
+fn fixture_file(dir: &Path) -> std::path::PathBuf {
+    let path = dir.join("temple.slothmap");
+    let doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    write_map_file(&path, &doc).unwrap();
+    path
+}
+
+fn file_json(path: &Path) -> Value {
+    normalize(serde_json::to_value(read_map_file(path).unwrap()).unwrap())
+}
+
+#[test]
+fn load_and_save_through_the_domain_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.name, "Sunken Temple");
+    assert_eq!(scene.objects.len(), 2);
+    assert_eq!(scene.layers[2].kind, LayerKind::Overhead);
+
+    let out = dir.path().join("saved.slothmap");
+    repo.save(&scene, &out).unwrap();
+    assert_eq!(
+        file_json(&out),
+        normalize(serde_json::from_str(FIXTURE).unwrap())
+    );
+}
+
+#[test]
+fn scene_created_in_mapsloth_round_trips() {
+    let objects = LayerId(0x22);
+    let mut scene = Scene::new(
+        SceneId(0x11),
+        "New map",
+        Grid::default(),
+        Point::new(30.0, 20.0),
+        vec![
+            Layer::new(LayerId(0x21), "Floor", LayerKind::Raster),
+            Layer::new(objects, "Objects", LayerKind::Objects),
+        ],
+    );
+    let mut transform = Transform::at(Point::new(4.5, 7.25));
+    transform.rotation = 45.0;
+    scene.objects.push(PlacedObject {
+        id: ObjectId(0x31),
+        layer: objects,
+        asset: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).unwrap(),
+        transform,
+        opaque: Default::default(),
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("new.slothmap");
+    let repo = FileSceneRepository;
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    assert_eq!(
+        read_map_file(&path).unwrap().schema_version,
+        sloth_format::SCHEMA_VERSION
+    );
+}
+
+#[test]
+fn editing_keeps_data_the_domain_does_not_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+
+    let mut editor = SceneEditor::new(repo.load(&path).unwrap());
+    let layer = editor.scene().layers[1].id;
+    let placed = PlacedObject {
+        id: ObjectId(0x99),
+        layer,
+        asset: ContentHash::parse(&format!("sha256-{}", "cd".repeat(32))).unwrap(),
+        transform: Transform::at(Point::new(20.0, 15.0)),
+        opaque: Default::default(),
+    };
+    editor.execute(&PlaceObjectCommand::on_top(placed)).unwrap();
+    repo.save(editor.scene(), &path).unwrap();
+
+    let saved = file_json(&path);
+    let original = normalize(serde_json::from_str(FIXTURE).unwrap());
+    for key in [
+        "walls",
+        "doors",
+        "lights",
+        "extensions",
+        "assetRefs",
+        "com.example.topLevelFuture",
+    ] {
+        assert_eq!(saved[key], original[key], "{key} must survive an edit");
+    }
+    assert_eq!(saved["objects"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        saved["objects"][0]["colorMask"],
+        original["objects"][0]["colorMask"]
+    );
+}
+
+#[test]
+fn errors_are_mapped() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = FileSceneRepository;
+    assert_eq!(
+        repo.load(&dir.path().join("missing.slothmap")).unwrap_err(),
+        RepositoryError::NotFound
+    );
+
+    let broken = dir.path().join("broken.slothmap");
+    std::fs::write(&broken, b"not a zip").unwrap();
+    assert!(matches!(
+        repo.load(&broken).unwrap_err(),
+        RepositoryError::Invalid(_)
+    ));
+
+    let newer = dir.path().join("newer.slothmap");
+    let doc: MapDocument =
+        serde_json::from_str(&FIXTURE.replace("\"1.2.0\"", "\"2.0.0\"")).unwrap();
+    write_map_file(&newer, &doc).unwrap();
+    assert_eq!(
+        repo.load(&newer).unwrap_err(),
+        RepositoryError::UnsupportedVersion("2.0.0".into())
+    );
+
+    let bad_hash = dir.path().join("bad-hash.slothmap");
+    let doc: MapDocument =
+        serde_json::from_str(&FIXTURE.replacen("sha256-1111", "sha256-zzzz", 2)).unwrap();
+    write_map_file(&bad_hash, &doc).unwrap();
+    assert!(
+        matches!(repo.load(&bad_hash).unwrap_err(), RepositoryError::Invalid(e) if e.contains("asset hash"))
+    );
+}

@@ -174,6 +174,7 @@ mod tests {
             layer: OBJECTS,
             asset: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
             transform: Transform::at(Point::new(id as f64, 1.0)),
+            opaque: Default::default(),
         }
     }
 

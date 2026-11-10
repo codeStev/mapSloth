@@ -1,0 +1,64 @@
+//! Errors reading or writing format files.
+
+use std::fmt;
+
+use zip::result::ZipError;
+
+/// Why a file could not be read or written.
+#[derive(Debug)]
+pub enum FormatError {
+    /// File system error.
+    Io(std::io::Error),
+    /// Not a valid zip container.
+    Container(String),
+    /// The container has no `map.json`.
+    MissingManifest,
+    /// `map.json` is not valid JSON or doesn't match the schema.
+    Json(serde_json::Error),
+    /// The schema version is missing, malformed or from an unsupported major version.
+    UnsupportedVersion(String),
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "file error: {e}"),
+            Self::Container(e) => write!(f, "not a valid .slothmap container: {e}"),
+            Self::MissingManifest => write!(f, "the container has no map.json"),
+            Self::Json(e) => write!(f, "invalid map.json: {e}"),
+            Self::UnsupportedVersion(v) => write!(f, "unsupported schema version: {v}"),
+        }
+    }
+}
+
+impl std::error::Error for FormatError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            Self::Json(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<std::io::Error> for FormatError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<serde_json::Error> for FormatError {
+    fn from(e: serde_json::Error) -> Self {
+        Self::Json(e)
+    }
+}
+
+impl From<ZipError> for FormatError {
+    fn from(e: ZipError) -> Self {
+        match e {
+            ZipError::FileNotFound => Self::MissingManifest,
+            ZipError::Io(e) => Self::Io(e),
+            other => Self::Container(other.to_string()),
+        }
+    }
+}
