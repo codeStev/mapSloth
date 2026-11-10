@@ -21,6 +21,7 @@ mod path;
 mod portal;
 mod render;
 mod settings;
+mod stamp;
 mod terrain;
 mod wall;
 
@@ -40,8 +41,8 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, RecoveryStore, SceneRepository,
-        Viewport,
+        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
+        SceneRepository, Viewport,
     },
     scatter::Rng,
     selection::Selection,
@@ -97,6 +98,8 @@ pub struct Services {
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that Open… can import.
     pub importers: Vec<Arc<dyn Importer>>,
+    /// Keeps prefabs for the Stamp tool.
+    pub prefabs: Box<dyn PrefabStore>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -110,6 +113,7 @@ struct Ports {
     recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
     importers: Vec<Arc<dyn Importer>>,
+    prefabs: Box<dyn PrefabStore>,
 }
 
 /// Everything the UI callbacks share.
@@ -143,6 +147,8 @@ struct State {
     /// The entrance of the portal being drawn with the Portal tool.
     /// A drawn portal entrance and the level it is on, awaiting its target.
     portal_draft: Option<(Rect, LevelId)>,
+    /// The Stamp tool's prefabs and the one picked.
+    stamps: stamp::Stamps,
     /// The portal selected with the Select tool.
     selected_portal: Option<PortalId>,
     /// The portal whose label the panel shows.
@@ -243,6 +249,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         recovery,
         settings,
         importers,
+        prefabs,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -272,6 +279,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         recovery,
         settings,
         importers,
+        prefabs,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -307,6 +315,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         path_draft: Vec::new(),
         selected_path: None,
         portal_draft: None,
+        stamps: stamp::Stamps::default(),
         selected_portal: None,
         shown_portal: Cell::new(None),
         link_choice: None,
@@ -342,6 +351,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     terrain::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
+    stamp::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -389,6 +399,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     note::show(ui, state);
     terrain::show(ui, state);
     portal::show(ui, state);
+    stamp::show(ui, state);
     layers::show(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();

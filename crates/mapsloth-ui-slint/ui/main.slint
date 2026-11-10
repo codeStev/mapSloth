@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal }
+export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
 export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
@@ -228,6 +228,15 @@ export component MainWindow inherits Window {
     in property <int> portal-trigger;
     in property <string> portal-target;
     in property <[string]> link-choices;
+    // Stamp tool: stored prefabs, the picked one, whether objects are selected.
+    in property <[string]> prefab-names;
+    in property <int> prefab-index: -1;
+    in property <bool> prefab-can-save;
+    in-out property <string> prefab-name;
+    callback prefab-saved(string);
+    callback prefab-picked(int);
+    callback prefab-deleted();
+    callback prefab-rotation-changed(int);
     callback portal-label-accepted(string);
     callback portal-trigger-changed(int);
     callback portal-choose-map();
@@ -303,6 +312,7 @@ export component MainWindow inherits Window {
             if (event.text == "l") { root.tool = Tool.liquid; return accept; }
             if (event.text == "p") { root.tool = Tool.path; return accept; }
             if (event.text == "t") { root.tool = Tool.portal; return accept; }
+            if (event.text == "k") { root.tool = Tool.stamp; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -354,6 +364,7 @@ export component MainWindow inherits Window {
                         Button { text: "Liquid L"; primary: root.tool == Tool.liquid; clicked => { root.tool = Tool.liquid; } }
                         Button { text: "Path P"; primary: root.tool == Tool.path; clicked => { root.tool = Tool.path; } }
                         Button { text: "Portal T"; primary: root.tool == Tool.portal; clicked => { root.tool = Tool.portal; } }
+                        Button { text: "Stamp K"; primary: root.tool == Tool.stamp; clicked => { root.tool = Tool.stamp; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: tool options, view and snapping.
@@ -609,6 +620,49 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 1px; background: #111; }
+                        if root.tool == Tool.stamp: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Prefabs"; color: white; font-weight: 700; }
+                            Text {
+                                text: "Select objects (Select tool), name them and save; lights on them come along. Pick a prefab and click the map to stamp it (Ctrl: no snapping).";
+                                color: #8a8a8a;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    text <=> root.prefab-name;
+                                    placeholder-text: "Prefab name";
+                                    accepted(text) => { if (root.prefab-can-save) { root.prefab-saved(text); } keys.focus(); }
+                                }
+                                Button { text: "Save selection"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
+                            }
+                            for name[i] in root.prefab-names: Rectangle {
+                                height: 22px;
+                                border-radius: 3px;
+                                background: i == root.prefab-index ? #4a3f8c : prefab-touch.has-hover ? #3a3c40 : transparent;
+                                prefab-touch := TouchArea { clicked => { root.prefab-picked(i); keys.focus(); } }
+                                Text {
+                                    x: 6px;
+                                    text: name;
+                                    color: i == root.prefab-index ? white : #ddd;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if root.prefab-names.length == 0: Text { text: "No prefabs yet"; color: #777; font-size: 11px; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: ["0°", "90°", "180°", "270°"];
+                                    selected => { root.prefab-rotation-changed(self.current-index); keys.focus(); }
+                                }
+                                Button { text: "Delete"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+                        }
                         if root.portal-selected: VerticalLayout {
                             spacing: 4px;
                             Text { text: "Portal"; color: white; font-weight: 700; }

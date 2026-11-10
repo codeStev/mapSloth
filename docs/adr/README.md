@@ -45,3 +45,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0031](0031-pack-reading-wishes-are-informational.md) | Pack authors' reading wishes are shown, not enforced | Accepted |
 | [0032](0032-levels.md) | Levels: per-level art, map-wide VTT elements with level sets | Accepted |
 | [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Proposed |
+| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Proposed |

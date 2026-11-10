@@ -21,6 +21,8 @@
 | 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
+| T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |
+| K | Stamp | Prefabs: select objects with the Select tool, name them in the Prefabs panel and **Save selection** (lights on the objects come along). Pick a prefab and click the map to place a copy; **Turn** rotates new copies by 90° steps. Objects keep their layer kind (Overhead, GM). |
 
 Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
 
@@ -67,6 +69,7 @@ The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missin
 |---|---|---|
 | Asset library index | `~/.local/share/mapsloth/assets` | `%APPDATA%\MapSloth\assets` |
 | Autosave copies | `~/.local/share/mapsloth/recovery` | `%APPDATA%\MapSloth\recovery` |
+| Prefabs | `~/.local/share/mapsloth/prefabs` | `%APPDATA%\MapSloth\prefabs` |
 | Settings | `~/.config/mapsloth/settings.json` | `%APPDATA%\MapSloth\settings.json` |
 
 `MAPSLOTH_DATA_DIR`, `MAPSLOTH_ASSETS_DIR` and `MAPSLOTH_CONFIG_DIR` override these.

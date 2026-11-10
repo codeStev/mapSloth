@@ -16,6 +16,7 @@ pub mod notes;
 pub mod paths;
 pub mod portals;
 pub mod ports;
+pub mod prefabs;
 pub mod scatter;
 pub mod selection;
 pub mod settings;
