@@ -8,9 +8,10 @@ use std::fmt;
 
 use crate::{
     color::Appearance,
+    door::Door,
     fill::Fill,
     geometry::Transform,
-    id::{FillId, LayerId, ObjectId, WallId},
+    id::{DoorId, FillId, LayerId, ObjectId, WallId},
     scene::{LayerKind, PlacedObject, Scene},
     wall::Wall,
 };
@@ -53,6 +54,12 @@ pub enum CommandError {
     DuplicateWall(WallId),
     /// A wall needs at least two points.
     DegenerateWall(WallId),
+    /// The referenced door doesn't exist.
+    UnknownDoor(DoorId),
+    /// A door with this id already exists.
+    DuplicateDoor(DoorId),
+    /// The door's wall segment doesn't exist, or its span isn't within 0..=1.
+    DoorOffWall(DoorId),
 }
 
 impl fmt::Display for CommandError {
@@ -69,6 +76,9 @@ impl fmt::Display for CommandError {
             Self::UnknownWall(id) => write!(f, "wall {:032x} doesn't exist", id.0),
             Self::DuplicateWall(id) => write!(f, "wall {:032x} already exists", id.0),
             Self::DegenerateWall(id) => write!(f, "wall {:032x} has fewer than 2 points", id.0),
+            Self::UnknownDoor(id) => write!(f, "door {:032x} doesn't exist", id.0),
+            Self::DuplicateDoor(id) => write!(f, "door {:032x} already exists", id.0),
+            Self::DoorOffWall(id) => write!(f, "door {:032x} isn't on a wall segment", id.0),
         }
     }
 }
@@ -277,6 +287,98 @@ impl Command for SetWallCommand {
     }
 }
 
+/// Checks that `door` sits on an existing wall segment.
+fn check_on_wall(scene: &Scene, door: &Door) -> Result<(), CommandError> {
+    let wall = scene
+        .wall(door.wall)
+        .ok_or(CommandError::UnknownWall(door.wall))?;
+    let (a, b) = door.span;
+    let valid = door.segment + 1 < wall.points.len()
+        && (0.0..=1.0).contains(&a)
+        && (0.0..=1.0).contains(&b)
+        && a < b;
+    if valid {
+        Ok(())
+    } else {
+        Err(CommandError::DoorOffWall(door.id))
+    }
+}
+
+/// Adds a door, after the others or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddDoorCommand {
+    /// The door to add (its id must be new, its wall segment must exist).
+    pub door: Door,
+    /// Position in the door list; `None` = last.
+    pub at: Option<usize>,
+}
+
+impl Command for AddDoorCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.door(self.door.id).is_some() {
+            return Err(CommandError::DuplicateDoor(self.door.id));
+        }
+        check_on_wall(scene, &self.door)?;
+        let index = self.at.unwrap_or(scene.doors.len()).min(scene.doors.len());
+        scene.doors.insert(index, self.door.clone());
+        Ok(Box::new(RemoveDoorCommand { id: self.door.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add door"
+    }
+}
+
+/// Removes a door.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveDoorCommand {
+    /// The door to remove.
+    pub id: DoorId,
+}
+
+impl Command for RemoveDoorCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .doors
+            .iter()
+            .position(|d| d.id == self.id)
+            .ok_or(CommandError::UnknownDoor(self.id))?;
+        let door = scene.doors.remove(index);
+        Ok(Box::new(AddDoorCommand {
+            door,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove door"
+    }
+}
+
+/// Replaces a door (same id): kind, state, span or segment.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetDoorCommand {
+    /// The door's new state.
+    pub door: Door,
+}
+
+impl Command for SetDoorCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_on_wall(scene, &self.door)?;
+        let door = scene
+            .doors
+            .iter_mut()
+            .find(|d| d.id == self.door.id)
+            .ok_or(CommandError::UnknownDoor(self.door.id))?;
+        let previous = std::mem::replace(door, self.door.clone());
+        Ok(Box::new(SetDoorCommand { door: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit door"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -376,6 +478,7 @@ mod tests {
     use super::*;
     use crate::{
         color::Color,
+        door::DoorState,
         geometry::Point,
         id::SceneId,
         scene::{ContentHash, Grid, Layer, LayerKind},
@@ -432,6 +535,61 @@ mod tests {
             blocks: Blocking::WALL,
             opaque: Default::default(),
         }
+    }
+
+    fn door(id: u128, wall: u128) -> Door {
+        Door {
+            id: DoorId(id),
+            wall: WallId(wall),
+            segment: 0,
+            span: (0.25, 0.75),
+            kind: Default::default(),
+            state: Default::default(),
+            opaque: Default::default(),
+        }
+    }
+
+    #[test]
+    fn door_commands_check_the_wall_and_invert() {
+        let mut s = scene();
+        assert_eq!(
+            AddDoorCommand {
+                door: door(1, 1),
+                at: None
+            }
+            .apply(&mut s)
+            .unwrap_err(),
+            CommandError::UnknownWall(WallId(1))
+        );
+        AddWallCommand {
+            wall: wall(1),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let before = s.clone();
+        let undo_add = AddDoorCommand {
+            door: door(1, 1),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let mut open = door(1, 1);
+        open.state = DoorState::Open;
+        let undo_set = SetDoorCommand { door: open }.apply(&mut s).unwrap();
+        undo_set.apply(&mut s).unwrap();
+        assert_eq!(s.doors, [door(1, 1)]);
+        let mut off = door(1, 1);
+        off.segment = 1;
+        assert_eq!(
+            SetDoorCommand { door: off }.apply(&mut s).unwrap_err(),
+            CommandError::DoorOffWall(DoorId(1)),
+            "the wall has one segment"
+        );
+        let undo_remove = RemoveDoorCommand { id: DoorId(1) }.apply(&mut s).unwrap();
+        undo_remove.apply(&mut s).unwrap();
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
     }
 
     #[test]

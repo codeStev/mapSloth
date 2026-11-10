@@ -2,9 +2,10 @@
 
 use crate::{
     color::Appearance,
+    door::Door,
     fill::Fill,
     geometry::{Point, Transform},
-    id::{FillId, LayerId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, ObjectId, SceneId, WallId},
     opaque::Opaque,
     wall::Wall,
 };
@@ -170,6 +171,8 @@ pub struct Scene {
     pub fills: Vec<Fill>,
     /// Walls (VTT line of sight and movement).
     pub walls: Vec<Wall>,
+    /// Doors and windows in wall segments.
+    pub doors: Vec<Door>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -192,6 +195,7 @@ impl Scene {
             objects: Vec::new(),
             fills: Vec::new(),
             walls: Vec::new(),
+            doors: Vec::new(),
             opaque: Opaque::default(),
         }
     }
@@ -221,6 +225,11 @@ impl Scene {
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
+    }
+
+    /// The door with `id`, if any.
+    pub fn door(&self, id: DoorId) -> Option<&Door> {
+        self.doors.iter().find(|d| d.id == id)
     }
 
     /// The fill with `id`, if any.

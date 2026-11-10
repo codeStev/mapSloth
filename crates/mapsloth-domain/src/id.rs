@@ -29,3 +29,7 @@ id_type!(
     /// Identifies a wall within a scene.
     WallId
 );
+id_type!(
+    /// Identifies a door (or window) within a scene.
+    DoorId
+);

@@ -31,6 +31,9 @@ pub struct MapDocument {
     /// Walls (VTT movement and line of sight).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub walls: Vec<WallDto>,
+    /// Doors and windows in wall segments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub doors: Vec<DoorDto>,
     /// Floor fills in draw order (ADR-0026).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillDto>,
@@ -125,6 +128,36 @@ pub struct WallDto {
     /// Other fields (e.g. `oneWay`, `height`, `style`).
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// One entry of `doors`: a span of a wall segment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DoorDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Id of the wall it sits in.
+    pub wall: String,
+    /// Index of the wall segment.
+    pub segment: usize,
+    /// Start and end as fractions along the segment.
+    pub span: [f64; 2],
+    /// `door`, `secret`, `window`, `portcullis` or `gate`.
+    #[serde(rename = "type", default = "door")]
+    pub kind: String,
+    /// `closed`, `open`, `locked` or `jammed`.
+    #[serde(default = "closed")]
+    pub state: String,
+    /// Other fields (e.g. `blocksWhen`, `swing`, `lock`, `assets`, `sounds`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn door() -> String {
+    "door".into()
+}
+
+fn closed() -> String {
+    "closed".into()
 }
 
 /// `blocks` of a wall: `none`, `limited` or `full` per sense.

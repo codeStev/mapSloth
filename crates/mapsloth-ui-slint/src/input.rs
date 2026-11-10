@@ -2,7 +2,7 @@
 //! handles, snapping, and drag-and-drop from the asset browser.
 
 use mapsloth_application::{
-    fills,
+    doors, fills,
     ports::AssetLookup,
     selection,
     snap::{self, Guide, SnapMode, SnapSettings},
@@ -16,7 +16,7 @@ use mapsloth_domain::{
 };
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, Tool, fill, wall, with_state};
+use crate::{MainWindow, Shared, State, Tool, door, fill, wall, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -52,6 +52,11 @@ pub enum Gesture {
     },
     /// Left press in the Wall tool; adds a point on release unless dragged.
     WallClick {
+        start: Point,
+        dragged: bool,
+    },
+    /// Left press in the Door tool; puts a door into a wall on release.
+    DoorClick {
         start: Point,
         dragged: bool,
     },
@@ -250,6 +255,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Door) => Gesture::DoorClick {
+            start: p,
+            dragged: false,
+        },
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
@@ -273,9 +282,24 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.gesture = Gesture::WallVertex { wall: id, at };
                 return;
             }
+            if let Some(id) = doors::door_at(s.document.scene(), world, reach) {
+                s.selection.clear();
+                s.selected_fill = None;
+                s.selected_wall = None;
+                s.selected_door = Some(id);
+                if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
+                    && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
+                {
+                    ui.set_door_kind(i as i32);
+                }
+                s.status = "Door selected – O opens/closes, Delete removes".into();
+                s.gesture = Gesture::None;
+                return;
+            }
             if let Some(id) = walls::wall_at(s.document.scene(), world, reach) {
                 s.selection.clear();
                 s.selected_fill = None;
+                s.selected_door = None;
                 s.selected_wall = Some(id);
                 if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
                     && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
@@ -295,6 +319,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 Some(id) => {
                     s.selected_fill = None;
                     s.selected_wall = None;
+                    s.selected_door = None;
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -357,7 +382,9 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
-        Gesture::WallClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::WallClick { start, dragged } | Gesture::DoorClick { start, dragged } => {
+            *dragged |= beyond_slop(*start, p)
+        }
         Gesture::WallVertex { wall, at } => {
             let snap = s.wall_snap(ui, p, keys.ctrl, &[*wall]);
             let to = snap.point();
@@ -520,6 +547,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         }
         Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
+        Gesture::DoorClick { dragged: false, .. } => door::click(ui, s, p, keys.ctrl),
         Gesture::WallVertex { .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Wall point moved".into();
@@ -532,6 +560,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             ui.set_box_visible(false);
             s.selected_fill = None;
             s.selected_wall = None;
+            s.selected_door = None;
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -549,6 +578,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             // A click on empty space selects the floor fill there, if any.
             s.selection.clear();
             s.selected_wall = None;
+            s.selected_door = None;
             let world = s.screen_to_world(p);
             s.selected_fill = fills::fill_at(s.document.scene(), world);
             s.status = if s.selected_fill.is_some() {

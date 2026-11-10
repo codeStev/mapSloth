@@ -3,17 +3,18 @@
 
 use mapsloth_domain::{
     color::{Appearance, Color},
+    door::{Door, DoorKind, DoorState},
     fill::Fill,
     geometry::{Point, Transform},
-    id::{FillId, LayerId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, ObjectId, SceneId, WallId},
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
-    BlocksDto, BoundsDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION,
-    WallDto,
+    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto,
+    SCHEMA_VERSION, WallDto,
 };
 use uuid::Uuid;
 
@@ -165,6 +166,34 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let doors = doc
+        .doors
+        .iter()
+        .map(|d| {
+            Ok(Door {
+                id: DoorId(id(&d.id, "door")?),
+                wall: WallId(id(&d.wall, "wall")?),
+                segment: d.segment,
+                span: (d.span[0], d.span[1]),
+                kind: match d.kind.as_str() {
+                    "door" => DoorKind::Door,
+                    "secret" => DoorKind::Secret,
+                    "window" => DoorKind::Window,
+                    "portcullis" => DoorKind::Portcullis,
+                    "gate" => DoorKind::Gate,
+                    other => return Err(format!("unknown door type {other:?}")),
+                },
+                state: match d.state.as_str() {
+                    "closed" => DoorState::Closed,
+                    "open" => DoorState::Open,
+                    "locked" => DoorState::Locked,
+                    "jammed" => DoorState::Jammed,
+                    other => return Err(format!("unknown door state {other:?}")),
+                },
+                opaque: opaque(d.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -175,6 +204,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.objects = objects;
     scene.fills = fills;
     scene.walls = walls;
+    scene.doors = doors;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -264,6 +294,34 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                         extra: blocks_extra,
                     },
                     extra,
+                })
+            })
+            .collect::<Result<_>>()?,
+        doors: scene
+            .doors
+            .iter()
+            .map(|d| {
+                Ok(DoorDto {
+                    id: uuid(d.id.0),
+                    wall: uuid(d.wall.0),
+                    segment: d.segment,
+                    span: [d.span.0, d.span.1],
+                    kind: match d.kind {
+                        DoorKind::Door => "door",
+                        DoorKind::Secret => "secret",
+                        DoorKind::Window => "window",
+                        DoorKind::Portcullis => "portcullis",
+                        DoorKind::Gate => "gate",
+                    }
+                    .into(),
+                    state: match d.state {
+                        DoorState::Closed => "closed",
+                        DoorState::Open => "open",
+                        DoorState::Locked => "locked",
+                        DoorState::Jammed => "jammed",
+                    }
+                    .into(),
+                    extra: extra(&d.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

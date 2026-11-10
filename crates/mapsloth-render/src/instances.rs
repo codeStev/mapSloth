@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use mapsloth_application::ports::AssetLookup;
 use mapsloth_domain::{
     color::Color,
+    door::{DoorKind, DoorState},
     id::ObjectId,
     scene::{ContentHash, PlacedObject, Scene},
     wall::Blocking,
@@ -101,6 +102,43 @@ pub fn wall_instances(scene: &Scene) -> Vec<f32> {
                 [r * 0.6, g * 0.6, b * 0.6, 1.0],
             );
         }
+    }
+    out
+}
+
+/// Thickness of drawn doors, in grid units (thicker than walls).
+const DOOR_WIDTH: f64 = 0.28;
+
+/// Instance data for doors and windows (above walls): one quad per door,
+/// colored by kind; open doors are translucent, locked ones reddish.
+pub fn door_instances(scene: &Scene) -> Vec<f32> {
+    let mut out = Vec::new();
+    for door in &scene.doors {
+        let Some((a, z)) = scene.wall(door.wall).and_then(|w| door.endpoints(w)) else {
+            continue;
+        };
+        let [mut r, mut g, mut b] = match door.kind {
+            DoorKind::Door => [0.78, 0.52, 0.26],
+            DoorKind::Secret => [0.72, 0.42, 0.92],
+            DoorKind::Window => [0.62, 0.86, 1.0],
+            DoorKind::Portcullis | DoorKind::Gate => [0.62, 0.62, 0.62],
+        };
+        if matches!(door.state, DoorState::Locked | DoorState::Jammed) {
+            [r, g, b] = [r * 0.6 + 0.4, g * 0.5, b * 0.5];
+        }
+        let alpha = if door.state == DoorState::Open {
+            0.45
+        } else {
+            1.0
+        };
+        let (dx, dy) = (z.x - a.x, z.y - a.y);
+        push_quad(
+            &mut out,
+            [(a.x + z.x) / 2.0, (a.y + z.y) / 2.0],
+            [dx.hypot(dy) / 2.0, DOOR_WIDTH / 2.0],
+            dy.atan2(dx),
+            [r * alpha, g * alpha, b * alpha, alpha],
+        );
     }
     out
 }
@@ -223,8 +261,9 @@ mod tests {
 
     use mapsloth_application::ports::{DecodedImage, NoAssets};
     use mapsloth_domain::{
+        door::Door,
         geometry::{Point, Transform},
-        id::{LayerId, SceneId, WallId},
+        id::{DoorId, LayerId, SceneId, WallId},
         scene::{Grid, Layer, LayerKind},
         wall::Wall,
     };
@@ -393,6 +432,44 @@ mod tests {
             "half length incl. joint overlap"
         );
         assert_eq!(data[13], -1.0, "untextured");
+    }
+
+    #[test]
+    fn doors_sit_on_their_wall_segment() {
+        let mut s = scene();
+        s.walls.push(Wall {
+            id: WallId(1),
+            points: vec![
+                Point::new(0.0, 0.0),
+                Point::new(4.0, 0.0),
+                Point::new(4.0, 4.0),
+            ],
+            blocks: Blocking::WALL,
+            opaque: Default::default(),
+        });
+        let door = |id, state| Door {
+            id: DoorId(id),
+            wall: WallId(1),
+            segment: 1,
+            span: (0.25, 0.75),
+            kind: DoorKind::Door,
+            state,
+            opaque: Default::default(),
+        };
+        s.doors.push(door(1, DoorState::Closed));
+        s.doors.push(door(2, DoorState::Open));
+        let data = door_instances(&s);
+        assert_eq!(data.len(), 2 * FLOATS_PER_OBJECT);
+        assert_eq!(
+            (data[0], data[1], data[2]),
+            (4.0, 2.0, 1.0),
+            "center, half length"
+        );
+        assert_eq!(
+            data[FLOATS_PER_OBJECT + 8],
+            0.45,
+            "open doors are translucent"
+        );
     }
 
     #[test]

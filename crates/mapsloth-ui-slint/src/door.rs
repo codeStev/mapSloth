@@ -1,0 +1,123 @@
+//! The Door tool and door editing: click a wall to put a door (or window)
+//! into it, select doors, toggle them open, change their kind.
+
+use mapsloth_application::{doors, snap::SnapMode};
+use mapsloth_domain::{door::DoorKind, geometry::Point};
+
+use crate::{MainWindow, Shared, State, action, fill, wall::WALL_REACH, with_state};
+
+/// Door kinds in the order of the toolbar menu.
+pub const KINDS: [DoorKind; 5] = [
+    DoorKind::Door,
+    DoorKind::Window,
+    DoorKind::Secret,
+    DoorKind::Portcullis,
+    DoorKind::Gate,
+];
+
+fn kind(ui: &MainWindow) -> DoorKind {
+    usize::try_from(ui.get_door_kind())
+        .ok()
+        .and_then(|i| KINDS.get(i).copied())
+        .unwrap_or_default()
+}
+
+/// A click in the Door tool: a door centered there on the nearest wall.
+/// With grid snapping the center goes to the middle of a cell edge, so a
+/// one-cell door fills it exactly.
+pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
+    let world = s.screen_to_world(screen);
+    let mode = if ctrl {
+        SnapMode::Off
+    } else {
+        usize::try_from(ui.get_snap_mode())
+            .ok()
+            .and_then(|i| SnapMode::ALL.get(i).copied())
+            .unwrap_or_default()
+    };
+    let center = match mode {
+        SnapMode::Off => world,
+        SnapMode::Cells => Point::new(world.x.floor() + 0.5, world.y.floor() + 0.5),
+        SnapMode::HalfCells | SnapMode::Centers => {
+            Point::new((world.x * 2.0).round() / 2.0, (world.y * 2.0).round() / 2.0)
+        }
+    };
+    // The snapped center may sit half a cell off the wall; reach that far.
+    let reach = WALL_REACH / s.camera().zoom + if mode == SnapMode::Off { 0.0 } else { 0.75 };
+    let State {
+        services, document, ..
+    } = s;
+    let placed = doors::place_door(
+        document.editor_mut(),
+        services.ids.as_mut(),
+        // Project from the click itself, then move the center to the snapped spot.
+        if mode == SnapMode::Off { world } else { center },
+        reach,
+        doors::DOOR_WIDTH,
+        kind(ui),
+    );
+    s.status = match placed {
+        Ok(Some(id)) => {
+            s.selected_door = Some(id);
+            "Door added – O opens/closes it in the Select tool".into()
+        }
+        Ok(None) => "Click on a wall to put a door into it".into(),
+        Err(e) => format!("Could not add the door: {e}"),
+    };
+}
+
+/// Forgets a selected door that no longer exists (e.g. after undo).
+pub fn retain_selected(s: &mut State) {
+    if let Some(id) = s.selected_door
+        && s.document.scene().door(id).is_none()
+    {
+        s.selected_door = None;
+    }
+}
+
+/// Removes the selected door. Returns `false` if none is selected.
+pub fn delete_selected(s: &mut State) -> bool {
+    let Some(id) = s.selected_door.take() else {
+        return false;
+    };
+    s.status = match doors::remove_door(s.document.editor_mut(), id) {
+        Ok(()) => "Door deleted".into(),
+        Err(e) => format!("Could not delete the door: {e}"),
+    };
+    true
+}
+
+/// Outline of the selected door, if any.
+pub fn highlight(s: &State) -> Option<String> {
+    let scene = s.document.scene();
+    let door = s.selected_door.and_then(|id| scene.door(id))?;
+    let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
+    Some(fill::path(s, &[a, b], false))
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_toggle_door(action(ui, state, |_, s| {
+        let Some(id) = s.selected_door else {
+            return;
+        };
+        s.status =
+            match doors::edit_door(s.document.editor_mut(), id, |d| d.state = d.state.toggled()) {
+                Ok(()) => "Door opened/closed".into(),
+                Err(e) => format!("Could not change the door: {e}"),
+            };
+    }));
+    ui.on_door_kind_changed(with_state(ui, state, |_, s, index: i32| {
+        let (Some(id), Some(kind)) = (
+            s.selected_door,
+            usize::try_from(index)
+                .ok()
+                .and_then(|i| KINDS.get(i).copied()),
+        ) else {
+            return;
+        };
+        s.status = match doors::edit_door(s.document.editor_mut(), id, |d| d.kind = kind) {
+            Ok(()) => "Door changed".into(),
+            Err(e) => format!("Could not change the door: {e}"),
+        };
+    }));
+}

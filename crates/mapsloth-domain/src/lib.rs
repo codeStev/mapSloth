@@ -2,6 +2,7 @@
 
 pub mod color;
 pub mod command;
+pub mod door;
 pub mod fill;
 pub mod geometry;
 pub mod id;
