@@ -204,6 +204,11 @@ export component MainWindow inherits Window {
     // Enter: finish what is being drawn.
     callback confirm();
 
+    // Export: resolution (index into the menu), start, and the outcome.
+    in-out property <int> export-resolution: 2;
+    callback export-map();
+    callback export-finished(string);
+
     callback new-map();
     callback open-map();
     callback save-map();
@@ -278,6 +283,7 @@ export component MainWindow inherits Window {
                         Button { text: "New"; clicked => { root.new-map(); } }
                         Button { text: "Open…"; clicked => { root.open-map(); } }
                         Button { text: "Save"; clicked => { root.save-map(); } }
+                        Button { text: "Export…"; clicked => { root.export-map(); } }
                         Rectangle { width: 10px; }
                         Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
                         Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
@@ -303,6 +309,12 @@ export component MainWindow inherits Window {
                             selected => { keys.focus(); }
                         }
                         CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Export: 50 px", "Export: 70 px", "Export: 100 px", "Export: 140 px", "Export: 200 px", "Export: 256 px"];
+                            current-index <=> root.export-resolution;
+                            selected => { keys.focus(); }
+                        }
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                         if root.tool == Tool.fill: Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }

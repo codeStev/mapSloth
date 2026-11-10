@@ -7,6 +7,7 @@ mod assets;
 mod browse;
 mod door;
 mod edit;
+mod export;
 mod files;
 mod fill;
 mod import;
@@ -40,6 +41,7 @@ use mapsloth_domain::{
     id::{DoorId, FillId, LightId, NoteId, WallId},
     scene::ContentHash,
 };
+use mapsloth_plugin_api::Exporter;
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -73,6 +75,8 @@ pub struct Services {
     pub images: Arc<dyn AssetImages>,
     /// Opens the library again for background imports.
     pub open_library: OpenLibrary,
+    /// Export formats offered in the export dialog (first = default).
+    pub exporters: Vec<Arc<dyn Exporter>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -81,6 +85,8 @@ struct Ports {
     ids: Box<dyn IdGenerator>,
     viewport: Box<dyn Viewport>,
     open_library: OpenLibrary,
+    images: Arc<dyn AssetImages>,
+    exporters: Vec<Arc<dyn Exporter>>,
 }
 
 /// Everything the UI callbacks share.
@@ -118,6 +124,8 @@ struct State {
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
+    /// An export is running on a background thread.
+    exporting: bool,
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
@@ -180,12 +188,13 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         library,
         images,
         open_library,
+        exporters,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
         .saturating_sub(1)
         .clamp(2, 8);
-    let cache = ImageCache::new(images, workers, 384 << 20);
+    let cache = ImageCache::new(Arc::clone(&images), workers, 384 << 20);
     wake_on_images(&ui, &cache);
     let assets = Rc::new(assets::Assets::new(library, cache));
     let library_is_empty = assets
@@ -204,6 +213,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         ids,
         viewport,
         open_library,
+        images,
+        exporters,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -239,6 +250,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_note: Cell::new((None, 0)),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
+        exporting: false,
         status,
         assets,
         grid,
@@ -252,6 +264,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
     browse::connect(&ui, &state);
+    export::connect(&ui, &state);
     fill::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);

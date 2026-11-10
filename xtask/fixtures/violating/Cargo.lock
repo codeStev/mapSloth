@@ -50,6 +50,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_export_image"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_app",
+]
+
+[[package]]
 name = "mapsloth_export_uvtt"
 version = "0.0.0"
 dependencies = [
