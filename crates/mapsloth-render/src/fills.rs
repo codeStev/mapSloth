@@ -1,8 +1,9 @@
 //! Floor fills → triangles with tiling parameters. Pure, so it's testable
 //! without a GPU.
 
-use mapsloth_application::ports::AssetLookup;
+use mapsloth_application::{fluids::FluidField, ports::AssetLookup};
 use mapsloth_domain::{
+    fluid::FluidKind,
     geometry::Point,
     scene::{ContentHash, Scene},
 };
@@ -124,6 +125,36 @@ fn cross(a: Point, b: Point, c: Point) -> f64 {
 
 fn in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool {
     cross(a, b, p) >= 0.0 && cross(b, c, p) >= 0.0 && cross(c, a, p) >= 0.0
+}
+
+/// The liquid mask: per sample the field of water (and custom liquids),
+/// lava, swamp and acid in R, G, B, A; `None` without liquids.
+pub fn fluid_mask(scene: &Scene) -> Option<(u32, u32, Vec<u8>)> {
+    if scene.fluids.is_empty() {
+        return None;
+    }
+    let channel = |kind: &FluidKind| match kind {
+        FluidKind::Water | FluidKind::Custom(_) => 0,
+        FluidKind::Lava => 1,
+        FluidKind::Swamp => 2,
+        FluidKind::Acid => 3,
+    };
+    let mut mask: Option<(usize, usize, Vec<u8>)> = None;
+    for c in 0..4 {
+        let fluids: Vec<_> = scene
+            .fluids
+            .iter()
+            .filter(|f| channel(&f.kind) == c)
+            .collect();
+        let field = FluidField::of(scene.size, fluids);
+        let (w, h, bytes) = mask
+            .get_or_insert_with(|| (field.width, field.height, vec![0; field.values.len() * 4]));
+        debug_assert_eq!((*w, *h), (field.width, field.height));
+        for (i, v) in field.values.iter().enumerate() {
+            bytes[i * 4 + c] = (v * 255.0).round() as u8;
+        }
+    }
+    mask.map(|(w, h, bytes)| (w as u32, h as u32, bytes))
 }
 
 #[cfg(test)]

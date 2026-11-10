@@ -6,6 +6,7 @@ pub mod document;
 pub mod doors;
 pub mod editor;
 pub mod fills;
+pub mod fluids;
 pub mod images;
 pub mod lights;
 pub mod notes;

@@ -41,3 +41,7 @@ id_type!(
     /// Identifies a keyed note within a scene.
     NoteId
 );
+id_type!(
+    /// Identifies a fluid area (water, lava, …) within a scene.
+    FluidId
+);

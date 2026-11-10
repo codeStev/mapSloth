@@ -17,7 +17,8 @@ use mapsloth_domain::{
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, layers, light, note, terrain, wall, with_state,
+    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, terrain, wall,
+    with_state,
 };
 
 /// A press that moves more than this many logical pixels is a drag.
@@ -60,6 +61,8 @@ pub enum Gesture {
         start: Point,
         dragged: bool,
     },
+    /// Painting liquid (an open "paint liquid" transaction).
+    Liquid(Box<liquid::Stroke>),
     /// Scattering (an open "scatter" transaction); `last` = last dab.
     Scatter {
         last: Point,
@@ -318,6 +321,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Liquid) => {
+            let world = s.screen_to_world(p);
+            Gesture::Liquid(Box::new(liquid::start(ui, s, world, keys.shift)))
+        }
         (PointerEventButton::Left, Tool::Scatter) => {
             let world = s.screen_to_world(p);
             s.document.editor_mut().begin_transaction("scatter");
@@ -504,6 +511,10 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             if *moving {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
+        }
+        Gesture::Liquid(stroke) => {
+            let world = s.screen_to_world(p);
+            liquid::continue_to(ui, s, stroke, world);
         }
         Gesture::Scatter { last } => {
             let world = s.screen_to_world(p);
@@ -738,6 +749,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::NoteClick { dragged: false, .. } => note::click(ui, s, p, keys.ctrl),
         Gesture::Paint { .. } => terrain::end_stroke(s),
         Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
+        Gesture::Liquid(_) => liquid::end(s),
         Gesture::NoteDrag { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Note moved".into();

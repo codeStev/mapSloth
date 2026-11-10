@@ -340,3 +340,36 @@ fn terrain_round_trips_with_its_weights() {
     assert!(saved["terrain"]["slots"][0].is_null());
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
+
+#[test]
+fn fluids_round_trip_with_holes_flow_and_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fluids.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    let fluid: sloth_format::FluidDto = serde_json::from_value(serde_json::json!({
+        "id": "0d8e2a10-0000-4000-8000-0000000000b1",
+        "polygon": [[0, 0], [8, 0], [8, 6], [0, 6]],
+        "holes": [[[3, 2], [5, 2], [5, 4]]],
+        "type": "quicksilver",
+        "depth": 2.5,
+        "flow": { "dir": [1, 0], "speed": 0.3 },
+        "gameplay": ["swim"],
+        "level": 0
+    }))
+    .unwrap();
+    doc.fluids.push(fluid);
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    let f = &scene.fluids[0];
+    assert_eq!(f.holes[0].len(), 3);
+    assert_eq!(f.flow.unwrap().speed, 0.3);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(
+        saved["fluids"][0]["type"], "quicksilver",
+        "custom kinds keep their name"
+    );
+    assert_eq!(saved["fluids"][0]["level"], 0.0, "unknown fields kept");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}

@@ -8,12 +8,14 @@ use std::{collections::HashMap, fmt, sync::Arc};
 use mapsloth_domain::{
     color::Color,
     fill::Fill,
+    fluid::FluidKind,
     geometry::{Point, rotate},
     scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
 };
 
 use crate::{
+    fluids::FluidField,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain,
 };
@@ -265,6 +267,7 @@ pub fn bake(
         let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
         draw_fill(&mut canvas, fill, assets, &mut images, ppc, opacity);
     }
+    draw_fluids(&mut canvas, scene, ppc);
     for object in scene.visible_objects() {
         let opacity = scene.layer(object.layer).map_or(1.0, |l| l.opacity) as f32;
         draw_object(&mut canvas, object, assets, &mut images, ppc, opacity);
@@ -316,6 +319,70 @@ fn draw_terrain(
                 }
             }
             canvas.blend(x, y, sum);
+        }
+    }
+}
+
+fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Liquids, shaded like the editor's still frame: shallow to deep color,
+/// foam along the shore. Channels: water (and custom), lava, swamp, acid.
+fn draw_fluids(canvas: &mut Canvas, scene: &Scene, ppc: f64) {
+    if scene.fluids.is_empty() {
+        return;
+    }
+    const SHALLOW: [[f32; 3]; 4] = [
+        [0.22, 0.48, 0.62],
+        [1.0, 0.55, 0.12],
+        [0.36, 0.42, 0.20],
+        [0.55, 0.92, 0.25],
+    ];
+    const DEEP: [[f32; 3]; 4] = [
+        [0.06, 0.20, 0.38],
+        [0.75, 0.16, 0.03],
+        [0.16, 0.20, 0.10],
+        [0.20, 0.55, 0.08],
+    ];
+    let channel = |kind: &FluidKind| match kind {
+        FluidKind::Water | FluidKind::Custom(_) => 0,
+        FluidKind::Lava => 1,
+        FluidKind::Swamp => 2,
+        FluidKind::Acid => 3,
+    };
+    let fields: Vec<Option<FluidField>> = (0..4)
+        .map(|c| {
+            let of: Vec<_> = scene
+                .fluids
+                .iter()
+                .filter(|f| channel(&f.kind) == c)
+                .collect();
+            (!of.is_empty()).then(|| FluidField::of(scene.size, of))
+        })
+        .collect();
+    for y in 0..canvas.height {
+        for x in 0..canvas.width {
+            let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
+            for (i, field) in fields.iter().enumerate() {
+                let Some(field) = field else { continue };
+                let f = field.at(p);
+                let cover = smoothstep(0.45, 0.55, f);
+                if cover <= 0.0 {
+                    continue;
+                }
+                let deep = smoothstep(0.55, 1.0, f);
+                let foam =
+                    (1.0 - smoothstep(0.55, 0.68, f)) * if i == 0 || i == 3 { 0.55 } else { 0.25 };
+                let mut c = [0.0f32; 3];
+                for k in 0..3 {
+                    let base = SHALLOW[i][k] + (DEEP[i][k] - SHALLOW[i][k]) * deep;
+                    c[k] = base + (0.93 - base) * foam;
+                }
+                let a = cover * if i == 1 { 1.0 } else { 0.88 };
+                canvas.blend(x, y, [c[0] * a, c[1] * a, c[2] * a, a]);
+            }
         }
     }
 }
@@ -464,8 +531,9 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use mapsloth_domain::{
+        fluid::Fluid,
         geometry::Transform,
-        id::{FillId, LayerId, ObjectId, SceneId},
+        id::{FillId, FluidId, LayerId, ObjectId, SceneId},
         opaque::Opaque,
         scene::{Grid, Layer, LayerKind},
     };
@@ -664,6 +732,39 @@ mod tests {
             (120..=136).contains(&right[0]) && right[2] < 10,
             "slot 1 on the right: {right:?}"
         );
+    }
+
+    #[test]
+    fn liquids_are_baked_inside_their_outline() {
+        let f = fake();
+        let mut s = scene();
+        s.fluids.push(Fluid {
+            id: FluidId(1),
+            kind: FluidKind::Water,
+            polygon: vec![
+                Point::new(0.0, 0.0),
+                Point::new(2.0, 0.0),
+                Point::new(2.0, 2.0),
+                Point::new(0.0, 2.0),
+            ],
+            holes: Vec::new(),
+            depth: 1.0,
+            flow: None,
+            gameplay: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let inside = pixel(&b, 10, 10);
+        assert!(inside[2] > inside[0] + 40, "blue water: {inside:?}");
+        assert_eq!(pixel(&b, 35, 10), BACKGROUND, "dry land untouched");
     }
 
     #[test]
