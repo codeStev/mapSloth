@@ -68,11 +68,13 @@ layout(location = 3) in vec4 color;
 layout(location = 4) in vec2 uv_min;
 layout(location = 5) in vec2 uv_max;
 layout(location = 6) in float layer;
+layout(location = 7) in vec4 mask;
 out vec2 v_local;
 out vec2 v_half_px;
 out vec4 v_color;
 out vec2 v_uv;
 flat out float v_layer;
+flat out vec4 v_mask;
 void main() {
     vec2 c = C[gl_VertexID];
     vec2 l = c * half_size;
@@ -83,16 +85,19 @@ void main() {
     v_color = color;
     v_uv = mix(uv_min, uv_max, c * 0.5 + 0.5);
     v_layer = layer;
+    v_mask = mask;
 }
 "#;
 const OBJECT_FS: &str = r#"
 uniform float u_outline;
 uniform highp sampler2DArray u_pages;
+uniform highp sampler2DArray u_masks;
 in vec2 v_local;
 in vec2 v_half_px;
 in vec4 v_color;
 in vec2 v_uv;
 flat in float v_layer;
+flat in vec4 v_mask;
 out vec4 o;
 void main() {
     vec2 edge = (1.0 - abs(v_local)) * v_half_px;
@@ -105,8 +110,14 @@ void main() {
         return;
     }
     if (v_layer >= 0.0) {
+        // Colorable masks are stored as gray (their shading) plus a mask
+        // value, so filtering blends correctly. Recolor them with the
+        // object's mask color, or restore the original red.
         vec4 t = texture(u_pages, vec3(v_uv, v_layer));
-        o = vec4(t.rgb * t.a, t.a) * v_color;
+        float m = texture(u_masks, vec3(v_uv, v_layer)).r;
+        vec3 masked = v_mask.a > 0.5 ? v_mask.rgb * t.r : vec3(t.r, 0.0, 0.0);
+        vec3 rgb = mix(t.rgb, masked, m);
+        o = vec4(rgb * t.a, t.a) * v_color;
         return;
     }
     float border = 1.0 - smoothstep(1.0, 2.0, d);
@@ -139,6 +150,8 @@ pub struct Gpu {
     selection_count: i32,
     pages: glow::Texture,
     pages_uniform: Option<glow::UniformLocation>,
+    masks: glow::Texture,
+    masks_uniform: Option<glow::UniformLocation>,
     mips_dirty: bool,
 }
 
@@ -180,6 +193,62 @@ unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
     }
 }
 
+/// A texture array of [`PAGES`] layers of [`PAGE`]², with mip levels down
+/// to 8 px per slot.
+unsafe fn texture_array(gl: &glow::Context, format: u32) -> Result<glow::Texture, String> {
+    unsafe {
+        let texture = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+        let levels = (TILE.ilog2() - 2) as i32;
+        gl.tex_storage_3d(
+            glow::TEXTURE_2D_ARRAY,
+            levels,
+            format,
+            PAGE as i32,
+            PAGE as i32,
+            PAGES as i32,
+        );
+        for (name, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, name, value as i32);
+        }
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+        Ok(texture)
+    }
+}
+
+/// Pads `image` to a full slot and splits off its colorable mask: pure-red
+/// pixels (green = blue = 0, red > 0; the Dungeondraft convention) become
+/// gray with their red value as shading and get mask 255.
+/// Returns (RGBA, mask).
+pub fn split_masks(image: &DecodedImage) -> (Vec<u8>, Vec<u8>) {
+    let (w, h) = (
+        image.width.min(TILE) as usize,
+        image.height.min(TILE) as usize,
+    );
+    let tile = TILE as usize;
+    let mut rgba = vec![0u8; tile * tile * 4];
+    let mut mask = vec![0u8; tile * tile];
+    for y in 0..h {
+        for x in 0..w {
+            let src = (y * image.width as usize + x) * 4;
+            let px = &image.rgba[src..src + 4];
+            let dst = y * tile + x;
+            if px[0] > 0 && px[1] == 0 && px[2] == 0 {
+                rgba[dst * 4..dst * 4 + 4].copy_from_slice(&[px[0], px[0], px[0], px[3]]);
+                mask[dst] = 255;
+            } else {
+                rgba[dst * 4..dst * 4 + 4].copy_from_slice(px);
+            }
+        }
+    }
+    (rgba, mask)
+}
+
 /// A vertex array reading per-instance object data from a new buffer.
 unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
     unsafe {
@@ -196,6 +265,7 @@ unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow
             (4, 2, 36),
             (5, 2, 44),
             (6, 1, 52),
+            (7, 4, 56),
         ] {
             gl.enable_vertex_attrib_array(location);
             gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
@@ -228,40 +298,11 @@ impl Gpu {
             let (object_vao, object_vbo) = instance_buffer(&gl)?;
             let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
             let pages_uniform = gl.get_uniform_location(objects.id, "u_pages");
+            let masks_uniform = gl.get_uniform_location(objects.id, "u_masks");
 
-            // Texture array for asset images; mip levels down to 8 px per slot.
-            let pages = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(pages));
-            let levels = (TILE.ilog2() - 2) as i32;
-            gl.tex_storage_3d(
-                glow::TEXTURE_2D_ARRAY,
-                levels,
-                glow::RGBA8,
-                PAGE as i32,
-                PAGE as i32,
-                PAGES as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D_ARRAY,
-                glow::TEXTURE_MIN_FILTER,
-                glow::LINEAR_MIPMAP_LINEAR as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D_ARRAY,
-                glow::TEXTURE_MAG_FILTER,
-                glow::LINEAR as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D_ARRAY,
-                glow::TEXTURE_WRAP_S,
-                glow::CLAMP_TO_EDGE as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D_ARRAY,
-                glow::TEXTURE_WRAP_T,
-                glow::CLAMP_TO_EDGE as i32,
-            );
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+            // Asset images (RGBA) and their colorable masks (R8).
+            let pages = texture_array(&gl, glow::RGBA8)?;
+            let masks = texture_array(&gl, glow::R8)?;
             Ok(Self {
                 gl,
                 ground,
@@ -278,6 +319,8 @@ impl Gpu {
                 selection_count: 0,
                 pages,
                 pages_uniform,
+                masks,
+                masks_uniform,
                 mips_dirty: false,
             })
         }
@@ -304,33 +347,29 @@ impl Gpu {
     /// The GL context must be current.
     pub unsafe fn upload_tile(&mut self, slot: u32, image: &DecodedImage) {
         let (x, y, layer) = atlas::origin(slot);
-        let (w, h) = (
-            image.width.min(TILE) as usize,
-            image.height.min(TILE) as usize,
-        );
-        let mut tile = vec![0u8; (TILE * TILE * 4) as usize];
-        for row in 0..h {
-            let src = row * image.width as usize * 4;
-            let dst = row * TILE as usize * 4;
-            tile[dst..dst + w * 4].copy_from_slice(&image.rgba[src..src + w * 4]);
-        }
+        let (rgba, mask) = split_masks(image);
         let gl = &self.gl;
         unsafe {
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_sub_image_3d(
-                glow::TEXTURE_2D_ARRAY,
-                0,
-                x as i32,
-                y as i32,
-                layer as i32,
-                TILE as i32,
-                TILE as i32,
-                1,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&tile)),
-            );
+            for (texture, format, data) in [
+                (self.pages, glow::RGBA, &rgba),
+                (self.masks, glow::RED, &mask),
+            ] {
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+                gl.tex_sub_image_3d(
+                    glow::TEXTURE_2D_ARRAY,
+                    0,
+                    x as i32,
+                    y as i32,
+                    layer as i32,
+                    TILE as i32,
+                    TILE as i32,
+                    1,
+                    format,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(data)),
+                );
+            }
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
         }
         self.mips_dirty = true;
@@ -378,11 +417,16 @@ impl Gpu {
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             if self.mips_dirty {
-                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
-                gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+                for texture in [self.pages, self.masks] {
+                    gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+                    gl.generate_mipmap(glow::TEXTURE_2D_ARRAY);
+                }
                 self.mips_dirty = false;
             }
             self.set_camera(&self.objects, frame);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
+            gl.uniform_1_i32(self.masks_uniform.as_ref(), 1);
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
             gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
@@ -398,6 +442,9 @@ impl Gpu {
             }
 
             gl.disable(glow::SCISSOR_TEST);
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+            gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
             gl.bind_vertex_array(None);
             gl.use_program(None);
@@ -419,6 +466,34 @@ impl Gpu {
             gl.delete_vertex_array(self.selection_vao);
             gl.delete_buffer(self.selection_vbo);
             gl.delete_texture(self.pages);
+            gl.delete_texture(self.masks);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pure_red_becomes_gray_with_mask() {
+        let image = DecodedImage {
+            width: 3,
+            height: 1,
+            rgba: vec![
+                90, 0, 0, 255, // colorable mask pixel
+                90, 40, 20, 255, // brown wood: untouched
+                0, 0, 0, 0, // transparent: untouched
+            ],
+        };
+        let (rgba, mask) = split_masks(&image);
+        assert_eq!(&rgba[0..4], &[90, 90, 90, 255]);
+        assert_eq!(&rgba[4..8], &[90, 40, 20, 255]);
+        assert_eq!(&mask[0..3], &[255, 0, 0]);
+        assert_eq!(
+            rgba.len(),
+            (TILE * TILE * 4) as usize,
+            "padded to a full slot"
+        );
     }
 }

@@ -200,6 +200,7 @@ mod tests {
             layer: OBJECTS,
             asset: ContentHash::parse(&format!("sha256-{:064x}", id)).unwrap(),
             transform: Transform::at(Point::new(x, y)),
+            appearance: Default::default(),
             opaque: Default::default(),
         }
     }

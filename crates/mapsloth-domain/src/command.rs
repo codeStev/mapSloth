@@ -7,6 +7,7 @@
 use std::fmt;
 
 use crate::{
+    color::Appearance,
     geometry::Transform,
     id::{LayerId, ObjectId},
     scene::{PlacedObject, Scene},
@@ -153,6 +154,34 @@ impl Command for CompositeCommand {
     }
 }
 
+/// Changes an object's tint or recolor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetAppearanceCommand {
+    /// The object to change.
+    pub id: ObjectId,
+    /// Its new appearance.
+    pub appearance: Appearance,
+}
+
+impl Command for SetAppearanceCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let object = scene
+            .objects
+            .iter_mut()
+            .find(|o| o.id == self.id)
+            .ok_or(CommandError::UnknownObject(self.id))?;
+        let previous = std::mem::replace(&mut object.appearance, self.appearance);
+        Ok(Box::new(SetAppearanceCommand {
+            id: self.id,
+            appearance: previous,
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "recolor object"
+    }
+}
+
 /// Moves, rotates, scales or mirrors an object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransformObjectCommand {
@@ -185,6 +214,7 @@ impl Command for TransformObjectCommand {
 mod tests {
     use super::*;
     use crate::{
+        color::Color,
         geometry::Point,
         id::SceneId,
         scene::{ContentHash, Grid, Layer, LayerKind},
@@ -212,6 +242,7 @@ mod tests {
             layer: OBJECTS,
             asset: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
             transform: Transform::at(Point::new(id as f64, 1.0)),
+            appearance: Default::default(),
             opaque: Default::default(),
         }
     }
@@ -336,6 +367,26 @@ mod tests {
             s, before,
             "a failing part reverts the parts already applied"
         );
+    }
+
+    #[test]
+    fn appearance_change_is_undoable() {
+        let mut s = scene();
+        PlaceObjectCommand::on_top(object(1)).apply(&mut s).unwrap();
+        let before = s.clone();
+        let green = Appearance {
+            tint: None,
+            mask_color: Some(Color::rgb(0x3a, 0x5f, 0x2b)),
+        };
+        let inverse = SetAppearanceCommand {
+            id: ObjectId(1),
+            appearance: green,
+        }
+        .apply(&mut s)
+        .unwrap();
+        assert_eq!(s.objects[0].appearance, green);
+        inverse.apply(&mut s).unwrap();
+        assert_eq!(s, before);
     }
 
     #[test]

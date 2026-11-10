@@ -4,8 +4,10 @@
 use std::{cmp::Reverse, collections::HashSet};
 
 use mapsloth_domain::{
+    color::{Appearance, Color},
     command::{
-        Command, CommandError, CompositeCommand, RemoveObjectCommand, TransformObjectCommand,
+        Command, CommandError, CompositeCommand, RemoveObjectCommand, SetAppearanceCommand,
+        TransformObjectCommand,
     },
     geometry::{Point, Rect, Transform, rotate},
     id::ObjectId,
@@ -165,6 +167,35 @@ pub fn scale_selection(
     run(editor, "scale objects", commands)
 }
 
+/// Sets the mask color of the selected colorable objects (`None` = the
+/// asset's original mask). Returns how many objects were recolored.
+pub fn recolor_selection(
+    editor: &mut SceneEditor,
+    selection: &Selection,
+    assets: &dyn AssetLookup,
+    color: Option<Color>,
+) -> Result<usize, CommandError> {
+    let commands: Vec<Box<dyn Command>> = selection
+        .ids()
+        .iter()
+        .filter_map(|id| editor.scene().object(*id))
+        .filter(|o| assets.colorable(&o.asset) && o.appearance.mask_color != color)
+        .map(|o| {
+            let appearance = Appearance {
+                mask_color: color,
+                ..o.appearance
+            };
+            Box::new(SetAppearanceCommand {
+                id: o.id,
+                appearance,
+            }) as Box<dyn Command>
+        })
+        .collect();
+    let n = commands.len();
+    run(editor, "recolor objects", commands)?;
+    Ok(n)
+}
+
 /// Removes the selected objects (one undo step) and clears the selection.
 pub fn delete_selection(
     editor: &mut SceneEditor,
@@ -234,8 +265,10 @@ mod tests {
         scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject},
     };
 
+    use std::sync::Arc;
+
     use super::*;
-    use crate::ports::NoAssets;
+    use crate::ports::{DecodedImage, NoAssets};
 
     const OBJECTS: LayerId = LayerId(1);
     const OVERHEAD: LayerId = LayerId(2);
@@ -258,6 +291,7 @@ mod tests {
                 layer,
                 asset: ContentHash::parse(&format!("sha256-{:064x}", id)).unwrap(),
                 transform: Transform::at(Point::new(x, y)),
+                appearance: Default::default(),
                 opaque: Default::default(),
             };
             editor.execute(&PlaceObjectCommand::on_top(object)).unwrap();
@@ -402,6 +436,50 @@ mod tests {
             [2]
         );
         assert!(s.is_empty());
+        editor.undo().unwrap();
+        assert_eq!(editor.scene(), &start);
+    }
+
+    /// Asset of object 2 is colorable.
+    struct OneColorable;
+    impl AssetLookup for OneColorable {
+        fn base_size(&self, _: &ContentHash) -> Point {
+            Point::new(1.0, 1.0)
+        }
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+            None
+        }
+        fn colorable(&self, h: &ContentHash) -> bool {
+            *h == ContentHash::parse(&format!("sha256-{:064x}", 2)).unwrap()
+        }
+    }
+
+    #[test]
+    fn recolor_touches_only_colorable_objects_in_one_step() {
+        let mut editor = editor_with(&[(1, OBJECTS, 1.0, 1.0), (2, OBJECTS, 2.0, 2.0)]);
+        let start = editor.scene().clone();
+        let green = Some(Color::rgb(0x3a, 0x5f, 0x2b));
+        let n = recolor_selection(&mut editor, &selected(&[1, 2]), &OneColorable, green).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(
+            editor
+                .scene()
+                .object(ObjectId(2))
+                .unwrap()
+                .appearance
+                .mask_color,
+            green
+        );
+        assert_eq!(
+            editor
+                .scene()
+                .object(ObjectId(1))
+                .unwrap()
+                .appearance
+                .mask_color,
+            None
+        );
+        assert_eq!(editor.undo_label(), Some("recolor objects"));
         editor.undo().unwrap();
         assert_eq!(editor.scene(), &start);
     }

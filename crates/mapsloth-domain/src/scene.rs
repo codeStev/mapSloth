@@ -1,6 +1,7 @@
 //! The scene (a map): grid, layers and placed objects.
 
 use crate::{
+    color::Appearance,
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
     opaque::Opaque,
@@ -141,7 +142,9 @@ pub struct PlacedObject {
     pub asset: ContentHash,
     /// Placement.
     pub transform: Transform,
-    /// File content not modeled by the domain (e.g. tint, color masks).
+    /// Tint and recolor.
+    pub appearance: Appearance,
+    /// File content not modeled by the domain.
     pub opaque: Opaque,
 }
 

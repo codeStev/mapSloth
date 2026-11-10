@@ -1,7 +1,7 @@
 //! Undo/redo, view and selection commands (toolbar buttons and shortcuts).
 
 use mapsloth_application::selection;
-use mapsloth_domain::{command::CommandError, geometry::Point};
+use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
 
 use crate::{MainWindow, Shared, State, Tool, action, input::Gesture, with_state};
 
@@ -121,4 +121,32 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         });
     });
     ui.on_nudge_selection(move |dx, dy| nudge((dx, dy)));
+
+    ui.on_pick_color(with_state(ui, state, |_, s, hex: slint::SharedString| {
+        // "" = the asset's original colors.
+        let color = Color::from_hex(&hex);
+        s.color = color;
+        let name = color.map_or("original colors".to_string(), Color::to_hex);
+        if s.selection.is_empty() {
+            s.status = format!("New colorable objects get {name}");
+            return;
+        }
+        let State {
+            document,
+            selection,
+            assets,
+            ..
+        } = s;
+        s.status = match selection::recolor_selection(
+            document.editor_mut(),
+            selection,
+            assets.as_ref(),
+            color,
+        ) {
+            Ok(0) => "No colorable object selected".into(),
+            Ok(1) => format!("Recolored 1 object to {name}"),
+            Ok(n) => format!("Recolored {n} objects to {name}"),
+            Err(e) => format!("Could not recolor: {e}"),
+        };
+    }));
 }
