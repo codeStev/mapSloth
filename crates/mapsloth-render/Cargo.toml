@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
+glow.workspace = true
 
 [lints]
 workspace = true

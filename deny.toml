@@ -6,12 +6,14 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Vulnerabilities fail for the whole tree; "unmaintained" notices only for our
+# direct dependencies (transitive ones are the upstream crate's to replace).
+unmaintained = "workspace"
 
 [licenses]
 version = 2
 # Permissive licenses only. MapSloth's own license is still open; Slint's
-# licensing (GPLv3 / royalty-free / commercial) is decided together with it
-# (ADR-0015) and added here when Slint becomes a dependency.
+# licensing is handled by explicit exceptions below (ADR-0015).
 allow = [
     "MIT",
     "Apache-2.0",
@@ -24,12 +26,61 @@ allow = [
     "MPL-2.0",
     "CC0-1.0",
     "BSL-1.0",
+    "Unlicense",
 ]
 confidence-threshold = 0.9
 # Allowances for licenses our current dependencies happen not to use yet.
 unused-allowed-license = "allow"
 # Our own crates are unpublished and their license is undecided.
 private = { ignore = true }
+
+# Slint is triple-licensed (GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0).
+# WORKING ASSUMPTION until MapSloth's own license is chosen (ADR-0015): the
+# royalty-free license, which works with any project license but requires
+# attribution in the app. Revisit together with the license decision.
+[[licenses.exceptions]]
+crate = "slint"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "slint-build"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "slint-macros"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-backend-selector"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-backend-winit"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-common"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-compiler"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-core"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-core-macros"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-renderer-femtovg"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-renderer-skia"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
 [bans]
 multiple-versions = "warn"

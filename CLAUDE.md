@@ -18,6 +18,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Naming | `.slothmap`, `.slothpack`, namespace `app.mapsloth`; crates `sloth-*` (suite-shared) and `mapsloth-*` (app). | [0003](docs/adr/0003-file-format-and-crate-naming.md) |
 | UI / rendering | Own instanced GPU renderer (OpenGL 3.3 / ES 3.0) behind the `Viewport` port. GPUI dropped. Only mature dependencies, no WebView. | [0014](docs/adr/0014-own-gpu-renderer-in-native-toolkit.md) |
 | UI toolkit | Slint 1.x on the FemtoVG (OpenGL) backend; map drawn as underlay. Adapter crate `mapsloth-ui-slint`. | [0015](docs/adr/0015-ui-toolkit.md) |
+| GPU / dialogs | OpenGL 3.3/ES 3.0 via `glow` (only stable Slint hook; Vulkan not reachable, not needed); native dialogs via `rfd`. | [0021](docs/adr/0021-glow-opengl-bindings.md), [0022](docs/adr/0022-rfd-native-dialogs.md) |
 | Spikes | Spikes/prototypes live only on `feature/*` branches (`spikes/`) and never merge into `develop` or `main`. | [0016](docs/adr/0016-spikes-stay-on-feature-branches.md) |
 | Model | Own in-memory domain model; file types are DTOs mapped in `mapsloth-adapter-file`. | [0005](docs/adr/0005-domain-model-separate-from-file-dtos.md) |
 | Editing | Every scene mutation is an invertible `Command`. | [0006](docs/adr/0006-command-based-editing.md) |
@@ -32,6 +33,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Scope | MVP = performance + core authoring + Foundry/UVTT export; Linux + Windows; open source. | [0013](docs/adr/0013-mvp-scope-and-platforms.md) |
 
 ## Commands
+- `cargo run --release -p mapsloth-app [map.slothmap]`: run the app.
 - `cargo xtask check`: fmt, clippy, build, tests, then architecture lints. Run before pushing.
 - `cargo xtask pup`: regenerate `pup.ron` and run cargo-pup; `cargo xtask pup --fixture`: prove every lint fires.
 - `cargo xtask gen`: regenerate `pup.ron` after changing rules.

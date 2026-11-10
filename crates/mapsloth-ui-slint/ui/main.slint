@@ -1,0 +1,111 @@
+// MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
+// underneath this UI; the map area is transparent so it shows through.
+import { Button } from "std-widgets.slint";
+
+export enum Tool { select, place }
+
+export component MainWindow inherits Window {
+    title: root.document-title + " – MapSloth";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: transparent;
+
+    in property <string> document-title;
+    in property <string> status;
+    in property <string> cursor-position;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    in-out property <Tool> tool: Tool.place;
+
+    // Map area in logical pixels; the renderer draws exactly there.
+    out property <length> map-y: toolbar.height;
+    out property <length> map-width: map.width;
+    out property <length> map-height: map.height;
+
+    callback new-map();
+    callback open-map();
+    callback save-map();
+    callback save-map-as();
+    callback undo();
+    callback redo();
+    callback fit-view();
+    callback map-press(PointerEventButton, length, length);
+    callback map-release(PointerEventButton, length, length);
+    callback map-move(length, length);
+    callback map-zoom(length, length, length);
+
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control) {
+                if (event.text == "z" && !event.modifiers.shift) { root.undo(); return accept; }
+                if (event.text == "y" || event.text == "Z" || (event.text == "z" && event.modifiers.shift)) { root.redo(); return accept; }
+                if (event.text == "s" && !event.modifiers.shift) { root.save-map(); return accept; }
+                if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
+                if (event.text == "o") { root.open-map(); return accept; }
+                if (event.text == "n") { root.new-map(); return accept; }
+            } else {
+                if (event.text == "1") { root.tool = Tool.select; return accept; }
+                if (event.text == "2") { root.tool = Tool.place; return accept; }
+                if (event.text == "f") { root.fit-view(); return accept; }
+            }
+            reject
+        }
+
+        VerticalLayout {
+            toolbar := Rectangle {
+                height: 44px;
+                background: #2b2d30;
+                HorizontalLayout {
+                    padding: 6px;
+                    spacing: 6px;
+                    Button { text: "New"; clicked => { root.new-map(); } }
+                    Button { text: "Open…"; clicked => { root.open-map(); } }
+                    Button { text: "Save"; clicked => { root.save-map(); } }
+                    Rectangle { width: 12px; }
+                    Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
+                    Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
+                    Rectangle { width: 12px; }
+                    Button { text: "Select (1)"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
+                    Button { text: "Place (2)"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
+                    Rectangle { width: 12px; }
+                    Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+
+            map := Rectangle {
+                vertical-stretch: 1;
+                TouchArea {
+                    mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : MouseCursor.default;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            root.map-press(event.button, self.mouse-x, self.mouse-y);
+                        } else if (event.kind == PointerEventKind.up) {
+                            root.map-release(event.button, self.mouse-x, self.mouse-y);
+                        } else if (event.kind == PointerEventKind.move) {
+                            root.map-move(self.mouse-x, self.mouse-y);
+                        }
+                    }
+                    scroll-event(event) => {
+                        root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
+                        accept
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 26px;
+                background: #2b2d30;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 16px;
+                    Text { text: root.status; color: #c8c8c8; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

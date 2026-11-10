@@ -2,9 +2,15 @@
 //! Implementors are named after their port (`docs/architecture/naming.adl`).
 //! Methods are designed with the milestones that use them.
 
-use std::{fmt, path::Path};
+use std::{
+    ffi::{CStr, c_void},
+    fmt,
+    path::Path,
+};
 
-use mapsloth_domain::scene::Scene;
+use mapsloth_domain::{geometry::Point, scene::Scene};
+
+use crate::camera::Camera;
 
 /// Loads and saves scenes (implemented by `mapsloth-adapter-file`).
 pub trait SceneRepository {
@@ -61,4 +67,36 @@ impl IdGenerator for SequentialIdGenerator {
         self.last += 1;
         self.last
     }
+}
+
+/// Everything the viewport needs to draw one frame.
+#[derive(Debug, Clone, Copy)]
+pub struct ViewportFrame<'a> {
+    /// The scene to draw.
+    pub scene: &'a Scene,
+    /// Identifies the scene state: (document generation, editor revision).
+    /// Unchanged means nothing in the scene changed since the last frame.
+    pub scene_state: (u64, u64),
+    /// Current view.
+    pub camera: Camera,
+    /// Viewport size in logical pixels.
+    pub size: Point,
+    /// Viewport rectangle in physical pixels: x, y (from the bottom-left of
+    /// the window, OpenGL convention), width, height.
+    pub rect_px: [i32; 4],
+}
+
+/// Draws the map (implemented by `mapsloth-render`). The UI owns the GPU
+/// context and calls these methods while it is current.
+///
+/// The context hand-off is OpenGL-specific by design (ADR-0014).
+pub trait Viewport {
+    /// The GPU context exists. `get_proc_address` resolves OpenGL functions.
+    fn init(&mut self, get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<(), String>;
+
+    /// Draws one frame into `frame.rect_px` of the current framebuffer.
+    fn render(&mut self, frame: &ViewportFrame);
+
+    /// The GPU context is about to go away; release GPU resources.
+    fn release(&mut self);
 }

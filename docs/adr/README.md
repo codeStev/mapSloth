@@ -32,3 +32,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0018](0018-dependency-policy.md) | Dependency policy | Accepted |
 | [0019](0019-sha2-for-adl-hashing.md) | `sha2` for ADL hashing | Accepted |
 | [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted |
+| [0021](0021-glow-opengl-bindings.md) | OpenGL via `glow`, and why not Vulkan | Accepted |
+| [0022](0022-rfd-native-dialogs.md) | Native file and message dialogs via `rfd` | Accepted |
