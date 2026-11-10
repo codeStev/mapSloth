@@ -20,6 +20,9 @@ use mapsloth_application::ports::{Viewport, ViewportFrame};
 /// Texture uploads per frame; more wait for the next frame.
 const UPLOADS_PER_FRAME: usize = 24;
 
+/// The vision origin's bits (`None` = off), to notice when it moves.
+type VisionKey = Option<(u64, u64)>;
+
 /// OpenGL implementation of the [`Viewport`] port.
 #[derive(Default)]
 pub struct GlViewport {
@@ -29,6 +32,8 @@ pub struct GlViewport {
     uploaded: Option<((u64, u64), u64)>,
     /// (scene state, selection state) the uploaded outlines belong to.
     uploaded_selection: Option<((u64, u64), u64)>,
+    /// (scene state, origin) the uploaded vision area belongs to.
+    uploaded_vision: Option<((u64, u64), VisionKey)>,
 }
 
 impl Viewport for GlViewport {
@@ -39,6 +44,7 @@ impl Viewport for GlViewport {
         self.atlas = atlas::Atlas::default();
         self.uploaded = None;
         self.uploaded_selection = None;
+        self.uploaded_vision = None;
         Ok(())
     }
 
@@ -86,6 +92,15 @@ impl Viewport for GlViewport {
                     atlas.get(h)
                 }));
                 self.uploaded = Some(state);
+            }
+            let vision_key = frame.vision_from.map(|p| (p.x.to_bits(), p.y.to_bits()));
+            if self.uploaded_vision != Some((frame.scene_state, vision_key)) {
+                let data = frame
+                    .vision_from
+                    .map(|origin| lights::vision_vertices(frame.scene, origin))
+                    .unwrap_or_default();
+                gpu.upload_vision(&data);
+                self.uploaded_vision = Some((frame.scene_state, vision_key));
             }
             let selection_state = (frame.scene_state, frame.selection_state);
             if self.uploaded_selection != Some(selection_state) {

@@ -68,6 +68,16 @@ void main() {
 }
 "#;
 
+/// A flat color over the viewport (with the ground's full-viewport quad).
+const SHADE_FS: &str = r#"
+uniform vec4 u_shade;
+in vec2 v_world;
+out vec4 o;
+void main() {
+    o = u_shade;
+}
+"#;
+
 /// Floor fills: triangles with a texture repeated every `tile` grid units.
 const FILL_VS: &str = r#"
 layout(location = 0) in vec2 world;
@@ -236,6 +246,11 @@ pub struct Gpu {
     overlay: Option<glow::UniformLocation>,
     fills: Program,
     lights: Program,
+    shade: Program,
+    shade_color: Option<glow::UniformLocation>,
+    vision_vao: glow::VertexArray,
+    vision_vbo: glow::Buffer,
+    vision_count: i32,
     light_vao: glow::VertexArray,
     light_vbo: glow::Buffer,
     light_count: i32,
@@ -447,6 +462,13 @@ impl Gpu {
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
+            let shade = compile(&gl, header, GROUND_VS, SHADE_FS)?;
+            let shade_color = gl.get_uniform_location(shade.id, "u_shade");
+            let (vision_vao, vision_vbo) = attribute_buffer(
+                &gl,
+                FLOATS_PER_LIGHT_VERTEX,
+                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24)],
+            )?;
             let (light_vao, light_vbo) = attribute_buffer(
                 &gl,
                 FLOATS_PER_LIGHT_VERTEX,
@@ -473,6 +495,11 @@ impl Gpu {
                 overlay,
                 fills,
                 lights,
+                shade,
+                shade_color,
+                vision_vao,
+                vision_vbo,
+                vision_count: 0,
                 light_vao,
                 light_vbo,
                 light_count: 0,
@@ -510,6 +537,15 @@ impl Gpu {
     pub unsafe fn upload_fills(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.fill_vbo, data) };
         self.fill_count = (data.len() / FLOATS_PER_VERTEX) as i32;
+    }
+
+    /// The vision preview's visible area (light vertex layout); empty = off.
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_vision(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.vision_vbo, data) };
+        self.vision_count = (data.len() / FLOATS_PER_LIGHT_VERTEX) as i32;
     }
 
     /// # Safety
@@ -646,6 +682,27 @@ impl Gpu {
                 gl.bind_vertex_array(Some(self.light_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.light_count);
             }
+            if self.vision_count > 0 && frame.vision_from.is_some() {
+                // Mark what is visible in the stencil buffer, then darken the rest.
+                gl.enable(glow::STENCIL_TEST);
+                gl.stencil_mask(0xff);
+                gl.clear_stencil(0);
+                gl.clear(glow::STENCIL_BUFFER_BIT);
+                gl.stencil_func(glow::ALWAYS, 1, 0xff);
+                gl.stencil_op(glow::KEEP, glow::KEEP, glow::REPLACE);
+                gl.color_mask(false, false, false, false);
+                self.set_camera(&self.lights, frame);
+                gl.bind_vertex_array(Some(self.vision_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.vision_count);
+                gl.color_mask(true, true, true, true);
+                gl.stencil_func(glow::NOTEQUAL, 1, 0xff);
+                gl.stencil_op(glow::KEEP, glow::KEEP, glow::KEEP);
+                self.set_camera(&self.shade, frame);
+                gl.uniform_4_f32(self.shade_color.as_ref(), 0.0, 0.0, 0.0, 0.62);
+                gl.bind_vertex_array(Some(self.empty_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                gl.disable(glow::STENCIL_TEST);
+            }
 
             gl.disable(glow::SCISSOR_TEST);
             gl.active_texture(glow::TEXTURE1);
@@ -668,6 +725,9 @@ impl Gpu {
             gl.delete_program(self.objects.id);
             gl.delete_program(self.fills.id);
             gl.delete_program(self.lights.id);
+            gl.delete_program(self.shade.id);
+            gl.delete_vertex_array(self.vision_vao);
+            gl.delete_buffer(self.vision_vbo);
             gl.delete_vertex_array(self.light_vao);
             gl.delete_buffer(self.light_vbo);
             gl.delete_vertex_array(self.fill_vao);

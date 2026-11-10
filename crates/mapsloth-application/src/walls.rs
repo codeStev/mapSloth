@@ -233,6 +233,37 @@ pub fn move_vertex(editor: &mut SceneEditor, from: Point, to: Point) -> Result<(
     })
 }
 
+/// Where a wall-mounted object of `size` near `center` hangs on the nearest
+/// wall within `reach`: its position (back edge flush with the wall, on the
+/// side of `center`) and rotation in degrees. The back of an asset is its
+/// top edge at rotation 0.
+pub fn hang_on_wall(scene: &Scene, center: Point, size: Point, reach: f64) -> Option<(Point, f64)> {
+    let (q, a, b) = scene
+        .walls
+        .iter()
+        .flat_map(|w| w.segments())
+        .map(|(a, b)| (closest_on_segment(center, a, b), a, b))
+        .filter(|((_, d), ..)| *d <= reach)
+        .min_by(|x, y| x.0.1.total_cmp(&y.0.1))
+        .map(|((q, _), a, b)| (q, a, b))?;
+    // Unit normal from the wall towards the object.
+    let (mut nx, mut ny) = (center.x - q.x, center.y - q.y);
+    let len = nx.hypot(ny);
+    if len < 1e-9 {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let l = dx.hypot(dy).max(1e-9);
+        (nx, ny) = (-dy / l, dx / l);
+    } else {
+        (nx, ny) = (nx / len, ny / len);
+    }
+    let half = size.y / 2.0;
+    let position = Point::new(q.x + nx * half, q.y + ny * half);
+    // Rotating the local "up" (0, -1) clockwise by r gives (sin r, -cos r);
+    // it must point at the wall, i.e. along -n.
+    let rotation = (-nx).atan2(ny).to_degrees().rem_euclid(360.0);
+    Some((position, rotation))
+}
+
 /// Changes what wall `id` blocks.
 pub fn set_blocking(
     editor: &mut SceneEditor,
@@ -380,6 +411,28 @@ mod tests {
         assert_eq!(doc.scene().wall(wall).unwrap().blocks, Blocking::TERRAIN);
         remove_wall(doc.editor_mut(), wall).unwrap();
         assert!(doc.scene().walls.is_empty());
+    }
+
+    #[test]
+    fn wall_mounted_objects_hang_flush_facing_away() {
+        let (doc, _, _) = setup();
+        let size = Point::new(1.0, 0.5);
+        // Below the top wall (y = 0): unrotated, back edge on the wall.
+        let (p, r) = hang_on_wall(doc.scene(), Point::new(2.0, 0.6), size, 1.0).unwrap();
+        assert!(
+            (p.x - 2.0).abs() < 1e-9 && (p.y - 0.25).abs() < 1e-9,
+            "{p:?}"
+        );
+        assert!(r.abs() < 1e-9 || (r - 360.0).abs() < 1e-9);
+        // Above it: upside down.
+        let (p, r) = hang_on_wall(doc.scene(), Point::new(2.0, -0.6), size, 1.0).unwrap();
+        assert!((p.y + 0.25).abs() < 1e-9);
+        assert!((r - 180.0).abs() < 1e-9);
+        // Left of the right wall (x = 4): back faces +x, i.e. rotated 90°.
+        let (p, r) = hang_on_wall(doc.scene(), Point::new(3.5, 2.0), size, 1.0).unwrap();
+        assert!((p.x - 3.75).abs() < 1e-9);
+        assert!((r - 90.0).abs() < 1e-9, "{r}");
+        assert!(hang_on_wall(doc.scene(), Point::new(2.0, 2.0), size, 1.0).is_none());
     }
 
     #[test]

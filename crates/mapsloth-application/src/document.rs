@@ -157,6 +157,18 @@ impl Document {
         position: Point,
         appearance: Appearance,
     ) -> Result<ObjectId, CommandError> {
+        self.place_object_with(ids, asset, Transform::at(position), appearance)
+    }
+
+    /// Places `asset` with `transform` and `appearance` on top of the first
+    /// object layer.
+    pub fn place_object_with(
+        &mut self,
+        ids: &mut dyn IdGenerator,
+        asset: ContentHash,
+        transform: Transform,
+        appearance: Appearance,
+    ) -> Result<ObjectId, CommandError> {
         let layer = self
             .scene()
             .layers
@@ -169,7 +181,7 @@ impl Document {
             id,
             layer,
             asset,
-            transform: Transform::at(position),
+            transform,
             appearance,
             opaque: Default::default(),
         };

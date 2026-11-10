@@ -184,6 +184,8 @@ export component MainWindow inherits Window {
     callback resize-light(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
+    // Darken what can't be seen from the cursor (walls block sight).
+    in-out property <bool> vision-preview: false;
     callback fill-map();
     // Enter: finish what is being drawn.
     callback confirm();
@@ -228,6 +230,7 @@ export component MainWindow inherits Window {
             if (event.text == "5") { root.tool = Tool.wall; return accept; }
             if (event.text == "6") { root.tool = Tool.door; return accept; }
             if (event.text == "7") { root.tool = Tool.light; return accept; }
+            if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
             if (event.text == "]") { root.resize-light(1.25); return accept; }
@@ -270,6 +273,7 @@ export component MainWindow inherits Window {
                     Button { text: "Door (6)"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
                     Button { text: "Light (7)"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
                     CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
+                    CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                     if root.tool == Tool.door || root.door-selected: ComboBox {
                         model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
                         current-index <=> root.door-kind;

@@ -106,6 +106,8 @@ struct State {
     selected_door: Option<DoorId>,
     /// The light selected with the Select tool.
     selected_light: Option<LightId>,
+    /// Where the vision preview looks from (the last cursor position on the map).
+    vision_from: Option<Point>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -222,6 +224,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_wall: None,
         selected_door: None,
         selected_light: None,
+        vision_from: None,
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,

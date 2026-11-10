@@ -59,6 +59,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         selection,
         map_size,
         assets,
+        vision_from,
         ..
     } = s;
     let frame = ViewportFrame {
@@ -70,6 +71,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         camera,
         size: *map_size,
         light_preview: ui.get_light_preview(),
+        vision_from: vision_from.filter(|_| ui.get_vision_preview()),
         rect_px,
     };
     if services.viewport.render(&frame) {

@@ -24,6 +24,9 @@ const CLICK_SLOP: f64 = 4.0;
 const HANDLE_REACH: f64 = 8.0;
 /// Distance of the rotation handle above the selection, in logical pixels.
 pub const ROTATE_HANDLE_OFFSET: f64 = 24.0;
+/// How far (logical pixels) beyond its back edge a wall-mounted object
+/// looks for a wall to hang on.
+const WALL_MOUNT_REACH: f64 = 24.0;
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
 
@@ -188,14 +191,40 @@ impl State {
         world: Point,
         exclude: &[ObjectId],
         keys: Keys,
-    ) -> Point {
+    ) -> Transform {
         let size = self.assets.base_size(asset);
+        if let Some((position, rotation)) = self.hang(ui, asset, world, size, keys) {
+            self.show_guides(ui, &[]);
+            return Transform {
+                rotation,
+                ..Transform::at(position)
+            };
+        }
         let rect = Rect::spanning(
             Point::new(world.x - size.x / 2.0, world.y - size.y / 2.0),
             Point::new(world.x + size.x / 2.0, world.y + size.y / 2.0),
         );
         let delta = self.snap_box(ui, exclude, rect, keys);
-        Point::new(world.x + delta.x, world.y + delta.y)
+        Transform::at(Point::new(world.x + delta.x, world.y + delta.y))
+    }
+
+    /// Where a wall-mounted `asset` of `size` (scaled) near `center` hangs
+    /// on a wall, if snapping is on and a wall is close: position, rotation.
+    fn hang(
+        &mut self,
+        ui: &MainWindow,
+        asset: &ContentHash,
+        center: Point,
+        size: Point,
+        keys: Keys,
+    ) -> Option<(Point, f64)> {
+        let settings = self.snap_settings(ui, keys);
+        let snapping = settings.mode != SnapMode::Off || settings.objects;
+        if !snapping || !self.assets.wall_mounted(asset) {
+            return None;
+        }
+        let reach = size.y / 2.0 + WALL_MOUNT_REACH / self.camera().zoom;
+        walls::hang_on_wall(self.document.scene(), center, size, reach)
     }
 
     /// Bounding box of the selection in world units.
@@ -524,6 +553,30 @@ fn move_grabbed(ui: &MainWindow, s: &mut State, start: Point, origin: Rect, p: P
         max: Point::new(origin.max.x + dx, origin.max.y + dy),
     };
     let ids = s.selection.ids().to_vec();
+    // A single wall-mounted object hangs on a nearby wall instead.
+    if let [id] = ids[..]
+        && let Some(o) = s.document.scene().object(id).cloned()
+    {
+        let center = Point::new(
+            (desired.min.x + desired.max.x) / 2.0,
+            (desired.min.y + desired.max.y) / 2.0,
+        );
+        let size = o.transform.size(s.assets.base_size(&o.asset));
+        if let Some((position, rotation)) = s.hang(ui, &o.asset, center, size, keys) {
+            s.show_guides(ui, &[]);
+            let t = Transform {
+                position,
+                rotation,
+                ..o.transform
+            };
+            if let Err(e) =
+                selection::set_transforms(s.document.editor_mut(), "move objects", vec![(id, t)])
+            {
+                s.status = format!("Could not move: {e}");
+            }
+            return;
+        }
+    }
     let snapped = s.snap_box(ui, &ids, desired, keys);
     let Some(current) = s.selection_bounds() else {
         return;
@@ -553,17 +606,22 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 return;
             };
             let world = s.screen_to_world(p);
-            let position = s.drop_position(ui, &asset, world, &[], keys);
+            let transform = s.drop_position(ui, &asset, world, &[], keys);
             s.show_guides(ui, &[]);
             let appearance = s.new_appearance(&asset);
             let State {
                 services, document, ..
             } = s;
-            s.status =
-                match document.place_object(services.ids.as_mut(), asset, position, appearance) {
-                    Ok(_) => format!("Placed at x {:.1}, y {:.1}", position.x, position.y),
-                    Err(e) => format!("Could not place object: {e}"),
-                };
+            let position = transform.position;
+            s.status = match document.place_object_with(
+                services.ids.as_mut(),
+                asset,
+                transform,
+                appearance,
+            ) {
+                Ok(_) => format!("Placed at x {:.1}, y {:.1}", position.x, position.y),
+                Err(e) => format!("Could not place object: {e}"),
+            };
         }
         Gesture::Grab { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
@@ -670,23 +728,28 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
     match (over_map, placed) {
         (true, None) => {
             let world = s.screen_to_world(p);
-            let position = s.drop_position(ui, &asset, world, &[], keys);
+            let transform = s.drop_position(ui, &asset, world, &[], keys);
             let appearance = s.new_appearance(&asset);
             let State {
                 services, document, ..
             } = s;
             document.editor_mut().begin_transaction("place object");
-            match document.place_object(services.ids.as_mut(), asset.clone(), position, appearance)
-            {
+            match document.place_object_with(
+                services.ids.as_mut(),
+                asset.clone(),
+                transform,
+                appearance,
+            ) {
                 Ok(id) => placed = Some(id),
                 Err(e) => s.status = format!("Could not place object: {e}"),
             }
         }
         (true, Some(id)) => {
             let world = s.screen_to_world(p);
-            let position = s.drop_position(ui, &asset, world, &[id], keys);
+            let target = s.drop_position(ui, &asset, world, &[id], keys);
             if let Some(mut t) = s.document.scene().object(id).map(|o| o.transform) {
-                t.position = position;
+                t.position = target.position;
+                t.rotation = target.rotation;
                 let result = selection::set_transforms(
                     s.document.editor_mut(),
                     "place object",
@@ -749,6 +812,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             let p = Point::new(x as f64, y as f64);
             drag(ui, s, p, Keys { shift, ctrl });
             let world = s.screen_to_world(p);
+            s.vision_from = Some(world);
             ui.set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());
         },
     );
