@@ -32,6 +32,8 @@ pub struct GlViewport {
     uploaded: Option<((u64, u64), u64)>,
     /// (scene state, selection state) the uploaded outlines belong to.
     uploaded_selection: Option<((u64, u64), u64)>,
+    /// Scene state the uploaded terrain weights belong to.
+    uploaded_terrain: Option<(u64, u64)>,
     /// (scene state, origin) the uploaded vision area belongs to.
     uploaded_vision: Option<((u64, u64), VisionKey)>,
 }
@@ -45,6 +47,7 @@ impl Viewport for GlViewport {
         self.uploaded = None;
         self.uploaded_selection = None;
         self.uploaded_vision = None;
+        self.uploaded_terrain = None;
         Ok(())
     }
 
@@ -56,7 +59,12 @@ impl Viewport for GlViewport {
         self.atlas.begin_frame();
         let mut seen = HashSet::new();
         let (mut uploads, mut more) = (0, false);
-        let fill_textures = frame.scene.visible_fills().map(|f| &f.texture);
+        let terrain_textures = frame
+            .scene
+            .terrain
+            .iter()
+            .flat_map(|t| t.slots.iter().flatten());
+        let fill_textures = terrain_textures.chain(frame.scene.visible_fills().map(|f| &f.texture));
         let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
         for hash in fill_textures.chain(object_assets) {
             if !seen.insert(hash) || self.atlas.touch(hash).is_some() {
@@ -93,6 +101,46 @@ impl Viewport for GlViewport {
                 }));
                 self.uploaded = Some(state);
             }
+            if self.uploaded_terrain != Some(frame.scene_state) {
+                if let Some(t) = frame.scene.terrain.as_ref() {
+                    let rgba: Vec<u8> = t.weights.iter().flatten().copied().collect();
+                    gpu.upload_terrain_weights(t.width, t.height, &rgba);
+                }
+                self.uploaded_terrain = Some(frame.scene_state);
+            }
+            let atlas = &self.atlas;
+            gpu.set_terrain(
+                frame
+                    .scene
+                    .terrain
+                    .as_ref()
+                    .filter(|t| t.is_used())
+                    .map(|t| {
+                        let mut slots = gl::TerrainSlots {
+                            uv: [0.0; 16],
+                            layer: [-1.0; 4],
+                            tile: [1.0; 8],
+                            samples: [t.width as f32, t.height as f32],
+                            samples_per_cell: t.samples_per_cell as f32,
+                        };
+                        for (i, hash) in t.slots.iter().enumerate() {
+                            let Some(hash) = hash else { continue };
+                            let base = frame.assets.base_size(hash);
+                            slots.tile[i * 2] = (base.x * t.scales[i]).max(0.01) as f32;
+                            slots.tile[i * 2 + 1] = (base.y * t.scales[i]).max(0.01) as f32;
+                            if let Some(s) = atlas.get(hash) {
+                                slots.uv[i * 4..i * 4 + 4].copy_from_slice(&[
+                                    s.uv_min[0],
+                                    s.uv_min[1],
+                                    s.uv_max[0] - s.uv_min[0],
+                                    s.uv_max[1] - s.uv_min[1],
+                                ]);
+                                slots.layer[i] = s.layer;
+                            }
+                        }
+                        slots
+                    }),
+            );
             let vision_key = frame.vision_from.map(|p| (p.x.to_bits(), p.y.to_bits()));
             if self.uploaded_vision != Some((frame.scene_state, vision_key)) {
                 let data = frame

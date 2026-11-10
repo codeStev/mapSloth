@@ -105,6 +105,14 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
 ```
 Radii are in grid units.
 
+### Terrain
+Painted ground: four tileable textures blended by a weight map over the whole map (ADR-0028):
+```json
+"terrain": { "slots": ["sha256-…", "sha256-…", null, null], "scales": [1, 1, 1, 1],
+             "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" }
+```
+`weights` is base64 of row-major samples, one byte per slot (summing to 255).
+
 ### Fills
 Floors and ground areas covered with a repeating texture, on raster layers, in draw order (ADR-0026):
 ```json

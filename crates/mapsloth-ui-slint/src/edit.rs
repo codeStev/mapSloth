@@ -97,7 +97,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.status = "Polygon cancelled".into();
         } else if matches!(
             ui.get_tool(),
-            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door | Tool::Light | Tool::Note
+            Tool::Place
+                | Tool::Fill
+                | Tool::Wall
+                | Tool::Door
+                | Tool::Light
+                | Tool::Note
+                | Tool::Terrain
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
