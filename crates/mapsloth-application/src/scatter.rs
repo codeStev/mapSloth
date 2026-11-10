@@ -1,0 +1,174 @@
+//! Use case: scattering copies of an asset with a brush (Scatter tool):
+//! random positions, rotations, slight size changes and mirroring.
+
+use std::f64::consts::TAU;
+
+use mapsloth_domain::{
+    color::Appearance,
+    command::CommandError,
+    geometry::{Point, Transform},
+    scene::ContentHash,
+};
+
+use crate::{
+    document::Document,
+    ports::{AssetLookup, IdGenerator},
+};
+
+/// A small deterministic random number generator (xorshift64*), so the
+/// application needs no random-number dependency and tests are repeatable.
+#[derive(Debug, Clone)]
+pub struct Rng(u64);
+
+impl Rng {
+    /// Seeds the generator (any value; 0 is replaced).
+    pub fn new(seed: u64) -> Self {
+        Self(seed.max(1))
+    }
+
+    /// The next value in 0..1.
+    pub fn unit(&mut self) -> f64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+/// How to scatter.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Scatter {
+    /// Brush center in grid units.
+    pub center: Point,
+    /// Brush radius in grid units.
+    pub radius: f64,
+    /// Objects per square cell the brush aims for.
+    pub density: f64,
+    /// Random size change, e.g. 0.15 = ±15 %.
+    pub scale_jitter: f64,
+}
+
+/// Places copies of `asset` under the brush until it reaches its density,
+/// keeping copies apart (by about their size). Returns how many it placed.
+/// Within a transaction, a drag is one undo step.
+pub fn scatter(
+    document: &mut Document,
+    ids: &mut dyn IdGenerator,
+    assets: &dyn AssetLookup,
+    asset: &ContentHash,
+    appearance: Appearance,
+    brush: Scatter,
+    rng: &mut Rng,
+) -> Result<usize, CommandError> {
+    let size = assets.base_size(asset);
+    let spacing = size.x.max(size.y).max(0.1) * 0.6;
+    let area = std::f64::consts::PI * brush.radius * brush.radius;
+    let wanted = (brush.density * area).round() as usize;
+    let near = |document: &Document, p: Point, d: f64| {
+        document
+            .scene()
+            .objects
+            .iter()
+            .filter(|o| o.asset == *asset)
+            .filter(|o| (o.transform.position.x - p.x).hypot(o.transform.position.y - p.y) < d)
+            .count()
+    };
+    let present = near(document, brush.center, brush.radius);
+    let mut placed = 0;
+    // A bounded number of tries: crowded brushes simply place fewer.
+    for _ in 0..wanted.saturating_sub(present) * 4 {
+        if present + placed >= wanted {
+            break;
+        }
+        let (angle, distance) = (rng.unit() * TAU, brush.radius * rng.unit().sqrt());
+        let p = Point::new(
+            brush.center.x + angle.cos() * distance,
+            brush.center.y + angle.sin() * distance,
+        );
+        if near(document, p, spacing) > 0 {
+            continue;
+        }
+        let factor = 1.0 + (rng.unit() * 2.0 - 1.0) * brush.scale_jitter;
+        let transform = Transform {
+            position: p,
+            rotation: rng.unit() * 360.0,
+            scale: Point::new(factor, factor),
+            mirror: rng.unit() < 0.5,
+        };
+        document.place_object_with(ids, asset.clone(), transform, appearance)?;
+        placed += 1;
+    }
+    Ok(placed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        document::new_scene,
+        ports::{NoAssets, SequentialIdGenerator},
+    };
+
+    fn asset() -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", "f".repeat(64))).unwrap()
+    }
+
+    #[test]
+    fn rng_stays_in_range_and_repeats() {
+        let (mut a, mut b) = (Rng::new(7), Rng::new(7));
+        for _ in 0..1000 {
+            let v = a.unit();
+            assert!((0.0..1.0).contains(&v));
+            assert_eq!(v, b.unit());
+        }
+    }
+
+    #[test]
+    fn scatter_fills_to_the_density_without_overlaps_in_one_step() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let brush = Scatter {
+            center: Point::new(10.0, 10.0),
+            radius: 3.0,
+            density: 0.3,
+            scale_jitter: 0.15,
+        };
+        let mut rng = Rng::new(42);
+        doc.editor_mut().begin_transaction("scatter");
+        let first = scatter(
+            &mut doc,
+            &mut ids,
+            &NoAssets,
+            &asset(),
+            Appearance::default(),
+            brush,
+            &mut rng,
+        )
+        .unwrap();
+        let again = scatter(
+            &mut doc,
+            &mut ids,
+            &NoAssets,
+            &asset(),
+            Appearance::default(),
+            brush,
+            &mut rng,
+        )
+        .unwrap();
+        doc.editor_mut().commit_transaction();
+        assert!((5..=8).contains(&first), "about 0.3 × 28 cells: {first}");
+        assert!(again <= 8 - first, "the brush is already full");
+        let objects = &doc.scene().objects;
+        for (i, a) in objects.iter().enumerate() {
+            let p = a.transform.position;
+            assert!((p.x - 10.0).hypot(p.y - 10.0) <= 3.0 + 1e-9);
+            for b in &objects[i + 1..] {
+                let q = b.transform.position;
+                assert!((p.x - q.x).hypot(p.y - q.y) >= 0.6 - 1e-9, "kept apart");
+            }
+            assert!((0.85..=1.15).contains(&a.transform.scale.x));
+        }
+        doc.editor_mut().undo().unwrap();
+        assert!(doc.scene().objects.is_empty(), "one undo step");
+    }
+}

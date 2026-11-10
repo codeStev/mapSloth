@@ -12,6 +12,7 @@ mod files;
 mod fill;
 mod import;
 mod input;
+mod layers;
 mod light;
 mod note;
 mod render;
@@ -33,13 +34,14 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
+    scatter::Rng,
     selection::Selection,
     walls::WallSnap,
 };
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{DoorId, FillId, LightId, NoteId, WallId},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, WallId},
     scene::ContentHash,
     terrain::SLOTS,
 };
@@ -121,6 +123,10 @@ struct State {
     note_typing: bool,
     /// Note and scene revision the editor fields were last filled from.
     shown_note: Cell<(Option<NoteId>, u64)>,
+    /// Scene state and target layer the layer rows were last built from.
+    shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
+    /// Randomness for the Scatter tool.
+    rng: Rng,
     /// Terrain slots the slot menu was last filled from.
     shown_slots: RefCell<Option<Option<[Option<ContentHash>; SLOTS]>>>,
     /// Where the vision preview looks from (the last cursor position on the map).
@@ -234,6 +240,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         },
         None => Document::new(new_scene(services.ids.as_mut())),
     };
+    let seed = services.ids.next_id() as u64;
     let state: Shared = Rc::new(RefCell::new(State {
         services,
         document,
@@ -253,6 +260,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         note_typing: false,
         shown_note: Cell::new((None, 0)),
         shown_slots: RefCell::new(None),
+        shown_layers: Cell::new(None),
+        rng: Rng::new(seed),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
@@ -276,6 +285,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     light::connect(&ui, &state);
     note::connect(&ui, &state);
     terrain::connect(&ui, &state);
+    layers::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -305,6 +315,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_door_selected(state.selected_door.is_some());
     note::show(ui, state);
     terrain::show(ui, state);
+    layers::show(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

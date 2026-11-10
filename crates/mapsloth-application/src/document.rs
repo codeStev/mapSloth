@@ -50,6 +50,8 @@ static GENERATIONS: AtomicU64 = AtomicU64::new(1);
 #[derive(Debug)]
 pub struct Document {
     editor: SceneEditor,
+    /// Layer new objects go on, if it holds objects (else the first object layer).
+    target_layer: Option<LayerId>,
     path: Option<PathBuf>,
     saved_revision: u64,
     generation: u64,
@@ -69,6 +71,7 @@ impl Document {
     pub fn new(scene: Scene) -> Self {
         Self {
             editor: SceneEditor::new(scene),
+            target_layer: None,
             path: None,
             saved_revision: 0,
             generation: GENERATIONS.fetch_add(1, Ordering::Relaxed),
@@ -169,13 +172,7 @@ impl Document {
         transform: Transform,
         appearance: Appearance,
     ) -> Result<ObjectId, CommandError> {
-        let layer = self
-            .scene()
-            .layers
-            .iter()
-            .find(|l| l.kind == LayerKind::Objects)
-            .map(|l| l.id)
-            .ok_or(CommandError::UnknownLayer(LayerId(0)))?;
+        let layer = self.object_layer()?;
         let id = ObjectId(ids.next_id());
         let object = PlacedObject {
             id,
@@ -191,6 +188,26 @@ impl Document {
 }
 
 impl Document {
+    /// The layer new objects go on: the target layer if it exists and holds
+    /// objects, else the first object layer.
+    pub fn object_layer(&self) -> Result<LayerId, CommandError> {
+        let layers = &self.scene().layers;
+        self.target_layer
+            .filter(|id| layers.iter().any(|l| l.id == *id && l.kind.holds_objects()))
+            .or_else(|| {
+                layers
+                    .iter()
+                    .find(|l| l.kind == LayerKind::Objects)
+                    .map(|l| l.id)
+            })
+            .ok_or(CommandError::UnknownLayer(LayerId(0)))
+    }
+
+    /// Makes `layer` the layer new objects go on.
+    pub fn set_target_layer(&mut self, layer: LayerId) {
+        self.target_layer = Some(layer);
+    }
+
     /// Covers `polygon` with `texture` (repeated at `scale`) on the bottom
     /// raster layer, on top of the existing fills. One undo step.
     pub fn add_fill(
@@ -343,6 +360,22 @@ mod tests {
             LayerKind::Raster
         );
         assert_eq!(doc.editor().undo_label(), Some("add fill"));
+    }
+
+    #[test]
+    fn objects_go_on_the_target_layer_if_it_holds_objects() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let [floor, objects, overhead, _] = [0, 1, 2, 3].map(|i| doc.scene().layers[i].id);
+        assert_eq!(doc.object_layer(), Ok(objects));
+        doc.set_target_layer(overhead);
+        assert_eq!(doc.object_layer(), Ok(overhead));
+        doc.set_target_layer(floor);
+        assert_eq!(
+            doc.object_layer(),
+            Ok(objects),
+            "raster layers hold no objects"
+        );
     }
 
     #[test]
