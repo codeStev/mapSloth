@@ -797,6 +797,29 @@ impl Command for SetGridCommand {
     }
 }
 
+/// Sets how dark the map is without its lights (0 = day, 1 = night).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetDarknessCommand {
+    /// The new darkness, clamped to 0..=1.
+    pub darkness: f64,
+}
+
+impl Command for SetDarknessCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let darkness = if self.darkness.is_finite() {
+            self.darkness.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let previous = std::mem::replace(&mut scene.darkness, darkness);
+        Ok(Box::new(SetDarknessCommand { darkness: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "change darkness"
+    }
+}
+
 /// Largest map side, in cells.
 pub const MAX_MAP_CELLS: f64 = 1000.0;
 

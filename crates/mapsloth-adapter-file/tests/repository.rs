@@ -197,6 +197,26 @@ fn errors_are_mapped() {
 }
 
 #[test]
+fn darkness_round_trips_next_to_the_ambient_color() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = FileSceneRepository;
+    let path = dir.path().join("night.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    doc.extra.insert(
+        "ambient".into(),
+        serde_json::json!({ "darkness": 0.7, "color": "#102030" }),
+    );
+    write_map_file(&path, &doc).unwrap();
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.darkness, 0.7);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["ambient"]["darkness"], 0.7);
+    assert_eq!(saved["ambient"]["color"], "#102030", "the color is kept");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
 fn fills_round_trip_with_unknown_fields() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fills.slothmap");

@@ -3,7 +3,7 @@
 use mapsloth_application::selection;
 use mapsloth_domain::{
     color::Color,
-    command::{CommandError, ResizeMapCommand, SetGridCommand},
+    command::{CommandError, ResizeMapCommand, SetDarknessCommand, SetGridCommand},
     geometry::Point,
     scene::{Grid, GridKind},
 };
@@ -104,6 +104,23 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         };
     });
     ui.on_map_resized(move |width, height| resize((width, height)));
+
+    ui.on_darkness_changed(with_state(ui, state, |_, s, index: i32| {
+        let Some(&darkness) = usize::try_from(index).ok().and_then(|i| DARKNESS.get(i)) else {
+            return;
+        };
+        if s.document.scene().darkness == darkness {
+            return;
+        }
+        s.status = match s
+            .document
+            .editor_mut()
+            .execute(&SetDarknessCommand { darkness })
+        {
+            Ok(()) => "Darkness changed (used by Foundry and Universal VTT exports)".into(),
+            Err(e) => format!("Could not change the darkness: {e}"),
+        };
+    }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
 
@@ -257,6 +274,18 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not recolor: {e}"),
         };
     }));
+}
+
+/// Darkness of the menu entries: daylight, dusk, night, pitch dark.
+const DARKNESS: [f64; 4] = [0.0, 0.4, 0.7, 1.0];
+
+/// The menu entry closest to `darkness`.
+pub fn darkness_index(darkness: f64) -> i32 {
+    DARKNESS
+        .iter()
+        .enumerate()
+        .min_by(|a, b| (a.1 - darkness).abs().total_cmp(&(b.1 - darkness).abs()))
+        .map_or(0, |(i, _)| i as i32)
 }
 
 /// Shows the map size in the Map size row when it changed (undo, another

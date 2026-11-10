@@ -412,6 +412,11 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
         },
         "_id": scene_id,
         "tokenVision": true,
+        // Lights only show where the scene is dark (0 = midday, 1 = midnight).
+        "environment": {
+            "darknessLevel": scene.darkness,
+            "globalLight": { "enabled": false },
+        },
         "walls": walls,
         "lights": lights,
         "regions": regions,
@@ -594,6 +599,15 @@ mod tests {
             json!(["0000000000000000", "00000000000000ab"]),
             "no level set: every level"
         );
+    }
+
+    #[test]
+    fn darkness_sets_the_scene_environment_so_lights_show() {
+        let mut s = scene();
+        s.darkness = 0.7;
+        let doc = foundry(&s, &one(baked()), &images());
+        assert_eq!(doc["environment"]["darknessLevel"], 0.7);
+        assert_eq!(doc["environment"]["globalLight"]["enabled"], false);
     }
 
     #[test]

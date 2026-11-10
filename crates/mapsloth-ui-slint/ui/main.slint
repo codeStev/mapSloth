@@ -194,6 +194,9 @@ export component MainWindow inherits Window {
     callback resize-light(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
+    // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
+    in property <int> darkness-index;
+    callback darkness-changed(int);
     // Keyed notes: markers on the map and the editor of the selected one.
     in property <[NoteMarker]> note-markers;
     in property <bool> note-selected;
@@ -434,6 +437,12 @@ export component MainWindow inherits Window {
                             model: ["Export: 50 px", "Export: 70 px", "Export: 100 px", "Export: 140 px", "Export: 200 px", "Export: 256 px"];
                             current-index <=> root.export-resolution;
                             selected => { keys.focus(); }
+                        }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Daylight", "Dusk", "Night", "Pitch dark"];
+                            current-index: root.darkness-index;
+                            selected => { root.darkness-changed(self.current-index); keys.focus(); }
                         }
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }

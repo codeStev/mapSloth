@@ -195,6 +195,9 @@ pub struct Scene {
     pub portals: Vec<Portal>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
+    /// How dark the map is without its lights: 0 = daylight, 1 = night
+    /// (spec `ambient.darkness`; VTTs only show lights in the dark).
+    pub darkness: f64,
     /// The current level (its art is in the fields above).
     pub level: LevelInfo,
     /// The other levels with their art.
@@ -232,6 +235,7 @@ impl Scene {
             paths: Vec::new(),
             portals: Vec::new(),
             terrain: None,
+            darkness: 0.0,
             level: LevelInfo::ground(),
             other_levels: Vec::new(),
             level_index: 0,

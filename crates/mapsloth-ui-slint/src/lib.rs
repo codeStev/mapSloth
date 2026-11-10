@@ -405,6 +405,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     stamp::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
+    ui.set_darkness_index(edit::darkness_index(state.document.scene().darkness));
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
