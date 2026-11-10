@@ -12,6 +12,11 @@ repository.workspace = true
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 mapsloth-plugin-api.workspace = true
+image.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

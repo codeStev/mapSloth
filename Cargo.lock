@@ -2800,9 +2800,12 @@ version = "0.0.0"
 name = "mapsloth-export-foundry"
 version = "0.0.0"
 dependencies = [
+ "image",
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -2820,9 +2823,12 @@ dependencies = [
 name = "mapsloth-export-uvtt"
 version = "0.0.0"
 dependencies = [
+ "image",
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
