@@ -38,3 +38,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0024](0024-rusqlite-for-the-asset-index.md) | `rusqlite` for the asset index | Accepted |
 | [0025](0025-image-for-decoding-assets.md) | `image` for decoding assets | Accepted |
 | [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Proposed |
+| [0027](0027-cpu-baking-and-exporters.md) | Baking on the CPU, exporters as plugin-API adapters | Proposed |

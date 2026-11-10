@@ -1,0 +1,622 @@
+//! Use case: baking the map into one image (for exports, ADR-0027). Pure
+//! CPU compositing, so it runs anywhere (no GPU or window needed) and can
+//! be tested: floor fills, then objects bottom to top, with rotation,
+//! scale, mirroring, tint, recolored masks and layer opacity.
+
+use std::{collections::HashMap, fmt, sync::Arc};
+
+use mapsloth_domain::{
+    color::Color,
+    fill::Fill,
+    geometry::{Point, rotate},
+    scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
+};
+
+use crate::ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage};
+
+/// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
+pub const MAX_SIDE: u32 = 16_384;
+
+/// Background where nothing covers the map.
+const BACKGROUND: [u8; 4] = [40, 44, 40, 255];
+
+/// How to bake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BakeOptions {
+    /// Pixels per grid cell in the image.
+    pub pixels_per_cell: u32,
+}
+
+impl Default for BakeOptions {
+    fn default() -> Self {
+        Self {
+            pixels_per_cell: 100,
+        }
+    }
+}
+
+/// A baked map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Baked {
+    /// The image (RGBA, straight alpha).
+    pub image: DecodedImage,
+    /// Pixels per grid cell.
+    pub pixels_per_cell: u32,
+    /// Assets that couldn't be decoded and were left out.
+    pub missing: Vec<ContentHash>,
+}
+
+/// Why baking failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BakeError {
+    /// The image would exceed [`MAX_SIDE`]; lower the resolution.
+    TooLarge {
+        /// Width it would have.
+        width: u64,
+        /// Height it would have.
+        height: u64,
+    },
+    /// The map has no area.
+    Empty,
+}
+
+impl fmt::Display for BakeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge { width, height } => write!(
+                f,
+                "the image would be {width} × {height} px (at most {MAX_SIDE} per side); lower the resolution"
+            ),
+            Self::Empty => write!(f, "the map has no area"),
+        }
+    }
+}
+
+impl std::error::Error for BakeError {}
+
+/// An RGBA canvas with straight alpha.
+struct Canvas {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+
+impl Canvas {
+    /// Blends a premultiplied color (0..=1) over pixel `(x, y)`.
+    fn blend(&mut self, x: u32, y: u32, src: [f32; 4]) {
+        if src[3] <= 0.0 {
+            return;
+        }
+        let i = ((y * self.width + x) * 4) as usize;
+        let dst = &mut self.rgba[i..i + 4];
+        let da = dst[3] as f32 / 255.0;
+        let out_a = src[3] + da * (1.0 - src[3]);
+        for c in 0..3 {
+            let d = dst[c] as f32 / 255.0 * da;
+            let v = (src[c] + d * (1.0 - src[3])) / out_a.max(1e-6);
+            dst[c] = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        dst[3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+}
+
+/// Bilinear sample of `image` at `(u, v)` in 0..1 (wrapping when `tile`),
+/// premultiplied, 0..=1.
+fn sample(image: &DecodedImage, u: f64, v: f64, tile: bool) -> [f32; 4] {
+    let (w, h) = (image.width as f64, image.height as f64);
+    let (x, y) = (u * w - 0.5, v * h - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = ((x - x0) as f32, (y - y0) as f32);
+    let texel = |xi: f64, yi: f64| -> [f32; 4] {
+        let (xi, yi) = if tile {
+            (xi.rem_euclid(w), yi.rem_euclid(h))
+        } else {
+            (xi.clamp(0.0, w - 1.0), yi.clamp(0.0, h - 1.0))
+        };
+        let i = ((yi as u32 * image.width + xi as u32) * 4) as usize;
+        let p = &image.rgba[i..i + 4];
+        let a = p[3] as f32 / 255.0;
+        [
+            p[0] as f32 / 255.0 * a,
+            p[1] as f32 / 255.0 * a,
+            p[2] as f32 / 255.0 * a,
+            a,
+        ]
+    };
+    let (a, b, c, d) = (
+        texel(x0, y0),
+        texel(x0 + 1.0, y0),
+        texel(x0, y0 + 1.0),
+        texel(x0 + 1.0, y0 + 1.0),
+    );
+    let mut out = [0.0; 4];
+    for k in 0..4 {
+        let top = a[k] + (b[k] - a[k]) * fx;
+        let bottom = c[k] + (d[k] - c[k]) * fx;
+        out[k] = top + (bottom - top) * fy;
+    }
+    out
+}
+
+fn unit(c: Color) -> [f32; 4] {
+    [c.r, c.g, c.b, c.a].map(|v| v as f32 / 255.0)
+}
+
+/// Decoded images by (asset, size), each decoded once per bake.
+struct Images<'a> {
+    source: &'a dyn AssetImages,
+    cache: HashMap<(ContentHash, u32), Option<Arc<DecodedImage>>>,
+    missing: Vec<ContentHash>,
+}
+
+impl Images<'_> {
+    fn get(&mut self, hash: &ContentHash, max_side: u32) -> Option<Arc<DecodedImage>> {
+        let max_side = max_side.clamp(8, 8192);
+        let source = self.source;
+        let missing = &mut self.missing;
+        self.cache
+            .entry((hash.clone(), max_side))
+            .or_insert_with(|| match source.decode(hash, max_side) {
+                Ok(image) if image.width > 0 && image.height > 0 => Some(Arc::new(image)),
+                _ => {
+                    if !missing.contains(hash) {
+                        missing.push(hash.clone());
+                    }
+                    None
+                }
+            })
+            .clone()
+    }
+}
+
+/// [`AssetLookup`] straight from the library (for baking away from the UI,
+/// e.g. on a background thread with its own library connection).
+pub struct LibraryLookup<'a> {
+    library: &'a dyn AssetLibrary,
+    cache: std::cell::RefCell<HashMap<ContentHash, (Point, bool, bool)>>,
+}
+
+impl<'a> LibraryLookup<'a> {
+    /// Looks assets up in `library`.
+    pub fn new(library: &'a dyn AssetLibrary) -> Self {
+        Self {
+            library,
+            cache: Default::default(),
+        }
+    }
+
+    fn info(&self, hash: &ContentHash) -> (Point, bool, bool) {
+        if let Some(info) = self.cache.borrow().get(hash) {
+            return *info;
+        }
+        let info = match self.library.asset(hash) {
+            Ok(Some(a)) if a.width > 0 && a.height > 0 => (
+                Point::new(
+                    a.width as f64 / ASSET_PIXELS_PER_CELL,
+                    a.height as f64 / ASSET_PIXELS_PER_CELL,
+                ),
+                a.colorable,
+                a.wall_mounted,
+            ),
+            _ => (PLACEHOLDER_SIZE, false, false),
+        };
+        self.cache.borrow_mut().insert(hash.clone(), info);
+        info
+    }
+}
+
+impl AssetLookup for LibraryLookup<'_> {
+    fn base_size(&self, hash: &ContentHash) -> Point {
+        self.info(hash).0
+    }
+
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        None
+    }
+
+    fn colorable(&self, hash: &ContentHash) -> bool {
+        self.info(hash).1
+    }
+
+    fn wall_mounted(&self, hash: &ContentHash) -> bool {
+        self.info(hash).2
+    }
+}
+
+/// Bakes `scene` at `options.pixels_per_cell`.
+pub fn bake(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Baked, BakeError> {
+    let ppc = options.pixels_per_cell.max(1) as f64;
+    let (w, h) = (
+        (scene.size.x * ppc).ceil() as u64,
+        (scene.size.y * ppc).ceil() as u64,
+    );
+    if w == 0 || h == 0 {
+        return Err(BakeError::Empty);
+    }
+    if w > MAX_SIDE as u64 || h > MAX_SIDE as u64 {
+        return Err(BakeError::TooLarge {
+            width: w,
+            height: h,
+        });
+    }
+    let mut canvas = Canvas {
+        width: w as u32,
+        height: h as u32,
+        rgba: BACKGROUND.repeat((w * h) as usize),
+    };
+    let mut images = Images {
+        source: images,
+        cache: HashMap::new(),
+        missing: Vec::new(),
+    };
+    for fill in scene.visible_fills() {
+        let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
+        draw_fill(&mut canvas, fill, assets, &mut images, ppc, opacity);
+    }
+    for object in scene.visible_objects() {
+        let opacity = scene.layer(object.layer).map_or(1.0, |l| l.opacity) as f32;
+        draw_object(&mut canvas, object, assets, &mut images, ppc, opacity);
+    }
+    Ok(Baked {
+        image: DecodedImage {
+            width: canvas.width,
+            height: canvas.height,
+            rgba: canvas.rgba,
+        },
+        pixels_per_cell: options.pixels_per_cell.max(1),
+        missing: images.missing,
+    })
+}
+
+/// Fills the polygon row by row (even-odd rule, pixel centers).
+fn draw_fill(
+    canvas: &mut Canvas,
+    fill: &Fill,
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+    opacity: f32,
+) {
+    let base = assets.base_size(&fill.texture);
+    let tile = Point::new(
+        (base.x * fill.scale).max(0.01),
+        (base.y * fill.scale).max(0.01),
+    );
+    let tile_px = (tile.x.max(tile.y) * ppc).ceil() as u32;
+    let Some(texture) = images.get(&fill.texture, tile_px) else {
+        return;
+    };
+    let tint = fill.tint.map_or([1.0; 4], unit);
+    let points: Vec<Point> = fill
+        .polygon
+        .iter()
+        .map(|p| Point::new(p.x * ppc, p.y * ppc))
+        .collect();
+    let Some(bounds) = fill.bounds() else {
+        return;
+    };
+    let y0 = ((bounds.min.y * ppc).floor().max(0.0)) as u32;
+    let y1 = ((bounds.max.y * ppc).ceil().min(canvas.height as f64)) as u32;
+    let n = points.len();
+    let mut crossings = Vec::new();
+    for y in y0..y1 {
+        let cy = y as f64 + 0.5;
+        crossings.clear();
+        for i in 0..n {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            if (a.y > cy) != (b.y > cy) {
+                crossings.push(a.x + (cy - a.y) / (b.y - a.y) * (b.x - a.x));
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        for pair in crossings.chunks(2) {
+            let [from, to] = pair else { continue };
+            let x0 = (from - 0.5).ceil().max(0.0) as u32;
+            let x1 = ((to - 0.5).floor() + 1.0).min(canvas.width as f64).max(0.0) as u32;
+            for x in x0..x1 {
+                let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
+                let c = sample(&texture, wx / tile.x, wy / tile.y, true);
+                let k = tint[3] * opacity;
+                canvas.blend(
+                    x,
+                    y,
+                    [
+                        c[0] * tint[0] * k,
+                        c[1] * tint[1] * k,
+                        c[2] * tint[2] * k,
+                        c[3] * k,
+                    ],
+                );
+            }
+        }
+    }
+}
+
+/// Draws an object's image into its rotated rectangle.
+fn draw_object(
+    canvas: &mut Canvas,
+    o: &PlacedObject,
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+    opacity: f32,
+) {
+    let t = &o.transform;
+    let size = t.size(assets.base_size(&o.asset));
+    let side_px = (size.x.max(size.y) * ppc).ceil() as u32;
+    let Some(image) = images.get(&o.asset, side_px) else {
+        return;
+    };
+    let tint = o.appearance.tint.map_or([1.0; 4], unit);
+    let mask = o
+        .appearance
+        .mask_color
+        .filter(|_| assets.colorable(&o.asset))
+        .map(unit);
+    let corners = t.corners(assets.base_size(&o.asset));
+    let (mut min, mut max) = (corners[0], corners[0]);
+    for c in corners {
+        min = Point::new(min.x.min(c.x), min.y.min(c.y));
+        max = Point::new(max.x.max(c.x), max.y.max(c.y));
+    }
+    let x0 = (min.x * ppc).floor().max(0.0) as u32;
+    let x1 = ((max.x * ppc).ceil().min(canvas.width as f64)).max(0.0) as u32;
+    let y0 = (min.y * ppc).floor().max(0.0) as u32;
+    let y1 = ((max.y * ppc).ceil().min(canvas.height as f64)).max(0.0) as u32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let world = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
+            let local = rotate(
+                Point::new(world.x - t.position.x, world.y - t.position.y),
+                -t.rotation,
+            );
+            let mut u = local.x / size.x + 0.5;
+            let v = local.y / size.y + 0.5;
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            if t.mirror {
+                u = 1.0 - u;
+            }
+            let mut c = sample(&image, u, v, false);
+            if let Some(m) = mask {
+                c = recolor(c, m);
+            }
+            let k = tint[3] * opacity;
+            canvas.blend(
+                x,
+                y,
+                [
+                    c[0] * tint[0] * k,
+                    c[1] * tint[1] * k,
+                    c[2] * tint[2] * k,
+                    c[3] * k,
+                ],
+            );
+        }
+    }
+}
+
+/// Recolors a pure-red (Dungeondraft mask) sample with `mask`, keeping its
+/// shading; other colors stay. Works on premultiplied values.
+fn recolor(c: [f32; 4], mask: [f32; 4]) -> [f32; 4] {
+    if c[3] <= 0.0 || c[1] > 0.004 * c[3] || c[2] > 0.004 * c[3] || c[0] <= 0.0 {
+        return c;
+    }
+    let shade = c[0];
+    [mask[0] * shade, mask[1] * shade, mask[2] * shade, c[3]]
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use mapsloth_domain::{
+        geometry::Transform,
+        id::{FillId, LayerId, ObjectId, SceneId},
+        opaque::Opaque,
+        scene::{Grid, Layer, LayerKind},
+    };
+
+    use super::*;
+    use crate::ports::AssetError;
+
+    fn hash(n: u8) -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap()
+    }
+
+    /// Asset 1: a 2 × 2 px image, red on the left, blue on the right.
+    /// Asset 2: a pure-red (mask) pixel. Everything is 1 × 1 cell.
+    struct Fake {
+        decodes: AtomicUsize,
+    }
+
+    impl AssetImages for Fake {
+        fn decode(&self, h: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+            self.decodes.fetch_add(1, Ordering::Relaxed);
+            if *h == hash(1) {
+                let (r, b) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+                Ok(DecodedImage {
+                    width: 2,
+                    height: 2,
+                    rgba: [r, b, r, b].concat(),
+                })
+            } else if *h == hash(2) {
+                Ok(DecodedImage {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![128, 0, 0, 255],
+                })
+            } else {
+                Err(AssetError::UnknownAsset(h.clone()))
+            }
+        }
+    }
+
+    impl AssetLookup for Fake {
+        fn base_size(&self, _: &ContentHash) -> Point {
+            Point::new(1.0, 1.0)
+        }
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+            None
+        }
+        fn colorable(&self, h: &ContentHash) -> bool {
+            *h == hash(2)
+        }
+    }
+
+    fn scene() -> Scene {
+        Scene::new(
+            SceneId(1),
+            "t",
+            Grid::default(),
+            Point::new(4.0, 2.0),
+            vec![
+                Layer::new(LayerId(1), "Floor", LayerKind::Raster),
+                Layer::new(LayerId(2), "Objects", LayerKind::Objects),
+            ],
+        )
+    }
+
+    fn object(id: u128, asset: u8, x: f64, y: f64) -> PlacedObject {
+        PlacedObject {
+            id: ObjectId(id),
+            layer: LayerId(2),
+            asset: hash(asset),
+            transform: Transform::at(Point::new(x, y)),
+            appearance: Default::default(),
+            opaque: Opaque::default(),
+        }
+    }
+
+    fn pixel(b: &Baked, x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * b.image.width + x) * 4) as usize;
+        b.image.rgba[i..i + 4].try_into().unwrap()
+    }
+
+    fn fake() -> Fake {
+        Fake {
+            decodes: AtomicUsize::new(0),
+        }
+    }
+
+    #[test]
+    fn size_follows_the_resolution_and_is_limited() {
+        let f = fake();
+        let b = bake(
+            &scene(),
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        assert_eq!((b.image.width, b.image.height), (40, 20));
+        assert_eq!(pixel(&b, 0, 0), BACKGROUND);
+        let mut huge = scene();
+        huge.size = Point::new(1000.0, 10.0);
+        assert!(matches!(
+            bake(
+                &huge,
+                &f,
+                &f,
+                BakeOptions {
+                    pixels_per_cell: 100
+                }
+            ),
+            Err(BakeError::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn objects_are_drawn_rotated_and_mirrored() {
+        let f = fake();
+        let mut s = scene();
+        s.objects.push(object(1, 1, 0.5, 0.5));
+        let mut turned = object(2, 1, 1.5, 0.5);
+        turned.transform.rotation = 180.0;
+        s.objects.push(turned);
+        let mut mirrored = object(3, 1, 2.5, 0.5);
+        mirrored.transform.mirror = true;
+        s.objects.push(mirrored);
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let red_left = pixel(&b, 1, 5);
+        assert!(red_left[0] > 200 && red_left[2] < 50, "{red_left:?}");
+        let turned_left = pixel(&b, 11, 5);
+        assert!(turned_left[2] > 200, "rotated 180°: blue on the left");
+        let mirrored_left = pixel(&b, 21, 5);
+        assert!(mirrored_left[2] > 200, "mirrored: blue on the left");
+        assert_eq!(pixel(&b, 35, 15), BACKGROUND);
+    }
+
+    #[test]
+    fn masks_are_recolored_and_missing_assets_reported() {
+        let f = fake();
+        let mut s = scene();
+        let mut colored = object(1, 2, 0.5, 0.5);
+        colored.appearance.mask_color = Color::from_hex("#00ff00");
+        s.objects.push(colored);
+        s.objects.push(object(2, 9, 2.5, 0.5));
+        s.objects.push(object(3, 9, 3.5, 0.5));
+        let b = bake(&s, &f, &f, BakeOptions { pixels_per_cell: 4 }).unwrap();
+        let p = pixel(&b, 2, 2);
+        assert_eq!((p[0], p[2]), (0, 0));
+        assert!(
+            (120..=136).contains(&p[1]),
+            "green with the red's shading: {p:?}"
+        );
+        assert_eq!(b.missing, [hash(9)], "reported once");
+        assert_eq!(
+            f.decodes.load(Ordering::Relaxed),
+            2,
+            "each asset decoded once"
+        );
+    }
+
+    #[test]
+    fn fills_tile_their_texture_inside_the_polygon() {
+        let f = fake();
+        let mut s = scene();
+        s.fills.push(Fill {
+            id: FillId(1),
+            layer: LayerId(1),
+            polygon: vec![
+                Point::new(0.0, 0.0),
+                Point::new(2.0, 0.0),
+                Point::new(2.0, 2.0),
+                Point::new(0.0, 2.0),
+            ],
+            texture: hash(1),
+            scale: 1.0,
+            tint: None,
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        assert!(pixel(&b, 1, 5)[0] > 200, "first tile, left half red");
+        assert!(pixel(&b, 11, 5)[0] > 200, "second tile repeats");
+        assert!(pixel(&b, 8, 5)[2] > 200, "right half blue");
+        assert_eq!(pixel(&b, 25, 5), BACKGROUND, "outside the polygon");
+    }
+}

@@ -11,6 +11,7 @@ use std::{
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::FileSceneRepository;
 use mapsloth_application::ports::{AssetLibrary, IdGenerator};
+use mapsloth_export_image::PngExporter;
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run};
 use uuid::Uuid;
@@ -66,6 +67,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         library: Box::new(library),
         images: Arc::new(images),
         open_library,
+        exporters: vec![Arc::new(PngExporter)],
     })
 }
 
