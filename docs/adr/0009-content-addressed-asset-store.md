@@ -1,6 +1,6 @@
 # 0009. Content-addressed asset store with SQLite index
 
-- Status: Accepted
+- Status: Accepted, amended by [0023](0023-asset-store-indexes-packs-in-place.md) (assets are indexed in place, not copied)
 - Date: 2026-11-09
 
 ## Context

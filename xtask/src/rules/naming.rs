@@ -1,4 +1,4 @@
-// ADL: docs/architecture/naming.adl sha256=110fce3475cc3efeb3117b5dca681f9ff459f23fbb21df628564a8888028a2cb
+// ADL: docs/architecture/naming.adl sha256=8685c03587feb3cdd4f8a6d16172f30d87f3d7238260b0da95658fdff5f8f2fd
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007).
 
 use cargo_pup_lint_config::{LintBuilder, Severity, StructLintExt};
@@ -31,6 +31,18 @@ pub fn rules(r: &mut Rules) {
                 n,
                 "mapsloth_application::ports::SceneRepository",
                 "SceneRepository",
+            )
+        },
+    );
+    r.assert(
+        "ASSERT(CLASSES that implement AssetLibrary are named *AssetLibrary)",
+        |b, n| {
+            named_after(
+                b,
+                sev,
+                n,
+                "mapsloth_application::ports::AssetLibrary",
+                "AssetLibrary",
             )
         },
     );

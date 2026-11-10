@@ -302,20 +302,27 @@
         )),
         Struct((
             name: "naming::assert_3",
+            matches: ImplementsTrait("^mapsloth_application::ports::AssetLibrary$"),
+            rules: [
+                MustBeNamed("^.*AssetLibrary$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_4",
             matches: ImplementsTrait("^mapsloth_plugin_api::Tool$"),
             rules: [
                 MustBeNamed("^.*Tool$", Error),
             ],
         )),
         Struct((
-            name: "naming::assert_4",
+            name: "naming::assert_5",
             matches: ImplementsTrait("^mapsloth_plugin_api::Exporter$"),
             rules: [
                 MustBeNamed("^.*Exporter$", Error),
             ],
         )),
         Struct((
-            name: "naming::assert_5",
+            name: "naming::assert_6",
             matches: ImplementsTrait("^mapsloth_plugin_api::Importer$"),
             rules: [
                 MustBeNamed("^.*Importer$", Error),

@@ -50,6 +50,10 @@ glow = "0.18"
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg"] }
 slint-build = "1.18"
 rfd = "0.18"
+# Asset store (ADR-0023, ADR-0024, ADR-0025, ADR-0019).
+rusqlite = { version = "0.41", features = ["bundled"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+sha2 = "0.11"
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"
 tempfile = "3"

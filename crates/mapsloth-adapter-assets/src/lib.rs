@@ -1,1 +1,183 @@
 //! Driven adapter: content-addressed asset store, catalog and pack importers.
+//!
+//! Packs are indexed in place: the SQLite index records each asset's content
+//! hash, size, names, tags and where its bytes are; nothing is copied
+//! (ADR-0009, ADR-0023).
+
+mod index;
+mod pck;
+mod sources;
+
+use std::{io::Cursor, path::Path, sync::mpsc};
+
+use mapsloth_application::ports::{
+    AssetError, AssetLibrary, AssetQuery, AssetSummary, ImportReport, PackInfo,
+};
+use mapsloth_domain::scene::ContentHash;
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+
+/// The asset library stored in a directory (`index.sqlite`).
+pub struct SqliteAssetLibrary {
+    conn: Connection,
+}
+
+impl SqliteAssetLibrary {
+    /// Opens the library in `dir`, creating it if needed.
+    pub fn open(dir: &Path) -> Result<Self, AssetError> {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
+        Ok(Self {
+            conn: index::open(&dir.join("index.sqlite"))?,
+        })
+    }
+}
+
+/// Hashes and measures every asset in parallel. Assets that aren't decodable
+/// images are skipped. `progress(done, total)` runs on the calling thread.
+fn hash_assets(
+    assets: Vec<sources::SourceAsset>,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<index::Row>, AssetError> {
+    let total = assets.len();
+    let workers = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(16);
+    let chunk = total.div_ceil(workers).max(1);
+    let (tx, rx) = mpsc::channel::<Result<Option<index::Row>, AssetError>>();
+    let mut rows = Vec::with_capacity(total);
+    std::thread::scope(|scope| {
+        for part in assets.chunks(chunk) {
+            let tx = tx.clone();
+            scope.spawn(move || {
+                for asset in part {
+                    let row = asset
+                        .location
+                        .read()
+                        .map_err(|e| {
+                            AssetError::Io(format!("{}: {e}", asset.location.file.display()))
+                        })
+                        .map(|bytes| measure(asset, &bytes));
+                    if tx.send(row).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut done = 0;
+        for row in rx {
+            done += 1;
+            if done % 256 == 0 || done == total {
+                progress(done, total);
+            }
+            if let Some(row) = row? {
+                rows.push(row);
+            }
+        }
+        Ok::<(), AssetError>(())
+    })?;
+    rows.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(rows)
+}
+
+/// Hash and pixel size of one asset; `None` if it isn't a readable image.
+fn measure(asset: &sources::SourceAsset, bytes: &[u8]) -> Option<index::Row> {
+    let reader = image::ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let format = reader.format()?.extensions_str().first()?.to_string();
+    let (width, height) = reader.into_dimensions().ok()?;
+    let digest = Sha256::digest(bytes);
+    let hash = format!(
+        "sha256-{}",
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    );
+    Some(index::Row {
+        hash,
+        format,
+        width,
+        height,
+        path: asset.path.clone(),
+        name: asset.name.clone(),
+        category: asset.category.clone(),
+        tags: asset.tags.clone(),
+        location: asset.location.clone(),
+    })
+}
+
+impl AssetLibrary for SqliteAssetLibrary {
+    fn import(
+        &mut self,
+        source: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        let scanned = sources::scan(source)?;
+        let source_path = source
+            .canonicalize()
+            .unwrap_or_else(|_| source.to_path_buf());
+        let mut pack = PackInfo {
+            id: scanned.id.clone(),
+            name: scanned.name.clone(),
+            version: scanned.version.clone(),
+            author: scanned.author.clone(),
+            assets: scanned.assets.len(),
+            source: source_path.clone(),
+        };
+        let unchanged = index::pack_version(&self.conn, &pack.id)?.is_some_and(|(version, src)| {
+            version == pack.version && Path::new(&src) == source_path
+        });
+        if unchanged {
+            return Ok(ImportReport {
+                pack,
+                new_assets: 0,
+                already_imported: true,
+            });
+        }
+        let rows = hash_assets(scanned.assets, progress)?;
+        pack.assets = rows.len();
+        let new_assets = index::store_pack(&mut self.conn, &pack, scanned.kind, &rows)?;
+        Ok(ImportReport {
+            pack,
+            new_assets,
+            already_imported: false,
+        })
+    }
+
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        index::packs(&self.conn)
+    }
+
+    fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        index::search(&self.conn, query)
+    }
+
+    fn count(&self, query: &AssetQuery) -> Result<usize, AssetError> {
+        index::count(&self.conn, query)
+    }
+
+    fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        index::asset(&self.conn, hash)
+    }
+
+    fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        let locations = index::locations(&self.conn, hash)?;
+        let mut missing = None;
+        for (pack, location) in locations {
+            match location.read() {
+                Ok(bytes) => return Ok(bytes),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    missing.get_or_insert(AssetError::SourceMissing {
+                        pack,
+                        path: location.file,
+                    });
+                }
+                Err(e) => return Err(AssetError::Io(format!("{}: {e}", location.file.display()))),
+            }
+        }
+        Err(missing.unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
+    }
+}

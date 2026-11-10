@@ -11,6 +11,16 @@ repository.workspace = true
 [dependencies]
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
+rusqlite.workspace = true
+image.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+image = { workspace = true, features = ["png"] }
+sha2.workspace = true
 
 [lints]
 workspace = true

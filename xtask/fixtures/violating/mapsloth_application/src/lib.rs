@@ -9,4 +9,10 @@ pub mod ports {
     /// naming assert_2: a SceneRepository not named *SceneRepository.
     pub struct FileStore;
     impl SceneRepository for FileStore {}
+
+    pub trait AssetLibrary {}
+
+    /// naming assert_3: an AssetLibrary not named *AssetLibrary.
+    pub struct Catalog;
+    impl AssetLibrary for Catalog {}
 }
