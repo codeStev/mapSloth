@@ -40,6 +40,7 @@ Each milestone is a set of `feature/*` branches into `develop`; each is a usable
 Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for dogfooding. Format and baking risks get validated (M4–M5) before the render-heavy terrain work (M6).
 
 ## After the MVP
+- **Android / tablet spike** (after v0.1, on a feature branch per ADR-0016): run MapSloth on an Android tablet for drawing with a pen. The core, file format and OpenGL ES 3.0 renderer are already portable. The spike gets the app running with a sample map via Slint's Android backend and checks: Slint's Android maturity against the library policy (ADR-0018), how pen and touch events arrive (pressure for brush strength?), two-finger pan/zoom, Android file access for maps and packs (no `rfd` there), a smaller texture budget for tablet GPUs, and frame times. If it's viable: an ADR extending the platforms (ADR-0013), on-screen replacements for keyboard shortcuts and modifiers, a tablet layout, and APK builds in CI.
 - **v0.2:** Roll20 (feasibility research first), hex grids, paths/roads, Dungeondraft map import.
 - **v0.3:** Portals and multi-map links, scene states/triggers, rich notes, prefabs/stamps.
 - **v0.4 — Modding:** freeze `mapsloth-plugin-api` as 1.0; WASM runtime (wasmtime, component model, WIT), capability permissions, mod manager UI, example mods.
