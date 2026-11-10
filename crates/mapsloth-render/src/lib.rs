@@ -13,6 +13,7 @@ pub mod lights;
 use std::{
     collections::HashSet,
     ffi::{CStr, c_void},
+    time::Instant,
 };
 
 use mapsloth_application::ports::{Viewport, ViewportFrame};
@@ -36,6 +37,10 @@ pub struct GlViewport {
     uploaded_terrain: Option<(u64, u64)>,
     /// (scene state, origin) the uploaded vision area belongs to.
     uploaded_vision: Option<((u64, u64), VisionKey)>,
+    /// Scene state the uploaded liquid mask belongs to.
+    uploaded_fluids: Option<(u64, u64)>,
+    /// When rendering started, for animating liquids.
+    started: Option<Instant>,
 }
 
 impl Viewport for GlViewport {
@@ -48,6 +53,7 @@ impl Viewport for GlViewport {
         self.uploaded_selection = None;
         self.uploaded_vision = None;
         self.uploaded_terrain = None;
+        self.uploaded_fluids = None;
         Ok(())
     }
 
@@ -101,6 +107,13 @@ impl Viewport for GlViewport {
                 }));
                 self.uploaded = Some(state);
             }
+            if self.uploaded_fluids != Some(frame.scene_state) {
+                let mask = fills::fluid_mask(frame.scene);
+                gpu.upload_fluids(mask.as_ref().map(|(w, h, b)| (*w, *h, b.as_slice())));
+                self.uploaded_fluids = Some(frame.scene_state);
+            }
+            let started = *self.started.get_or_insert_with(Instant::now);
+            gpu.set_time(started.elapsed().as_secs_f32());
             if self.uploaded_terrain != Some(frame.scene_state) {
                 if let Some(t) = frame.scene.terrain.as_ref() {
                     let rgba: Vec<u8> = t.weights.iter().flatten().copied().collect();
@@ -161,7 +174,8 @@ impl Viewport for GlViewport {
             }
             gpu.draw(frame);
         }
-        more
+        // Liquids are animated: keep drawing while there are any.
+        more || !frame.scene.fluids.is_empty()
     }
 
     fn release(&mut self) {

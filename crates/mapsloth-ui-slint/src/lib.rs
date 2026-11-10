@@ -14,6 +14,7 @@ mod import;
 mod input;
 mod layers;
 mod light;
+mod liquid;
 mod note;
 mod render;
 mod terrain;

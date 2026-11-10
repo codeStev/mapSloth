@@ -4,6 +4,7 @@ use crate::{
     color::Appearance,
     door::Door,
     fill::Fill,
+    fluid::Fluid,
     geometry::{Point, Transform},
     id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
     light::Light,
@@ -180,6 +181,8 @@ pub struct Scene {
     pub lights: Vec<Light>,
     /// Keyed notes.
     pub notes: Vec<Note>,
+    /// Fluid areas (water, lava, …), drawn above terrain and fills.
+    pub fluids: Vec<Fluid>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
@@ -207,6 +210,7 @@ impl Scene {
             doors: Vec::new(),
             lights: Vec::new(),
             notes: Vec::new(),
+            fluids: Vec::new(),
             terrain: None,
             opaque: Opaque::default(),
         }

@@ -40,6 +40,9 @@ pub struct MapDocument {
     /// Keyed notes (always written, like the spec's examples).
     #[serde(default)]
     pub notes: Vec<NoteDto>,
+    /// Fluid areas (always written, like the spec's examples).
+    #[serde(default)]
+    pub fluids: Vec<FluidDto>,
     /// Painted terrain (ADR-0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<TerrainDto>,
@@ -263,6 +266,42 @@ impl Default for BlocksDto {
 
 fn full() -> String {
     "full".into()
+}
+
+/// One entry of `fluids`: an area of liquid with holes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FluidDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Outline in grid units.
+    pub polygon: Vec<[f64; 2]>,
+    /// Islands inside the outline.
+    #[serde(default)]
+    pub holes: Vec<Vec<[f64; 2]>>,
+    /// `water`, `lava`, `swamp`, `acid`, `custom` or another name.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// Depth in the grid's unit.
+    #[serde(default)]
+    pub depth: f64,
+    /// Flow, or `null`.
+    #[serde(default)]
+    pub flow: Option<FlowDto>,
+    /// Gameplay tags.
+    #[serde(default)]
+    pub gameplay: Vec<String>,
+    /// Other fields (e.g. `style`, `level`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `flow` of a fluid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FlowDto {
+    /// Direction.
+    pub dir: [f64; 2],
+    /// Speed in grid units per second.
+    pub speed: f64,
 }
 
 /// `terrain`: texture slots and a weight map over the whole map.

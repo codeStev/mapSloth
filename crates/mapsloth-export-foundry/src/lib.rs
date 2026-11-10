@@ -11,6 +11,7 @@ use image::{ImageFormat, RgbaImage};
 use mapsloth_application::bake::Baked;
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
+    fluid::FluidKind,
     geometry::Point,
     scene::{DistanceUnit, Scene},
     wall::{Block, Blocking},
@@ -149,6 +150,45 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
             })
         })
         .collect();
+    let regions: Vec<Value> = scene
+        .fluids
+        .iter()
+        .map(|f| {
+            let ring = |r: &[Point], hole: bool| {
+                let points: Vec<f64> = r
+                    .iter()
+                    .flat_map(|p| {
+                        let q = px(*p);
+                        [q.x.round(), q.y.round()]
+                    })
+                    .collect();
+                json!({ "type": "polygon", "points": points, "hole": hole })
+            };
+            let (name, color) = match &f.kind {
+                FluidKind::Water => ("Water".to_string(), "#3a7bb0"),
+                FluidKind::Lava => ("Lava".to_string(), "#e0521a"),
+                FluidKind::Swamp => ("Swamp".to_string(), "#5c6b33"),
+                FluidKind::Acid => ("Acid".to_string(), "#8fe03a"),
+                FluidKind::Custom(n) => (n.clone(), "#3a7bb0"),
+            };
+            let shapes: Vec<Value> = std::iter::once(ring(&f.polygon, false))
+                .chain(f.holes.iter().map(|h| ring(h, true)))
+                .collect();
+            json!({
+                "name": name,
+                "color": color,
+                "shapes": shapes,
+                "flags": { "mapsloth": {
+                    "gameplay": f.gameplay,
+                    "depth": f.depth,
+                    "flow": f.flow.map(|fl| json!({
+                        "dir": [fl.direction.x, fl.direction.y],
+                        "speed": fl.speed,
+                    })),
+                } },
+            })
+        })
+        .collect();
     json!({
         "name": scene.name,
         "width": baked.image.width,
@@ -168,6 +208,7 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
         "tokenVision": true,
         "walls": walls,
         "lights": lights,
+        "regions": regions,
     })
 }
 
@@ -175,7 +216,8 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
 mod tests {
     use mapsloth_application::ports::DecodedImage;
     use mapsloth_domain::{
-        id::{DoorId, LightId, SceneId, WallId},
+        fluid::Fluid,
+        id::{DoorId, FluidId, LightId, SceneId, WallId},
         light::Light,
         opaque::Opaque,
         scene::Grid,
@@ -258,6 +300,41 @@ mod tests {
         );
         assert_eq!(light["config"]["dim"], 40.0, "8 cells × 5 ft");
         assert_eq!(light["config"]["color"], "#ffb060");
+    }
+
+    #[test]
+    fn fluids_become_regions_with_holes_and_tags() {
+        let mut s = scene();
+        let square = |x: f64, y: f64, d: f64| {
+            vec![
+                Point::new(x, y),
+                Point::new(x + d, y),
+                Point::new(x + d, y + d),
+                Point::new(x, y + d),
+            ]
+        };
+        s.fluids.push(Fluid {
+            id: FluidId(1),
+            kind: FluidKind::Swamp,
+            polygon: square(0.0, 0.0, 4.0),
+            holes: vec![square(1.0, 1.0, 1.0)],
+            depth: 0.5,
+            flow: None,
+            gameplay: FluidKind::Swamp.default_gameplay(),
+            opaque: Opaque::default(),
+        });
+        let doc = foundry(&s, &baked(), "crypt.png");
+        let region = &doc["regions"][0];
+        assert_eq!(region["name"], "Swamp");
+        assert_eq!(
+            region["shapes"][0]["points"],
+            json!([0.0, 0.0, 400.0, 0.0, 400.0, 400.0, 0.0, 400.0])
+        );
+        assert_eq!(region["shapes"][1]["hole"], true);
+        assert_eq!(
+            region["flags"]["mapsloth"]["gameplay"][0],
+            "difficult-terrain"
+        );
     }
 
     #[test]

@@ -5,8 +5,9 @@ use mapsloth_domain::{
     color::{Appearance, Color},
     door::{Door, DoorKind, DoorState},
     fill::Fill,
+    fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
+    id::{DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, SceneId, WallId},
     light::Light,
     note::Note,
     opaque::Opaque,
@@ -16,8 +17,8 @@ use mapsloth_domain::{
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
-    BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, NoteDto,
-    ObjectDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
+    BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LightDto,
+    MapDocument, NoteDto, ObjectDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -234,6 +235,32 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
         })
         .collect::<Result<Vec<_>>>()?;
     let terrain = doc.terrain.as_ref().map(terrain).transpose()?;
+    let ring = |r: &[[f64; 2]]| r.iter().map(|p| Point::new(p[0], p[1])).collect::<Vec<_>>();
+    let fluids = doc
+        .fluids
+        .iter()
+        .map(|f| {
+            Ok(Fluid {
+                id: FluidId(id(&f.id, "fluid")?),
+                kind: match f.kind.as_str() {
+                    "water" => FluidKind::Water,
+                    "lava" => FluidKind::Lava,
+                    "swamp" => FluidKind::Swamp,
+                    "acid" => FluidKind::Acid,
+                    other => FluidKind::Custom(other.to_string()),
+                },
+                polygon: ring(&f.polygon),
+                holes: f.holes.iter().map(|h| ring(h)).collect(),
+                depth: f.depth,
+                flow: f.flow.as_ref().map(|fl| Flow {
+                    direction: Point::new(fl.dir[0], fl.dir[1]),
+                    speed: fl.speed,
+                }),
+                gameplay: f.gameplay.clone(),
+                opaque: opaque(f.extra.clone()),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -248,6 +275,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.lights = lights;
     scene.notes = notes;
     scene.terrain = terrain;
+    scene.fluids = fluids;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -396,6 +424,32 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     read_aloud: n.read_aloud.clone(),
                     gm_notes: n.gm_notes.clone(),
                     extra: extra(&n.opaque)?,
+                })
+            })
+            .collect::<Result<_>>()?,
+        fluids: scene
+            .fluids
+            .iter()
+            .map(|f| {
+                let ring = |r: &[Point]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
+                Ok(FluidDto {
+                    id: uuid(f.id.0),
+                    polygon: ring(&f.polygon),
+                    holes: f.holes.iter().map(|h| ring(h)).collect(),
+                    kind: match &f.kind {
+                        FluidKind::Water => "water".into(),
+                        FluidKind::Lava => "lava".into(),
+                        FluidKind::Swamp => "swamp".into(),
+                        FluidKind::Acid => "acid".into(),
+                        FluidKind::Custom(name) => name.clone(),
+                    },
+                    depth: f.depth,
+                    flow: f.flow.map(|fl| FlowDto {
+                        dir: [fl.direction.x, fl.direction.y],
+                        speed: fl.speed,
+                    }),
+                    gameplay: f.gameplay.clone(),
+                    extra: extra(&f.opaque)?,
                 })
             })
             .collect::<Result<_>>()?,

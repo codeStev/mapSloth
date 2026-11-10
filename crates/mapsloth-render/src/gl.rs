@@ -112,6 +112,43 @@ void main() {
 }
 "#;
 
+/// Liquids: one mask channel per kind (water, lava, swamp, acid) with
+/// soft shores, depth tint and an animated surface.
+const FLUID_FS: &str = r#"
+uniform sampler2D u_fluids;
+uniform vec2 u_fluid_size;
+uniform vec2 u_map_size;
+uniform float u_time;
+in vec2 v_world;
+out vec4 o;
+const vec3 SHALLOW[4] = vec3[4](vec3(0.22, 0.48, 0.62), vec3(1.0, 0.55, 0.12),
+                                vec3(0.36, 0.42, 0.20), vec3(0.55, 0.92, 0.25));
+const vec3 DEEP[4] = vec3[4](vec3(0.06, 0.20, 0.38), vec3(0.75, 0.16, 0.03),
+                             vec3(0.16, 0.20, 0.10), vec3(0.20, 0.55, 0.08));
+void main() {
+    if (any(lessThan(v_world, vec2(-0.5))) || any(greaterThan(v_world, u_map_size + 0.5))) discard;
+    vec4 m = texture(u_fluids, (v_world * 4.0 + 1.5) / u_fluid_size);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        float f = m[i];
+        float cover = smoothstep(0.45, 0.55, f);
+        if (cover <= 0.0) continue;
+        float deep = smoothstep(0.55, 1.0, f);
+        float speed = i == 1 ? 0.35 : 1.2;
+        float wave = sin(dot(v_world, vec2(1.7, 2.3)) * 2.0 + u_time * speed)
+                   * sin(dot(v_world, vec2(-2.1, 1.1)) * 1.6 - u_time * speed * 0.8);
+        vec3 c = mix(SHALLOW[i], DEEP[i], deep) * (1.0 + 0.08 * wave);
+        if (i == 1) c += vec3(0.35, 0.12, 0.0) * max(wave, 0.0) * deep;
+        float foam = (1.0 - smoothstep(0.55, 0.68, f)) * (i == 0 || i == 3 ? 0.55 : 0.25);
+        c = mix(c, vec3(0.92, 0.95, 0.95), foam);
+        float a = cover * (i == 1 ? 1.0 : 0.88);
+        sum = vec4(c * a, a) + sum * (1.0 - a);
+    }
+    if (sum.a <= 0.001) discard;
+    o = sum;
+}
+"#;
+
 /// Floor fills: triangles with a texture repeated every `tile` grid units.
 const FILL_VS: &str = r#"
 layout(location = 0) in vec2 world;
@@ -307,6 +344,11 @@ pub struct Gpu {
     fills: Program,
     lights: Program,
     terrain: Program,
+    fluid: Program,
+    fluid_mask: glow::Texture,
+    fluid_uniforms: [Option<glow::UniformLocation>; 4],
+    fluid_size: Option<(u32, u32)>,
+    time: f32,
     terrain_uniforms: TerrainUniforms,
     weights: glow::Texture,
     terrain_slots: Option<TerrainSlots>,
@@ -527,6 +569,20 @@ impl Gpu {
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
+            let fluid = compile(&gl, header, GROUND_VS, FLUID_FS)?;
+            let fluid_uniforms = ["u_fluids", "u_fluid_size", "u_map_size", "u_time"]
+                .map(|n| gl.get_uniform_location(fluid.id, n));
+            let fluid_mask = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(fluid_mask));
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
             let at = |name: &str| gl.get_uniform_location(terrain.id, name);
             let terrain_uniforms = TerrainUniforms {
                 pages: at("u_pages"),
@@ -583,6 +639,11 @@ impl Gpu {
                 fills,
                 lights,
                 terrain,
+                fluid,
+                fluid_mask,
+                fluid_uniforms,
+                fluid_size: None,
+                time: 0.0,
                 terrain_uniforms,
                 weights,
                 terrain_slots: None,
@@ -652,6 +713,40 @@ impl Gpu {
             );
             gl.bind_texture(glow::TEXTURE_2D, None);
         }
+    }
+
+    /// Replaces the liquid mask (RGBA: water, lava, swamp, acid); `None` = no liquids.
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_fluids(&mut self, mask: Option<(u32, u32, &[u8])>) {
+        let Some((width, height, rgba)) = mask else {
+            self.fluid_size = None;
+            return;
+        };
+        let gl = &self.gl;
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.fluid_mask));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                width as i32,
+                height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(rgba)),
+            );
+            gl.bind_texture(glow::TEXTURE_2D, None);
+        }
+        self.fluid_size = Some((width, height));
+    }
+
+    /// Animation time in seconds for the liquid surface.
+    pub fn set_time(&mut self, seconds: f32) {
+        self.time = seconds;
     }
 
     /// Terrain slot placement for the next frames; `None` = no terrain.
@@ -795,6 +890,22 @@ impl Gpu {
                 gl.bind_vertex_array(Some(self.fill_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.fill_count);
             }
+            if let Some((fw, fh)) = self.fluid_size {
+                let [mask, mask_size, map_size, time] = &self.fluid_uniforms;
+                self.set_camera(&self.fluid, frame);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.fluid_mask));
+                gl.active_texture(glow::TEXTURE0);
+                gl.uniform_1_i32(mask.as_ref(), 2);
+                gl.uniform_2_f32(mask_size.as_ref(), fw as f32, fh as f32);
+                gl.uniform_2_f32(map_size.as_ref(), size.x as f32, size.y as f32);
+                gl.uniform_1_f32(time.as_ref(), self.time);
+                gl.bind_vertex_array(Some(self.empty_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                gl.active_texture(glow::TEXTURE0);
+            }
             self.set_camera(&self.ground, frame);
             gl.uniform_1_f32(self.overlay.as_ref(), 1.0);
             gl.bind_vertex_array(Some(self.empty_vao));
@@ -866,6 +977,8 @@ impl Gpu {
             gl.delete_program(self.fills.id);
             gl.delete_program(self.lights.id);
             gl.delete_program(self.terrain.id);
+            gl.delete_program(self.fluid.id);
+            gl.delete_texture(self.fluid_mask);
             gl.delete_texture(self.weights);
             gl.delete_program(self.shade.id);
             gl.delete_vertex_array(self.vision_vao);

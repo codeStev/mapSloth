@@ -10,6 +10,7 @@ use crate::{
     color::Appearance,
     door::Door,
     fill::Fill,
+    fluid::Fluid,
     geometry::Transform,
     id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, WallId},
     light::Light,
@@ -641,6 +642,24 @@ impl Command for SetLayerCommand {
 
     fn label(&self) -> &'static str {
         "change layer"
+    }
+}
+
+/// Replaces all fluid areas (a liquid brush dab re-contours them).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetFluidsCommand {
+    /// The new fluid areas.
+    pub fluids: Vec<Fluid>,
+}
+
+impl Command for SetFluidsCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let previous = std::mem::replace(&mut scene.fluids, self.fluids.clone());
+        Ok(Box::new(SetFluidsCommand { fluids: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "paint liquid"
     }
 }
 
