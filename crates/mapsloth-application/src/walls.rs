@@ -18,7 +18,7 @@ use crate::{
     doors,
     editor::SceneEditor,
     ports::IdGenerator,
-    snap::{SnapMode, snap_point},
+    snap::{SnapMode, snap_point_on},
 };
 
 /// Vertices closer than this are the same point.
@@ -90,7 +90,7 @@ pub fn snap_wall_point(
             segment,
         };
     }
-    WallSnap::Grid(snap_point(p, mode))
+    WallSnap::Grid(snap_point_on(scene.grid.kind, p, mode))
 }
 
 /// Adds a wall through `points` (each as snapped) as one undo step. Points

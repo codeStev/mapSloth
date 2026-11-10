@@ -8,6 +8,7 @@ pub mod doors;
 pub mod editor;
 pub mod fills;
 pub mod fluids;
+pub mod hex;
 pub mod images;
 pub mod lights;
 pub mod notes;

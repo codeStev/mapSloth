@@ -16,7 +16,7 @@ use crate::{
     light::Light,
     note::Note,
     path::Path,
-    scene::{ContentHash, Layer, LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
 };
@@ -757,6 +757,24 @@ impl Command for SetPathCommand {
     }
 }
 
+/// Changes the grid (kind, cell size, unit).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetGridCommand {
+    /// The new grid.
+    pub grid: Grid,
+}
+
+impl Command for SetGridCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let previous = std::mem::replace(&mut scene.grid, self.grid.clone());
+        Ok(Box::new(SetGridCommand { grid: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "change grid"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -859,7 +877,7 @@ mod tests {
         door::DoorState,
         geometry::Point,
         id::SceneId,
-        scene::{ContentHash, Grid, Layer, LayerKind},
+        scene::{ContentHash, Grid, GridKind, Layer, LayerKind},
         wall::Blocking,
     };
 
@@ -1004,6 +1022,20 @@ mod tests {
         let undo_remove = RemovePathCommand { id: PathId(1) }.apply(&mut s).unwrap();
         undo_remove.apply(&mut s).unwrap();
         undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn grid_changes_are_inverse() {
+        let mut s = scene();
+        let before = s.clone();
+        let hex = Grid {
+            kind: GridKind::HexRow,
+            ..Grid::default()
+        };
+        let undo = SetGridCommand { grid: hex }.apply(&mut s).unwrap();
+        assert_eq!(s.grid.kind, GridKind::HexRow);
+        undo.apply(&mut s).unwrap();
         assert_eq!(s, before);
     }
 

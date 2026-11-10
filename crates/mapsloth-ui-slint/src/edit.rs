@@ -1,7 +1,12 @@
 //! Undo/redo, view and selection commands (toolbar buttons and shortcuts).
 
 use mapsloth_application::selection;
-use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
+use mapsloth_domain::{
+    color::Color,
+    command::{CommandError, SetGridCommand},
+    geometry::Point,
+    scene::{Grid, GridKind},
+};
 
 use crate::{
     MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, wall,
@@ -63,6 +68,26 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             ui.on_undo(step);
         }
     }
+
+    ui.on_grid_kind_changed(with_state(ui, state, |_, s, index: i32| {
+        let kind = match index {
+            1 => GridKind::HexRow,
+            2 => GridKind::HexColumn,
+            3 => GridKind::None,
+            _ => GridKind::Square,
+        };
+        if s.document.scene().grid.kind == kind {
+            return;
+        }
+        let grid = Grid {
+            kind,
+            ..s.document.scene().grid.clone()
+        };
+        s.status = match s.document.editor_mut().execute(&SetGridCommand { grid }) {
+            Ok(()) => "Grid changed".into(),
+            Err(e) => format!("Could not change the grid: {e}"),
+        };
+    }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
 

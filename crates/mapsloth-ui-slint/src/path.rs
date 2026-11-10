@@ -32,7 +32,7 @@ impl State {
             .ok()
             .and_then(|i| SnapMode::ALL.get(i).copied())
             .unwrap_or_default();
-        snap::snap_point(world, mode)
+        snap::snap_point_on(self.document.scene().grid.kind, world, mode)
     }
 }
 

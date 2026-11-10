@@ -22,6 +22,8 @@
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
 
+Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
+
 Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to place freely. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
 
 ## Shortcuts

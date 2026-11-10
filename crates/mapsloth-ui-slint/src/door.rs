@@ -2,7 +2,7 @@
 //! into it, select doors, toggle them open, change their kind.
 
 use mapsloth_application::{doors, snap::SnapMode};
-use mapsloth_domain::{door::DoorKind, geometry::Point};
+use mapsloth_domain::{door::DoorKind, geometry::Point, scene::GridKind};
 
 use crate::{MainWindow, Shared, State, action, fill, light, wall::WALL_REACH, with_state};
 
@@ -27,7 +27,10 @@ fn kind(ui: &MainWindow) -> DoorKind {
 /// one-cell door fills it exactly.
 pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     let world = s.screen_to_world(screen);
-    let mode = if ctrl {
+    // Doors snap to the middle of square cell edges; on other grids they
+    // go where the click is.
+    let square = s.document.scene().grid.kind == GridKind::Square;
+    let mode = if ctrl || !square {
         SnapMode::Off
     } else {
         usize::try_from(ui.get_snap_mode())

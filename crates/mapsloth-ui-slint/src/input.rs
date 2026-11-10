@@ -611,7 +611,7 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         } => {
             let mut w = s.screen_to_world(p);
             let settings = s.snap_settings(ui, keys);
-            w = snap::snap_point(w, settings.mode);
+            w = snap::snap_point_on(s.document.scene().grid.kind, w, settings.mode);
             let factor = |to: f64, from: f64, anchor: f64| {
                 let span = from - anchor;
                 if span.abs() < 1e-9 {
