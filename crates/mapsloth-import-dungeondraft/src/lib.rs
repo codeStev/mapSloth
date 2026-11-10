@@ -20,7 +20,8 @@ use mapsloth_domain::{
     fill::Fill,
     fluid::{Fluid, FluidKind},
     geometry::{Point, Transform},
-    id::{DoorId, FillId, FluidId, LightId, ObjectId, WallId},
+    id::{DoorId, FillId, FluidId, LevelId, LightId, ObjectId, WallId},
+    level::LevelInfo,
     light::Light,
     opaque::Opaque,
     scene::{ContentHash, LayerKind, PlacedObject, Scene},
@@ -124,57 +125,111 @@ pub fn convert(
         .ok_or_else(|| invalid("levels"))?;
     let mut level_keys: Vec<&String> = levels.keys().collect();
     level_keys.sort_by_key(|k| k.parse::<i64>().unwrap_or(i64::MAX));
-    let first = level_keys.first().ok_or_else(|| invalid("levels"))?;
-    let level = &levels[first.as_str()];
+    if level_keys.is_empty() {
+        return Err(invalid("levels"));
+    }
 
-    let mut scene = new_scene(ids);
-    scene.name = name.to_string();
-    scene.size = Point::new(
+    let size = Point::new(
         world.get("width").and_then(Value::as_f64).unwrap_or(30.0),
         world.get("height").and_then(Value::as_f64).unwrap_or(20.0),
     );
+    let mut scene = new_scene(ids);
+    scene.name = name.to_string();
+    scene.size = size;
     let mut assets = Assets {
         library,
         missing: Vec::new(),
         built_in: Vec::new(),
     };
     let mut warnings = Vec::new();
-    if level_keys.len() > 1 {
-        warnings.push(format!(
-            "Only the first of {} levels was imported",
-            level_keys.len()
-        ));
-    }
-
-    objects(&mut scene, level, ids, &mut assets);
-    walls(&mut scene, level, ids, &mut assets);
-    patterns(&mut scene, level, ids, &mut assets);
-    terrain(&mut scene, level, &mut assets);
-    water(&mut scene, level, ids);
-    lights(&mut scene, level, ids);
-
-    for (key, what) in [
-        ("roofs", "roofs"),
-        ("texts", "texts"),
-        ("paths", "paths"),
-        ("portals", "free-standing portals"),
-    ] {
-        let count = match level.get(key) {
-            Some(Value::Array(a)) => a.len(),
-            Some(Value::Object(o)) => o.get("roofs").and_then(Value::as_array).map_or(0, Vec::len),
-            _ => 0,
+    let several = level_keys.len() > 1;
+    let mut converted = Vec::new();
+    let mut skipped = [0usize; 4];
+    let mut caves = 0;
+    for (index, key) in level_keys.iter().enumerate() {
+        let level = &levels[key.as_str()];
+        // Each Dungeondraft level becomes a MapSloth level with its own art.
+        let mut part = new_scene(ids);
+        part.size = size;
+        objects(&mut part, level, ids, &mut assets);
+        walls(&mut part, level, ids, &mut assets);
+        patterns(&mut part, level, ids, &mut assets);
+        terrain(&mut part, level, &mut assets);
+        water(&mut part, level, ids);
+        lights(&mut part, level, ids);
+        let id = if index == 0 {
+            LevelInfo::ground().id
+        } else {
+            LevelId(ids.next_id())
         };
+        let label = level
+            .get("label")
+            .and_then(Value::as_str)
+            .filter(|l| !l.trim().is_empty())
+            .map_or_else(|| format!("Level {}", index + 1), str::to_string);
+        // A single level stays plain (no level sets, default name).
+        let on: Vec<LevelId> = if several { vec![id] } else { Vec::new() };
+        for mut w in std::mem::take(&mut part.walls) {
+            w.levels = on.clone();
+            scene.walls.push(w);
+        }
+        scene.doors.append(&mut part.doors);
+        for mut l in std::mem::take(&mut part.lights) {
+            l.levels = on.clone();
+            scene.lights.push(l);
+        }
+        let mut art = part.take_current_level();
+        art.info = if several {
+            LevelInfo {
+                id,
+                name: label,
+                elevation: index as f64 * 10.0,
+                height: 10.0,
+            }
+        } else {
+            LevelInfo::ground()
+        };
+        converted.push(art);
+
+        for (slot, key) in ["roofs", "texts", "paths", "portals"]
+            .into_iter()
+            .enumerate()
+        {
+            skipped[slot] += match level.get(key) {
+                Some(Value::Array(a)) => a.len(),
+                Some(Value::Object(o)) => {
+                    o.get("roofs").and_then(Value::as_array).map_or(0, Vec::len)
+                }
+                _ => 0,
+            };
+        }
+        if level
+            .get("cave")
+            .and_then(|c| c.get("bitmap"))
+            .and_then(Value::as_str)
+            .is_some_and(|b| bytes(b).iter().any(|v| *v != 0))
+        {
+            caves += 1;
+        }
+    }
+    let mut converted = converted.into_iter();
+    if let Some(first) = converted.next() {
+        scene.put_current_level(first);
+    }
+    scene.other_levels = converted.collect();
+    scene.level_index = 0;
+
+    for (count, what) in
+        skipped
+            .into_iter()
+            .zip(["roofs", "texts", "paths", "free-standing portals"])
+    {
         if count > 0 {
             warnings.push(format!("{count} {what} not imported yet"));
         }
     }
-    if level
-        .get("cave")
-        .and_then(|c| c.get("bitmap"))
-        .and_then(Value::as_str)
-        .is_some_and(|b| bytes(b).iter().any(|v| *v != 0))
-    {
-        warnings.push("The cave was not imported".into());
+    if caves > 0 {
+        warnings.push("Caves were not imported".into());
     }
     if !assets.built_in.is_empty() {
         warnings.push(format!(

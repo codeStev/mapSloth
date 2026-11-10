@@ -7,14 +7,14 @@
 use std::{io::Cursor, path::Path};
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::Baked;
+use mapsloth_application::bake::{Baked, LevelBake, level_view};
 use mapsloth_domain::{
     door::{DoorKind, DoorState},
     geometry::Point,
     scene::Scene,
     wall::Block,
 };
-use mapsloth_plugin_api::{ExportError, Exporter};
+use mapsloth_plugin_api::{ExportError, Exporter, level_path};
 use serde_json::{Value, json};
 
 /// Writes Universal VTT files (`.dd2vtt`).
@@ -30,12 +30,21 @@ impl Exporter for UvttExporter {
         "dd2vtt"
     }
 
-    fn export(&self, scene: &Scene, baked: &Baked, path: &Path) -> Result<(), ExportError> {
-        let png = encode_png(baked)?;
-        let document = uvtt(scene, baked.pixels_per_cell, &base64(&png));
-        let text =
-            serde_json::to_string(&document).map_err(|e| ExportError::Encode(e.to_string()))?;
-        std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+    /// One file per level (Universal VTT has no levels), each with that
+    /// level's walls, doors and lights.
+    fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        for (i, level) in levels.iter().enumerate() {
+            let view = level_view(scene, level.info.id)
+                .ok_or_else(|| ExportError::Encode(format!("level {} is gone", level.info.name)))?;
+            let png = encode_png(&level.baked)?;
+            let document = uvtt(&view, level.baked.pixels_per_cell, &base64(&png));
+            let text =
+                serde_json::to_string(&document).map_err(|e| ExportError::Encode(e.to_string()))?;
+            let file = level_path(path, levels, i);
+            std::fs::write(&file, text)
+                .map_err(|e| ExportError::Io(format!("{}: {e}", file.display())))?;
+        }
+        Ok(())
     }
 }
 
@@ -265,7 +274,12 @@ mod tests {
             pixels_per_cell: 50,
             missing: Vec::new(),
         };
-        UvttExporter.export(&scene(), &baked, &path).unwrap();
+        let s = scene();
+        let level = LevelBake {
+            info: s.level.clone(),
+            baked,
+        };
+        UvttExporter.export(&s, &[level], &path).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let image = doc["image"].as_str().unwrap();
         assert!(

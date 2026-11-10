@@ -52,13 +52,13 @@ The **Level** menu above the layers switches floors; **+** adds a level above th
 - **Layers:** click a layer to put new objects on it (highlighted); the checkbox shows or hides it. *Overhead* is drawn above tokens (roofs, tree tops), *GM* is only visible to the game master, *Floor* holds floors and terrain.
 
 ## Importing Dungeondraft maps
-**Open…** also accepts `.dungeondraft_map` files. They open as a new, unsaved map; save it as a `.slothmap`. Taken over from the first level: objects (with their colors; layers from 900 up go to Overhead), walls with doors and windows, floor patterns, terrain, water and lights. The status bar lists what wasn't: other levels, roofs, caves, texts, paths, Dungeondraft's built-in assets, and assets whose packs aren't imported yet (import them first, then open the map again).
+**Open…** also accepts `.dungeondraft_map` files. They open as a new, unsaved map; save it as a `.slothmap`. Every Dungeondraft level becomes a level (named by its label) with its own art and its walls and lights. Taken over: objects (with their colors; layers from 900 up go to Overhead), walls with doors and windows, floor patterns, terrain, water and lights. The status bar lists what wasn't: roofs, caves, texts, paths, Dungeondraft's built-in assets, and assets whose packs aren't imported yet (import them first, then open the map again).
 
 ## Exporting
 **Export…** asks for a file; its type picks the format:
-- **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT. **Roll20:** *Page Menu → Create Page → Upload Background* and drop the `.dd2vtt` file (walls and lights need a Roll20 subscription); a lower resolution (e.g. 70 px) keeps the file small.
-- **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights and liquids (as regions) are included.
-- **Image (PNG)**.
+- **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT. A map with several levels writes one file per level (`<name>-<n>-<level>.dd2vtt`), e.g. one Roll20 page each. **Roll20:** *Page Menu → Create Page → Upload Background* and drop the `.dd2vtt` file (walls and lights need a Roll20 subscription); a lower resolution (e.g. 70 px) keeps the file small.
+- **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights and liquids (as regions) are included. Needs Foundry VTT v14 or later: a map with several levels becomes one scene with Scene Levels, one PNG per level (`<name>-<n>-<level>.png`), and walls and lights on their levels.
+- **Image (PNG)**: one per level, like above.
 
 The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
 
