@@ -65,6 +65,8 @@ The **Level** menu above the layers switches floors; **+** adds a level above th
 - **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights, liquids and portals (as regions) are included: stairs at the same spot become *Change Level* regions, other same-map portals *Teleport Token* regions (if you import into an existing scene with *Import Data*, pick the teleport destinations again). Needs Foundry VTT v14 or later: a map with several levels becomes one scene with Scene Levels, one PNG per level (`<name>-<n>-<level>.png`), and walls and lights on their levels.
 - **Image (PNG)**: one per level, like above.
 
+**Lights in VTTs:** Foundry and other VTTs only show lights where the scene is dark. Set the map's darkness in row 2 (*Daylight*, *Dusk*, *Night*, *Pitch dark*); it is saved with the map and exported as Foundry's darkness level and Universal VTT's ambient light. In Daylight, exported lights exist but barely show.
+
 The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
 
 ## Where files live

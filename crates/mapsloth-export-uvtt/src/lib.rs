@@ -136,10 +136,17 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         "line_of_sight": line_of_sight,
         "objects_line_of_sight": [],
         "portals": portals,
-        "environment": { "baked_lighting": false, "ambient_light": "ffffffff" },
+        // ARGB like Dungeondraft: darker maps get a darker gray.
+        "environment": { "baked_lighting": false, "ambient_light": ambient_light(scene.darkness) },
         "lights": lights,
         "image": image,
     })
+}
+
+/// The ambient light color (`aarrggbb`) for a map's darkness.
+fn ambient_light(darkness: f64) -> String {
+    let gray = ((1.0 - darkness.clamp(0.0, 1.0)) * 255.0).round() as u8;
+    format!("ff{gray:02x}{gray:02x}{gray:02x}")
 }
 
 /// Standard base64 with padding.
@@ -228,6 +235,20 @@ mod tests {
         off.on = false;
         s.lights.push(off);
         s
+    }
+
+    #[test]
+    fn darkness_becomes_a_darker_ambient_light() {
+        let mut s = scene();
+        assert_eq!(
+            uvtt(&s, 100, "")["environment"]["ambient_light"],
+            "ffffffff"
+        );
+        s.darkness = 1.0;
+        assert_eq!(
+            uvtt(&s, 100, "")["environment"]["ambient_light"],
+            "ff000000"
+        );
     }
 
     #[test]

@@ -206,7 +206,19 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
     Ok(doc)
 }
 
-fn flat_to_domain(doc: MapDocument) -> Result<Scene> {
+fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
+    // `ambient.darkness` is modeled; the rest of `ambient` (color) stays opaque.
+    let mut darkness = 0.0;
+    if let Some(Value::Object(mut ambient)) = doc.extra.shift_remove("ambient") {
+        darkness = ambient
+            .shift_remove("darkness")
+            .and_then(|d| d.as_f64())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0);
+        if !ambient.is_empty() {
+            doc.extra.insert("ambient".into(), Value::Object(ambient));
+        }
+    }
     let grid = Grid {
         kind: match doc.grid.kind.as_str() {
             "square" => GridKind::Square,
@@ -425,6 +437,7 @@ fn flat_to_domain(doc: MapDocument) -> Result<Scene> {
     scene.fluids = fluids;
     scene.paths = paths;
     scene.portals = portals;
+    scene.darkness = darkness;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -643,8 +656,22 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
                 })
             })
             .collect::<Result<_>>()?,
-        extra: scene_part(scene, "map")?,
+        extra: map_extra(scene)?,
     })
+}
+
+/// The map's unknown top-level fields plus `ambient.darkness`.
+fn map_extra(scene: &Scene) -> Result<Map<String, Value>> {
+    let mut extra = scene_part(scene, "map")?;
+    if scene.darkness > 0.0 {
+        let ambient = extra
+            .entry("ambient")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(a) = ambient {
+            a.insert("darkness".into(), json!(scene.darkness));
+        }
+    }
+    Ok(extra)
 }
 
 fn terrain(t: &TerrainDto) -> Result<Terrain> {
