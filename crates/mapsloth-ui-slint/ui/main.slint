@@ -213,6 +213,9 @@ export component MainWindow inherits Window {
     in-out property <int> brush-size: 2;
     in-out property <int> brush-strength: 1;
     callback terrain-use-asset();
+    // Grid kind (index: square, hex rows, hex columns, none), from the map.
+    in property <int> grid-kind;
+    callback grid-kind-changed(int);
     // Path tool width (index into the menu).
     in-out property <int> path-width: 2;
     // Liquid tool kind (index into the menu: water, lava, swamp, acid).
@@ -329,6 +332,12 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         spacing: 6px;
                         Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
+                        ComboBox {
+                            width: 160px;
+                            model: ["Grid: square", "Grid: hex rows", "Grid: hex columns", "Grid: none"];
+                            current-index: root.grid-kind;
+                            selected => { root.grid-kind-changed(self.current-index); keys.focus(); }
+                        }
                         ComboBox {
                             width: 150px;
                             model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];

@@ -51,7 +51,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::Point,
     id::{DoorId, FillId, LayerId, LightId, NoteId, PathId, WallId},
-    scene::ContentHash,
+    scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
 use mapsloth_plugin_api::Exporter;
@@ -357,6 +357,12 @@ fn refresh(ui: &MainWindow, state: &State) {
     wall::show_outlines(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
+    ui.set_grid_kind(match state.document.scene().grid.kind {
+        GridKind::Square => 0,
+        GridKind::HexRow => 1,
+        GridKind::HexColumn => 2,
+        GridKind::None => 3,
+    });
     note::show(ui, state);
     terrain::show(ui, state);
     layers::show(ui, state);

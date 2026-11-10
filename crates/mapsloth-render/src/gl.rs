@@ -39,7 +39,8 @@ void main() {
 const GROUND_FS: &str = r#"
 uniform float u_zoom;
 uniform vec2 u_map_size;
-uniform float u_square_grid;
+// 0: no grid, 1: square, 2: hex rows, 3: hex columns.
+uniform float u_grid;
 // 0: background; 1: grid lines and border only (drawn above floor fills).
 uniform float u_overlay;
 in vec2 v_world;
@@ -53,9 +54,25 @@ void main() {
     }
     if (!inside) discard;
     vec4 c = vec4(0.0);
-    if (u_square_grid > 0.5) {
+    float line = 0.0;
+    if (u_grid > 0.5 && u_grid < 1.5) {
         vec2 d = abs(fract(v_world + 0.5) - 0.5) / px;
-        float line = 1.0 - clamp(min(d.x, d.y), 0.0, 1.0);
+        line = 1.0 - clamp(min(d.x, d.y), 0.0, 1.0);
+    } else if (u_grid > 1.5) {
+        // Same lattice as mapsloth-application::hex: two rectangular
+        // lattices of centers, the nearer one wins; columns swap x and y.
+        vec2 p = u_grid > 2.5 ? v_world.yx : v_world;
+        vec2 s = vec2(1.0, 1.7320508);
+        vec2 base = vec2(0.5, 0.8660254);
+        vec2 a = mod(p - base + 0.5 * s, s) - 0.5 * s;
+        vec2 b = mod(p - base - vec2(0.5, 0.8660254) + 0.5 * s, s) - 0.5 * s;
+        vec2 q = abs(dot(a, a) < dot(b, b) ? a : b);
+        // Distance to the hex border (flat sides at x = ±0.5).
+        float h = max(q.x, dot(q, vec2(0.5, 0.8660254)));
+        float d = (0.5 - h) / max(px.x, px.y);
+        line = 1.0 - clamp(d, 0.0, 1.0);
+    }
+    if (line > 0.0) {
         float fade = smoothstep(4.0, 10.0, u_zoom);
         float a = line * fade * 0.45;
         c = vec4(vec3(0.45, 0.52, 0.45) * a, a);
@@ -386,7 +403,7 @@ pub struct Gpu {
     gl: glow::Context,
     ground: Program,
     map_size: Option<glow::UniformLocation>,
-    square_grid: Option<glow::UniformLocation>,
+    grid_kind: Option<glow::UniformLocation>,
     overlay: Option<glow::UniformLocation>,
     fills: Program,
     lights: Program,
@@ -615,7 +632,7 @@ impl Gpu {
             };
             let ground = compile(&gl, header, GROUND_VS, GROUND_FS)?;
             let map_size = gl.get_uniform_location(ground.id, "u_map_size");
-            let square_grid = gl.get_uniform_location(ground.id, "u_square_grid");
+            let grid_kind = gl.get_uniform_location(ground.id, "u_grid");
             let overlay = gl.get_uniform_location(ground.id, "u_overlay");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
@@ -700,7 +717,7 @@ impl Gpu {
                 gl,
                 ground,
                 map_size,
-                square_grid,
+                grid_kind,
                 overlay,
                 fills,
                 lights,
@@ -924,8 +941,13 @@ impl Gpu {
             self.set_camera(&self.ground, frame);
             let size = frame.scene.size;
             gl.uniform_2_f32(self.map_size.as_ref(), size.x as f32, size.y as f32);
-            let square = frame.scene.grid.kind == GridKind::Square;
-            gl.uniform_1_f32(self.square_grid.as_ref(), if square { 1.0 } else { 0.0 });
+            let grid = match frame.scene.grid.kind {
+                GridKind::None => 0.0,
+                GridKind::Square => 1.0,
+                GridKind::HexRow => 2.0,
+                GridKind::HexColumn => 3.0,
+            };
+            gl.uniform_1_f32(self.grid_kind.as_ref(), grid);
             gl.uniform_1_f32(self.overlay.as_ref(), 0.0);
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);

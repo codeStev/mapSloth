@@ -13,7 +13,7 @@ use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
     geometry::Point,
-    scene::{DistanceUnit, Scene},
+    scene::{DistanceUnit, GridKind, Scene},
     wall::{Block, Blocking},
 };
 use mapsloth_plugin_api::{ExportError, Exporter};
@@ -196,7 +196,13 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
         "padding": 0,
         "background": { "src": background },
         "grid": {
-            "type": 1,
+            // Foundry: gridless 0, square 1, odd-r rows 2, odd-q columns 4.
+            "type": match scene.grid.kind {
+                GridKind::None => 0,
+                GridKind::Square => 1,
+                GridKind::HexRow => 2,
+                GridKind::HexColumn => 4,
+            },
             "size": baked.pixels_per_cell,
             "distance": distance,
             "units": match &scene.grid.unit {

@@ -6,10 +6,10 @@ use std::collections::HashSet;
 use mapsloth_domain::{
     geometry::{Point, Rect},
     id::ObjectId,
-    scene::{PlacedObject, Scene},
+    scene::{GridKind, PlacedObject, Scene},
 };
 
-use crate::ports::AssetLookup;
+use crate::{hex, ports::AssetLookup};
 
 /// How positions snap to the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -96,8 +96,28 @@ pub fn snap(
     rect: Rect,
     settings: SnapSettings,
 ) -> Snapped {
-    let mut x = grid_axis(rect.min.x, rect.max.x, settings.mode).map(|d| (d, None));
-    let mut y = grid_axis(rect.min.y, rect.max.y, settings.mode).map(|d| (d, None));
+    let (mut x, mut y) = match scene.grid.kind {
+        GridKind::Square => (
+            grid_axis(rect.min.x, rect.max.x, settings.mode).map(|d| (d, None)),
+            grid_axis(rect.min.y, rect.max.y, settings.mode).map(|d| (d, None)),
+        ),
+        // Hex grids: the box's center goes to a hex center (or corner).
+        kind => {
+            let center = Point::new(
+                (rect.min.x + rect.max.x) / 2.0,
+                (rect.min.y + rect.max.y) / 2.0,
+            );
+            let target = snap_point_on(kind, center, settings.mode);
+            if settings.mode == SnapMode::Off {
+                (None, None)
+            } else {
+                (
+                    Some((target.x - center.x, None)),
+                    Some((target.y - center.y, None)),
+                )
+            }
+        }
+    };
     if settings.objects && settings.threshold > 0.0 {
         let moving: HashSet<ObjectId> = moving.iter().copied().collect();
         let mut best_x: Option<(f64, f64)> = None;
@@ -172,7 +192,19 @@ fn grid_axis(min: f64, max: f64, mode: SnapMode) -> Option<f64> {
     }
 }
 
-/// Snaps a single point (e.g. a scale handle) to the grid.
+/// Snaps a single point to a grid of `kind`: square grids as
+/// [`snap_point`]; hex grids to hex centers (`Cells`, `Centers`) or centers
+/// and corners (`HalfCells`); no grid leaves it.
+pub fn snap_point_on(kind: GridKind, p: Point, mode: SnapMode) -> Point {
+    match (kind, mode) {
+        (_, SnapMode::Off) | (GridKind::None, _) => p,
+        (GridKind::Square, _) => snap_point(p, mode),
+        (hex_kind, SnapMode::HalfCells) => hex::nearest_center_or_corner(hex_kind, p),
+        (hex_kind, _) => hex::nearest_center(hex_kind, p),
+    }
+}
+
+/// Snaps a single point (e.g. a scale handle) to a square grid.
 pub fn snap_point(p: Point, mode: SnapMode) -> Point {
     let step = match mode {
         SnapMode::Off => return p,
@@ -322,6 +354,25 @@ mod tests {
         let half = 2f64.sqrt() / 2.0;
         assert!((b.max.x - (5.0 + half)).abs() < 1e-9);
         assert!(bounds(&s, &NoAssets, &[ObjectId(9)]).is_none());
+    }
+
+    #[test]
+    fn hex_grids_snap_centers_to_hex_centers() {
+        let mut s = scene(&[]);
+        s.grid.kind = GridKind::HexRow;
+        let r = snap(
+            &s,
+            &NoAssets,
+            &[],
+            rect(0.2, 0.5, 1.2, 1.5),
+            settings(SnapMode::Cells, false),
+        );
+        let center = Point::new(0.7 + r.delta.x, 1.0 + r.delta.y);
+        assert!((center.x - 0.5).abs() < 1e-9 && (center.y - hex::ROW_STEP).abs() < 1e-9);
+        assert_eq!(
+            snap_point_on(GridKind::None, Point::new(0.3, 0.3), SnapMode::Cells),
+            Point::new(0.3, 0.3)
+        );
     }
 
     #[test]

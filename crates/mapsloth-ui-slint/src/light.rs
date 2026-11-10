@@ -22,7 +22,7 @@ impl State {
         if off {
             world
         } else {
-            snap::snap_point(world, SnapMode::HalfCells)
+            snap::snap_point_on(self.document.scene().grid.kind, world, SnapMode::HalfCells)
         }
     }
 }
