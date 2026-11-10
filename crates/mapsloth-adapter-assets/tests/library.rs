@@ -73,7 +73,7 @@ fn dd_pack(
         ),
         (
             format!("{prefix}/data/default.dungeondraft_tags"),
-            br#"{"tags": {"Barrels": ["textures/objects/Barrel_Oak.png",], "Wood": ["textures/objects/Barrel_Oak.png", "textures/objects/Crate.png",],}, "sets": {},}"#.to_vec(),
+            br#"{"tags": {"Barrels": ["textures/objects/Barrel_Oak.png",], "Wood": ["textures/objects/Barrel_Oak.png", "textures/objects/Crate.png",], "Colorable": ["textures/objects/Crate.png",],}, "sets": {},}"#.to_vec(),
         ),
         (format!("{prefix}/preview.png"), png(4, 4, 1)),
     ];
@@ -132,8 +132,15 @@ fn imports_a_dungeondraft_pack() {
     assert_eq!((barrel_summary.width, barrel_summary.height), (256, 512));
     assert_eq!(barrel_summary.hash, hash_of(&barrel));
     assert_eq!(lib.read(&barrel_summary.hash).unwrap(), barrel);
+    assert!(!barrel_summary.colorable);
 
     assert_eq!(lib.count(&query("wood")).unwrap(), 2);
+    let crate_asset = &lib.search(&query("crate")).unwrap()[0];
+    assert!(
+        crate_asset.colorable,
+        "the Colorable tag marks recolorable assets"
+    );
+    assert!(lib.asset(&crate_asset.hash).unwrap().unwrap().colorable);
     let terrain = AssetQuery {
         category: Some("terrain".into()),
         limit: 10,

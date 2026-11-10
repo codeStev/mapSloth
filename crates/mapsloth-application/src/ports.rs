@@ -146,6 +146,8 @@ pub struct AssetSummary {
     pub width: u32,
     /// Pixel size.
     pub height: u32,
+    /// Has a red mask that can be recolored (Dungeondraft's "Colorable" tag).
+    pub colorable: bool,
 }
 
 /// What to list: all words of `text` must occur in the name, path or tags.
@@ -269,6 +271,9 @@ pub trait AssetLookup {
 
     /// The asset's pixels for drawing, if decoded; requests them otherwise.
     fn texture(&self, hash: &ContentHash) -> Option<Arc<DecodedImage>>;
+
+    /// Whether the asset's red mask can be recolored.
+    fn colorable(&self, hash: &ContentHash) -> bool;
 }
 
 /// [`AssetLookup`] without a library: every asset is a placeholder.
@@ -282,5 +287,9 @@ impl AssetLookup for NoAssets {
 
     fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
         None
+    }
+
+    fn colorable(&self, _: &ContentHash) -> bool {
+        false
     }
 }

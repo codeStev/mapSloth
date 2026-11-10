@@ -9,6 +9,7 @@ use mapsloth_application::{
     ports::{RepositoryError, SceneRepository},
 };
 use mapsloth_domain::{
+    color::Color,
     command::PlaceObjectCommand,
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
@@ -78,6 +79,7 @@ fn scene_created_in_mapsloth_round_trips() {
         layer: objects,
         asset: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).unwrap(),
         transform,
+        appearance: Default::default(),
         opaque: Default::default(),
     });
 
@@ -105,6 +107,7 @@ fn editing_keeps_data_the_domain_does_not_model() {
         layer,
         asset: ContentHash::parse(&format!("sha256-{}", "cd".repeat(32))).unwrap(),
         transform: Transform::at(Point::new(20.0, 15.0)),
+        appearance: Default::default(),
         opaque: Default::default(),
     };
     editor.execute(&PlaceObjectCommand::on_top(placed)).unwrap();
@@ -127,6 +130,32 @@ fn editing_keeps_data_the_domain_does_not_model() {
         saved["objects"][0]["colorMask"],
         original["objects"][0]["colorMask"]
     );
+}
+
+#[test]
+fn appearance_is_read_and_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let first = &mut scene.objects[0];
+    assert_eq!(
+        first.appearance.mask_color,
+        Color::from_hex("#3a5f2b"),
+        "colorMask.primary from the file"
+    );
+    assert_eq!(first.appearance.tint, Color::from_hex("#ffffff"));
+
+    first.appearance.mask_color = Color::from_hex("#a33b3b");
+    first.appearance.tint = None;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["objects"][0]["colorMask"]["primary"], "#a33b3b");
+    assert!(
+        saved["objects"][0].get("tint").is_none(),
+        "removed tint is not written"
+    );
+    assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
 #[test]

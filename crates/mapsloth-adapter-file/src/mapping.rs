@@ -2,6 +2,7 @@
 //! domain doesn't model travel as `Opaque` JSON and are written back as-is.
 
 use mapsloth_domain::{
+    color::{Appearance, Color},
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
     opaque::Opaque,
@@ -121,7 +122,8 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
                     scale: Point::new(o.scale[0], o.scale[1]),
                     mirror: o.mirror,
                 },
-                opaque: opaque(o.extra.clone()),
+                appearance: appearance(&o.extra),
+                opaque: opaque(with_appearance(o.extra.clone(), &Appearance::default())),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -202,10 +204,49 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     rotation: o.transform.rotation,
                     scale: [o.transform.scale.x, o.transform.scale.y],
                     mirror: o.transform.mirror,
-                    extra: extra(&o.opaque)?,
+                    extra: with_appearance(extra(&o.opaque)?, &o.appearance),
                 })
             })
             .collect::<Result<_>>()?,
         extra: scene_part(scene, "map")?,
     })
+}
+
+/// Reads `tint` and `colorMask.primary` from an object's extra fields.
+fn appearance(extra: &Map<String, Value>) -> Appearance {
+    let color = |v: Option<&Value>| v.and_then(Value::as_str).and_then(Color::from_hex);
+    Appearance {
+        tint: color(extra.get("tint")),
+        mask_color: color(extra.get("colorMask").and_then(|m| m.get("primary"))),
+    }
+}
+
+/// Writes `appearance` into an object's extra fields, keeping every other
+/// field (e.g. additional `colorMask` entries). With the default appearance
+/// it strips the modeled fields, so `Opaque` never holds a stale copy.
+fn with_appearance(mut extra: Map<String, Value>, appearance: &Appearance) -> Map<String, Value> {
+    match appearance.tint {
+        Some(c) => {
+            extra.insert("tint".into(), Value::String(c.to_hex()));
+        }
+        None => {
+            extra.shift_remove("tint");
+        }
+    }
+    let mut mask = match extra.shift_remove("colorMask") {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    match appearance.mask_color {
+        Some(c) => {
+            mask.insert("primary".into(), Value::String(c.to_hex()));
+        }
+        None => {
+            mask.shift_remove("primary");
+        }
+    }
+    if !mask.is_empty() {
+        extra.insert("colorMask".into(), Value::Object(mask));
+    }
+    extra
 }

@@ -4,14 +4,16 @@ use std::collections::HashSet;
 
 use mapsloth_application::ports::AssetLookup;
 use mapsloth_domain::{
+    color::Color,
     id::ObjectId,
     scene::{ContentHash, PlacedObject, Scene},
 };
 
 /// Floats per object instance: center (2), half size (2), rotation (1),
-/// premultiplied RGBA (4), texture UV min (2) and max (2), texture layer
-/// (1, `-1` = placeholder), padding (2).
-pub const FLOATS_PER_OBJECT: usize = 16;
+/// premultiplied RGBA multiplier incl. tint (4), texture UV min (2) and max
+/// (2), texture layer (1, `-1` = placeholder), mask color RGB + enabled (4),
+/// padding (2).
+pub const FLOATS_PER_OBJECT: usize = 20;
 
 /// Where an asset's pixels are in the texture array.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,15 +38,34 @@ pub fn object_instances(
     for o in scene.visible_objects() {
         let a = scene.layer(o.layer).map_or(1.0, |l| l.opacity) as f32;
         match slot(&o.asset) {
-            Some(s) => push(&mut out, o, assets, [a, a, a, a], Some(s)),
+            Some(s) => {
+                let [r, g, b, t] = o.appearance.tint.map_or([1.0; 4], unit);
+                let mask = o
+                    .appearance
+                    .mask_color
+                    .filter(|_| assets.colorable(&o.asset));
+                push(
+                    &mut out,
+                    o,
+                    assets,
+                    [r * a * t, g * a * t, b * a * t, a * t],
+                    Some(s),
+                    mask,
+                );
+            }
             None => {
                 let [r, g, b] = placeholder_color(&o.asset);
                 let a = 0.9 * a;
-                push(&mut out, o, assets, [r * a, g * a, b * a, a], None);
+                push(&mut out, o, assets, [r * a, g * a, b * a, a], None, None);
             }
         }
     }
     out
+}
+
+/// A color as four floats in 0..=1.
+fn unit(c: Color) -> [f32; 4] {
+    [c.r, c.g, c.b, c.a].map(|v| v as f32 / 255.0)
 }
 
 /// Outline instances for the selected, visible objects.
@@ -56,7 +77,7 @@ pub fn selection_instances(
     let selected: HashSet<ObjectId> = selection.iter().copied().collect();
     let mut out = Vec::with_capacity(selection.len() * FLOATS_PER_OBJECT);
     for o in scene.visible_objects().filter(|o| selected.contains(&o.id)) {
-        push(&mut out, o, assets, SELECTION_COLOR, None);
+        push(&mut out, o, assets, SELECTION_COLOR, None, None);
     }
     out
 }
@@ -70,6 +91,7 @@ fn push(
     assets: &dyn AssetLookup,
     color: [f32; 4],
     slot: Option<Slot>,
+    mask: Option<Color>,
 ) {
     let t = &o.transform;
     let size = t.size(assets.base_size(&o.asset));
@@ -79,6 +101,7 @@ fn push(
     if t.mirror {
         std::mem::swap(&mut uv_min[0], &mut uv_max[0]);
     }
+    let mask_rgb = mask.map_or([0.0; 4], unit);
     out.extend_from_slice(&[
         t.position.x as f32,
         t.position.y as f32,
@@ -94,6 +117,10 @@ fn push(
         uv_max[0],
         uv_max[1],
         layer,
+        mask_rgb[0],
+        mask_rgb[1],
+        mask_rgb[2],
+        if mask.is_some() { 1.0 } else { 0.0 },
         0.0,
         0.0,
     ]);
@@ -149,6 +176,7 @@ mod tests {
                 layer: LayerId(layer),
                 asset: hash(id as u32 * 0x30_0000),
                 transform: Transform::at(Point::new(x, 0.0)),
+                appearance: Default::default(),
                 opaque: Default::default(),
             });
         }
@@ -172,6 +200,27 @@ mod tests {
         fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
             None
         }
+        fn colorable(&self, h: &ContentHash) -> bool {
+            *h == hash(2 * 0x30_0000)
+        }
+    }
+
+    #[test]
+    fn tint_and_mask_color_reach_the_instance() {
+        let mut s = scene();
+        for o in &mut s.objects {
+            o.appearance.tint = Some(Color::rgb(255, 0, 0));
+            o.appearance.mask_color = Some(Color::rgb(0, 0, 255));
+        }
+        let slot = Slot {
+            uv_min: [0.0; 2],
+            uv_max: [1.0; 2],
+            layer: 0.0,
+        };
+        let data = object_instances(&s, &Sizes, &|_| Some(slot));
+        assert_eq!(&data[5..9], &[1.0, 0.0, 0.0, 1.0], "tinted red");
+        assert_eq!(&data[14..18], &[0.0, 0.0, 1.0, 1.0], "colorable: mask on");
+        assert_eq!(field(&data, 17), [1.0, 0.0, 0.0], "only colorable assets");
     }
 
     #[test]

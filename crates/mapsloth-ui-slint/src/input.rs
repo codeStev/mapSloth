@@ -1,7 +1,8 @@
 //! Mouse input on the map: pan, place, select, move and box-select.
 
-use mapsloth_application::selection;
+use mapsloth_application::{ports::AssetLookup, selection};
 use mapsloth_domain::{
+    color::Appearance,
     geometry::{Point, Rect},
     id::ObjectId,
 };
@@ -178,10 +179,15 @@ fn release(ui: &MainWindow, s: &mut State, p: Point) {
                 return;
             };
             let world = s.screen_to_world(p);
+            let appearance = Appearance {
+                mask_color: s.color.filter(|_| s.assets.colorable(&asset)),
+                ..Appearance::default()
+            };
             let State {
                 services, document, ..
             } = s;
-            s.status = match document.place_object(services.ids.as_mut(), asset, world) {
+            s.status = match document.place_object(services.ids.as_mut(), asset, world, appearance)
+            {
                 Ok(_) => format!("Placed at x {:.1}, y {:.1}", world.x, world.y),
                 Err(e) => format!("Could not place object: {e}"),
             };

@@ -27,7 +27,7 @@ use mapsloth_application::{
     ports::{AssetError, AssetImages, AssetLibrary, IdGenerator, SceneRepository, Viewport},
     selection::Selection,
 };
-use mapsloth_domain::{geometry::Point, scene::ContentHash};
+use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -37,6 +37,10 @@ mod generated {
 }
 
 use generated::{MainWindow, Tool};
+
+/// Mask color of new colorable objects until the user picks another
+/// (first swatch of the palette in `ui/main.slint`).
+const DEFAULT_COLOR: &str = "#8a6a4b";
 
 /// Opens another handle to the asset library, e.g. for importing on a
 /// background thread.
@@ -79,6 +83,8 @@ struct State {
     gesture: input::Gesture,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
+    /// Mask color for new colorable objects; `None` keeps the original.
+    color: Option<Color>,
     importing: bool,
     status: String,
     assets: Rc<assets::Assets>,
@@ -178,6 +184,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         map_size: Point::new(1.0, 1.0),
         gesture: input::Gesture::None,
         selected_asset: None,
+        color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
         assets,
@@ -204,6 +211,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_can_redo(editor.redo_label().is_some());
     ui.set_status(state.status.clone().into());
     ui.set_importing(state.importing);
+    ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
     ui.set_selected_asset(
         state
             .selected_asset

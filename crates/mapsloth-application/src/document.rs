@@ -7,6 +7,7 @@ use std::{
 };
 
 use mapsloth_domain::{
+    color::Appearance,
     command::{CommandError, PlaceObjectCommand},
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
@@ -146,12 +147,14 @@ impl Document {
         }
     }
 
-    /// Places `asset` centered at `position` on top of the first object layer.
+    /// Places `asset` centered at `position` with `appearance` on top of the
+    /// first object layer.
     pub fn place_object(
         &mut self,
         ids: &mut dyn IdGenerator,
         asset: ContentHash,
         position: Point,
+        appearance: Appearance,
     ) -> Result<ObjectId, CommandError> {
         let layer = self
             .scene()
@@ -166,6 +169,7 @@ impl Document {
             layer,
             asset,
             transform: Transform::at(position),
+            appearance,
             opaque: Default::default(),
         };
         self.editor.execute(&PlaceObjectCommand::on_top(object))?;
@@ -229,8 +233,13 @@ mod tests {
         assert!(!doc.is_dirty());
         assert_eq!(doc.save(&repo), Err(SaveError::NoPath));
 
-        doc.place_object(&mut ids, asset(), Point::new(3.0, 4.0))
-            .unwrap();
+        doc.place_object(
+            &mut ids,
+            asset(),
+            Point::new(3.0, 4.0),
+            Appearance::default(),
+        )
+        .unwrap();
         assert!(doc.is_dirty());
         assert_eq!(doc.title(), "Untitled map *");
 
@@ -251,7 +260,12 @@ mod tests {
         let repo = MemoryRepository::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let placed = doc
-            .place_object(&mut ids, asset(), Point::new(1.5, 2.5))
+            .place_object(
+                &mut ids,
+                asset(),
+                Point::new(1.5, 2.5),
+                Appearance::default(),
+            )
             .unwrap();
         doc.save_as(&repo, Path::new("/maps/a.slothmap")).unwrap();
 
@@ -271,7 +285,12 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let id = doc
-            .place_object(&mut ids, asset(), Point::new(9.0, 9.0))
+            .place_object(
+                &mut ids,
+                asset(),
+                Point::new(9.0, 9.0),
+                Appearance::default(),
+            )
             .unwrap();
         let object = doc.scene().object(id).unwrap();
         assert_eq!(

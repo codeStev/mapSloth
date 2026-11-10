@@ -220,10 +220,18 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
         pack: r.get(3)?,
         width: r.get(4)?,
         height: r.get(5)?,
+        colorable: r
+            .get::<_, String>(6)?
+            .lines()
+            .any(|t| t.eq_ignore_ascii_case(COLORABLE_TAG)),
     })
 }
 
-const SUMMARY_COLUMNS: &str = "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height";
+/// Dungeondraft's tag for assets with a recolorable red mask.
+const COLORABLE_TAG: &str = "colorable";
+
+const SUMMARY_COLUMNS: &str =
+    "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height, MAX(l.tags)";
 
 /// Matching assets ordered by name, each hash once (under its
 /// alphabetically first name). Streams rows in name order from the name
@@ -232,7 +240,7 @@ const SUMMARY_COLUMNS: &str = "l.hash, MIN(l.name), l.category, l.pack, a.width,
 pub fn search(conn: &Connection, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
     let (clause, values) = filter(query);
     let sql = format!(
-        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height
+        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height, l.tags
          FROM locations l JOIN assets a ON a.hash = l.hash {clause} ORDER BY l.name, l.hash"
     );
     let mut stmt = conn.prepare(&sql).map_err(db)?;

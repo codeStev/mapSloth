@@ -7,6 +7,22 @@ export enum Tool { select, place, pan }
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
 
+// One color of the palette; "" = the asset's original colors.
+component Swatch inherits Rectangle {
+    in property <string> hex;
+    in property <color> fill;
+    in property <string> current;
+    callback pick(string);
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: hex == "" ? #00000000 : fill;
+    border-width: hex == current ? 2px : 1px;
+    border-color: hex == current ? white : #555;
+    if hex == "": Text { text: "∅"; color: #ddd; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { clicked => { root.pick(hex); } }
+}
+
 component AssetTile inherits Rectangle {
     in property <AssetCell> cell;
     in property <string> selected;
@@ -50,6 +66,9 @@ export component MainWindow inherits Window {
     callback pick-asset(string);
     callback import-packs();
     callback import-folder();
+    // Mask color of colorable assets: for new ones, and the selection.
+    in property <string> current-color;
+    callback pick-color(string);
     // Decoded images arrived (posted from worker threads).
     callback images-ready();
     // The background search has a result.
@@ -189,6 +208,18 @@ export component MainWindow inherits Window {
                         search := LineEdit {
                             placeholder-text: "Search assets (name, tag, folder)";
                             edited(text) => { root.search-assets(text); }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Text { text: "Color"; color: #9a9a9a; font-size: 11px; vertical-alignment: center; width: 34px; }
+                            for c in [
+                                { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
+                                { hex: "#9b2d2d", fill: #9b2d2d }, { hex: "#2f5d8a", fill: #2f5d8a },
+                                { hex: "#3f6b3a", fill: #3f6b3a }, { hex: "#c9a646", fill: #c9a646 },
+                                { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
+                                { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
+                            ]: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
+                            Rectangle { horizontal-stretch: 1; }
                         }
                         Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
                         asset-list := ListView {
