@@ -14,6 +14,7 @@ use mapsloth_domain::{
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
+    wall::Block,
 };
 use serde_json::Value;
 use sloth_format::{MapDocument, read_map_file, write_map_file};
@@ -221,5 +222,24 @@ fn fills_round_trip_with_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["fills"][0]["holes"][0][2][0], 2.0, "holes kept");
     assert_eq!(saved["fills"][0]["tint"], "#d0c0a0");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn walls_are_typed_and_keep_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let wall = &mut scene.walls[0];
+    assert_eq!(wall.points.len(), 3);
+    assert_eq!(wall.blocks.sound, Block::Limited, "from the file");
+    wall.points.push(Point::new(8.0, 12.0));
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["walls"][0]["points"][3][1], 12.0);
+    assert_eq!(saved["walls"][0]["height"][1], 10.0, "unknown fields kept");
+    assert!(saved["walls"][0]["oneWay"].is_null());
+    assert_eq!(saved["walls"][0]["blocks"]["sound"], "limited");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }

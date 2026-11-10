@@ -7,6 +7,7 @@ use mapsloth_domain::{
     color::Color,
     id::ObjectId,
     scene::{ContentHash, PlacedObject, Scene},
+    wall::Blocking,
 };
 
 /// Floats per object instance: center (2), half size (2), rotation (1),
@@ -66,6 +67,80 @@ pub fn object_instances(
 /// A color as four floats in 0..=1.
 fn unit(c: Color) -> [f32; 4] {
     [c.r, c.g, c.b, c.a].map(|v| v as f32 / 255.0)
+}
+
+/// Thickness of drawn walls, in grid units.
+const WALL_WIDTH: f64 = 0.14;
+/// Side of the squares drawn at wall vertices, in grid units.
+const VERTEX_SIZE: f64 = 0.22;
+
+/// Instance data for walls (above all objects): one quad per segment,
+/// colored by what the wall blocks, and a small square per vertex.
+pub fn wall_instances(scene: &Scene) -> Vec<f32> {
+    let mut out = Vec::new();
+    for wall in &scene.walls {
+        let [r, g, b] = wall_color(wall.blocks);
+        let color = [r, g, b, 1.0];
+        for (a, z) in wall.segments() {
+            let (dx, dy) = (z.x - a.x, z.y - a.y);
+            let len = dx.hypot(dy);
+            push_quad(
+                &mut out,
+                [(a.x + z.x) / 2.0, (a.y + z.y) / 2.0],
+                [(len + WALL_WIDTH) / 2.0, WALL_WIDTH / 2.0],
+                dy.atan2(dx),
+                color,
+            );
+        }
+        for v in &wall.points {
+            push_quad(
+                &mut out,
+                [v.x, v.y],
+                [VERTEX_SIZE / 2.0; 2],
+                0.0,
+                [r * 0.6, g * 0.6, b * 0.6, 1.0],
+            );
+        }
+    }
+    out
+}
+
+/// Normal walls are light; other blockings get their own hue.
+fn wall_color(blocks: Blocking) -> [f32; 3] {
+    match blocks {
+        Blocking::WALL => [0.92, 0.92, 0.95],
+        Blocking::TERRAIN => [0.45, 0.85, 0.45],
+        Blocking::INVISIBLE => [0.45, 0.75, 1.0],
+        Blocking::ETHEREAL => [0.8, 0.5, 1.0],
+        _ => [1.0, 0.65, 0.3],
+    }
+}
+
+/// An untextured quad (placeholder style) at `center` with `half` size,
+/// rotated by `radians`.
+fn push_quad(out: &mut Vec<f32>, center: [f64; 2], half: [f64; 2], radians: f64, color: [f32; 4]) {
+    out.extend_from_slice(&[
+        center[0] as f32,
+        center[1] as f32,
+        half[0] as f32,
+        half[1] as f32,
+        radians as f32,
+        color[0],
+        color[1],
+        color[2],
+        color[3],
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+    ]);
 }
 
 /// Outline instances for the selected, visible objects.
@@ -149,8 +224,9 @@ mod tests {
     use mapsloth_application::ports::{DecodedImage, NoAssets};
     use mapsloth_domain::{
         geometry::{Point, Transform},
-        id::{LayerId, SceneId},
+        id::{LayerId, SceneId, WallId},
         scene::{Grid, Layer, LayerKind},
+        wall::Wall,
     };
 
     use super::*;
@@ -290,6 +366,33 @@ mod tests {
             ),
             [3.0]
         );
+    }
+
+    #[test]
+    fn walls_become_segments_and_vertices() {
+        let mut s = scene();
+        s.walls.push(Wall {
+            id: WallId(1),
+            points: vec![
+                Point::new(0.0, 0.0),
+                Point::new(4.0, 0.0),
+                Point::new(4.0, 3.0),
+            ],
+            blocks: Blocking::WALL,
+            opaque: Default::default(),
+        });
+        let data = wall_instances(&s);
+        assert_eq!(
+            data.len(),
+            (2 + 3) * FLOATS_PER_OBJECT,
+            "2 segments, 3 vertices"
+        );
+        assert_eq!((data[0], data[1]), (2.0, 0.0), "segment center");
+        assert!(
+            (data[2] - 2.07).abs() < 1e-6,
+            "half length incl. joint overlap"
+        );
+        assert_eq!(data[13], -1.0, "untextured");
     }
 
     #[test]

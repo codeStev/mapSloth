@@ -74,11 +74,10 @@ impl Viewport for GlViewport {
             let state = (frame.scene_state, self.atlas.revision());
             if self.uploaded != Some(state) {
                 let atlas = &self.atlas;
-                gpu.upload_objects(&instances::object_instances(
-                    frame.scene,
-                    frame.assets,
-                    &|h| atlas.get(h),
-                ));
+                let mut objects =
+                    instances::object_instances(frame.scene, frame.assets, &|h| atlas.get(h));
+                objects.extend(instances::wall_instances(frame.scene));
+                gpu.upload_objects(&objects);
                 gpu.upload_fills(&fills::fill_vertices(frame.scene, frame.assets, &|h| {
                     atlas.get(h)
                 }));

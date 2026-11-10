@@ -25,3 +25,7 @@ id_type!(
     /// Identifies a floor fill within a scene.
     FillId
 );
+id_type!(
+    /// Identifies a wall within a scene.
+    WallId
+);

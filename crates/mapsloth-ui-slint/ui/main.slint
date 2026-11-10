@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill }
+export enum Tool { select, place, pan, fill, wall }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
@@ -169,7 +169,11 @@ export component MainWindow inherits Window {
     // Fill tool: outline of the polygon being drawn and of the selected fill
     // (path commands in map-area coordinates).
     in property <string> draft-path;
-    in property <string> selected-fill-path;
+    in property <string> highlight-path;
+    // Wall tool: blocking preset (index into the menu) for new and the selected wall.
+    in-out property <int> wall-preset: 0;
+    in property <bool> wall-selected;
+    callback wall-preset-changed(int);
     callback fill-map();
     // Enter: finish what is being drawn.
     callback confirm();
@@ -211,6 +215,7 @@ export component MainWindow inherits Window {
             if (event.text == "2") { root.tool = Tool.place; return accept; }
             if (event.text == "3") { root.tool = Tool.pan; return accept; }
             if (event.text == "4") { root.tool = Tool.fill; return accept; }
+            if (event.text == "5") { root.tool = Tool.wall; return accept; }
             if (event.text == Key.Return) { root.confirm(); return accept; }
             if (event.text == "f") { root.fit-view(); return accept; }
             if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
@@ -246,6 +251,12 @@ export component MainWindow inherits Window {
                     Button { text: "Pan (3)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
                     Button { text: "Fill (4)"; primary: root.tool == Tool.fill; clicked => { root.tool = Tool.fill; } }
                     Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
+                    Button { text: "Wall (5)"; primary: root.tool == Tool.wall; clicked => { root.tool = Tool.wall; } }
+                    if root.tool == Tool.wall || root.wall-selected: ComboBox {
+                        model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
+                        current-index <=> root.wall-preset;
+                        selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
+                    }
                     Rectangle { width: 12px; }
                     Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
                     Rectangle { width: 12px; }
@@ -264,7 +275,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -289,13 +300,13 @@ export component MainWindow inherits Window {
                         border-color: #ffd040;
                         border-width: 1px;
                     }
-                    if root.selected-fill-path != "": Path {
+                    if root.highlight-path != "": Path {
                         x: 0; y: 0;
                         width: parent.width;
                         height: parent.height;
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
-                        commands: root.selected-fill-path;
+                        commands: root.highlight-path;
                         stroke: #ffd040;
                         stroke-width: 2px;
                     }

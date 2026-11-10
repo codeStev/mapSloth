@@ -10,8 +10,9 @@ use crate::{
     color::Appearance,
     fill::Fill,
     geometry::Transform,
-    id::{FillId, LayerId, ObjectId},
+    id::{FillId, LayerId, ObjectId, WallId},
     scene::{LayerKind, PlacedObject, Scene},
+    wall::Wall,
 };
 
 /// An invertible mutation of the scene. Every change to a scene goes through
@@ -46,6 +47,12 @@ pub enum CommandError {
     DuplicateFill(FillId),
     /// A fill outline needs at least three points.
     DegenerateFill(FillId),
+    /// The referenced wall doesn't exist.
+    UnknownWall(WallId),
+    /// A wall with this id already exists.
+    DuplicateWall(WallId),
+    /// A wall needs at least two points.
+    DegenerateWall(WallId),
 }
 
 impl fmt::Display for CommandError {
@@ -59,6 +66,9 @@ impl fmt::Display for CommandError {
             Self::UnknownFill(id) => write!(f, "fill {:032x} doesn't exist", id.0),
             Self::DuplicateFill(id) => write!(f, "fill {:032x} already exists", id.0),
             Self::DegenerateFill(id) => write!(f, "fill {:032x} has fewer than 3 points", id.0),
+            Self::UnknownWall(id) => write!(f, "wall {:032x} doesn't exist", id.0),
+            Self::DuplicateWall(id) => write!(f, "wall {:032x} already exists", id.0),
+            Self::DegenerateWall(id) => write!(f, "wall {:032x} has fewer than 2 points", id.0),
         }
     }
 }
@@ -188,6 +198,85 @@ impl Command for RemoveFillCommand {
     }
 }
 
+/// Adds a wall, after the others or at a given position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddWallCommand {
+    /// The wall to add (its id must be new).
+    pub wall: Wall,
+    /// Position in the wall list; `None` = last.
+    pub at: Option<usize>,
+}
+
+impl Command for AddWallCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.wall(self.wall.id).is_some() {
+            return Err(CommandError::DuplicateWall(self.wall.id));
+        }
+        if self.wall.points.len() < 2 {
+            return Err(CommandError::DegenerateWall(self.wall.id));
+        }
+        let index = self.at.unwrap_or(scene.walls.len()).min(scene.walls.len());
+        scene.walls.insert(index, self.wall.clone());
+        Ok(Box::new(RemoveWallCommand { id: self.wall.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add wall"
+    }
+}
+
+/// Removes a wall.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveWallCommand {
+    /// The wall to remove.
+    pub id: WallId,
+}
+
+impl Command for RemoveWallCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let index = scene
+            .walls
+            .iter()
+            .position(|w| w.id == self.id)
+            .ok_or(CommandError::UnknownWall(self.id))?;
+        let wall = scene.walls.remove(index);
+        Ok(Box::new(AddWallCommand {
+            wall,
+            at: Some(index),
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove wall"
+    }
+}
+
+/// Replaces a wall's points and blocking (same id).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetWallCommand {
+    /// The wall's new state.
+    pub wall: Wall,
+}
+
+impl Command for SetWallCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if self.wall.points.len() < 2 {
+            return Err(CommandError::DegenerateWall(self.wall.id));
+        }
+        let wall = scene
+            .walls
+            .iter_mut()
+            .find(|w| w.id == self.wall.id)
+            .ok_or(CommandError::UnknownWall(self.wall.id))?;
+        let previous = std::mem::replace(wall, self.wall.clone());
+        Ok(Box::new(SetWallCommand { wall: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit wall"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -290,6 +379,7 @@ mod tests {
         geometry::Point,
         id::SceneId,
         scene::{ContentHash, Grid, Layer, LayerKind},
+        wall::Blocking,
     };
 
     const FLOOR: LayerId = LayerId(1);
@@ -333,6 +423,68 @@ mod tests {
             tint: None,
             opaque: Default::default(),
         }
+    }
+
+    fn wall(id: u128) -> Wall {
+        Wall {
+            id: WallId(id),
+            points: vec![Point::new(0.0, 0.0), Point::new(3.0, 0.0)],
+            blocks: Blocking::WALL,
+            opaque: Default::default(),
+        }
+    }
+
+    #[test]
+    fn wall_commands_are_inverse() {
+        let mut s = scene();
+        let before = s.clone();
+        let undo_add = AddWallCommand {
+            wall: wall(1),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let added = s.clone();
+        let mut moved = wall(1);
+        moved.points.push(Point::new(3.0, 3.0));
+        let undo_set = SetWallCommand { wall: moved }.apply(&mut s).unwrap();
+        assert_eq!(s.walls[0].points.len(), 3);
+        undo_set.apply(&mut s).unwrap();
+        assert_eq!(s, added);
+        let undo_remove = RemoveWallCommand { id: WallId(1) }.apply(&mut s).unwrap();
+        undo_remove.apply(&mut s).unwrap();
+        assert_eq!(s, added);
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn walls_need_two_points_and_a_new_id() {
+        let mut s = scene();
+        AddWallCommand {
+            wall: wall(1),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let again = AddWallCommand {
+            wall: wall(1),
+            at: None,
+        };
+        assert_eq!(
+            again.apply(&mut s).unwrap_err(),
+            CommandError::DuplicateWall(WallId(1))
+        );
+        let mut dot = wall(2);
+        dot.points.pop();
+        let degenerate = AddWallCommand {
+            wall: dot,
+            at: None,
+        };
+        assert_eq!(
+            degenerate.apply(&mut s).unwrap_err(),
+            CommandError::DegenerateWall(WallId(2))
+        );
     }
 
     #[test]

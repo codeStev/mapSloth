@@ -28,6 +28,9 @@ pub struct MapDocument {
     /// Placed assets in draw order.
     #[serde(default)]
     pub objects: Vec<ObjectDto>,
+    /// Walls (VTT movement and line of sight).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub walls: Vec<WallDto>,
     /// Floor fills in draw order (ADR-0026).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillDto>,
@@ -107,6 +110,57 @@ pub struct ObjectDto {
     /// Other fields (e.g. `tint`, `colorMask`).
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// One entry of `walls`: a polyline with blocking values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WallDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Vertices in grid units.
+    pub points: Vec<[f64; 2]>,
+    /// What the wall blocks.
+    #[serde(default)]
+    pub blocks: BlocksDto,
+    /// Other fields (e.g. `oneWay`, `height`, `style`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// `blocks` of a wall: `none`, `limited` or `full` per sense.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BlocksDto {
+    /// Movement.
+    #[serde(rename = "move", default = "full")]
+    pub movement: String,
+    /// Sight.
+    #[serde(default = "full")]
+    pub sight: String,
+    /// Light.
+    #[serde(default = "full")]
+    pub light: String,
+    /// Sound.
+    #[serde(default = "full")]
+    pub sound: String,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+impl Default for BlocksDto {
+    fn default() -> Self {
+        Self {
+            movement: full(),
+            sight: full(),
+            light: full(),
+            sound: full(),
+            extra: Extra::new(),
+        }
+    }
+}
+
+fn full() -> String {
+    "full".into()
 }
 
 /// One entry of `fills`: a polygon on a raster layer covered with a

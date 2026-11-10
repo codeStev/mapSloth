@@ -5,12 +5,16 @@ use mapsloth_domain::{
     color::{Appearance, Color},
     fill::Fill,
     geometry::{Point, Transform},
-    id::{FillId, LayerId, ObjectId, SceneId},
+    id::{FillId, LayerId, ObjectId, SceneId, WallId},
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
+    wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
-use sloth_format::{BoundsDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION};
+use sloth_format::{
+    BlocksDto, BoundsDto, FillDto, GridDto, LayerDto, MapDocument, ObjectDto, SCHEMA_VERSION,
+    WallDto,
+};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
@@ -144,6 +148,23 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let walls = doc
+        .walls
+        .iter()
+        .map(|w| {
+            Ok(Wall {
+                id: WallId(id(&w.id, "wall")?),
+                points: w.points.iter().map(|p| Point::new(p[0], p[1])).collect(),
+                blocks: Blocking {
+                    movement: block(&w.blocks.movement)?,
+                    sight: block(&w.blocks.sight)?,
+                    light: block(&w.blocks.light)?,
+                    sound: block(&w.blocks.sound)?,
+                },
+                opaque: opaque(wall_extra(w)),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -153,6 +174,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     );
     scene.objects = objects;
     scene.fills = fills;
+    scene.walls = walls;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -226,6 +248,25 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                 })
             })
             .collect::<Result<_>>()?,
+        walls: scene
+            .walls
+            .iter()
+            .map(|w| {
+                let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+                Ok(WallDto {
+                    id: uuid(w.id.0),
+                    points: w.points.iter().map(|p| [p.x, p.y]).collect(),
+                    blocks: BlocksDto {
+                        movement: block_name(w.blocks.movement).into(),
+                        sight: block_name(w.blocks.sight).into(),
+                        light: block_name(w.blocks.light).into(),
+                        sound: block_name(w.blocks.sound).into(),
+                        extra: blocks_extra,
+                    },
+                    extra,
+                })
+            })
+            .collect::<Result<_>>()?,
         fills: scene
             .fills
             .iter()
@@ -243,6 +284,45 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
             .collect::<Result<_>>()?,
         extra: scene_part(scene, "map")?,
     })
+}
+
+fn block(value: &str) -> Result<Block> {
+    match value {
+        "none" => Ok(Block::None),
+        "limited" => Ok(Block::Limited),
+        "full" => Ok(Block::Full),
+        other => Err(format!("unknown blocking value {other:?}")),
+    }
+}
+
+fn block_name(block: Block) -> &'static str {
+    match block {
+        Block::None => "none",
+        Block::Limited => "limited",
+        Block::Full => "full",
+    }
+}
+
+/// Key under which unknown fields of a wall's `blocks` travel in its `Opaque`.
+const BLOCKS_EXTRA: &str = "blocks";
+
+/// A wall's unknown fields, with unknown `blocks` fields nested under
+/// [`BLOCKS_EXTRA`] (a wall has no top-level `blocks` besides the typed one).
+fn wall_extra(w: &WallDto) -> Map<String, Value> {
+    let mut extra = w.extra.clone();
+    if !w.blocks.extra.is_empty() {
+        extra.insert(BLOCKS_EXTRA.into(), Value::Object(w.blocks.extra.clone()));
+    }
+    extra
+}
+
+/// Splits [`wall_extra`] back into wall and `blocks` fields.
+fn split_wall_extra(mut extra: Map<String, Value>) -> (Map<String, Value>, Map<String, Value>) {
+    let blocks = match extra.shift_remove(BLOCKS_EXTRA) {
+        Some(Value::Object(m)) => m,
+        _ => Map::new(),
+    };
+    (extra, blocks)
 }
 
 /// Reads `tint` and `colorMask.primary` from an object's extra fields.

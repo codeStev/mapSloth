@@ -107,7 +107,7 @@ pub fn finish(s: &mut State) {
 }
 
 /// SVG-like path commands for `points` in screen coordinates.
-fn path(s: &State, points: &[Point], closed: bool) -> String {
+pub fn path(s: &State, points: &[Point], closed: bool) -> String {
     let Some(camera) = s.camera else {
         return String::new();
     };
@@ -126,17 +126,6 @@ fn path(s: &State, points: &[Point], closed: bool) -> String {
         out.push('Z');
     }
     out
-}
-
-/// Pushes the outlines of the polygon being drawn and the selected fill.
-pub fn show_outlines(ui: &MainWindow, s: &State) {
-    ui.set_draft_path(path(s, &s.fill_draft, false).into());
-    let selected = s
-        .selected_fill
-        .and_then(|id| s.document.scene().fill(id))
-        .map(|f| path(s, &f.polygon, true))
-        .unwrap_or_default();
-    ui.set_selected_fill_path(selected.into());
 }
 
 /// Forgets a selected fill that no longer exists (e.g. after undo).
@@ -167,10 +156,5 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s,
             rectangle(Rect::spanning(Point::default(), Point::new(size.x, size.y))),
         );
-    }));
-    ui.on_confirm(action(ui, state, |_, s| {
-        if !s.fill_draft.is_empty() {
-            finish(s);
-        }
     }));
 }
