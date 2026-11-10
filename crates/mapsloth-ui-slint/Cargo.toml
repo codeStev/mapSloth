@@ -11,6 +11,11 @@ repository.workspace = true
 [dependencies]
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
+slint.workspace = true
+rfd.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
 
 [lints]
 workspace = true

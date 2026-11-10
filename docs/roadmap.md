@@ -25,7 +25,7 @@ Each milestone is a set of `feature/*` branches into `develop`; each is a usable
 
 | # | Milestone | Content | New ADRs |
 |---|---|---|---|
-| M1 | Walking skeleton | Slint shell (toolbar, panels, map area) with the OpenGL underlay; grid; pan/zoom; domain `Scene`/`Layer`/`Object`; `Command` bus with undo/redo; place a synthetic object; save/load `.slothmap` v1 subset (grid, layers, objects, asset refs) with round-trip tests | `glow`, `serde`/`serde_json`, `zip`, `uuid` |
+| M1 ✅ | Walking skeleton | Slint shell (toolbar, panels, map area) with the OpenGL underlay; grid; pan/zoom; domain `Scene`/`Layer`/`Object`; `Command` bus with undo/redo; place a synthetic object; save/load `.slothmap` v1 subset (grid, layers, objects, asset refs) with round-trip tests | `glow`, `serde`/`serde_json`, `zip`, `uuid` |
 | M2 | Huge packs (core thesis) | Content-addressed asset store + SQLite index; `.dungeondraft_pack` and folder importers; background thumbnail decoding; asset browser with search and tags; object tool (select, move, rotate, scale, multi-select); texture streaming (slots, mips, LRU); missing-asset placeholders; benchmark against Dungeondraft | `rusqlite`, `image` |
 | M3 | Floor fills | Tiled floor/area fills (polygon or rect + tileable texture from packs) so maps aren't empty | — |
 | M4 | VTT semantics | Walls (polyline tool, blocking values), doors/windows as spans on wall segments, lights, 2D vision/light preview, keyed notes | — |
