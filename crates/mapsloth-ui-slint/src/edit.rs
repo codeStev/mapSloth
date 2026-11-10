@@ -63,11 +63,22 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 
     ui.on_cancel(action(ui, state, |ui, s| {
+        ui.set_guide_v_visible(false);
+        ui.set_guide_h_visible(false);
         if s.document.editor().in_transaction() {
             if let Err(e) = s.document.editor_mut().rollback_transaction() {
                 s.status = format!("Could not cancel: {e}");
             } else {
-                s.status = "Move cancelled".into();
+                s.status = "Cancelled".into();
+            }
+            // A drag from the browser continues until release, without a preview.
+            if let Gesture::DropAsset { asset, .. } = &s.gesture {
+                s.gesture = Gesture::DropAsset {
+                    asset: asset.clone(),
+                    placed: None,
+                    cancelled: true,
+                };
+                return;
             }
         } else if ui.get_tool() == Tool::Place {
             ui.set_tool(Tool::Select);

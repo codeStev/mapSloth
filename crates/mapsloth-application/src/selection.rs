@@ -167,6 +167,87 @@ pub fn scale_selection(
     run(editor, "scale objects", commands)
 }
 
+/// The selected objects' transforms, e.g. at the start of a handle drag.
+pub fn transforms_of(scene: &Scene, selection: &Selection) -> Vec<(ObjectId, Transform)> {
+    selection
+        .ids()
+        .iter()
+        .filter_map(|id| scene.object(*id))
+        .map(|o| (o.id, o.transform))
+        .collect()
+}
+
+/// `originals` scaled by `factor` (x, y) away from `anchor`: positions
+/// move, and each object's own scale grows along the axes closest to x and
+/// y (a non-uniform scale of a rotated object stays a rectangle).
+pub fn scaled(
+    originals: &[(ObjectId, Transform)],
+    anchor: Point,
+    factor: Point,
+) -> Vec<(ObjectId, Transform)> {
+    originals
+        .iter()
+        .map(|&(id, mut t)| {
+            t.position = Point::new(
+                anchor.x + (t.position.x - anchor.x) * factor.x,
+                anchor.y + (t.position.y - anchor.y) * factor.y,
+            );
+            let (sin, cos) = t.rotation.to_radians().sin_cos();
+            let (fx, fy) = if sin.abs() > cos.abs() {
+                (factor.y, factor.x)
+            } else {
+                (factor.x, factor.y)
+            };
+            t.scale = Point::new(
+                (t.scale.x * fx).clamp(0.05, 50.0),
+                (t.scale.y * fy).clamp(0.05, 50.0),
+            );
+            (id, t)
+        })
+        .collect()
+}
+
+/// `originals` rotated clockwise by `degrees` around `pivot`.
+pub fn rotated(
+    originals: &[(ObjectId, Transform)],
+    pivot: Point,
+    degrees: f64,
+) -> Vec<(ObjectId, Transform)> {
+    originals
+        .iter()
+        .map(|&(id, mut t)| {
+            let offset = rotate(
+                Point::new(t.position.x - pivot.x, t.position.y - pivot.y),
+                degrees,
+            );
+            t.position = Point::new(pivot.x + offset.x, pivot.y + offset.y);
+            t.rotation = (t.rotation + degrees).rem_euclid(360.0);
+            (id, t)
+        })
+        .collect()
+}
+
+/// Sets the given transforms as one step (within a transaction: part of it).
+pub fn set_transforms(
+    editor: &mut SceneEditor,
+    label: &'static str,
+    transforms: Vec<(ObjectId, Transform)>,
+) -> Result<(), CommandError> {
+    let commands = transforms
+        .into_iter()
+        .filter(|(id, t)| {
+            editor
+                .scene()
+                .object(*id)
+                .is_some_and(|o| o.transform != *t)
+        })
+        .map(|(id, transform)| {
+            Box::new(TransformObjectCommand { id, transform }) as Box<dyn Command>
+        })
+        .collect();
+    run(editor, label, commands)
+}
+
 /// Sets the mask color of the selected colorable objects (`None` = the
 /// asset's original mask). Returns how many objects were recolored.
 pub fn recolor_selection(
@@ -312,6 +393,32 @@ mod tests {
             .unwrap()
             .transform
             .position
+    }
+
+    #[test]
+    fn scaling_moves_positions_away_from_the_anchor() {
+        let mut rotated_90 = Transform::at(Point::new(4.0, 2.0));
+        rotated_90.rotation = 90.0;
+        let originals = [
+            (ObjectId(1), Transform::at(Point::new(2.0, 2.0))),
+            (ObjectId(2), rotated_90),
+        ];
+        let out = scaled(&originals, Point::new(0.0, 0.0), Point::new(2.0, 1.0));
+        assert_eq!(out[0].1.position, Point::new(4.0, 2.0));
+        assert_eq!(out[0].1.scale, Point::new(2.0, 1.0));
+        assert_eq!(
+            out[1].1.scale,
+            Point::new(1.0, 2.0),
+            "local axes swap at 90°"
+        );
+    }
+
+    #[test]
+    fn rotating_turns_around_the_pivot() {
+        let originals = [(ObjectId(1), Transform::at(Point::new(1.0, 0.0)))];
+        let out = rotated(&originals, Point::new(0.0, 0.0), 90.0);
+        assert!((out[0].1.position.x).abs() < 1e-9 && (out[0].1.position.y - 1.0).abs() < 1e-9);
+        assert_eq!(out[0].1.rotation, 90.0);
     }
 
     #[test]
