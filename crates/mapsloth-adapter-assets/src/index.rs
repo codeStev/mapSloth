@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use crate::sources::Location;
 
 /// Bumped when the schema changes incompatibly; older indexes are rebuilt.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA: &str = "
 CREATE TABLE packs (
@@ -42,6 +42,8 @@ CREATE TABLE locations (
 );
 CREATE INDEX locations_hash ON locations(hash);
 CREATE INDEX locations_name ON locations(name);
+-- Full-text search over name, path and tags; rowid = locations.rowid.
+CREATE VIRTUAL TABLE locations_fts USING fts5(search);
 ";
 
 fn db(e: rusqlite::Error) -> AssetError {
@@ -57,8 +59,11 @@ pub fn open(path: &std::path::Path) -> Result<Connection, AssetError> {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .map_err(db)?;
     if version != SCHEMA_VERSION {
-        conn.execute_batch("DROP TABLE IF EXISTS locations; DROP TABLE IF EXISTS assets; DROP TABLE IF EXISTS packs;")
-            .map_err(db)?;
+        conn.execute_batch(
+            "DROP TABLE IF EXISTS locations_fts; DROP TABLE IF EXISTS locations;
+             DROP TABLE IF EXISTS assets; DROP TABLE IF EXISTS packs;",
+        )
+        .map_err(db)?;
         conn.execute_batch(SCHEMA).map_err(db)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .map_err(db)?;
@@ -87,6 +92,11 @@ pub fn store_pack(
     rows: &[Row],
 ) -> Result<usize, AssetError> {
     let tx = conn.transaction().map_err(db)?;
+    tx.execute(
+        "DELETE FROM locations_fts WHERE rowid IN (SELECT rowid FROM locations WHERE pack = ?1)",
+        [&pack.id],
+    )
+    .map_err(db)?;
     tx.execute("DELETE FROM locations WHERE pack = ?1", [&pack.id])
         .map_err(db)?;
     tx.execute(
@@ -128,6 +138,11 @@ pub fn store_pack(
                 .map_err(db)?;
         }
     }
+    tx.execute(
+        "INSERT INTO locations_fts (rowid, search) SELECT rowid, search FROM locations WHERE pack = ?1",
+        [&pack.id],
+    )
+    .map_err(db)?;
     tx.commit().map_err(db)?;
     Ok(new)
 }
@@ -165,18 +180,21 @@ pub fn packs(conn: &Connection) -> Result<Vec<PackInfo>, AssetError> {
     .map_err(db)
 }
 
-/// `WHERE` clause and parameters for a query (one `LIKE` per search word).
+/// `WHERE` clause and parameters for a query. Search words become quoted
+/// prefix terms of one FTS5 query: `"oak"* AND "bar"*`.
 fn filter(query: &AssetQuery) -> (String, Vec<String>) {
     let mut clauses = Vec::new();
     let mut values = Vec::new();
-    for word in query.text.split_whitespace() {
-        clauses.push("l.search LIKE ? ESCAPE '\\'".to_string());
-        let escaped = word
-            .to_lowercase()
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
-        values.push(format!("%{escaped}%"));
+    let terms: Vec<String> = query
+        .text
+        .split_whitespace()
+        .map(|w| format!("\"{}\"*", w.to_lowercase().replace('"', "\"\"")))
+        .collect();
+    if !terms.is_empty() {
+        clauses.push(
+            "l.rowid IN (SELECT rowid FROM locations_fts WHERE locations_fts MATCH ?)".to_string(),
+        );
+        values.push(terms.join(" AND "));
     }
     if let Some(category) = &query.category {
         clauses.push("l.category = ?".to_string());
