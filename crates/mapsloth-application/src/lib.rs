@@ -6,3 +6,4 @@ pub mod editor;
 pub mod images;
 pub mod ports;
 pub mod selection;
+pub mod snap;

@@ -1,6 +1,6 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView } from "std-widgets.slint";
 
 export enum Tool { select, place, pan }
 
@@ -27,6 +27,9 @@ component AssetTile inherits Rectangle {
     in property <AssetCell> cell;
     in property <string> selected;
     callback pick(string);
+    // Dragged out of the tile: window position, Ctrl held.
+    callback drag(string, length, length, bool);
+    callback drop();
     visible: cell.valid;
     border-radius: 4px;
     background: cell.hash == selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
@@ -39,7 +42,17 @@ component AssetTile inherits Rectangle {
         }
         Text { text: cell.name; color: #ddd; font-size: 11px; overflow: elide; horizontal-alignment: center; }
     }
-    touch := TouchArea { clicked => { root.pick(cell.hash); } }
+    touch := TouchArea {
+        clicked => { root.pick(cell.hash); }
+        moved => {
+            if (self.pressed && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px)) {
+                root.drag(cell.hash, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) { root.drop(); }
+        }
+    }
 }
 
 export component MainWindow inherits Window {
@@ -66,6 +79,23 @@ export component MainWindow inherits Window {
     callback pick-asset(string);
     callback import-packs();
     callback import-folder();
+    // Drag-and-drop from the browser: window position while dragging, then release.
+    callback drag-asset(string, length, length, bool);
+    callback drop-asset();
+    // Snapping: index into the snap menu, and object snapping.
+    in-out property <int> snap-mode: 1;
+    in-out property <bool> snap-objects: true;
+    // Alignment guides (map-area coordinates).
+    in property <bool> guide-v-visible;
+    in property <length> guide-v;
+    in property <bool> guide-h-visible;
+    in property <length> guide-h;
+    // Transform handles around the selection (map-area coordinates).
+    in property <bool> handles-visible;
+    in property <length> handles-x;
+    in property <length> handles-y;
+    in property <length> handles-width;
+    in property <length> handles-height;
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
@@ -125,6 +155,7 @@ export component MainWindow inherits Window {
             if (event.text == "2") { root.tool = Tool.place; return accept; }
             if (event.text == "3") { root.tool = Tool.pan; return accept; }
             if (event.text == "f") { root.fit-view(); return accept; }
+            if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
             if (event.text == Key.Escape) { root.cancel(); return accept; }
             if (event.text == Key.Delete || event.text == Key.Backspace) { root.delete-selection(); return accept; }
             if (event.text == "r") { root.rotate-selection(15); return accept; }
@@ -157,6 +188,13 @@ export component MainWindow inherits Window {
                     Button { text: "Pan (3)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
                     Rectangle { width: 12px; }
                     Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
+                    Rectangle { width: 12px; }
+                    ComboBox {
+                        model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];
+                        current-index <=> root.snap-mode;
+                        selected => { keys.focus(); }
+                    }
+                    CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
                     Rectangle { horizontal-stretch: 1; }
                 }
             }
@@ -190,6 +228,27 @@ export component MainWindow inherits Window {
                         background: #ffd04020;
                         border-color: #ffd040;
                         border-width: 1px;
+                    }
+                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
+                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
+                    if root.handles-visible && root.tool == Tool.select: Rectangle {
+                        x: root.handles-x;
+                        y: root.handles-y;
+                        width: root.handles-width;
+                        height: root.handles-height;
+                        border-color: #ffd04080;
+                        border-width: 1px;
+                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: #ffd04080; }
+                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: #ffd040; border-color: #2b2d30; border-width: 1px; }
+                        for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
+                            x: parent.width * c.x - 4px;
+                            y: parent.height * c.y - 4px;
+                            width: 8px;
+                            height: 8px;
+                            background: white;
+                            border-color: #2b2d30;
+                            border-width: 1px;
+                        }
                     }
                 }
                 Rectangle { width: 1px; background: #111; }
@@ -226,9 +285,9 @@ export component MainWindow inherits Window {
                             vertical-stretch: 1;
                             for row in root.asset-rows: HorizontalLayout {
                                 height: 104px;
-                                AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } }
-                                AssetTile { cell: row.b; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } }
-                                AssetTile { cell: row.c; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } }
+                                AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
+                                AssetTile { cell: row.b; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
+                                AssetTile { cell: row.c; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
                             }
                         }
                     }
