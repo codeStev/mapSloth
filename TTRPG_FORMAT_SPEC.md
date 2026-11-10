@@ -105,6 +105,18 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
 ```
 Radii are in grid units.
 
+### Levels
+Floors of a map (ADR-0032). Maps with one level keep their art at the top level. With several levels, the art moves into `levels` (bottom first) and map-wide elements (walls, lights, notes, portals) name their levels:
+```json
+"levels": [
+  { "id": "uuid", "name": "Ground floor", "elevation": 0, "height": 10,
+    "layers": [ … ], "objects": [ … ], "fills": [ … ], "terrain": { … }, "fluids": [ … ], "paths": [ … ] },
+  { "id": "uuid", "name": "Upper floor", "elevation": 10, "height": 10, "layers": [ … ], "objects": [ … ] }
+],
+"walls": [ { "id": "uuid", "points": [ … ], "levels": ["uuid"] } ]
+```
+A missing or empty `levels` set on an element means every level.
+
 ### Terrain
 Painted ground: four tileable textures blended by a weight map over the whole map (ADR-0028):
 ```json

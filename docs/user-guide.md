@@ -44,6 +44,9 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | Enter | Finish the polygon or wall being drawn |
 | Esc | Cancel what's being drawn or dragged; leave the current tool |
 
+## Levels
+The **Level** menu above the layers switches floors; **+** adds a level above the current one, **−** removes the current level (with the walls, lights and notes only on it), and the name field renames it (Enter). Each level has its own art (floors, objects, terrain, liquids, paths); walls, doors, lights, notes and portals belong to the level they were drawn on.
+
 ## Colors and layers
 - Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. With a light selected, the palette recolors the light.
 - **Layers:** the checkbox shows or hides a layer; **place here** chooses the layer new objects go on (e.g. Overhead for roofs, GM for things only the game master sees).

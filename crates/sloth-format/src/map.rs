@@ -49,6 +49,10 @@ pub struct MapDocument {
     /// Paths (roads, trails) in draw order (ADR-0030).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paths: Vec<PathDto>,
+    /// Levels with their art (ADR-0032); absent for maps with one level,
+    /// whose art is at the top level.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<LevelDto>,
     /// Painted terrain (ADR-0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<TerrainDto>,
@@ -143,6 +147,9 @@ pub struct WallDto {
     /// What the wall blocks.
     #[serde(default)]
     pub blocks: BlocksDto,
+    /// Ids of the levels it is on (absent = every level).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// Other fields (e.g. `oneWay`, `height`, `style`).
     #[serde(flatten)]
     pub extra: Extra,
@@ -168,6 +175,9 @@ pub struct NoteDto {
     /// GM notes (Markdown).
     #[serde(default)]
     pub gm_notes: String,
+    /// Ids of the levels it is on (absent = every level).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// Other fields (e.g. `region`, `handouts`, `links`).
     #[serde(flatten)]
     pub extra: Extra,
@@ -195,6 +205,9 @@ pub struct LightDto {
     /// `on` or `off`.
     #[serde(default = "on")]
     pub state: String,
+    /// Ids of the levels it is on (absent = every level).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// Other fields (e.g. `angle`, `rotation`, `animation`, `elevation`).
     #[serde(flatten)]
     pub extra: Extra,
@@ -333,6 +346,9 @@ pub struct PortalDto {
     /// `active` or `dormant`.
     #[serde(default = "active")]
     pub state: String,
+    /// Ids of the levels it is on (absent = every level).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
     /// Other fields (e.g. `transmits`, `condition`, `label`).
     #[serde(flatten)]
     pub extra: Extra,
@@ -372,6 +388,46 @@ fn active() -> String {
 
 fn this_scene() -> String {
     "self".into()
+}
+
+/// One entry of `levels`: a floor with its own art.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LevelDto {
+    /// Stable id (UUID); walls, lights, notes and portals refer to it.
+    pub id: String,
+    /// Display name.
+    pub name: String,
+    /// Elevation of its floor, in the grid's unit.
+    #[serde(default)]
+    pub elevation: f64,
+    /// Height up to the next floor, in the grid's unit.
+    #[serde(default = "ten")]
+    pub height: f64,
+    /// Layers in draw order.
+    #[serde(default)]
+    pub layers: Vec<LayerDto>,
+    /// Placed assets in draw order.
+    #[serde(default)]
+    pub objects: Vec<ObjectDto>,
+    /// Floor fills.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<FillDto>,
+    /// Painted terrain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<TerrainDto>,
+    /// Liquids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fluids: Vec<FluidDto>,
+    /// Paths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<PathDto>,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+fn ten() -> f64 {
+    10.0
 }
 
 /// One entry of `paths`: a textured strip along a line.

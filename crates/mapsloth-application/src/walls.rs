@@ -65,7 +65,7 @@ pub fn snap_wall_point(
     mode: SnapMode,
     ignore: &[WallId],
 ) -> WallSnap {
-    let walls = || scene.walls.iter().filter(|w| !ignore.contains(&w.id));
+    let walls = || scene.level_walls().filter(|w| !ignore.contains(&w.id));
     let vertex = walls()
         .flat_map(|w| w.points.iter().copied())
         .map(|v| (v, distance(v, p)))
@@ -103,6 +103,7 @@ pub fn add_wall(
     blocks: Blocking,
 ) -> Result<WallId, CommandError> {
     let id = WallId(ids.next_id());
+    let level = editor.scene().level.id;
     let mut path: Vec<Point> = Vec::new();
     for p in points.iter().map(|s| s.point()) {
         if path.last().is_none_or(|last| distance(*last, p) > SAME) {
@@ -152,6 +153,7 @@ pub fn add_wall(
             id,
             points: path,
             blocks,
+            levels: vec![level],
             opaque: Opaque::default(),
         },
         at: None,
@@ -182,8 +184,7 @@ fn insert_vertex(wall: &mut Wall, p: Point) {
 /// The wall whose segment is nearest to `p`, within `reach`.
 pub fn wall_at(scene: &Scene, p: Point, reach: f64) -> Option<WallId> {
     scene
-        .walls
-        .iter()
+        .level_walls()
         .flat_map(|w| {
             w.segments()
                 .map(move |(a, b)| (w.id, closest_on_segment(p, a, b).1))
@@ -211,8 +212,7 @@ pub fn vertex_at(scene: &Scene, wall: WallId, p: Point, reach: f64) -> Option<us
 pub fn move_vertex(editor: &mut SceneEditor, from: Point, to: Point) -> Result<(), CommandError> {
     let commands: Vec<Box<dyn Command>> = editor
         .scene()
-        .walls
-        .iter()
+        .level_walls()
         .filter(|w| w.points.iter().any(|v| distance(*v, from) <= SAME))
         .map(|w| {
             let mut wall = w.clone();
@@ -239,8 +239,7 @@ pub fn move_vertex(editor: &mut SceneEditor, from: Point, to: Point) -> Result<(
 /// top edge at rotation 0.
 pub fn hang_on_wall(scene: &Scene, center: Point, size: Point, reach: f64) -> Option<(Point, f64)> {
     let (q, a, b) = scene
-        .walls
-        .iter()
+        .level_walls()
         .flat_map(|w| w.segments())
         .map(|(a, b)| (closest_on_segment(center, a, b), a, b))
         .filter(|((_, d), ..)| *d <= reach)

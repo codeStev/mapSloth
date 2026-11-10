@@ -4,7 +4,7 @@
 
 use crate::{
     geometry::Rect,
-    id::{AnchorId, PortalId, SceneId},
+    id::{AnchorId, LevelId, PortalId, SceneId},
     opaque::Opaque,
 };
 
@@ -70,6 +70,8 @@ pub struct Portal {
     pub elevation_change: f64,
     /// Active (not dormant).
     pub active: bool,
+    /// Levels it is on (empty = every level).
+    pub levels: Vec<LevelId>,
     /// File content not modeled by the domain (transmits, condition, shape, …).
     pub opaque: Opaque,
 }

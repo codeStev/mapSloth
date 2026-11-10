@@ -57,3 +57,7 @@ id_type!(
     /// Identifies a portal's anchor; other maps link to it by this id.
     AnchorId
 );
+id_type!(
+    /// Identifies a level (floor) of a map.
+    LevelId
+);

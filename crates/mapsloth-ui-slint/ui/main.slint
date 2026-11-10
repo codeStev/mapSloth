@@ -241,6 +241,14 @@ export component MainWindow inherits Window {
     in-out property <int> scatter-density: 1;
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
+    // Levels: names (bottom first), the current one, and editing them.
+    in property <[string]> level-names;
+    in property <int> level-index;
+    in-out property <string> level-name;
+    callback level-switched(int);
+    callback level-added();
+    callback level-removed();
+    callback level-renamed(string);
     callback layer-visible-toggled(string);
     callback layer-targeted(string);
     // Export: resolution (index into the menu), start, and the outcome.
@@ -552,6 +560,23 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 4px;
+                            Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
+                            ComboBox {
+                                horizontal-stretch: 1;
+                                model: root.level-names;
+                                current-index: root.level-index;
+                                selected => { root.level-switched(self.current-index); keys.focus(); }
+                            }
+                            Button { text: "+"; clicked => { root.level-added(); } }
+                            Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                        }
+                        LineEdit {
+                            text <=> root.level-name;
+                            placeholder-text: "Level name (Enter to rename)";
+                            accepted(text) => { root.level-renamed(text); keys.focus(); }
+                        }
                         Text { text: "Layers"; color: white; font-weight: 700; }
                         for layer in root.layer-rows: HorizontalLayout {
                             height: 22px;

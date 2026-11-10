@@ -1,6 +1,11 @@
 //! Light sources: bright and dim radius, color, on or off.
 
-use crate::{color::Color, geometry::Point, id::LightId, opaque::Opaque};
+use crate::{
+    color::Color,
+    geometry::Point,
+    id::{LevelId, LightId},
+    opaque::Opaque,
+};
 
 /// A light source.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,6 +24,8 @@ pub struct Light {
     pub intensity: f64,
     /// Whether it's on.
     pub on: bool,
+    /// Levels it is on (empty = every level).
+    pub levels: Vec<LevelId>,
     /// File content not modeled by the domain (angle, rotation, animation, elevation, …).
     pub opaque: Opaque,
 }
@@ -34,6 +41,7 @@ impl Light {
             color: Color::rgb(0xff, 0xb0, 0x60),
             intensity: 0.8,
             on: true,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         }
     }

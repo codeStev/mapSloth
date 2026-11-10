@@ -11,8 +11,7 @@ pub const FLOATS_PER_LIGHT_VERTEX: usize = 10;
 /// Triangles for every light that is on.
 pub fn light_vertices(scene: &Scene) -> Vec<f32> {
     let lights: Vec<_> = scene
-        .lights
-        .iter()
+        .level_lights()
         .filter(|l| l.on && l.dim > 0.0)
         .collect();
     if lights.is_empty() {

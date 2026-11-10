@@ -8,9 +8,10 @@ use mapsloth_domain::{
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
     id::{
-        AnchorId, DoorId, FillId, FluidId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId,
-        SceneId, WallId,
+        AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId,
+        PortalId, SceneId, WallId,
     },
+    level::LevelInfo,
     light::Light,
     note::Note,
     opaque::Opaque,
@@ -22,9 +23,9 @@ use mapsloth_domain::{
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
-    BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LightDto,
-    MapDocument, NoteDto, ObjectDto, PathDto, PortalDto, PortalEndDto, SCHEMA_VERSION, TerrainDto,
-    WallDto, base64,
+    BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LevelDto,
+    LightDto, MapDocument, NoteDto, ObjectDto, PathDto, PortalDto, PortalEndDto, SCHEMA_VERSION,
+    TerrainDto, WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -86,7 +87,123 @@ fn scene_part(scene: &Scene, key: &str) -> Result<Map<String, Value>> {
     }
 }
 
+/// Level ids from their UUID texts.
+fn level_set(texts: &[String]) -> Result<Vec<LevelId>> {
+    texts.iter().map(|t| Ok(LevelId(id(t, "level")?))).collect()
+}
+
+fn level_texts(levels: &[LevelId]) -> Vec<String> {
+    levels.iter().map(|l| uuid(l.0)).collect()
+}
+
+/// Reads a map: its levels (ADR-0032), or the flat form of a map with one
+/// level. The first level becomes the current one.
 pub fn to_domain(doc: MapDocument) -> Result<Scene> {
+    if doc.levels.is_empty() {
+        return flat_to_domain(doc);
+    }
+    let mut levels = Vec::with_capacity(doc.levels.len());
+    for l in &doc.levels {
+        // Each level's art goes through the flat mapping on its own.
+        let mut part = doc.clone();
+        part.levels = Vec::new();
+        part.layers = l.layers.clone();
+        part.objects = l.objects.clone();
+        part.fills = l.fills.clone();
+        part.terrain = l.terrain.clone();
+        part.fluids = l.fluids.clone();
+        part.paths = l.paths.clone();
+        let mut art = flat_to_domain(part)?.take_current_level();
+        art.info = LevelInfo {
+            id: LevelId(id(&l.id, "level")?),
+            name: l.name.clone(),
+            elevation: l.elevation,
+            height: l.height,
+        };
+        art.opaque = opaque(l.extra.clone());
+        levels.push(art);
+    }
+    let mut base = doc;
+    base.levels = Vec::new();
+    base.layers.clear();
+    base.objects.clear();
+    base.fills.clear();
+    base.terrain = None;
+    base.fluids.clear();
+    base.paths.clear();
+    let mut scene = flat_to_domain(base)?;
+    let mut levels = levels.into_iter();
+    let first = levels
+        .next()
+        .ok_or_else(|| "a map without levels".to_string())?;
+    scene.put_current_level(first);
+    scene.other_levels = levels.collect();
+    scene.level_index = 0;
+    Ok(scene)
+}
+
+/// Writes a map: the flat form if it has one plain level, else `levels`.
+pub fn to_document(scene: &Scene) -> Result<MapDocument> {
+    let plain = scene.other_levels.is_empty()
+        && scene.level == LevelInfo::ground()
+        && scene.level_opaque.is_empty();
+    if plain {
+        let mut doc = flat_to_document(scene)?;
+        // One level: level sets say nothing.
+        for w in &mut doc.walls {
+            w.levels.clear();
+        }
+        for l in &mut doc.lights {
+            l.levels.clear();
+        }
+        for n in &mut doc.notes {
+            n.levels.clear();
+        }
+        for p in &mut doc.portals {
+            p.levels.clear();
+        }
+        return Ok(doc);
+    }
+    let mut levels = Vec::new();
+    let order: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    for level_id in order {
+        let mut view = scene.clone();
+        if level_id != view.level.id {
+            let index = view
+                .other_levels
+                .iter()
+                .position(|l| l.info.id == level_id)
+                .ok_or_else(|| "level lost while saving".to_string())?;
+            let art = view.other_levels.remove(index);
+            view.put_current_level(art);
+        }
+        let part = flat_to_document(&view)?;
+        levels.push(LevelDto {
+            id: uuid(view.level.id.0),
+            name: view.level.name.clone(),
+            elevation: view.level.elevation,
+            height: view.level.height,
+            layers: part.layers,
+            objects: part.objects,
+            fills: part.fills,
+            terrain: part.terrain,
+            fluids: part.fluids,
+            paths: part.paths,
+            extra: extra(&view.level_opaque)?,
+        });
+    }
+    let mut doc = flat_to_document(scene)?;
+    doc.layers.clear();
+    doc.objects.clear();
+    doc.fills.clear();
+    doc.terrain = None;
+    doc.fluids.clear();
+    doc.paths.clear();
+    doc.levels = levels;
+    Ok(doc)
+}
+
+fn flat_to_domain(doc: MapDocument) -> Result<Scene> {
     let grid = Grid {
         kind: match doc.grid.kind.as_str() {
             "square" => GridKind::Square,
@@ -172,6 +289,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
                     light: block(&w.blocks.light)?,
                     sound: block(&w.blocks.sound)?,
                 },
+                levels: level_set(&w.levels)?,
                 opaque: opaque(wall_extra(w)),
             })
         })
@@ -221,6 +339,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
                     "off" => false,
                     other => return Err(format!("unknown light state {other:?}")),
                 },
+                levels: level_set(&l.levels)?,
                 opaque: opaque(l.extra.clone()),
             })
         })
@@ -236,6 +355,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
                 title: n.title.clone(),
                 read_aloud: n.read_aloud.clone(),
                 gm_notes: n.gm_notes.clone(),
+                levels: level_set(&n.levels)?,
                 opaque: opaque(n.extra.clone()),
             })
         })
@@ -306,7 +426,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     Ok(scene)
 }
 
-pub fn to_document(scene: &Scene) -> Result<MapDocument> {
+fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
     let parts = extra(&scene.opaque)?;
     let schema_version = parts
         .get("schemaVersion")
@@ -390,6 +510,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                         sound: block_name(w.blocks.sound).into(),
                         extra: blocks_extra,
                     },
+                    levels: level_texts(&w.levels),
                     extra,
                 })
             })
@@ -434,6 +555,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     color: l.color.to_hex(),
                     intensity: l.intensity,
                     state: if l.on { "on" } else { "off" }.into(),
+                    levels: level_texts(&l.levels),
                     extra: extra(&l.opaque)?,
                 })
             })
@@ -449,6 +571,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                     title: n.title.clone(),
                     read_aloud: n.read_aloud.clone(),
                     gm_notes: n.gm_notes.clone(),
+                    levels: level_texts(&n.levels),
                     extra: extra(&n.opaque)?,
                 })
             })
@@ -500,6 +623,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                 })
             })
             .collect::<Result<_>>()?,
+        levels: Vec::new(),
         terrain: scene.terrain.as_ref().map(terrain_dto).transpose()?,
         fills: scene
             .fills
@@ -674,6 +798,7 @@ fn portal(p: &PortalDto) -> Result<Portal> {
             "dormant" => false,
             other => return Err(format!("unknown portal state {other:?}")),
         },
+        levels: level_set(&p.levels)?,
         opaque: opaque(extra),
     })
 }
@@ -727,6 +852,7 @@ fn portal_dto(p: &Portal) -> Result<PortalDto> {
         .into(),
         elevation_change: p.elevation_change,
         state: if p.active { "active" } else { "dormant" }.into(),
+        levels: level_texts(&p.levels),
         extra,
     })
 }

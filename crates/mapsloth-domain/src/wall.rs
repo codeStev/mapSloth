@@ -1,6 +1,10 @@
 //! Walls: polylines that block movement, sight, light and sound in a VTT.
 
-use crate::{geometry::Point, id::WallId, opaque::Opaque};
+use crate::{
+    geometry::Point,
+    id::{LevelId, WallId},
+    opaque::Opaque,
+};
 
 /// How much a wall blocks one sense.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -72,6 +76,8 @@ pub struct Wall {
     pub points: Vec<Point>,
     /// What it blocks.
     pub blocks: Blocking,
+    /// Levels it is on (empty = every level).
+    pub levels: Vec<LevelId>,
     /// File content not modeled by the domain (e.g. `oneWay`, `height`, `style`).
     pub opaque: Opaque,
 }
@@ -120,6 +126,7 @@ mod tests {
                 Point::new(1.0, 1.0),
             ],
             blocks: Blocking::WALL,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         };
         assert_eq!(wall.segments().count(), 2);

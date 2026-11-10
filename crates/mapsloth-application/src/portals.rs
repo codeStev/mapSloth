@@ -22,6 +22,7 @@ pub fn add_portal(
 ) -> Result<PortalId, CommandError> {
     let id = PortalId(ids.next_id());
     let number = editor.scene().portals.len() + 1;
+    let level = editor.scene().level.id;
     let mut anchor = |rect| Anchor {
         id: AnchorId(ids.next_id()),
         rect,
@@ -36,6 +37,7 @@ pub fn add_portal(
         trigger: Trigger::Enter,
         elevation_change: 0.0,
         active: true,
+        levels: vec![level],
         opaque: Opaque::default(),
     };
     editor.execute(&AddPortalCommand { portal, at: None })?;
@@ -45,8 +47,7 @@ pub fn add_portal(
 /// The topmost portal whose start or same-map target area contains `p`.
 pub fn portal_at(scene: &Scene, p: Point) -> Option<PortalId> {
     scene
-        .portals
-        .iter()
+        .level_portals()
         .rev()
         .find(|portal| {
             portal.anchor.rect.contains(p)

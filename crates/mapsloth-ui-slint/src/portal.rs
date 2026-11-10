@@ -147,7 +147,7 @@ pub fn show(ui: &MainWindow, s: &State) {
         });
     };
     let center = |r: Rect| Point::new((r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0);
-    for p in &s.document.scene().portals {
+    for p in s.document.scene().level_portals() {
         let selected = s.selected_portal == Some(p.id);
         marker(p.anchor.rect, &p.label, selected);
         if let Target::Here(a) = &p.target {

@@ -26,6 +26,7 @@ pub fn place_note(
         title: String::new(),
         read_aloud: String::new(),
         gm_notes: String::new(),
+        levels: vec![editor.scene().level.id],
         opaque: Opaque::default(),
     };
     editor.execute(&AddNoteCommand { note, at: None })?;
@@ -35,8 +36,7 @@ pub fn place_note(
 /// The note whose marker is nearest to `p`, within `reach`.
 pub fn note_at(scene: &Scene, p: Point, reach: f64) -> Option<NoteId> {
     scene
-        .notes
-        .iter()
+        .level_notes()
         .map(|n| (n.id, (n.position.x - p.x).hypot(n.position.y - p.y)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
