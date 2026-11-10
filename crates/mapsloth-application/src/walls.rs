@@ -4,7 +4,8 @@
 
 use mapsloth_domain::{
     command::{
-        AddWallCommand, Command, CommandError, CompositeCommand, RemoveWallCommand, SetWallCommand,
+        AddWallCommand, Command, CommandError, CompositeCommand, RemoveDoorCommand,
+        RemoveWallCommand, SetDoorCommand, SetWallCommand,
     },
     geometry::Point,
     id::WallId,
@@ -14,6 +15,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    doors,
     editor::SceneEditor,
     ports::IdGenerator,
     snap::{SnapMode, snap_point},
@@ -127,11 +129,24 @@ pub fn add_wall(
             }
         }
     }
+    // Split walls first, then move their doors onto the new segments.
+    let scene = editor.scene();
+    let mut moved_doors: Vec<Box<dyn Command>> = Vec::new();
+    for wall in &changed {
+        if let Some(old) = scene.wall(wall.id) {
+            moved_doors.extend(
+                doors::reattach(old, wall, &scene.doors)
+                    .into_iter()
+                    .map(|door| Box::new(SetDoorCommand { door }) as Box<dyn Command>),
+            );
+        }
+    }
     commands.extend(
         changed
             .into_iter()
             .map(|wall| Box::new(SetWallCommand { wall }) as Box<dyn Command>),
     );
+    commands.extend(moved_doors);
     commands.push(Box::new(AddWallCommand {
         wall: Wall {
             id,
@@ -236,9 +251,21 @@ pub fn set_blocking(
     editor.execute(&SetWallCommand { wall })
 }
 
-/// Removes wall `id` (one undo step).
+/// Removes wall `id` and its doors (one undo step).
 pub fn remove_wall(editor: &mut SceneEditor, id: WallId) -> Result<(), CommandError> {
-    editor.execute(&RemoveWallCommand { id })
+    let mut commands: Vec<Box<dyn Command>> = editor
+        .scene()
+        .doors
+        .iter()
+        .filter(|d| d.wall == id)
+        .rev()
+        .map(|d| Box::new(RemoveDoorCommand { id: d.id }) as Box<dyn Command>)
+        .collect();
+    commands.push(Box::new(RemoveWallCommand { id }));
+    editor.execute(&CompositeCommand {
+        label: "remove wall",
+        commands,
+    })
 }
 
 #[cfg(test)]

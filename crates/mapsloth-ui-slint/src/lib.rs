@@ -5,6 +5,7 @@
 
 mod assets;
 mod browse;
+mod door;
 mod edit;
 mod files;
 mod fill;
@@ -34,7 +35,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{FillId, WallId},
+    id::{DoorId, FillId, WallId},
     scene::ContentHash,
 };
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -100,6 +101,8 @@ struct State {
     wall_draft: Vec<WallSnap>,
     /// The wall selected with the Select tool.
     selected_wall: Option<WallId>,
+    /// The door selected with the Select tool.
+    selected_door: Option<DoorId>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -131,6 +134,7 @@ impl State {
         self.selected_fill = None;
         self.wall_draft.clear();
         self.selected_wall = None;
+        self.selected_door = None;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -212,6 +216,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_fill: None,
         wall_draft: Vec::new(),
         selected_wall: None,
+        selected_door: None,
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         status,
@@ -229,6 +234,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     browse::connect(&ui, &state);
     fill::connect(&ui, &state);
     wall::connect(&ui, &state);
+    door::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -255,6 +261,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     show_handles(ui, state);
     wall::show_outlines(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
+    ui.set_door_selected(state.selected_door.is_some());
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

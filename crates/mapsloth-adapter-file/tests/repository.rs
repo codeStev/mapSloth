@@ -11,6 +11,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
+    door::DoorState,
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
@@ -241,5 +242,26 @@ fn walls_are_typed_and_keep_unknown_fields() {
     assert_eq!(saved["walls"][0]["height"][1], 10.0, "unknown fields kept");
     assert!(saved["walls"][0]["oneWay"].is_null());
     assert_eq!(saved["walls"][0]["blocks"]["sound"], "limited");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn doors_are_typed_and_keep_unknown_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let door = &mut scene.doors[0];
+    assert_eq!(door.span, (0.3, 0.7));
+    assert_eq!(door.wall, scene.walls[0].id);
+    scene.doors[0].state = DoorState::Open;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["state"], "open");
+    assert_eq!(saved["doors"][0]["type"], "door");
+    assert_eq!(
+        saved["doors"][0]["swing"]["arc"], 90.0,
+        "unknown fields kept"
+    );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }

@@ -3,7 +3,9 @@
 use mapsloth_application::selection;
 use mapsloth_domain::{color::Color, command::CommandError, geometry::Point};
 
-use crate::{MainWindow, Shared, State, Tool, action, fill, input::Gesture, wall, with_state};
+use crate::{
+    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, wall, with_state,
+};
 
 /// Runs a selection edit and reports the outcome in the status bar.
 fn edit_selection(
@@ -27,6 +29,7 @@ fn after_history_step(s: &mut State) {
     s.selection.retain_visible(&scene);
     fill::retain_selected(s);
     wall::retain_selected(s);
+    door::retain_selected(s);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
@@ -88,13 +91,17 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         } else if !s.fill_draft.is_empty() {
             s.fill_draft.clear();
             s.status = "Polygon cancelled".into();
-        } else if matches!(ui.get_tool(), Tool::Place | Tool::Fill | Tool::Wall) {
+        } else if matches!(
+            ui.get_tool(),
+            Tool::Place | Tool::Fill | Tool::Wall | Tool::Door
+        ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
         } else {
             s.selection.clear();
             s.selected_fill = None;
             s.selected_wall = None;
+            s.selected_door = None;
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;
@@ -102,7 +109,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 
     ui.on_delete_selection(action(ui, state, |_, s| {
-        if s.selection.is_empty() && (wall::delete_selected(s) || fill::delete_selected(s)) {
+        if s.selection.is_empty()
+            && (door::delete_selected(s) || wall::delete_selected(s) || fill::delete_selected(s))
+        {
             return;
         }
         let n = s.selection.ids().len();

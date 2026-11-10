@@ -2,6 +2,7 @@
 
 pub mod camera;
 pub mod document;
+pub mod doors;
 pub mod editor;
 pub mod fills;
 pub mod images;
