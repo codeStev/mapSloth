@@ -12,7 +12,7 @@ use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
     door::DoorState,
-    geometry::{Point, Transform},
+    geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, SceneId},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
@@ -519,7 +519,7 @@ fn portals_round_trip_same_map_and_map_links() {
 #[test]
 fn levels_round_trip_with_their_art_and_level_sets() {
     use mapsloth_application::{
-        levels,
+        levels, portals,
         ports::SequentialIdGenerator,
         walls::{self, WallSnap},
     };
@@ -533,10 +533,18 @@ fn levels_round_trip_with_their_art_and_level_sets() {
     let upper = levels::add_level(&mut editor, &mut ids, "Upper floor").unwrap();
     let points = [(1.0, 1.0), (4.0, 1.0)].map(|(x, y)| WallSnap::Grid(Point::new(x, y)));
     walls::add_wall(&mut editor, &mut ids, &points, Blocking::WALL).unwrap();
+    // Stairs from the ground floor up here.
+    let area = Rect::spanning(Point::new(2.0, 2.0), Point::new(3.0, 3.0));
+    let ground = editor.scene().levels()[0].id;
+    portals::add_portal(&mut editor, &mut ids, area, ground, Some(area)).unwrap();
     let scene = editor.scene().clone();
     repo.save(&scene, &path).unwrap();
 
     let saved = file_json(&path);
+    assert!(
+        saved["portals"][0]["b"]["level"].is_string(),
+        "the target's level"
+    );
     assert_eq!(saved["levels"].as_array().unwrap().len(), 2);
     assert_eq!(saved["levels"][1]["name"], "Upper floor");
     assert!(
@@ -551,6 +559,8 @@ fn levels_round_trip_with_their_art_and_level_sets() {
     let mut editor = SceneEditor::new(loaded);
     levels::switch_level(&mut editor, upper).unwrap();
     assert_eq!(editor.scene().level_walls().count(), 1);
+    assert_eq!(editor.scene().portals[0].target_level(), Some(upper));
+    assert_eq!(editor.scene(), &scene, "nothing lost");
     // Saving again gives the same file.
     let back = repo.load(&path).unwrap();
     repo.save(&back, &path).unwrap();

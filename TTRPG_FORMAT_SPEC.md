@@ -94,7 +94,7 @@ Separate objects that sit in a wall segment:
   "elevationChange": 0,
   "state": "active|dormant", "condition": "free-text" }
 ```
-Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are portals with `elevationChange`.
+Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are portals with `elevationChange`. A same-map end on another level of the map names it: `"b": { "id": "anchor-uuid", "scene": "self", "shape": { … }, "level": "level-uuid" }` (ADR-0033); without `level` it is on the portal's own levels.
 
 ### Lights
 ```json

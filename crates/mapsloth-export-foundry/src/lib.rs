@@ -12,8 +12,9 @@ use mapsloth_application::bake::{LevelBake, level_view};
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
-    geometry::Point,
+    geometry::{Point, Rect},
     id::LevelId,
+    portal::{Portal, Target, Trigger},
     scene::{DistanceUnit, GridKind, Scene},
     wall::{Block, Blocking},
 };
@@ -117,6 +118,145 @@ fn level_doc_id(id: LevelId) -> String {
     format!("{:016x}", id.0 as u64)
 }
 
+/// Foundry document id (16 hex digits) of a MapSloth id.
+fn doc_id(id: u128) -> String {
+    format!("{:016x}", id as u64)
+}
+
+/// Portals as regions (Foundry v14): stairs with both ends at the same spot
+/// on two levels become one Change Level region on both; other same-map
+/// links become Teleport Token regions pointing at each other; links to
+/// other maps are regions whose flags name the target.
+fn portal_regions(
+    scene: &Scene,
+    levels: &[LevelBake],
+    scene_id: &str,
+    px: impl Fn(Point) -> Point,
+    on: impl Fn(&[LevelId]) -> Vec<String>,
+) -> Vec<Value> {
+    let shape = |r: Rect| {
+        let (a, b) = (px(r.min), px(r.max));
+        json!({ "type": "rectangle", "x": a.x.round(), "y": a.y.round(),
+                "width": (b.x - a.x).round(), "height": (b.y - a.y).round(),
+                "rotation": 0, "hole": false })
+    };
+    let info = |id: LevelId| levels.iter().map(|l| &l.info).find(|i| i.id == id);
+    let behavior = |p: &Portal, kind: &str, system: Value| {
+        json!({ "name": p.label, "type": kind, "system": system,
+                // Only the GM moves tokens: off until switched on.
+                "disabled": !p.active || p.trigger == Trigger::Gm })
+    };
+    let teleport = |p: &Portal, to: &str| {
+        behavior(
+            p,
+            "teleportToken",
+            json!({
+                "destinations": [format!("Scene.{scene_id}.Region.{to}")],
+                "choice": p.trigger == Trigger::Interact,
+            }),
+        )
+    };
+    let mut out = Vec::new();
+    for p in &scene.portals {
+        let start = doc_id(p.anchor.id.0);
+        let mut region = |id: &str,
+                          name: &str,
+                          rect: Rect,
+                          on_levels: Vec<String>,
+                          behaviors: Vec<Value>,
+                          flags: Value| {
+            out.push(
+                json!({ "_id": id, "name": name, "color": "#9b59b6", "shapes": [shape(rect)],
+                             "levels": on_levels, "behaviors": behaviors,
+                             "flags": { "mapsloth": flags } }),
+            );
+        };
+        match &p.target {
+            Target::Here(a) => {
+                let start_levels = on(&p.levels);
+                let target_levels = a.level.map_or_else(|| start_levels.clone(), |l| on(&[l]));
+                let same_spot = (a.rect.min.x - p.anchor.rect.min.x).abs() < 1e-6
+                    && (a.rect.min.y - p.anchor.rect.min.y).abs() < 1e-6
+                    && (a.rect.max.x - p.anchor.rect.max.x).abs() < 1e-6
+                    && (a.rect.max.y - p.anchor.rect.max.y).abs() < 1e-6;
+                let below = p
+                    .levels
+                    .iter()
+                    .copied()
+                    .chain(a.level)
+                    .filter_map(info)
+                    .min_by(|x, y| x.elevation.total_cmp(&y.elevation));
+                if let (Some(_), true, true) = (a.level, same_spot, p.bidirectional) {
+                    // Stairs: one region on both levels, in the lower one's band.
+                    let mut both = start_levels;
+                    for l in target_levels {
+                        if !both.contains(&l) {
+                            both.push(l);
+                        }
+                    }
+                    let flags = json!({ "portal": doc_id(p.id.0) });
+                    region(
+                        &start,
+                        &p.label,
+                        p.anchor.rect,
+                        both,
+                        vec![behavior(p, "changeLevel", json!({}))],
+                        flags,
+                    );
+                    if let (Some(b), Some(last)) = (below, out.last_mut()) {
+                        last["elevation"] =
+                            json!({ "bottom": b.elevation, "top": b.elevation + b.height });
+                    }
+                } else {
+                    let end = doc_id(a.id.0);
+                    region(
+                        &start,
+                        &p.label,
+                        p.anchor.rect,
+                        start_levels,
+                        vec![teleport(p, &end)],
+                        json!({ "portal": doc_id(p.id.0) }),
+                    );
+                    let back = if p.bidirectional {
+                        vec![teleport(p, &start)]
+                    } else {
+                        Vec::new()
+                    };
+                    region(
+                        &end,
+                        &format!("{} (target)", p.label),
+                        a.rect,
+                        target_levels,
+                        back,
+                        json!({ "portal": doc_id(p.id.0) }),
+                    );
+                }
+            }
+            Target::Elsewhere { label, file, .. } => {
+                region(
+                    &start,
+                    &p.label,
+                    p.anchor.rect,
+                    on(&p.levels),
+                    Vec::new(),
+                    json!({ "portal": doc_id(p.id.0), "leadsTo": label, "file": file }),
+                );
+            }
+            Target::None => {
+                region(
+                    &start,
+                    &p.label,
+                    p.anchor.rect,
+                    on(&p.levels),
+                    Vec::new(),
+                    json!({ "portal": doc_id(p.id.0) }),
+                );
+            }
+        }
+    }
+    out
+}
+
 /// The scene data for `scene`: one Foundry level per baked level (`images`
 /// are their file names), walls, lights and regions with their levels.
 pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value {
@@ -205,7 +345,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
         .iter()
         .filter_map(|l| Some((level_doc_id(l.info.id), level_view(scene, l.info.id)?)))
         .collect();
-    let regions: Vec<Value> = views
+    let mut regions: Vec<Value> = views
         .iter()
         .flat_map(|(level, view)| view.fluids.iter().map(move |f| (level, f)))
         .map(|(level, f)| {
@@ -245,6 +385,8 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
             })
         })
         .collect();
+    let scene_id = doc_id(scene.id.0);
+    regions.extend(portal_regions(scene, levels, &scene_id, px, on));
     json!({
         "name": scene.name,
         "width": baked.image.width,
@@ -268,6 +410,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
                 DistanceUnit::Other(u) => u.clone(),
             },
         },
+        "_id": scene_id,
         "tokenVision": true,
         "walls": walls,
         "lights": lights,
@@ -280,10 +423,11 @@ mod tests {
     use mapsloth_application::{bake::Baked, ports::DecodedImage};
     use mapsloth_domain::{
         fluid::Fluid,
-        id::{DoorId, FluidId, LightId, SceneId, WallId},
+        id::{AnchorId, DoorId, FluidId, LightId, PortalId, SceneId, WallId},
         level::LevelInfo,
         light::Light,
         opaque::Opaque,
+        portal::Anchor,
         scene::Grid,
         wall::Wall,
     };
@@ -466,5 +610,74 @@ mod tests {
         assert!(dir.path().join("crypt.png").exists());
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(doc["name"], "Crypt");
+    }
+    #[test]
+    fn portals_become_change_level_and_teleport_regions() {
+        let mut s = scene();
+        let upper = LevelInfo {
+            id: LevelId(0xab),
+            name: "Upper floor".into(),
+            elevation: 10.0,
+            height: 10.0,
+        };
+        let area = |x: f64| Rect::spanning(Point::new(x, 1.0), Point::new(x + 1.0, 2.0));
+        let anchor = |id: u128, x: f64, level: Option<LevelId>| Anchor {
+            id: AnchorId(id),
+            rect: area(x),
+            facing: 0.0,
+            level,
+        };
+        let portal = |id: u128, target: Target| Portal {
+            id: PortalId(id),
+            label: format!("P{id}"),
+            anchor: anchor(id * 10, 1.0, None),
+            target,
+            bidirectional: true,
+            trigger: Trigger::Enter,
+            elevation_change: 0.0,
+            active: true,
+            levels: vec![LevelId(0)],
+            opaque: Opaque::default(),
+        };
+        s.portals = vec![
+            portal(1, Target::Here(anchor(11, 1.0, Some(upper.id)))),
+            portal(2, Target::Here(anchor(21, 5.0, None))),
+        ];
+        let levels = vec![
+            LevelBake {
+                info: LevelInfo::ground(),
+                baked: baked(),
+            },
+            LevelBake {
+                info: upper,
+                baked: baked(),
+            },
+        ];
+        let doc = foundry(&s, &levels, &["a.png".into(), "b.png".into()]);
+        let regions = doc["regions"].as_array().unwrap();
+        let stairs = &regions[0];
+        assert_eq!(stairs["behaviors"][0]["type"], "changeLevel");
+        assert_eq!(
+            stairs["levels"],
+            json!(["0000000000000000", "00000000000000ab"])
+        );
+        assert_eq!(
+            stairs["elevation"],
+            json!({ "bottom": 0.0, "top": 10.0 }),
+            "the lower band"
+        );
+        let (from, to) = (&regions[1], &regions[2]);
+        let scene_id = doc["_id"].as_str().unwrap();
+        assert_eq!(from["behaviors"][0]["type"], "teleportToken");
+        assert_eq!(
+            from["behaviors"][0]["system"]["destinations"][0],
+            format!("Scene.{scene_id}.Region.{}", to["_id"].as_str().unwrap())
+        );
+        assert_eq!(
+            to["behaviors"][0]["system"]["destinations"][0],
+            format!("Scene.{scene_id}.Region.{}", from["_id"].as_str().unwrap()),
+            "both ways"
+        );
+        assert_eq!(regions.len(), 3);
     }
 }

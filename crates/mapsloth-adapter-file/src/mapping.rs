@@ -161,6 +161,9 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
         }
         for p in &mut doc.portals {
             p.levels.clear();
+            if let Some(b) = &mut p.b {
+                b.level = None;
+            }
         }
         return Ok(doc);
     }
@@ -725,6 +728,11 @@ fn anchor(end: &PortalEndDto) -> Result<Anchor> {
             Point::new(rect[0] + rect[2], rect[1] + rect[3]),
         ),
         facing: end.facing.unwrap_or(0.0),
+        level: end
+            .level
+            .as_deref()
+            .map(|l| id(l, "level").map(LevelId))
+            .transpose()?,
     })
 }
 
@@ -735,6 +743,7 @@ fn anchor_end(a: &Anchor, extra: Map<String, Value>) -> PortalEndDto {
         scene: "self".into(),
         shape: Some(json!({ "rect": [r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y] })),
         facing: Some(a.facing),
+        level: a.level.map(|l| uuid(l.0)),
         anchor: None,
         extra,
     }
@@ -834,6 +843,7 @@ fn portal_dto(p: &Portal) -> Result<PortalDto> {
                 scene: uuid(scene.0),
                 shape: None,
                 facing: None,
+                level: None,
                 anchor: Some(uuid(anchor.0)),
                 extra: b_extra,
             })

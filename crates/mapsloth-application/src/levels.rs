@@ -11,6 +11,7 @@ use mapsloth_domain::{
     id::{LayerId, LevelId},
     level::{Level, LevelInfo},
     opaque::Opaque,
+    portal::Target,
     scene::{Layer, LayerKind, Scene},
 };
 
@@ -175,7 +176,11 @@ pub fn remove_level(editor: &mut SceneEditor, id: LevelId) -> Result<(), Command
             commands.push(Box::new(SetNoteCommand { note }));
         }
     }
-    for p in scene.portals.iter().filter(|p| p.levels.contains(&id)) {
+    for p in scene
+        .portals
+        .iter()
+        .filter(|p| p.levels.contains(&id) && p.target_level() != Some(id))
+    {
         if only_here(&p.levels) {
             commands.push(Box::new(RemovePortalCommand { id: p.id }));
         } else {
@@ -183,6 +188,17 @@ pub fn remove_level(editor: &mut SceneEditor, id: LevelId) -> Result<(), Command
             portal.levels = without(&p.levels);
             commands.push(Box::new(SetPortalCommand { portal }));
         }
+    }
+    // Stairs from other levels up to this one lose their target.
+    for p in scene
+        .portals
+        .iter()
+        .filter(|p| p.target_level() == Some(id) && !only_here(&p.levels))
+    {
+        let mut portal = p.clone();
+        portal.levels = without(&p.levels);
+        portal.target = Target::None;
+        commands.push(Box::new(SetPortalCommand { portal }));
     }
     commands.push(Box::new(RemoveLevelCommand { id }));
     editor.execute(&CompositeCommand {
@@ -193,11 +209,17 @@ pub fn remove_level(editor: &mut SceneEditor, id: LevelId) -> Result<(), Command
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{color::Appearance, geometry::Point, scene::ContentHash, wall::Blocking};
+    use mapsloth_domain::{
+        color::Appearance,
+        geometry::{Point, Rect},
+        scene::ContentHash,
+        wall::Blocking,
+    };
 
     use super::*;
     use crate::{
         document::{Document, new_scene},
+        portals,
         ports::SequentialIdGenerator,
         walls::{self, WallSnap},
     };
@@ -288,5 +310,20 @@ mod tests {
             assert_eq!(order, [ground, first, second], "after switching to {to:?}");
             assert_eq!(doc.scene().level.id, to);
         }
+    }
+
+    #[test]
+    fn removing_a_level_unlinks_stairs_leading_to_it() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
+        let upper = add_level(doc.editor_mut(), &mut ids, "Upper floor").unwrap();
+        let area = Rect::spanning(Point::new(1.0, 1.0), Point::new(2.0, 2.0));
+        portals::add_portal(doc.editor_mut(), &mut ids, area, ground, Some(area)).unwrap();
+
+        remove_level(doc.editor_mut(), upper).unwrap();
+        let portal = &doc.scene().portals[0];
+        assert_eq!(portal.target, Target::None, "the stairs lead nowhere now");
+        assert_eq!(portal.levels, [ground], "but stay downstairs");
     }
 }

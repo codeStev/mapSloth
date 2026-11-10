@@ -4,7 +4,8 @@
 use mapsloth_domain::{
     command::{AddPortalCommand, CommandError, RemovePortalCommand, SetPortalCommand},
     geometry::{Point, Rect},
-    id::{AnchorId, PortalId},
+    id::{AnchorId, LevelId, PortalId},
+    level::on_level,
     opaque::Opaque,
     portal::{Anchor, Portal, Target, Trigger},
     scene::Scene,
@@ -18,26 +19,33 @@ pub fn add_portal(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
     area: Rect,
+    from: LevelId,
     to: Option<Rect>,
 ) -> Result<PortalId, CommandError> {
     let id = PortalId(ids.next_id());
     let number = editor.scene().portals.len() + 1;
-    let level = editor.scene().level.id;
-    let mut anchor = |rect| Anchor {
+    let here = editor.scene().level.id;
+    let mut anchor = |rect, level| Anchor {
         id: AnchorId(ids.next_id()),
         rect,
         facing: 0.0,
+        level,
     };
+    let start = anchor(area, None);
+    // A target drawn on another level leads there (stairs).
+    let target_level = (here != from).then_some(here);
     let portal = Portal {
         id,
         label: format!("Portal {number}"),
-        anchor: anchor(area),
-        target: to.map_or(Target::None, |rect| Target::Here(anchor(rect))),
+        anchor: start,
+        target: to.map_or(Target::None, |rect| {
+            Target::Here(anchor(rect, target_level))
+        }),
         bidirectional: true,
         trigger: Trigger::Enter,
         elevation_change: 0.0,
         active: true,
-        levels: vec![level],
+        levels: vec![from],
         opaque: Opaque::default(),
     };
     editor.execute(&AddPortalCommand { portal, at: None })?;
@@ -50,8 +58,11 @@ pub fn portal_at(scene: &Scene, p: Point) -> Option<PortalId> {
         .level_portals()
         .rev()
         .find(|portal| {
-            portal.anchor.rect.contains(p)
-                || matches!(&portal.target, Target::Here(a) if a.rect.contains(p))
+            let level = scene.level.id;
+            let start_here = on_level(&portal.levels, level);
+            (start_here && portal.anchor.rect.contains(p))
+                || matches!(&portal.target, Target::Here(a)
+                    if a.rect.contains(p) && a.level.map_or(start_here, |l| l == level))
         })
         .map(|portal| portal.id)
 }
@@ -126,6 +137,7 @@ mod tests {
     use super::*;
     use crate::{
         document::{Document, new_scene},
+        levels,
         ports::SequentialIdGenerator,
     };
 
@@ -137,10 +149,12 @@ mod tests {
     fn same_map_portals_are_found_at_both_ends() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
         let id = add_portal(
             doc.editor_mut(),
             &mut ids,
             rect(2.0, 2.0),
+            ground,
             Some(rect(10.0, 2.0)),
         )
         .unwrap();
@@ -158,17 +172,58 @@ mod tests {
     }
 
     #[test]
+    fn stairs_lead_to_a_target_on_another_level() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
+        let upper = levels::add_level(doc.editor_mut(), &mut ids, "Upper").unwrap();
+        // Entrance drawn below, target drawn after switching up.
+        let id = add_portal(
+            doc.editor_mut(),
+            &mut ids,
+            rect(2.0, 2.0),
+            ground,
+            Some(rect(2.0, 2.0)),
+        )
+        .unwrap();
+        let portal = doc.scene().portal(id).unwrap();
+        assert_eq!(portal.levels, [ground]);
+        assert_eq!(portal.target_level(), Some(upper));
+        assert_eq!(
+            portal_at(doc.scene(), Point::new(2.5, 3.0)),
+            Some(id),
+            "the target end shows upstairs"
+        );
+        levels::switch_level(doc.editor_mut(), ground).unwrap();
+        assert_eq!(portal_at(doc.scene(), Point::new(2.5, 3.0)), Some(id));
+    }
+
+    #[test]
     fn portals_link_to_anchors_in_other_maps() {
         let mut ids = SequentialIdGenerator::default();
         let mut cellar = Document::new(new_scene(&mut ids));
-        let door = add_portal(cellar.editor_mut(), &mut ids, rect(1.0, 1.0), None).unwrap();
+        let door = add_portal(
+            cellar.editor_mut(),
+            &mut ids,
+            rect(1.0, 1.0),
+            LevelId(0),
+            None,
+        )
+        .unwrap();
         edit_portal(cellar.editor_mut(), door, |p| p.label = "Trapdoor".into()).unwrap();
         let (anchor, label) = anchors(cellar.scene())[0].clone();
         assert_eq!(label, "Trapdoor");
         assert_eq!(anchor_rect(cellar.scene(), anchor), Some(rect(1.0, 1.0)));
 
         let mut house = Document::new(new_scene(&mut ids));
-        let stairs = add_portal(house.editor_mut(), &mut ids, rect(5.0, 5.0), None).unwrap();
+        let stairs = add_portal(
+            house.editor_mut(),
+            &mut ids,
+            rect(5.0, 5.0),
+            LevelId(0),
+            None,
+        )
+        .unwrap();
         link_elsewhere(
             house.editor_mut(),
             stairs,

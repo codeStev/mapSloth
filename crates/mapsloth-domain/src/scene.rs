@@ -303,9 +303,7 @@ impl Scene {
     /// Portals on the current level.
     pub fn level_portals(&self) -> impl DoubleEndedIterator<Item = &Portal> {
         let level = self.level.id;
-        self.portals
-            .iter()
-            .filter(move |p| on_level(&p.levels, level))
+        self.portals.iter().filter(move |p| p.shows_on(level))
     }
 
     /// All levels' names and heights, bottom first.

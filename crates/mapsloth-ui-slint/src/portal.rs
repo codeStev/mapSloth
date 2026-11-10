@@ -6,13 +6,14 @@ use std::path::{Path, PathBuf};
 use mapsloth_application::{
     camera::Camera,
     document::Document,
-    portals,
+    levels, portals,
     snap::{self, SnapMode},
 };
 use mapsloth_domain::{
     geometry::{Point, Rect},
-    id::{AnchorId, PortalId},
-    portal::{Target, Trigger},
+    id::{AnchorId, LevelId, PortalId},
+    level::on_level,
+    portal::{Anchor, Target, Trigger},
     scene::Scene,
 };
 use rfd::FileDialog;
@@ -64,26 +65,31 @@ pub fn dragged(ui: &MainWindow, s: &mut State, a: Point, b: Point, ctrl: bool) {
     }
     match s.portal_draft.take() {
         None => {
-            s.portal_draft = Some(rect);
-            s.status = "Now drag the target area on this map, or press Enter to place it unlinked (link it to another map in the panel)".into();
+            s.portal_draft = Some((rect, s.document.scene().level.id));
+            s.status = "Now drag the target area (switch the level first for stairs), or press Enter to place it unlinked (link it to another map in the panel)".into();
         }
-        Some(entrance) => create(s, entrance, Some(rect)),
+        Some((entrance, from)) => create(s, entrance, from, Some(rect)),
     }
 }
 
 /// Places the drafted entrance without a target (Enter).
 pub fn finish(s: &mut State) {
-    if let Some(entrance) = s.portal_draft.take() {
-        create(s, entrance, None);
+    if let Some((entrance, from)) = s.portal_draft.take() {
+        create(s, entrance, from, None);
     }
 }
 
-fn create(s: &mut State, entrance: Rect, to: Option<Rect>) {
+fn create(s: &mut State, entrance: Rect, from: LevelId, to: Option<Rect>) {
     let State {
         services, document, ..
     } = s;
-    s.status = match portals::add_portal(document.editor_mut(), services.ids.as_mut(), entrance, to)
-    {
+    s.status = match portals::add_portal(
+        document.editor_mut(),
+        services.ids.as_mut(),
+        entrance,
+        from,
+        to,
+    ) {
         Ok(id) => {
             s.selected_portal = Some(id);
             "Portal added – name it and link it in the panel".into()
@@ -113,9 +119,17 @@ pub fn delete_selected(s: &mut State) -> bool {
     true
 }
 
-fn describe(target: &Target) -> String {
+fn describe(scene: &Scene, target: &Target) -> String {
     match target {
         Target::None => "Not linked".into(),
+        Target::Here(Anchor { level: Some(l), .. }) => {
+            let name = scene
+                .levels()
+                .into_iter()
+                .find(|i| i.id == *l)
+                .map_or_else(|| "another level".to_string(), |i| format!("“{}”", i.name));
+            format!("Leads to the target area on {name}")
+        }
         Target::Here(_) => "Leads to the other area on this map".into(),
         Target::Elsewhere { label, file, .. } => {
             let file = file
@@ -147,20 +161,35 @@ pub fn show(ui: &MainWindow, s: &State) {
         });
     };
     let center = |r: Rect| Point::new((r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0);
-    for p in s.document.scene().level_portals() {
+    let scene = s.document.scene();
+    let level = scene.level.id;
+    for p in scene.level_portals() {
         let selected = s.selected_portal == Some(p.id);
-        marker(p.anchor.rect, &p.label, selected);
+        let start_here = on_level(&p.levels, level);
+        if start_here {
+            marker(p.anchor.rect, &p.label, selected);
+        }
         if let Target::Here(a) = &p.target {
-            marker(a.rect, &format!("{} (target)", p.label), selected);
-            let (from, to) = (screen(center(p.anchor.rect)), screen(center(a.rect)));
-            links.push_str(&format!(
-                "M {:.1} {:.1} L {:.1} {:.1} ",
-                from.x, from.y, to.x, to.y
-            ));
+            let target_here = a.level.map_or(start_here, |l| l == level);
+            if target_here {
+                marker(a.rect, &format!("{} (target)", p.label), selected);
+            }
+            if start_here && target_here {
+                let (from, to) = (screen(center(p.anchor.rect)), screen(center(a.rect)));
+                links.push_str(&format!(
+                    "M {:.1} {:.1} L {:.1} {:.1} ",
+                    from.x, from.y, to.x, to.y
+                ));
+            }
         }
     }
-    if let Some(draft) = s.portal_draft {
-        marker(draft, "New portal", true);
+    if let Some((draft, from)) = s.portal_draft {
+        let label = if from == s.document.scene().level.id {
+            "New portal"
+        } else {
+            "New portal (on another level)"
+        };
+        marker(draft, label, true);
     }
     ui.set_portal_markers(ModelRc::new(VecModel::from(markers)));
     ui.set_portal_links(links.into());
@@ -175,7 +204,7 @@ pub fn show(ui: &MainWindow, s: &State) {
             ui.set_portal_label(p.label.as_str().into());
         }
         ui.set_portal_trigger(TRIGGERS.iter().position(|t| *t == p.trigger).unwrap_or(0) as i32);
-        ui.set_portal_target(describe(&p.target).into());
+        ui.set_portal_target(describe(s.document.scene(), &p.target).into());
     } else {
         s.shown_portal.set(None);
     }
@@ -275,7 +304,25 @@ fn follow(s: &mut State) {
     match portal.target {
         Target::None => s.status = "This portal isn't linked yet".into(),
         Target::Here(a) => {
-            show_area(s, a.rect, Some(portal.id));
+            // Stairs: go to the other end's level.
+            let here = s.document.scene().level.id;
+            let to = match a.level {
+                Some(l) if l == here => portal.levels.first().copied(),
+                Some(l) => Some(l),
+                None => None,
+            };
+            if let Some(to) = to
+                && let Err(e) = levels::switch_level(s.document.editor_mut(), to)
+            {
+                s.status = format!("Could not switch the level: {e}");
+                return;
+            }
+            let rect = if a.level == Some(here) {
+                portal.anchor.rect
+            } else {
+                a.rect
+            };
+            show_area(s, rect, Some(portal.id));
             s.status = format!("{}: target area", portal.label);
         }
         Target::Elsewhere {
