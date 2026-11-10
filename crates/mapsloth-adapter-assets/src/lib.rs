@@ -8,10 +8,15 @@ mod index;
 mod pck;
 mod sources;
 
-use std::{io::Cursor, path::Path, sync::mpsc};
+use std::{
+    io::Cursor,
+    path::Path,
+    sync::{Mutex, mpsc},
+};
 
 use mapsloth_application::ports::{
-    AssetError, AssetLibrary, AssetQuery, AssetSummary, ImportReport, PackInfo,
+    AssetError, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage, ImportReport,
+    PackInfo,
 };
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::Connection;
@@ -164,20 +169,60 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
-        let locations = index::locations(&self.conn, hash)?;
-        let mut missing = None;
-        for (pack, location) in locations {
-            match location.read() {
-                Ok(bytes) => return Ok(bytes),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    missing.get_or_insert(AssetError::SourceMissing {
-                        pack,
-                        path: location.file,
-                    });
-                }
-                Err(e) => return Err(AssetError::Io(format!("{}: {e}", location.file.display()))),
+        read_asset(&index::locations(&self.conn, hash)?, hash)
+    }
+}
+
+/// Reads `hash` from the first of its locations that still exists.
+fn read_asset(
+    locations: &[(String, sources::Location)],
+    hash: &ContentHash,
+) -> Result<Vec<u8>, AssetError> {
+    let mut missing = None;
+    for (pack, location) in locations {
+        match location.read() {
+            Ok(bytes) => return Ok(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                missing.get_or_insert(AssetError::SourceMissing {
+                    pack: pack.clone(),
+                    path: location.file.clone(),
+                });
             }
+            Err(e) => return Err(AssetError::Io(format!("{}: {e}", location.file.display()))),
         }
-        Err(missing.unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
+    }
+    Err(missing.unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
+}
+
+/// Decodes assets of the library in `dir`; safe to share between threads.
+/// Holds its own index connection, used only to look up locations.
+pub struct AssetImageDecoder {
+    conn: Mutex<Connection>,
+}
+
+impl AssetImageDecoder {
+    /// Opens the library in `dir` for decoding.
+    pub fn open(dir: &Path) -> Result<Self, AssetError> {
+        Ok(Self {
+            conn: Mutex::new(index::open(&dir.join("index.sqlite"))?),
+        })
+    }
+}
+
+impl AssetImages for AssetImageDecoder {
+    fn decode(&self, hash: &ContentHash, max_side: u32) -> Result<DecodedImage, AssetError> {
+        let locations = index::locations(&self.conn.lock().unwrap(), hash)?;
+        let bytes = read_asset(&locations, hash)?;
+        let mut image = image::load_from_memory(&bytes)
+            .map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
+        if image.width().max(image.height()) > max_side {
+            image = image.thumbnail(max_side, max_side);
+        }
+        let rgba = image.to_rgba8();
+        Ok(DecodedImage {
+            width: rgba.width(),
+            height: rgba.height(),
+            rgba: rgba.into_raw(),
+        })
     }
 }

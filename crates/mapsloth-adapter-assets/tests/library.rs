@@ -7,8 +7,8 @@ use std::{
 };
 
 use image::{ImageFormat, Rgba, RgbaImage};
-use mapsloth_adapter_assets::SqliteAssetLibrary;
-use mapsloth_application::ports::{AssetError, AssetLibrary, AssetQuery};
+use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
+use mapsloth_application::ports::{AssetError, AssetImages, AssetLibrary, AssetQuery};
 use mapsloth_domain::scene::ContentHash;
 use sha2::{Digest, Sha256};
 
@@ -340,4 +340,33 @@ fn import_real_packs() {
         page_time.as_secs_f32() * 1000.0,
         t.elapsed().as_secs_f32() * 1000.0
     );
+}
+
+#[test]
+fn decoder_downscales_and_keeps_aspect() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let tall = png(200, 400, 7);
+    let pack = dd_pack(
+        dir.path(),
+        "d.dungeondraft_pack",
+        "DECODE01",
+        "1",
+        &[("textures/objects/Tall.png", tall.clone())],
+    );
+    let mut lib = SqliteAssetLibrary::open(&store).unwrap();
+    lib.import(&pack, &mut no_progress()).unwrap();
+    let decoder = AssetImageDecoder::open(&store).unwrap();
+    let hash = hash_of(&tall);
+
+    let small = decoder.decode(&hash, 100).unwrap();
+    assert_eq!((small.width, small.height), (50, 100));
+    assert_eq!(small.rgba.len(), 50 * 100 * 4);
+    assert_eq!(&small.rgba[..4], &[7, 80, 40, 255]);
+    let full = decoder.decode(&hash, 1000).unwrap();
+    assert_eq!((full.width, full.height), (200, 400), "never upscaled");
+    assert!(matches!(
+        decoder.decode(&hash_of(b"x"), 64).unwrap_err(),
+        AssetError::UnknownAsset(_)
+    ));
 }

@@ -3,5 +3,6 @@
 pub mod camera;
 pub mod document;
 pub mod editor;
+pub mod images;
 pub mod ports;
 pub mod selection;

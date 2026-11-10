@@ -233,3 +233,21 @@ pub trait AssetLibrary {
     /// The asset's file content (PNG, WebP or JPEG bytes).
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError>;
 }
+
+/// Decoded pixels: RGBA with straight alpha, row by row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedImage {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// `width * height * 4` bytes.
+    pub rgba: Vec<u8>,
+}
+
+/// Decodes asset images; safe to call from several threads at once
+/// (implemented by `mapsloth-adapter-assets`).
+pub trait AssetImages: Send + Sync {
+    /// The asset's pixels, downscaled so neither side exceeds `max_side`.
+    fn decode(&self, hash: &ContentHash, max_side: u32) -> Result<DecodedImage, AssetError>;
+}
