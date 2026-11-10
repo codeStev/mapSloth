@@ -79,7 +79,7 @@ const VERTEX_SIZE: f64 = 0.22;
 /// colored by what the wall blocks, and a small square per vertex.
 pub fn wall_instances(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::new();
-    for wall in &scene.walls {
+    for wall in scene.level_walls() {
         let [r, g, b] = wall_color(wall.blocks);
         let color = [r, g, b, 1.0];
         for (a, z) in wall.segments() {
@@ -113,7 +113,7 @@ const DOOR_WIDTH: f64 = 0.28;
 /// colored by kind; open doors are translucent, locked ones reddish.
 pub fn door_instances(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::new();
-    for door in &scene.doors {
+    for door in scene.level_doors() {
         let Some((a, z)) = scene.wall(door.wall).and_then(|w| door.endpoints(w)) else {
             continue;
         };
@@ -149,7 +149,7 @@ const LIGHT_MARKER: f64 = 0.4;
 /// A small marker in the light's color at each light (dimmed when off).
 pub fn light_markers(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::new();
-    for light in &scene.lights {
+    for light in scene.level_lights() {
         let c = light.color;
         let k = if light.on { 1.0 } else { 0.35 };
         push_quad(
@@ -443,6 +443,7 @@ mod tests {
                 Point::new(4.0, 3.0),
             ],
             blocks: Blocking::WALL,
+            levels: Vec::new(),
             opaque: Default::default(),
         });
         let data = wall_instances(&s);
@@ -470,6 +471,7 @@ mod tests {
                 Point::new(4.0, 4.0),
             ],
             blocks: Blocking::WALL,
+            levels: Vec::new(),
             opaque: Default::default(),
         });
         let door = |id, state| Door {

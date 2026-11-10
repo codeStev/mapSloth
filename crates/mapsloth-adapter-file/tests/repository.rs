@@ -17,7 +17,7 @@ use mapsloth_domain::{
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::Terrain,
-    wall::Block,
+    wall::{Block, Blocking},
 };
 use serde_json::Value;
 use sloth_format::{MapDocument, read_map_file, write_map_file};
@@ -514,4 +514,45 @@ fn portals_round_trip_same_map_and_map_links() {
     );
     assert_eq!(saved["portals"][1]["b"]["file"], "cellar.slothmap");
     assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn levels_round_trip_with_their_art_and_level_sets() {
+    use mapsloth_application::{
+        levels,
+        ports::SequentialIdGenerator,
+        walls::{self, WallSnap},
+    };
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = FileSceneRepository;
+    let path = dir.path().join("tower.slothmap");
+    let scene = repo.load(&fixture_file(dir.path())).unwrap();
+    let mut editor = SceneEditor::new(scene);
+    let mut ids = SequentialIdGenerator::default();
+    let upper = levels::add_level(&mut editor, &mut ids, "Upper floor").unwrap();
+    let points = [(1.0, 1.0), (4.0, 1.0)].map(|(x, y)| WallSnap::Grid(Point::new(x, y)));
+    walls::add_wall(&mut editor, &mut ids, &points, Blocking::WALL).unwrap();
+    let scene = editor.scene().clone();
+    repo.save(&scene, &path).unwrap();
+
+    let saved = file_json(&path);
+    assert_eq!(saved["levels"].as_array().unwrap().len(), 2);
+    assert_eq!(saved["levels"][1]["name"], "Upper floor");
+    assert!(
+        saved["objects"].as_array().unwrap().is_empty(),
+        "art lives in the levels"
+    );
+    assert_eq!(saved["walls"][1]["levels"].as_array().unwrap().len(), 1);
+
+    let loaded = repo.load(&path).unwrap();
+    assert_eq!(loaded.levels().len(), 2);
+    assert_eq!(loaded.level.name, "Ground floor", "the first level opens");
+    let mut editor = SceneEditor::new(loaded);
+    levels::switch_level(&mut editor, upper).unwrap();
+    assert_eq!(editor.scene().level_walls().count(), 1);
+    // Saving again gives the same file.
+    let back = repo.load(&path).unwrap();
+    repo.save(&back, &path).unwrap();
+    assert_eq!(repo.load(&path).unwrap(), back);
 }

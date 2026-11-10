@@ -109,7 +109,7 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
     let ppc = baked.pixels_per_cell as f64;
     let px = |p: Point| Point::new(p.x * ppc, p.y * ppc);
     let mut walls: Vec<Value> = Vec::new();
-    for w in &scene.walls {
+    for w in scene.level_walls() {
         for (i, (a, b)) in w.segments().enumerate() {
             let mut doors: Vec<&Door> = scene
                 .doors
@@ -133,8 +133,7 @@ pub fn foundry(scene: &Scene, baked: &Baked, background: &str) -> Value {
     }
     let distance = scene.grid.cell_size;
     let lights: Vec<Value> = scene
-        .lights
-        .iter()
+        .level_lights()
         .map(|l| {
             let p = px(l.position);
             json!({
@@ -256,6 +255,7 @@ mod tests {
             id: WallId(1),
             points: vec![Point::new(0.0, 0.0), Point::new(4.0, 0.0)],
             blocks: Blocking::TERRAIN,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         });
         for (id, span, kind, state) in [

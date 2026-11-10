@@ -1,11 +1,14 @@
 //! The Layers section of the side panel: show or hide layers, choose the
 //! layer new objects go on; and the Scatter tool, which places onto it.
 
-use mapsloth_application::scatter::{self, Scatter};
+use mapsloth_application::{
+    levels,
+    scatter::{self, Scatter},
+};
 use mapsloth_domain::{command::SetLayerCommand, geometry::Point, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::LayerRow, with_state};
+use crate::{MainWindow, Shared, State, action, generated::LayerRow, with_state};
 
 /// Scatter densities in the density menu, objects per square cell.
 const DENSITIES: [f64; 3] = [0.1, 0.3, 0.6];
@@ -55,6 +58,15 @@ pub fn show(ui: &MainWindow, s: &State) {
         })
         .collect();
     ui.set_layer_rows(ModelRc::new(VecModel::from(rows)));
+    let scene = s.document.scene();
+    let names: Vec<SharedString> = scene
+        .levels()
+        .iter()
+        .map(|l| SharedString::from(l.name.as_str()))
+        .collect();
+    ui.set_level_names(ModelRc::new(VecModel::from(names)));
+    ui.set_level_index(scene.level_index as i32);
+    ui.set_level_name(scene.level.name.as_str().into());
 }
 
 /// A scatter dab at `world` with the picked asset onto the target layer.
@@ -99,7 +111,58 @@ pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
     }
 }
 
+/// After switching levels: what was selected lives on the old level.
+fn forget_selection(s: &mut State) {
+    s.selection.clear();
+    s.selected_fill = None;
+    s.selected_wall = None;
+    s.selected_door = None;
+    s.selected_light = None;
+    s.selected_note = None;
+    s.selected_path = None;
+    s.selected_portal = None;
+}
+
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_level_switched(with_state(ui, state, |_, s, index: i32| {
+        let Some(id) = usize::try_from(index)
+            .ok()
+            .and_then(|i| s.document.scene().levels().get(i).map(|l| l.id))
+        else {
+            return;
+        };
+        forget_selection(s);
+        s.status = match levels::switch_level(s.document.editor_mut(), id) {
+            Ok(()) => format!("Level: {}", s.document.scene().level.name),
+            Err(e) => format!("Could not switch the level: {e}"),
+        };
+    }));
+    ui.on_level_added(action(ui, state, |_, s| {
+        let name = format!("Level {}", s.document.scene().levels().len() + 1);
+        forget_selection(s);
+        let State {
+            services, document, ..
+        } = s;
+        s.status = match levels::add_level(document.editor_mut(), services.ids.as_mut(), &name) {
+            Ok(_) => format!("Added {name} above – walls and lights stay on their own levels"),
+            Err(e) => format!("Could not add a level: {e}"),
+        };
+    }));
+    ui.on_level_removed(action(ui, state, |_, s| {
+        let id = s.document.scene().level.id;
+        let name = s.document.scene().level.name.clone();
+        forget_selection(s);
+        s.status = match levels::remove_level(s.document.editor_mut(), id) {
+            Ok(()) => format!("Removed {name}"),
+            Err(e) => format!("Could not remove the level: {e}"),
+        };
+    }));
+    ui.on_level_renamed(with_state(ui, state, |_, s, name: SharedString| {
+        let id = s.document.scene().level.id;
+        if let Err(e) = levels::rename_level(s.document.editor_mut(), id, name.trim()) {
+            s.status = format!("Could not rename the level: {e}");
+        }
+    }));
     ui.on_layer_visible_toggled(with_state(ui, state, |_, s, id: SharedString| {
         let Some(mut layer) = parse_id(&id).and_then(|id| s.document.scene().layer(id).cloned())
         else {

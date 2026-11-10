@@ -72,8 +72,7 @@ pub fn show(ui: &MainWindow, s: &State) {
     let markers: Vec<NoteMarker> = s
         .document
         .scene()
-        .notes
-        .iter()
+        .level_notes()
         .map(|n| {
             let p = camera.world_to_screen(n.position, s.map_size);
             NoteMarker {

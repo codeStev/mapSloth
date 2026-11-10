@@ -10,6 +10,7 @@ pub mod fills;
 pub mod fluids;
 pub mod hex;
 pub mod images;
+pub mod levels;
 pub mod lights;
 pub mod notes;
 pub mod paths;

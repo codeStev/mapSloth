@@ -31,8 +31,7 @@ fn fraction(p: Point, a: Point, b: Point) -> f64 {
 /// The wall segment nearest to `p` within `reach`: wall, segment index.
 fn segment_at(scene: &Scene, p: Point, reach: f64) -> Option<(&Wall, usize)> {
     scene
-        .walls
-        .iter()
+        .level_walls()
         .flat_map(|w| {
             w.segments()
                 .enumerate()
@@ -86,8 +85,7 @@ pub fn place_door(
 /// The door nearest to `p` within `reach`.
 pub fn door_at(scene: &Scene, p: Point, reach: f64) -> Option<DoorId> {
     scene
-        .doors
-        .iter()
+        .level_doors()
         .filter_map(|d| {
             let (a, b) = d.endpoints(scene.wall(d.wall)?)?;
             Some((d.id, closest_on_segment(p, a, b).1))

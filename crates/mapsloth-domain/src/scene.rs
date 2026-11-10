@@ -10,6 +10,7 @@ use crate::{
         AnchorId, DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, SceneId,
         WallId,
     },
+    level::{Level, LevelInfo, on_level},
     light::Light,
     note::Note,
     opaque::Opaque,
@@ -194,6 +195,14 @@ pub struct Scene {
     pub portals: Vec<Portal>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
+    /// The current level (its art is in the fields above).
+    pub level: LevelInfo,
+    /// The other levels with their art.
+    pub other_levels: Vec<Level>,
+    /// Position of the current level among all levels (bottom first).
+    pub level_index: usize,
+    /// File content of the current level not modeled by the domain.
+    pub level_opaque: Opaque,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -223,6 +232,10 @@ impl Scene {
             paths: Vec::new(),
             portals: Vec::new(),
             terrain: None,
+            level: LevelInfo::ground(),
+            other_levels: Vec::new(),
+            level_index: 0,
+            level_opaque: Opaque::default(),
             opaque: Opaque::default(),
         }
     }
@@ -252,6 +265,80 @@ impl Scene {
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
+    }
+
+    /// Walls on the current level.
+    pub fn level_walls(&self) -> impl DoubleEndedIterator<Item = &Wall> {
+        let level = self.level.id;
+        self.walls
+            .iter()
+            .filter(move |w| on_level(&w.levels, level))
+    }
+
+    /// Doors in walls on the current level.
+    pub fn level_doors(&self) -> impl DoubleEndedIterator<Item = &Door> {
+        let level = self.level.id;
+        self.doors.iter().filter(move |d| {
+            self.wall(d.wall)
+                .is_some_and(|w| on_level(&w.levels, level))
+        })
+    }
+
+    /// Lights on the current level.
+    pub fn level_lights(&self) -> impl DoubleEndedIterator<Item = &Light> {
+        let level = self.level.id;
+        self.lights
+            .iter()
+            .filter(move |l| on_level(&l.levels, level))
+    }
+
+    /// Notes on the current level.
+    pub fn level_notes(&self) -> impl DoubleEndedIterator<Item = &Note> {
+        let level = self.level.id;
+        self.notes
+            .iter()
+            .filter(move |n| on_level(&n.levels, level))
+    }
+
+    /// Portals on the current level.
+    pub fn level_portals(&self) -> impl DoubleEndedIterator<Item = &Portal> {
+        let level = self.level.id;
+        self.portals
+            .iter()
+            .filter(move |p| on_level(&p.levels, level))
+    }
+
+    /// All levels' names and heights, bottom first.
+    pub fn levels(&self) -> Vec<&LevelInfo> {
+        let mut all: Vec<&LevelInfo> = self.other_levels.iter().map(|l| &l.info).collect();
+        all.insert(self.level_index.min(all.len()), &self.level);
+        all
+    }
+
+    /// Moves the current level's art out (leaving the art fields empty).
+    pub fn take_current_level(&mut self) -> Level {
+        Level {
+            info: self.level.clone(),
+            layers: std::mem::take(&mut self.layers),
+            objects: std::mem::take(&mut self.objects),
+            fills: std::mem::take(&mut self.fills),
+            terrain: self.terrain.take(),
+            fluids: std::mem::take(&mut self.fluids),
+            paths: std::mem::take(&mut self.paths),
+            opaque: std::mem::take(&mut self.level_opaque),
+        }
+    }
+
+    /// Makes `level` the current one (its art goes into the art fields).
+    pub fn put_current_level(&mut self, level: Level) {
+        self.level = level.info;
+        self.layers = level.layers;
+        self.objects = level.objects;
+        self.fills = level.fills;
+        self.terrain = level.terrain;
+        self.fluids = level.fluids;
+        self.paths = level.paths;
+        self.level_opaque = level.opaque;
     }
 
     /// The portal with `id`, if any.

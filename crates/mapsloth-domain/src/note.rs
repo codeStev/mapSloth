@@ -1,7 +1,11 @@
 //! Keyed notes: numbered markers on the map with read-aloud text and GM
 //! notes (the room key of an adventure).
 
-use crate::{geometry::Point, id::NoteId, opaque::Opaque};
+use crate::{
+    geometry::Point,
+    id::{LevelId, NoteId},
+    opaque::Opaque,
+};
 
 /// A keyed note.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +22,8 @@ pub struct Note {
     pub read_aloud: String,
     /// Notes for the game master (Markdown).
     pub gm_notes: String,
+    /// Levels it is on (empty = every level).
+    pub levels: Vec<LevelId>,
     /// File content not modeled by the domain (region, handouts, links, …).
     pub opaque: Opaque,
 }

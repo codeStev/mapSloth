@@ -60,7 +60,10 @@ fn point(p: Point) -> Value {
 /// The `.dd2vtt` document for `scene`, with `image` as base64 PNG.
 pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
     let mut line_of_sight: Vec<Value> = Vec::new();
-    for wall in scene.walls.iter().filter(|w| w.blocks.sight != Block::None) {
+    for wall in scene
+        .level_walls()
+        .filter(|w| w.blocks.sight != Block::None)
+    {
         // Walk the wall, starting a new polyline after every door gap.
         let mut current: Vec<Point> = vec![wall.points[0]];
         for (i, (a, b)) in wall.segments().enumerate() {
@@ -86,8 +89,7 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         }
     }
     let portals: Vec<Value> = scene
-        .doors
-        .iter()
+        .level_doors()
         // Windows let sight through; UVTT portals are doors, so windows are
         // only a gap in the line of sight.
         .filter(|d| d.kind != DoorKind::Window)
@@ -103,8 +105,7 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         })
         .collect();
     let lights: Vec<Value> = scene
-        .lights
-        .iter()
+        .level_lights()
         .filter(|l| l.on)
         .map(|l| {
             json!({
@@ -193,12 +194,14 @@ mod tests {
                 Point::new(4.0, 4.0),
             ],
             blocks: Blocking::WALL,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         });
         s.walls.push(Wall {
             id: WallId(2),
             points: vec![Point::new(6.0, 0.0), Point::new(6.0, 4.0)],
             blocks: Blocking::INVISIBLE,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         });
         s.doors.push(Door {

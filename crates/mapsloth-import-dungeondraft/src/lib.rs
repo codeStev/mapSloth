@@ -292,6 +292,7 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
             id: wall_id,
             points: pts,
             blocks: Blocking::WALL,
+            levels: Vec::new(),
             opaque: Opaque::default(),
         });
     }

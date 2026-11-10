@@ -25,6 +25,7 @@ pub fn place_light(
 ) -> Result<LightId, CommandError> {
     let id = LightId(ids.next_id());
     let mut light = Light::torch(id, position);
+    light.levels = vec![editor.scene().level.id];
     if let Some(color) = color {
         light.color = color;
     }
@@ -35,8 +36,7 @@ pub fn place_light(
 /// The light whose center is nearest to `p`, within `reach`.
 pub fn light_at(scene: &Scene, p: Point, reach: f64) -> Option<LightId> {
     scene
-        .lights
-        .iter()
+        .level_lights()
         .map(|l| (l.id, (l.position.x - p.x).hypot(l.position.y - p.y)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
@@ -95,7 +95,7 @@ pub fn light_blockers(scene: &Scene) -> Vec<(Point, Point)> {
 /// without the spans of open doors and of windows.
 pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
     let mut out = Vec::new();
-    for wall in &scene.walls {
+    for wall in scene.level_walls() {
         let level = match sense {
             Sense::Light => wall.blocks.light,
             Sense::Sight => wall.blocks.sight,
@@ -106,8 +106,7 @@ pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
         for (i, (a, b)) in wall.segments().enumerate() {
             // Gaps in this segment, as sorted fraction ranges.
             let mut gaps: Vec<(f64, f64)> = scene
-                .doors
-                .iter()
+                .level_doors()
                 .filter(|d| d.wall == wall.id && d.segment == i)
                 .filter(|d| d.kind == DoorKind::Window || d.state == DoorState::Open)
                 .map(|d| d.span)
