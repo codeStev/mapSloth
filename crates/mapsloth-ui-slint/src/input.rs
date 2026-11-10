@@ -16,7 +16,7 @@ use mapsloth_domain::{
 };
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, Tool, door, fill, light, note, wall, with_state};
+use crate::{MainWindow, Shared, State, Tool, door, fill, light, note, terrain, wall, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -57,6 +57,11 @@ pub enum Gesture {
     WallClick {
         start: Point,
         dragged: bool,
+    },
+    /// Painting terrain (an open "paint terrain" transaction).
+    Paint {
+        last: Point,
+        shift: bool,
     },
     /// Left press in the Note tool; adds a note on release unless dragged.
     NoteClick {
@@ -307,6 +312,14 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
+        (PointerEventButton::Left, Tool::Terrain) => {
+            let world = s.screen_to_world(p);
+            terrain::start_stroke(ui, s, world, keys.shift);
+            Gesture::Paint {
+                last: world,
+                shift: keys.shift,
+            }
+        }
         (PointerEventButton::Left, Tool::Note) => Gesture::NoteClick {
             start: p,
             dragged: false,
@@ -479,6 +492,11 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             if *moving {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
+        }
+        Gesture::Paint { last, shift } => {
+            let world = s.screen_to_world(p);
+            terrain::continue_stroke(ui, s, *last, world, *shift);
+            *last = world;
         }
         Gesture::NoteDrag { id, start, moving } => {
             if !*moving && beyond_slop(*start, p) {
@@ -698,6 +716,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::DoorClick { dragged: false, .. } => door::click(ui, s, p, keys.ctrl),
         Gesture::LightClick { dragged: false, .. } => light::click(ui, s, p, keys.ctrl),
         Gesture::NoteClick { dragged: false, .. } => note::click(ui, s, p, keys.ctrl),
+        Gesture::Paint { .. } => terrain::end_stroke(s),
         Gesture::NoteDrag { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Note moved".into();

@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note }
+export enum Tool { select, place, pan, fill, wall, door, light, note, terrain }
 
 // A keyed note's marker on the map (map-area coordinates of its center).
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
@@ -204,6 +204,12 @@ export component MainWindow inherits Window {
     // Enter: finish what is being drawn.
     callback confirm();
 
+    // Terrain tool: slot names, chosen slot, brush, assigning the picked asset.
+    in property <[string]> terrain-slot-names;
+    in-out property <int> terrain-slot: 0;
+    in-out property <int> brush-size: 2;
+    in-out property <int> brush-strength: 1;
+    callback terrain-use-asset();
     // Export: resolution (index into the menu), start, and the outcome.
     in-out property <int> export-resolution: 2;
     callback export-map();
@@ -250,6 +256,7 @@ export component MainWindow inherits Window {
             if (event.text == "6") { root.tool = Tool.door; return accept; }
             if (event.text == "7") { root.tool = Tool.light; return accept; }
             if (event.text == "8") { root.tool = Tool.note; return accept; }
+            if (event.text == "9") { root.tool = Tool.terrain; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[") { root.resize-light(0.8); return accept; }
@@ -296,6 +303,7 @@ export component MainWindow inherits Window {
                         Button { text: "Door 6"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
                         Button { text: "Light 7"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
                         Button { text: "Note 8"; primary: root.tool == Tool.note; clicked => { root.tool = Tool.note; } }
+                        Button { text: "Terrain 9"; primary: root.tool == Tool.terrain; clicked => { root.tool = Tool.terrain; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: tool options, view and snapping.
@@ -317,6 +325,25 @@ export component MainWindow inherits Window {
                         }
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
+                        if root.tool == Tool.terrain: ComboBox {
+                            width: 200px;
+                            model: root.terrain-slot-names;
+                            current-index <=> root.terrain-slot;
+                            selected => { keys.focus(); }
+                        }
+                        if root.tool == Tool.terrain: Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); } }
+                        if root.tool == Tool.terrain: ComboBox {
+                            width: 120px;
+                            model: ["Brush 0.5", "Brush 1", "Brush 2", "Brush 4", "Brush 8"];
+                            current-index <=> root.brush-size;
+                            selected => { keys.focus(); }
+                        }
+                        if root.tool == Tool.terrain: ComboBox {
+                            width: 110px;
+                            model: ["Soft", "Medium", "Strong"];
+                            current-index <=> root.brush-strength;
+                            selected => { keys.focus(); }
+                        }
                         if root.tool == Tool.fill: Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
                         if root.tool == Tool.door || root.door-selected: ComboBox {
                             width: 150px;
@@ -340,7 +367,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();

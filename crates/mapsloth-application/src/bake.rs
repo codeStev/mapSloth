@@ -10,9 +10,13 @@ use mapsloth_domain::{
     fill::Fill,
     geometry::{Point, rotate},
     scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
+    terrain::{SLOTS, Terrain},
 };
 
-use crate::ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage};
+use crate::{
+    ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
+    terrain,
+};
 
 /// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
 pub const MAX_SIDE: u32 = 16_384;
@@ -254,6 +258,9 @@ pub fn bake(
         cache: HashMap::new(),
         missing: Vec::new(),
     };
+    if let Some(terrain) = terrain::drawn(scene) {
+        draw_terrain(&mut canvas, terrain, assets, &mut images, ppc);
+    }
     for fill in scene.visible_fills() {
         let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
         draw_fill(&mut canvas, fill, assets, &mut images, ppc, opacity);
@@ -271,6 +278,46 @@ pub fn bake(
         pixels_per_cell: options.pixels_per_cell.max(1),
         missing: images.missing,
     })
+}
+
+/// Blends the terrain's slot textures by their weights over the map.
+fn draw_terrain(
+    canvas: &mut Canvas,
+    t: &Terrain,
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+) {
+    let slots: Vec<Option<(Arc<DecodedImage>, Point)>> = (0..SLOTS)
+        .map(|i| {
+            let hash = t.slots[i].as_ref()?;
+            let base = assets.base_size(hash);
+            let tile = Point::new(
+                (base.x * t.scales[i]).max(0.01),
+                (base.y * t.scales[i]).max(0.01),
+            );
+            let image = images.get(hash, (tile.x.max(tile.y) * ppc).ceil() as u32)?;
+            Some((image, tile))
+        })
+        .collect();
+    for y in 0..canvas.height {
+        for x in 0..canvas.width {
+            let world = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
+            let weights = terrain::weights_at(t, world);
+            let mut sum = [0.0f32; 4];
+            for (slot, w) in slots.iter().zip(weights) {
+                let Some((image, tile)) = slot else { continue };
+                if w <= 0.0 {
+                    continue;
+                }
+                let c = sample(image, world.x / tile.x, world.y / tile.y, true);
+                for k in 0..4 {
+                    sum[k] += c[k] * w;
+                }
+            }
+            canvas.blend(x, y, sum);
+        }
+    }
 }
 
 /// Fills the polygon row by row (even-odd rule, pixel centers).
@@ -584,6 +631,38 @@ mod tests {
             f.decodes.load(Ordering::Relaxed),
             2,
             "each asset decoded once"
+        );
+    }
+
+    #[test]
+    fn terrain_blends_its_slots_by_weight() {
+        let f = fake();
+        let mut s = scene();
+        let mut t = Terrain::new(s.size);
+        t.slots[0] = Some(hash(1));
+        t.slots[1] = Some(hash(2));
+        // Slot 1 (the dark red pixel) on the right half.
+        for y in 0..t.height {
+            for x in t.width / 2 + 1..t.width {
+                let i = t.index(x, y);
+                t.weights[i] = [0, 255, 0, 0];
+            }
+        }
+        s.terrain = Some(t);
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        assert!(pixel(&b, 1, 5)[0] > 200, "slot 0 texture on the left");
+        let right = pixel(&b, 35, 5);
+        assert!(
+            (120..=136).contains(&right[0]) && right[2] < 10,
+            "slot 1 on the right: {right:?}"
         );
     }
 

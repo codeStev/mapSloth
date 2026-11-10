@@ -15,6 +15,7 @@ mod input;
 mod light;
 mod note;
 mod render;
+mod terrain;
 mod wall;
 
 use std::{
@@ -40,6 +41,7 @@ use mapsloth_domain::{
     geometry::Point,
     id::{DoorId, FillId, LightId, NoteId, WallId},
     scene::ContentHash,
+    terrain::SLOTS,
 };
 use mapsloth_plugin_api::Exporter;
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -119,6 +121,8 @@ struct State {
     note_typing: bool,
     /// Note and scene revision the editor fields were last filled from.
     shown_note: Cell<(Option<NoteId>, u64)>,
+    /// Terrain slots the slot menu was last filled from.
+    shown_slots: RefCell<Option<Option<[Option<ContentHash>; SLOTS]>>>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
     /// Mask color for new colorable objects; `None` keeps the original.
@@ -248,6 +252,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_note: None,
         note_typing: false,
         shown_note: Cell::new((None, 0)),
+        shown_slots: RefCell::new(None),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
@@ -270,6 +275,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     door::connect(&ui, &state);
     light::connect(&ui, &state);
     note::connect(&ui, &state);
+    terrain::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -298,6 +304,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
     note::show(ui, state);
+    terrain::show(ui, state);
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

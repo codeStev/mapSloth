@@ -78,6 +78,40 @@ void main() {
 }
 "#;
 
+/// Painted terrain: up to four tiled textures blended by a weight map,
+/// over the map area (with the ground's full-viewport quad).
+const TERRAIN_FS: &str = r#"
+uniform highp sampler2DArray u_pages;
+uniform sampler2D u_weights;
+uniform vec2 u_map_size;
+uniform vec2 u_samples;
+uniform float u_spc;
+uniform vec4 u_slot_uv[4];
+uniform float u_slot_layer[4];
+uniform vec2 u_slot_tile[4];
+in vec2 v_world;
+out vec4 o;
+void main() {
+    if (any(lessThan(v_world, vec2(0.0))) || any(greaterThan(v_world, u_map_size))) discard;
+    vec4 w = texture(u_weights, (v_world * u_spc + 0.5) / u_samples);
+    vec2 dx = dFdx(v_world);
+    vec2 dy = dFdy(v_world);
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        if (u_slot_layer[i] < 0.0 || w[i] <= 0.0) continue;
+        vec2 tiles = v_world / u_slot_tile[i];
+        vec2 inset = vec2(0.5 / 4096.0);
+        vec2 size = u_slot_uv[i].zw;
+        vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
+        vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
+                             dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
+        sum += w[i] * vec4(t.rgb * t.a, t.a);
+    }
+    if (sum.a <= 0.001) discard;
+    o = sum;
+}
+"#;
+
 /// Floor fills: triangles with a texture repeated every `tile` grid units.
 const FILL_VS: &str = r#"
 layout(location = 0) in vec2 world;
@@ -238,6 +272,32 @@ struct Program {
     viewport: Option<glow::UniformLocation>,
 }
 
+/// Where the terrain's slot textures are, for the terrain shader.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TerrainSlots {
+    /// Per slot: UV min x, y and size x, y in the texture array.
+    pub uv: [f32; 16],
+    /// Per slot: texture array layer, `-1` = no texture (yet).
+    pub layer: [f32; 4],
+    /// Per slot: tile size in grid units.
+    pub tile: [f32; 8],
+    /// Weight samples (width, height) and samples per cell.
+    pub samples: [f32; 2],
+    /// Samples per grid cell.
+    pub samples_per_cell: f32,
+}
+
+struct TerrainUniforms {
+    pages: Option<glow::UniformLocation>,
+    weights: Option<glow::UniformLocation>,
+    map_size: Option<glow::UniformLocation>,
+    samples: Option<glow::UniformLocation>,
+    spc: Option<glow::UniformLocation>,
+    uv: Option<glow::UniformLocation>,
+    layer: Option<glow::UniformLocation>,
+    tile: Option<glow::UniformLocation>,
+}
+
 pub struct Gpu {
     gl: glow::Context,
     ground: Program,
@@ -246,6 +306,10 @@ pub struct Gpu {
     overlay: Option<glow::UniformLocation>,
     fills: Program,
     lights: Program,
+    terrain: Program,
+    terrain_uniforms: TerrainUniforms,
+    weights: glow::Texture,
+    terrain_slots: Option<TerrainSlots>,
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
     vision_vao: glow::VertexArray,
@@ -462,6 +526,29 @@ impl Gpu {
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
+            let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
+            let at = |name: &str| gl.get_uniform_location(terrain.id, name);
+            let terrain_uniforms = TerrainUniforms {
+                pages: at("u_pages"),
+                weights: at("u_weights"),
+                map_size: at("u_map_size"),
+                samples: at("u_samples"),
+                spc: at("u_spc"),
+                uv: at("u_slot_uv"),
+                layer: at("u_slot_layer"),
+                tile: at("u_slot_tile"),
+            };
+            let weights = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(weights));
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
             let shade = compile(&gl, header, GROUND_VS, SHADE_FS)?;
             let shade_color = gl.get_uniform_location(shade.id, "u_shade");
             let (vision_vao, vision_vbo) = attribute_buffer(
@@ -495,6 +582,10 @@ impl Gpu {
                 overlay,
                 fills,
                 lights,
+                terrain,
+                terrain_uniforms,
+                weights,
+                terrain_slots: None,
                 shade,
                 shade_color,
                 vision_vao,
@@ -537,6 +628,35 @@ impl Gpu {
     pub unsafe fn upload_fills(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.fill_vbo, data) };
         self.fill_count = (data.len() / FLOATS_PER_VERTEX) as i32;
+    }
+
+    /// Replaces the terrain weight map (RGBA, one byte per slot).
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_terrain_weights(&mut self, width: u32, height: u32, rgba: &[u8]) {
+        let gl = &self.gl;
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.weights));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                width as i32,
+                height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(rgba)),
+            );
+            gl.bind_texture(glow::TEXTURE_2D, None);
+        }
+    }
+
+    /// Terrain slot placement for the next frames; `None` = no terrain.
+    pub fn set_terrain(&mut self, slots: Option<TerrainSlots>) {
+        self.terrain_slots = slots;
     }
 
     /// The vision preview's visible area (light vertex layout); empty = off.
@@ -646,9 +766,29 @@ impl Gpu {
                 }
                 self.mips_dirty = false;
             }
-            // Floor fills, then the grid above them, then objects.
+            // Terrain, floor fills, then the grid above them, then objects.
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            if let Some(t) = self.terrain_slots {
+                let u = &self.terrain_uniforms;
+                self.set_camera(&self.terrain, frame);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.weights));
+                gl.active_texture(glow::TEXTURE0);
+                gl.uniform_1_i32(u.pages.as_ref(), 0);
+                gl.uniform_1_i32(u.weights.as_ref(), 2);
+                gl.uniform_2_f32(u.map_size.as_ref(), size.x as f32, size.y as f32);
+                gl.uniform_2_f32(u.samples.as_ref(), t.samples[0], t.samples[1]);
+                gl.uniform_1_f32(u.spc.as_ref(), t.samples_per_cell);
+                gl.uniform_4_f32_slice(u.uv.as_ref(), &t.uv);
+                gl.uniform_1_f32_slice(u.layer.as_ref(), &t.layer);
+                gl.uniform_2_f32_slice(u.tile.as_ref(), &t.tile);
+                gl.bind_vertex_array(Some(self.empty_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                gl.active_texture(glow::TEXTURE0);
+            }
             if self.fill_count > 0 {
                 self.set_camera(&self.fills, frame);
                 gl.uniform_1_i32(self.fill_pages.as_ref(), 0);
@@ -725,6 +865,8 @@ impl Gpu {
             gl.delete_program(self.objects.id);
             gl.delete_program(self.fills.id);
             gl.delete_program(self.lights.id);
+            gl.delete_program(self.terrain.id);
+            gl.delete_texture(self.weights);
             gl.delete_program(self.shade.id);
             gl.delete_vertex_array(self.vision_vao);
             gl.delete_buffer(self.vision_vbo);
