@@ -17,6 +17,8 @@ pub struct GlViewport {
     gpu: Option<gl::Gpu>,
     /// Scene state the uploaded instances belong to.
     uploaded: Option<(u64, u64)>,
+    /// Scene and selection state the uploaded outlines belong to.
+    uploaded_selection: Option<((u64, u64), u64)>,
 }
 
 impl Viewport for GlViewport {
@@ -25,6 +27,7 @@ impl Viewport for GlViewport {
         // (contract of the `Viewport` port).
         self.gpu = Some(unsafe { gl::Gpu::new(get_proc_address)? });
         self.uploaded = None;
+        self.uploaded_selection = None;
         Ok(())
     }
 
@@ -35,6 +38,14 @@ impl Viewport for GlViewport {
             if self.uploaded != Some(frame.scene_state) {
                 gpu.upload_objects(&instances::object_instances(frame.scene));
                 self.uploaded = Some(frame.scene_state);
+            }
+            let selection_state = (frame.scene_state, frame.selection_state);
+            if self.uploaded_selection != Some(selection_state) {
+                gpu.upload_selection(&instances::selection_instances(
+                    frame.scene,
+                    frame.selection,
+                ));
+                self.uploaded_selection = Some(selection_state);
             }
             gpu.draw(frame);
         }

@@ -115,6 +115,44 @@ impl Command for RemoveObjectCommand {
     }
 }
 
+/// Several commands as one step: applied in order, undone in reverse. If
+/// one fails, the ones already applied are reverted and the scene is unchanged.
+#[derive(Debug)]
+pub struct CompositeCommand {
+    /// What undo/redo shows, e.g. "move objects".
+    pub label: &'static str,
+    /// The commands, applied first to last.
+    pub commands: Vec<Box<dyn Command>>,
+}
+
+impl Command for CompositeCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let mut inverses: Vec<Box<dyn Command>> = Vec::with_capacity(self.commands.len());
+        for command in &self.commands {
+            match command.apply(scene) {
+                Ok(inverse) => inverses.push(inverse),
+                Err(e) => {
+                    for inverse in inverses.iter().rev() {
+                        inverse
+                            .apply(scene)
+                            .expect("reverting a just-applied command");
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        inverses.reverse();
+        Ok(Box::new(CompositeCommand {
+            label: self.label,
+            commands: inverses,
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        self.label
+    }
+}
+
 /// Moves, rotates, scales or mirrors an object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransformObjectCommand {
@@ -258,6 +296,46 @@ mod tests {
             assert_eq!(command.apply(&mut s).unwrap_err(), expected, "{command:?}");
             assert_eq!(s, before);
         }
+    }
+
+    #[test]
+    fn composite_is_one_step_and_all_or_nothing() {
+        let mut s = scene();
+        PlaceObjectCommand::on_top(object(1)).apply(&mut s).unwrap();
+        PlaceObjectCommand::on_top(object(2)).apply(&mut s).unwrap();
+        let before = s.clone();
+
+        let both = CompositeCommand {
+            label: "remove objects",
+            commands: vec![
+                Box::new(RemoveObjectCommand { id: ObjectId(2) }),
+                Box::new(RemoveObjectCommand { id: ObjectId(1) }),
+            ],
+        };
+        let inverse = both.apply(&mut s).unwrap();
+        assert!(s.objects.is_empty());
+        assert_eq!(inverse.label(), "remove objects");
+        inverse.apply(&mut s).unwrap();
+        assert_eq!(
+            s, before,
+            "undo restores both, in their original draw order"
+        );
+
+        let failing = CompositeCommand {
+            label: "x",
+            commands: vec![
+                Box::new(RemoveObjectCommand { id: ObjectId(1) }),
+                Box::new(RemoveObjectCommand { id: ObjectId(9) }),
+            ],
+        };
+        assert_eq!(
+            failing.apply(&mut s).unwrap_err(),
+            CommandError::UnknownObject(ObjectId(9))
+        );
+        assert_eq!(
+            s, before,
+            "a failing part reverts the parts already applied"
+        );
     }
 
     #[test]

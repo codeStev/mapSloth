@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button } from "std-widgets.slint";
 
-export enum Tool { pan, place }
+export enum Tool { select, place, pan }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -15,7 +15,14 @@ export component MainWindow inherits Window {
     in property <string> cursor-position;
     in property <bool> can-undo;
     in property <bool> can-redo;
-    in-out property <Tool> tool: Tool.place;
+    in-out property <Tool> tool: Tool.select;
+
+    // Selection box (Select tool), in map-area coordinates.
+    in property <bool> box-visible;
+    in property <length> box-x;
+    in property <length> box-y;
+    in property <length> box-width;
+    in property <length> box-height;
 
     // Map area in logical pixels; the renderer draws exactly there.
     out property <length> map-y: toolbar.height;
@@ -29,9 +36,16 @@ export component MainWindow inherits Window {
     callback undo();
     callback redo();
     callback fit-view();
-    callback map-press(PointerEventButton, length, length);
-    callback map-release(PointerEventButton, length, length);
-    callback map-move(length, length);
+    callback select-all();
+    callback cancel();
+    callback delete-selection();
+    callback rotate-selection(float);
+    callback scale-selection(float);
+    callback nudge-selection(float, float);
+    // button, x, y, shift, control
+    callback map-press(PointerEventButton, length, length, bool, bool);
+    callback map-release(PointerEventButton, length, length, bool, bool);
+    callback map-move(length, length, bool, bool);
     callback map-zoom(length, length, length);
 
     init => { keys.focus(); }
@@ -45,11 +59,23 @@ export component MainWindow inherits Window {
                 if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { root.new-map(); return accept; }
-            } else {
-                if (event.text == "1") { root.tool = Tool.pan; return accept; }
-                if (event.text == "2") { root.tool = Tool.place; return accept; }
-                if (event.text == "f") { root.fit-view(); return accept; }
+                if (event.text == "a") { root.select-all(); return accept; }
+                return reject;
             }
+            if (event.text == "1") { root.tool = Tool.select; return accept; }
+            if (event.text == "2") { root.tool = Tool.place; return accept; }
+            if (event.text == "3") { root.tool = Tool.pan; return accept; }
+            if (event.text == "f") { root.fit-view(); return accept; }
+            if (event.text == Key.Escape) { root.cancel(); return accept; }
+            if (event.text == Key.Delete || event.text == Key.Backspace) { root.delete-selection(); return accept; }
+            if (event.text == "r") { root.rotate-selection(15); return accept; }
+            if (event.text == "R") { root.rotate-selection(-15); return accept; }
+            if (event.text == "+" || event.text == "=") { root.scale-selection(1.1); return accept; }
+            if (event.text == "-") { root.scale-selection(1 / 1.1); return accept; }
+            if (event.text == Key.LeftArrow) { root.nudge-selection(event.modifiers.shift ? -0.1 : -0.5, 0); return accept; }
+            if (event.text == Key.RightArrow) { root.nudge-selection(event.modifiers.shift ? 0.1 : 0.5, 0); return accept; }
+            if (event.text == Key.UpArrow) { root.nudge-selection(0, event.modifiers.shift ? -0.1 : -0.5); return accept; }
+            if (event.text == Key.DownArrow) { root.nudge-selection(0, event.modifiers.shift ? 0.1 : 0.5); return accept; }
             reject
         }
 
@@ -67,8 +93,9 @@ export component MainWindow inherits Window {
                     Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
                     Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
                     Rectangle { width: 12px; }
-                    Button { text: "Pan (1)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
+                    Button { text: "Select (1)"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
                     Button { text: "Place (2)"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
+                    Button { text: "Pan (3)"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
                     Rectangle { width: 12px; }
                     Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
                     Rectangle { horizontal-stretch: 1; }
@@ -78,20 +105,29 @@ export component MainWindow inherits Window {
             map := Rectangle {
                 vertical-stretch: 1;
                 TouchArea {
-                    mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : MouseCursor.grab;
+                    mouse-cursor: root.tool == Tool.place ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
                     pointer-event(event) => {
                         if (event.kind == PointerEventKind.down) {
-                            root.map-press(event.button, self.mouse-x, self.mouse-y);
+                            root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
                         } else if (event.kind == PointerEventKind.up) {
-                            root.map-release(event.button, self.mouse-x, self.mouse-y);
+                            root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
                         } else if (event.kind == PointerEventKind.move) {
-                            root.map-move(self.mouse-x, self.mouse-y);
+                            root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
                         }
                     }
                     scroll-event(event) => {
                         root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
                         accept
                     }
+                }
+                if root.box-visible: Rectangle {
+                    x: root.box-x;
+                    y: root.box-y;
+                    width: root.box-width;
+                    height: root.box-height;
+                    background: #ffd04020;
+                    border-color: #ffd040;
+                    border-width: 1px;
                 }
             }
 

@@ -1,40 +1,58 @@
 //! Scene → GPU instance data. Pure, so it's testable without a GPU.
 
-use mapsloth_domain::scene::{ContentHash, Scene};
+use std::collections::HashSet;
+
+use mapsloth_domain::{
+    id::ObjectId,
+    scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
+};
 
 /// Floats per object instance: center (2), half size (2), rotation in
 /// radians (1), premultiplied RGBA (4), padding (1).
 pub const FLOATS_PER_OBJECT: usize = 10;
-
-/// Size of a placeholder object in grid cells at scale 1. Real asset sizes
-/// come with the asset store (M2).
-const PLACEHOLDER_CELLS: f64 = 1.0;
 
 /// Instance data for every object on a visible layer, bottom to top: layers
 /// in order, objects in draw order within their layer. Layer opacity is
 /// applied to the color.
 pub fn object_instances(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::with_capacity(scene.objects.len() * FLOATS_PER_OBJECT);
-    for layer in scene.layers.iter().filter(|l| l.visible) {
-        for o in scene.objects.iter().filter(|o| o.layer == layer.id) {
-            let t = &o.transform;
-            let [r, g, b] = placeholder_color(&o.asset);
-            let a = (0.9 * layer.opacity) as f32;
-            out.extend_from_slice(&[
-                t.position.x as f32,
-                t.position.y as f32,
-                (PLACEHOLDER_CELLS * t.scale.x / 2.0) as f32,
-                (PLACEHOLDER_CELLS * t.scale.y / 2.0) as f32,
-                t.rotation.to_radians() as f32,
-                r * a,
-                g * a,
-                b * a,
-                a,
-                0.0,
-            ]);
-        }
+    for o in scene.visible_objects() {
+        let opacity = scene.layer(o.layer).map_or(1.0, |l| l.opacity);
+        let [r, g, b] = placeholder_color(&o.asset);
+        let a = (0.9 * opacity) as f32;
+        push(&mut out, o, [r * a, g * a, b * a, a]);
     }
     out
+}
+
+/// Outline instances for the selected, visible objects.
+pub fn selection_instances(scene: &Scene, selection: &[ObjectId]) -> Vec<f32> {
+    let selected: HashSet<ObjectId> = selection.iter().copied().collect();
+    let mut out = Vec::with_capacity(selection.len() * FLOATS_PER_OBJECT);
+    for o in scene.visible_objects().filter(|o| selected.contains(&o.id)) {
+        push(&mut out, o, SELECTION_COLOR);
+    }
+    out
+}
+
+/// Highlight color of selected objects (premultiplied RGBA).
+const SELECTION_COLOR: [f32; 4] = [1.0, 0.82, 0.25, 1.0];
+
+fn push(out: &mut Vec<f32>, o: &PlacedObject, color: [f32; 4]) {
+    let t = &o.transform;
+    let size = t.size(PLACEHOLDER_SIZE);
+    out.extend_from_slice(&[
+        t.position.x as f32,
+        t.position.y as f32,
+        (size.x / 2.0) as f32,
+        (size.y / 2.0) as f32,
+        t.rotation.to_radians() as f32,
+        color[0],
+        color[1],
+        color[2],
+        color[3],
+        0.0,
+    ]);
 }
 
 /// A stable, distinct color per asset until real textures exist.
@@ -106,6 +124,20 @@ mod tests {
         let data = object_instances(&s);
         assert_eq!(xs(&data), [2.0, 3.0]);
         assert!((data[8] - 0.45).abs() < 1e-6, "alpha = 0.9 * layer opacity");
+    }
+
+    #[test]
+    fn selection_outlines_only_visible_selected_objects() {
+        let mut s = scene();
+        assert_eq!(
+            xs(&selection_instances(&s, &[ObjectId(3), ObjectId(1)])),
+            [3.0, 1.0]
+        );
+        s.layers[1].visible = false;
+        assert_eq!(
+            xs(&selection_instances(&s, &[ObjectId(3), ObjectId(1)])),
+            [3.0]
+        );
     }
 
     #[test]

@@ -1,0 +1,73 @@
+//! Hands the window's OpenGL context to the `Viewport` port and draws the
+//! map underneath the UI every frame (ADR-0021).
+
+use mapsloth_application::ports::ViewportFrame;
+use mapsloth_domain::geometry::Point;
+use slint::{ComponentHandle, GraphicsAPI, RenderingState};
+
+use crate::{MainWindow, Shared, State, files::error_dialog};
+
+pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
+    let (weak, state) = (ui.as_weak(), state.clone());
+    ui.window()
+        .set_rendering_notifier(move |rendering, api| {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut s = state.borrow_mut();
+            match rendering {
+                RenderingState::RenderingSetup => {
+                    let GraphicsAPI::NativeOpenGL { get_proc_address } = api else {
+                        error_dialog(
+                            "Rendering",
+                            "MapSloth needs OpenGL, but the window has no OpenGL context.",
+                        );
+                        return;
+                    };
+                    if let Err(e) = s.services.viewport.init(get_proc_address) {
+                        error_dialog(
+                            "Rendering",
+                            &format!("Could not set up the map renderer: {e}"),
+                        );
+                    }
+                }
+                RenderingState::BeforeRendering => draw(&ui, &mut s),
+                RenderingState::RenderingTeardown => s.services.viewport.release(),
+                _ => {}
+            }
+        })
+        .map_err(|e| format!("cannot draw the map: {e:?}"))
+}
+
+fn draw(ui: &MainWindow, s: &mut State) {
+    let scale = ui.window().scale_factor() as f64;
+    let window_h = ui.window().size().height as f64;
+    let (top, w, h) = (
+        ui.get_map_y() as f64,
+        ui.get_map_width() as f64,
+        ui.get_map_height() as f64,
+    );
+    s.map_size = Point::new(w.max(1.0), h.max(1.0));
+    let camera = *s.camera();
+    let rect_px = [
+        0,
+        (window_h - (top + h) * scale).round() as i32,
+        (w * scale).round() as i32,
+        (h * scale).round() as i32,
+    ];
+    let State {
+        services,
+        document,
+        selection,
+        map_size,
+        ..
+    } = s;
+    let frame = ViewportFrame {
+        scene: document.scene(),
+        scene_state: (document.generation(), document.editor().revision()),
+        selection: selection.ids(),
+        selection_state: selection.revision(),
+        camera,
+        size: *map_size,
+        rect_px,
+    };
+    services.viewport.render(&frame);
+}

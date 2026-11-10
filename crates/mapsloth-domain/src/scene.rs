@@ -126,6 +126,10 @@ impl ContentHash {
     }
 }
 
+/// Size of an object at scale 1, in grid units, until asset metadata provides
+/// real sizes (M2 asset store). Shared by hit-testing and rendering.
+pub const PLACEHOLDER_SIZE: Point = Point::new(1.0, 1.0);
+
 /// An asset placed on an object layer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedObject {
@@ -184,6 +188,15 @@ impl Scene {
     /// The layer with `id`, if any.
     pub fn layer(&self, id: LayerId) -> Option<&Layer> {
         self.layers.iter().find(|l| l.id == id)
+    }
+
+    /// Objects on visible layers, bottom to top: layers in order, objects
+    /// in draw order within their layer. This is what's drawn and hit.
+    pub fn visible_objects(&self) -> impl Iterator<Item = &PlacedObject> {
+        self.layers
+            .iter()
+            .filter(|l| l.visible)
+            .flat_map(move |l| self.objects.iter().filter(move |o| o.layer == l.id))
     }
 
     /// The object with `id`, if any.

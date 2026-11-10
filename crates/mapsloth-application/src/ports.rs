@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-use mapsloth_domain::{geometry::Point, scene::Scene};
+use mapsloth_domain::{geometry::Point, id::ObjectId, scene::Scene};
 
 use crate::camera::Camera;
 
@@ -77,6 +77,10 @@ pub struct ViewportFrame<'a> {
     /// Identifies the scene state: (document generation, editor revision).
     /// Unchanged means nothing in the scene changed since the last frame.
     pub scene_state: (u64, u64),
+    /// Selected objects (drawn with an outline).
+    pub selection: &'a [ObjectId],
+    /// Changes whenever the selection changes.
+    pub selection_state: u64,
     /// Current view.
     pub camera: Camera,
     /// Viewport size in logical pixels.
