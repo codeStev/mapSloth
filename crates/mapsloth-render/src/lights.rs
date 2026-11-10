@@ -1,8 +1,8 @@
 //! Light preview → triangles: each light's lit area (clipped by walls) as a
 //! fan with its radii, for a radial falloff in the fragment shader.
 
-use mapsloth_application::lights::{light_blockers, visibility};
-use mapsloth_domain::scene::Scene;
+use mapsloth_application::lights::{Sense, blockers, light_blockers, visibility};
+use mapsloth_domain::{geometry::Point, scene::Scene};
 
 /// Floats per light vertex: world position (2), light center (2), bright
 /// and dim radius (2), premultiplied RGBA (4).
@@ -47,6 +47,25 @@ pub fn light_vertices(scene: &Scene) -> Vec<f32> {
                     rgba[3],
                 ]);
             }
+        }
+    }
+    out
+}
+
+/// How far the vision preview looks, in grid units.
+const VISION_RANGE: f64 = 500.0;
+
+/// Triangles (light vertex layout, no color) covering what can be seen
+/// from `origin`.
+pub fn vision_vertices(scene: &Scene, origin: Point) -> Vec<f32> {
+    let outline = visibility(origin, VISION_RANGE, &blockers(scene, Sense::Sight));
+    let n = outline.len();
+    let mut out = Vec::with_capacity(n * 3 * FLOATS_PER_LIGHT_VERTEX);
+    for k in 0..n {
+        for p in [origin, outline[k], outline[(k + 1) % n]] {
+            out.extend_from_slice(&[
+                p.x as f32, p.y as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+            ]);
         }
     }
     out

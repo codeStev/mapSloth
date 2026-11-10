@@ -94,6 +94,9 @@ pub struct ViewportFrame<'a> {
     pub size: Point,
     /// Whether to draw the light preview.
     pub light_preview: bool,
+    /// Vision preview: what can be seen from this point (the rest is
+    /// darkened); `None` = off.
+    pub vision_from: Option<Point>,
     /// Viewport rectangle in physical pixels: x, y (from the bottom-left of
     /// the window, OpenGL convention), width, height.
     pub rect_px: [i32; 4],
@@ -150,6 +153,8 @@ pub struct AssetSummary {
     pub height: u32,
     /// Has a red mask that can be recolored (Dungeondraft's "Colorable" tag).
     pub colorable: bool,
+    /// Hangs on walls (sconces, banners, wall decorations), judging by its tags.
+    pub wall_mounted: bool,
 }
 
 /// What to list: all words of `text` must occur in the name, path or tags.
@@ -319,6 +324,11 @@ pub trait AssetLookup {
 
     /// Whether the asset's red mask can be recolored.
     fn colorable(&self, hash: &ContentHash) -> bool;
+
+    /// Whether the asset hangs on walls (snaps flush to them).
+    fn wall_mounted(&self, _hash: &ContentHash) -> bool {
+        false
+    }
 }
 
 /// [`AssetLookup`] without a library: every asset is a placeholder.

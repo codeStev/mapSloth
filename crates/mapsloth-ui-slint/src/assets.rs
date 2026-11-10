@@ -40,8 +40,8 @@ pub const COLUMNS: usize = 3;
 pub struct Assets {
     pub library: RefCell<Box<dyn AssetLibrary>>,
     pub images: RefCell<ImageCache>,
-    /// Base size and whether the asset is colorable, per asset.
-    sizes: RefCell<HashMap<ContentHash, (Point, bool)>>,
+    /// Per asset: base size, colorable, wall-mounted.
+    sizes: RefCell<HashMap<ContentHash, (Point, bool, bool)>>,
 }
 
 impl Assets {
@@ -60,7 +60,7 @@ impl Assets {
 }
 
 impl Assets {
-    fn info(&self, hash: &ContentHash) -> (Point, bool) {
+    fn info(&self, hash: &ContentHash) -> (Point, bool, bool) {
         if let Some(info) = self.sizes.borrow().get(hash) {
             return *info;
         }
@@ -71,9 +71,10 @@ impl Assets {
                     a.height as f64 / ASSET_PIXELS_PER_CELL,
                 ),
                 a.colorable,
+                a.wall_mounted,
             ),
-            Ok(Some(a)) => (PLACEHOLDER_SIZE, a.colorable),
-            _ => (PLACEHOLDER_SIZE, false),
+            Ok(Some(a)) => (PLACEHOLDER_SIZE, a.colorable, a.wall_mounted),
+            _ => (PLACEHOLDER_SIZE, false, false),
         };
         self.sizes.borrow_mut().insert(hash.clone(), info);
         info
@@ -87,6 +88,10 @@ impl AssetLookup for Assets {
 
     fn colorable(&self, hash: &ContentHash) -> bool {
         self.info(hash).1
+    }
+
+    fn wall_mounted(&self, hash: &ContentHash) -> bool {
+        self.info(hash).2
     }
 
     fn texture(&self, hash: &ContentHash) -> Option<std::sync::Arc<DecodedImage>> {

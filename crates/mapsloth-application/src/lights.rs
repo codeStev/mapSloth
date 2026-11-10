@@ -77,12 +77,30 @@ pub fn remove_light(editor: &mut SceneEditor, id: LightId) -> Result<(), Command
 /// follows the radius circle where nothing blocks.
 const CIRCLE_RAYS: usize = 72;
 
-/// Segments that stop light: walls blocking light (fully or partially),
-/// without the spans of open doors and of windows.
+/// What a preview looks through walls with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sense {
+    /// Light (light preview).
+    Light,
+    /// Sight (vision preview).
+    Sight,
+}
+
+/// Segments that stop light: see [`blockers`].
 pub fn light_blockers(scene: &Scene) -> Vec<(Point, Point)> {
+    blockers(scene, Sense::Light)
+}
+
+/// Segments that stop `sense`: walls blocking it (fully or partially),
+/// without the spans of open doors and of windows.
+pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
     let mut out = Vec::new();
     for wall in &scene.walls {
-        if wall.blocks.light == Block::None {
+        let level = match sense {
+            Sense::Light => wall.blocks.light,
+            Sense::Sight => wall.blocks.sight,
+        };
+        if level == Block::None {
             continue;
         }
         for (i, (a, b)) in wall.segments().enumerate() {

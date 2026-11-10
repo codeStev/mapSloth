@@ -332,6 +332,7 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
     let hash = ContentHash::parse(&hash).ok_or_else(|| {
         rusqlite::Error::InvalidColumnName(format!("invalid content hash {hash:?} in the index"))
     })?;
+    let tags: String = r.get(6)?;
     Ok(AssetSummary {
         hash,
         name: r.get(1)?,
@@ -339,11 +340,26 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
         pack: r.get(3)?,
         width: r.get(4)?,
         height: r.get(5)?,
-        colorable: r
-            .get::<_, String>(6)?
-            .lines()
-            .any(|t| t.eq_ignore_ascii_case(COLORABLE_TAG)),
+        colorable: tags.lines().any(|t| t.eq_ignore_ascii_case(COLORABLE_TAG)),
+        wall_mounted: tags.lines().any(is_wall_mounted_tag),
     })
+}
+
+/// Words in tag names of assets that hang on walls, e.g. Forgotten
+/// Adventures' "[FA] Lights - Interior Wall" or "[FA] Torches and Sconces".
+const WALL_MOUNTED_WORDS: [&str; 7] = [
+    "interior wall",
+    "wall decoration",
+    "wall head",
+    "wall mounted",
+    "wall-mounted",
+    "wall hanging",
+    "sconce",
+];
+
+fn is_wall_mounted_tag(tag: &str) -> bool {
+    let tag = tag.to_lowercase();
+    WALL_MOUNTED_WORDS.iter().any(|w| tag.contains(w))
 }
 
 /// Dungeondraft's tag for assets with a recolorable red mask.
@@ -519,4 +535,29 @@ pub fn facets(conn: &Connection, query: &AssetQuery) -> Result<AssetFacets, Asse
         tag_sets,
         tags,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_mounted_tags_are_recognized() {
+        for tag in [
+            "[FA] Lights - Interior Wall",
+            "[FA] Torches and Sconces",
+            "[FA] Fountains - Wall Decorations",
+            "Wall Mounted",
+        ] {
+            assert!(is_wall_mounted_tag(tag), "{tag}");
+        }
+        for tag in [
+            "[FA] Walls Stone",
+            "[FA] Basin Walls",
+            "Colorable",
+            "[FA] Rugs",
+        ] {
+            assert!(!is_wall_mounted_tag(tag), "{tag}");
+        }
+    }
 }
