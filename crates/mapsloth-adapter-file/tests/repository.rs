@@ -15,6 +15,7 @@ use mapsloth_domain::{
     geometry::{Point, Transform},
     id::{LayerId, ObjectId, SceneId},
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
+    terrain::Terrain,
     wall::Block,
 };
 use serde_json::Value;
@@ -319,5 +320,23 @@ fn notes_are_typed_and_keep_unknown_fields() {
         saved["notes"][0]["handouts"][0], "sha256-abc",
         "unknown fields kept"
     );
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn terrain_round_trips_with_its_weights() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terrain.slothmap");
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&fixture_file(dir.path())).unwrap();
+    let mut terrain = Terrain::new(scene.size);
+    terrain.slots[1] = ContentHash::parse(&format!("sha256-{}", "d".repeat(64)));
+    terrain.scales[1] = 0.5;
+    terrain.weights[7] = [0, 200, 55, 0];
+    scene.terrain = Some(terrain);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["terrain"]["samplesPerCell"], 4.0);
+    assert!(saved["terrain"]["slots"][0].is_null());
     assert_eq!(repo.load(&path).unwrap(), scene);
 }

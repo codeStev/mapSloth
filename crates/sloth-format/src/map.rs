@@ -40,6 +40,9 @@ pub struct MapDocument {
     /// Keyed notes (always written, like the spec's examples).
     #[serde(default)]
     pub notes: Vec<NoteDto>,
+    /// Painted terrain (ADR-0028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<TerrainDto>,
     /// Floor fills in draw order (ADR-0026).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<FillDto>,
@@ -260,6 +263,28 @@ impl Default for BlocksDto {
 
 fn full() -> String {
     "full".into()
+}
+
+/// `terrain`: texture slots and a weight map over the whole map.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainDto {
+    /// Content hash per slot, `null` = unused.
+    pub slots: Vec<Option<String>>,
+    /// Texture scale per slot.
+    #[serde(default)]
+    pub scales: Vec<f64>,
+    /// Weight samples per grid cell along each axis.
+    pub samples_per_cell: u32,
+    /// Samples along x.
+    pub width: u32,
+    /// Samples along y.
+    pub height: u32,
+    /// Base64 of the row-major weights, one byte per slot per sample.
+    pub weights: String,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 /// One entry of `fills`: a polygon on a raster layer covered with a

@@ -11,12 +11,13 @@ use mapsloth_domain::{
     note::Note,
     opaque::Opaque,
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
+    terrain::{SLOTS, Terrain},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
     BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, NoteDto,
-    ObjectDto, SCHEMA_VERSION, WallDto,
+    ObjectDto, SCHEMA_VERSION, TerrainDto, WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -232,6 +233,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let terrain = doc.terrain.as_ref().map(terrain).transpose()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),
@@ -245,6 +247,7 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     scene.doors = doors;
     scene.lights = lights;
     scene.notes = notes;
+    scene.terrain = terrain;
     scene.opaque = scene_opaque(&doc);
     Ok(scene)
 }
@@ -396,6 +399,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
                 })
             })
             .collect::<Result<_>>()?,
+        terrain: scene.terrain.as_ref().map(terrain_dto).transpose()?,
         fills: scene
             .fills
             .iter()
@@ -412,6 +416,63 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
             })
             .collect::<Result<_>>()?,
         extra: scene_part(scene, "map")?,
+    })
+}
+
+fn terrain(t: &TerrainDto) -> Result<Terrain> {
+    let bytes = base64::decode(&t.weights)
+        .ok_or_else(|| "terrain weights are not valid base64".to_string())?;
+    let samples = t.width as usize * t.height as usize;
+    if bytes.len() != samples * SLOTS || t.slots.len() > SLOTS || t.samples_per_cell == 0 {
+        return Err(format!(
+            "terrain of {} × {} samples has {} weight bytes and {} slots",
+            t.width,
+            t.height,
+            bytes.len(),
+            t.slots.len()
+        ));
+    }
+    let mut slots: [Option<ContentHash>; SLOTS] = Default::default();
+    for (slot, hash) in slots.iter_mut().zip(&t.slots) {
+        *slot = match hash {
+            Some(h) => Some(
+                ContentHash::parse(h).ok_or_else(|| format!("invalid terrain texture {h:?}"))?,
+            ),
+            None => None,
+        };
+    }
+    let mut scales = [1.0; SLOTS];
+    for (s, v) in scales.iter_mut().zip(&t.scales) {
+        *s = *v;
+    }
+    Ok(Terrain {
+        slots,
+        scales,
+        samples_per_cell: t.samples_per_cell,
+        width: t.width,
+        height: t.height,
+        weights: bytes
+            .chunks_exact(SLOTS)
+            .map(|c| [c[0], c[1], c[2], c[3]])
+            .collect(),
+        opaque: opaque(t.extra.clone()),
+    })
+}
+
+fn terrain_dto(t: &Terrain) -> Result<TerrainDto> {
+    let bytes: Vec<u8> = t.weights.iter().flatten().copied().collect();
+    Ok(TerrainDto {
+        slots: t
+            .slots
+            .iter()
+            .map(|s| s.as_ref().map(|h| h.as_str().to_string()))
+            .collect(),
+        scales: t.scales.to_vec(),
+        samples_per_cell: t.samples_per_cell,
+        width: t.width,
+        height: t.height,
+        weights: base64::encode(&bytes),
+        extra: extra(&t.opaque)?,
     })
 }
 

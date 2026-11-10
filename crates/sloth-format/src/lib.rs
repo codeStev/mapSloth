@@ -4,6 +4,7 @@
 //! ADR-0003). Every struct keeps fields it doesn't know in `extra`, so a
 //! read/write round trip loses nothing (ADR-0005, ADR-0020).
 
+pub mod base64;
 pub mod container;
 pub mod error;
 pub mod map;
@@ -13,6 +14,6 @@ pub use container::{read_map, read_map_file, write_map, write_map_file};
 pub use error::FormatError;
 pub use map::{
     BlocksDto, BoundsDto, DoorDto, FillDto, GridDto, LayerDto, LightDto, MapDocument, NoteDto,
-    ObjectDto, WallDto,
+    ObjectDto, TerrainDto, WallDto,
 };
 pub use version::SCHEMA_VERSION;

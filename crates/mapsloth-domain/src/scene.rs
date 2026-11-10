@@ -9,6 +9,7 @@ use crate::{
     light::Light,
     note::Note,
     opaque::Opaque,
+    terrain::Terrain,
     wall::Wall,
 };
 
@@ -179,6 +180,8 @@ pub struct Scene {
     pub lights: Vec<Light>,
     /// Keyed notes.
     pub notes: Vec<Note>,
+    /// Painted terrain below fills and objects (`None` = not painted).
+    pub terrain: Option<Terrain>,
     /// File content not modeled by the domain yet (walls, lights, notes, …).
     pub opaque: Opaque,
 }
@@ -204,6 +207,7 @@ impl Scene {
             doors: Vec::new(),
             lights: Vec::new(),
             notes: Vec::new(),
+            terrain: None,
             opaque: Opaque::default(),
         }
     }

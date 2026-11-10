@@ -14,7 +14,8 @@ use crate::{
     id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, WallId},
     light::Light,
     note::Note,
-    scene::{LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, LayerKind, PlacedObject, Scene},
+    terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
 };
 
@@ -70,6 +71,8 @@ pub enum CommandError {
     UnknownNote(NoteId),
     /// A note with this id already exists.
     DuplicateNote(NoteId),
+    /// The scene has no terrain, or the patch lies outside it.
+    TerrainMismatch,
 }
 
 impl fmt::Display for CommandError {
@@ -93,6 +96,7 @@ impl fmt::Display for CommandError {
             Self::DuplicateLight(id) => write!(f, "light {:032x} already exists", id.0),
             Self::UnknownNote(id) => write!(f, "note {:032x} doesn't exist", id.0),
             Self::DuplicateNote(id) => write!(f, "note {:032x} already exists", id.0),
+            Self::TerrainMismatch => write!(f, "the terrain doesn't match the edit"),
         }
     }
 }
@@ -542,6 +546,81 @@ impl Command for SetNoteCommand {
     }
 }
 
+/// Replaces the whole terrain (create, remove, change slots).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetTerrainCommand {
+    /// The new terrain; `None` removes it.
+    pub terrain: Option<Terrain>,
+}
+
+impl Command for SetTerrainCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let previous = std::mem::replace(&mut scene.terrain, self.terrain.clone());
+        Ok(Box::new(SetTerrainCommand { terrain: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "change terrain"
+    }
+}
+
+/// Sets the texture (and scale) of one terrain slot.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetTerrainSlotCommand {
+    /// Slot index (< [`SLOTS`]).
+    pub slot: usize,
+    /// Texture (`None` = unused).
+    pub texture: Option<ContentHash>,
+    /// Texture scale.
+    pub scale: f64,
+}
+
+impl Command for SetTerrainSlotCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let terrain = scene
+            .terrain
+            .as_mut()
+            .filter(|_| self.slot < SLOTS)
+            .ok_or(CommandError::TerrainMismatch)?;
+        let previous = SetTerrainSlotCommand {
+            slot: self.slot,
+            texture: terrain.slots[self.slot].clone(),
+            scale: terrain.scales[self.slot],
+        };
+        terrain.slots[self.slot] = self.texture.clone();
+        terrain.scales[self.slot] = self.scale;
+        Ok(Box::new(previous))
+    }
+
+    fn label(&self) -> &'static str {
+        "change terrain texture"
+    }
+}
+
+/// Writes a block of terrain weights (a brush stroke).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaintTerrainCommand {
+    /// The weights to write.
+    pub patch: WeightPatch,
+}
+
+impl Command for PaintTerrainCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let terrain = scene
+            .terrain
+            .as_mut()
+            .filter(|t| self.patch.fits(t))
+            .ok_or(CommandError::TerrainMismatch)?;
+        let previous = self.patch.read_from(terrain);
+        self.patch.write_to(terrain);
+        Ok(Box::new(PaintTerrainCommand { patch: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "paint terrain"
+    }
+}
+
 /// Several commands as one step: applied in order, undone in reverse. If
 /// one fails, the ones already applied are reverted and the scene is unchanged.
 #[derive(Debug)]
@@ -753,6 +832,52 @@ mod tests {
         undo_remove.apply(&mut s).unwrap();
         undo_add.apply(&mut s).unwrap();
         assert_eq!(s, before);
+    }
+
+    #[test]
+    fn terrain_commands_are_inverse() {
+        let mut s = scene();
+        let undo_create = SetTerrainCommand {
+            terrain: Some(Terrain::new(s.size)),
+        }
+        .apply(&mut s)
+        .unwrap();
+        let created = s.clone();
+        let texture = ContentHash::parse(&format!("sha256-{}", "c".repeat(64))).unwrap();
+        let undo_slot = SetTerrainSlotCommand {
+            slot: 1,
+            texture: Some(texture),
+            scale: 2.0,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let patch = WeightPatch {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            weights: vec![[0, 255, 0, 0]],
+        };
+        let undo_paint = PaintTerrainCommand { patch }.apply(&mut s).unwrap();
+        assert_eq!(s.terrain.as_ref().unwrap().weights[0], [0, 255, 0, 0]);
+        undo_paint.apply(&mut s).unwrap();
+        undo_slot.apply(&mut s).unwrap();
+        assert_eq!(s, created);
+        undo_create.apply(&mut s).unwrap();
+        assert!(s.terrain.is_none());
+        let outside = WeightPatch {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            weights: vec![[0; 4]],
+        };
+        assert_eq!(
+            PaintTerrainCommand { patch: outside }
+                .apply(&mut s)
+                .unwrap_err(),
+            CommandError::TerrainMismatch
+        );
     }
 
     #[test]
