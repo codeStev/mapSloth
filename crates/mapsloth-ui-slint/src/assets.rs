@@ -11,7 +11,8 @@ use std::{
 use mapsloth_application::{
     images::{ImageCache, ImageState},
     ports::{
-        ASSET_PIXELS_PER_CELL, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, DecodedImage,
+        ASSET_PIXELS_PER_CELL, AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
+        DecodedImage,
     },
 };
 use mapsloth_domain::{
@@ -104,22 +105,74 @@ fn slint_image(image: &DecodedImage) -> Image {
     ))
 }
 
+/// What the browse sidebar narrows the library to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filters {
+    /// A category, e.g. `terrain`.
+    pub category: Option<String>,
+    /// A pack id, and its name for display.
+    pub pack: Option<(String, String)>,
+    /// A tag set or a single tag: its name, and the tags it stands for.
+    pub tags: Option<(String, Vec<String>)>,
+}
+
+impl Filters {
+    /// The library query for `text` under these filters.
+    pub fn query(&self, text: String) -> AssetQuery {
+        AssetQuery {
+            text,
+            category: self.category.clone(),
+            pack: self.pack.as_ref().map(|(id, _)| id.clone()),
+            tags: self
+                .tags
+                .as_ref()
+                .map(|(_, t)| t.clone())
+                .unwrap_or_default(),
+            offset: 0,
+            limit: usize::MAX,
+        }
+    }
+
+    /// Short description, e.g. `terrain · FA Assets A · [FA] Rugs`.
+    pub fn summary(&self) -> String {
+        [
+            self.category.clone(),
+            self.pack.as_ref().map(|(_, name)| name.clone()),
+            self.tags.as_ref().map(|(name, _)| name.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+    }
+}
+
 /// Results of the newest search, waiting for the UI thread.
 type Ready = Arc<Mutex<Option<(u64, Vec<AssetSummary>)>>>;
+/// Browse counts of the newest search, waiting for the UI thread.
+type FacetsReady = Arc<Mutex<Option<(u64, AssetFacets)>>>;
+
+/// A search for the worker: generation, query, and whether the library
+/// changed (an import) so cached counts are stale.
+type Request = (u64, AssetQuery, bool);
 
 /// Runs searches on a background thread with its own library connection,
 /// so the UI never waits for the index. Only the newest request counts.
+/// Posts the results first, then the browse counts.
 pub struct SearchWorker {
-    requests: mpsc::Sender<(u64, String)>,
+    requests: mpsc::Sender<Request>,
     ready: Ready,
+    facets: FacetsReady,
 }
 
 impl SearchWorker {
-    /// Starts the thread; it posts `search-ready` to `ui` for each result.
+    /// Starts the thread; it posts `search-ready` and `facets-ready` to `ui`
+    /// for each request.
     pub fn start(open_library: OpenLibrary, ui: &MainWindow) -> Self {
-        let (requests, inbox) = mpsc::channel::<(u64, String)>();
+        let (requests, inbox) = mpsc::channel::<Request>();
         let ready: Ready = Arc::default();
-        let (slot, weak) = (ready.clone(), ui.as_weak());
+        let facets: FacetsReady = Arc::default();
+        let (slot, facet_slot, weak) = (ready.clone(), facets.clone(), ui.as_weak());
         std::thread::spawn(move || {
             let library = match open_library() {
                 Ok(library) => library,
@@ -129,23 +182,47 @@ impl SearchWorker {
                     return;
                 }
             };
+            // Counts of the unfiltered library are the slowest and the most
+            // asked for; keep them until the library changes.
+            let mut unfiltered: Option<AssetFacets> = None;
             while let Ok(mut request) = inbox.recv() {
                 // Typing sends many requests; only the newest one matters.
+                let mut changed = request.2;
                 while let Ok(newer) = inbox.try_recv() {
+                    changed |= newer.2;
                     request = newer;
                 }
-                let (generation, text) = request;
-                let query = AssetQuery {
-                    text,
-                    limit: usize::MAX,
-                    ..Default::default()
-                };
+                let (generation, query, _) = request;
+                if changed {
+                    unfiltered = None;
+                }
                 let results = library.search(&query).unwrap_or_default();
                 *slot.lock().unwrap() = Some((generation, results));
                 let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_search_ready());
+
+                let plain = query.text.trim().is_empty()
+                    && query.category.is_none()
+                    && query.pack.is_none()
+                    && query.tags.is_empty();
+                let counts = match (&unfiltered, plain) {
+                    (Some(cached), true) => cached.clone(),
+                    _ => {
+                        let counts = library.facets(&query).unwrap_or_default();
+                        if plain {
+                            unfiltered = Some(counts.clone());
+                        }
+                        counts
+                    }
+                };
+                *facet_slot.lock().unwrap() = Some((generation, counts));
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_facets_ready());
             }
         });
-        Self { requests, ready }
+        Self {
+            requests,
+            ready,
+            facets,
+        }
     }
 }
 
@@ -156,6 +233,8 @@ pub struct AssetGrid {
     assets: Rc<Assets>,
     worker: SearchWorker,
     text: RefCell<String>,
+    /// Browse filters combined with the text.
+    filters: RefCell<Filters>,
     generation: Cell<u64>,
     /// The search text changed since the last result: scroll to the top.
     text_changed: Cell<bool>,
@@ -172,6 +251,7 @@ impl AssetGrid {
             assets,
             worker,
             text: RefCell::default(),
+            filters: RefCell::default(),
             generation: Cell::new(0),
             text_changed: Cell::new(false),
             items: RefCell::default(),
@@ -194,15 +274,40 @@ impl AssetGrid {
             self.text_changed.set(true);
         }
         *self.text.borrow_mut() = text.to_string();
-        let generation = self.generation.get() + 1;
-        self.generation.set(generation);
-        let _ = self.worker.requests.send((generation, text.to_string()));
+        self.send(false);
     }
 
-    /// Re-runs the current search (e.g. after an import).
+    /// The current browse filters.
+    pub fn filters(&self) -> Filters {
+        self.filters.borrow().clone()
+    }
+
+    /// Replaces the browse filters and searches again from the top.
+    pub fn set_filters(&self, filters: Filters) {
+        *self.filters.borrow_mut() = filters;
+        self.text_changed.set(true);
+        self.send(false);
+    }
+
+    /// Re-runs the current search after the library changed (an import).
     pub fn refresh(&self) {
-        let text = self.text.borrow().clone();
-        self.search(&text);
+        self.send(true);
+    }
+
+    fn send(&self, library_changed: bool) {
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        let query = self.filters.borrow().query(self.text.borrow().clone());
+        let _ = self
+            .worker
+            .requests
+            .send((generation, query, library_changed));
+    }
+
+    /// Takes the newest browse counts, if they belong to the newest search.
+    pub fn facets_arrived(&self) -> Option<AssetFacets> {
+        let (generation, facets) = self.worker.facets.lock().unwrap().take()?;
+        (generation == self.generation.get()).then_some(facets)
     }
 
     /// Takes the newest search result, if it belongs to the newest search.

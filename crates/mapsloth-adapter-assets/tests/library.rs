@@ -8,7 +8,7 @@ use std::{
 
 use image::{ImageFormat, Rgba, RgbaImage};
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
-use mapsloth_application::ports::{AssetError, AssetImages, AssetLibrary, AssetQuery};
+use mapsloth_application::ports::{AssetError, AssetImages, AssetLibrary, AssetQuery, FacetCount};
 use mapsloth_domain::scene::ContentHash;
 use sha2::{Digest, Sha256};
 
@@ -73,7 +73,7 @@ fn dd_pack(
         ),
         (
             format!("{prefix}/data/default.dungeondraft_tags"),
-            br#"{"tags": {"Barrels": ["textures/objects/Barrel_Oak.png",], "Wood": ["textures/objects/Barrel_Oak.png", "textures/objects/Crate.png",], "Colorable": ["textures/objects/Crate.png",],}, "sets": {},}"#.to_vec(),
+            br#"{"tags": {"Barrels": ["textures/objects/Barrel_Oak.png",], "Wood": ["textures/objects/Barrel_Oak.png", "textures/objects/Crate.png",], "Colorable": ["textures/objects/Crate.png",],}, "sets": {"Containers": ["Barrels", "Crates",], "Materials": ["Wood",],},}"#.to_vec(),
         ),
         (format!("{prefix}/preview.png"), png(4, 4, 1)),
     ];
@@ -399,4 +399,142 @@ fn decoder_downscales_and_keeps_aspect() {
         decoder.decode(&hash_of(b"x"), 64).unwrap_err(),
         AssetError::UnknownAsset(_)
     ));
+}
+
+fn counts(facets: &[FacetCount]) -> Vec<(&str, usize)> {
+    facets.iter().map(|f| (f.value.as_str(), f.count)).collect()
+}
+
+fn two_packs(dir: &Path) -> SqliteAssetLibrary {
+    let a = dd_pack(
+        dir,
+        "a.dungeondraft_pack",
+        "TEST0001",
+        "1.0",
+        &[
+            ("textures/objects/Barrel_Oak.webp", png(256, 256, 10)),
+            ("textures/objects/Crate.png", png(256, 256, 20)),
+            ("textures/terrain/Grass.png", png(256, 256, 30)),
+        ],
+    );
+    let b = dd_pack(
+        dir,
+        "b.dungeondraft_pack",
+        "TEST0002",
+        "1.0",
+        &[("textures/objects/Barrel_Oak.webp", png(256, 256, 40))],
+    );
+    let mut lib = SqliteAssetLibrary::open(&dir.join("store")).unwrap();
+    lib.import(&a, &mut no_progress()).unwrap();
+    lib.import(&b, &mut no_progress()).unwrap();
+    lib
+}
+
+#[test]
+fn facets_count_categories_packs_and_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = two_packs(dir.path());
+    let f = lib.facets(&query("")).unwrap();
+    assert_eq!(counts(&f.categories), [("objects", 3), ("terrain", 1)]);
+    assert_eq!(counts(&f.packs), [("TEST0001", 3), ("TEST0002", 1)]);
+    assert_eq!(f.packs[0].label, "Test TEST0001");
+    assert_eq!(
+        counts(&f.tags),
+        [("Barrels", 2), ("Colorable", 1), ("Wood", 3)]
+    );
+    let sets: Vec<(&str, usize)> = f
+        .tag_sets
+        .iter()
+        .map(|s| (s.name.as_str(), s.count))
+        .collect();
+    assert_eq!(sets, [("Containers", 2), ("Materials", 3)]);
+    assert_eq!(
+        counts(&f.tag_sets[0].tags),
+        [("Barrels", 2)],
+        "unused tags are left out"
+    );
+
+    // Each dimension ignores its own filter but respects the others.
+    let narrowed = lib
+        .facets(&AssetQuery {
+            category: Some("objects".into()),
+            pack: Some("TEST0002".into()),
+            ..query("")
+        })
+        .unwrap();
+    assert_eq!(counts(&narrowed.categories), [("objects", 1)]);
+    assert_eq!(counts(&narrowed.packs), [("TEST0001", 2), ("TEST0002", 1)]);
+}
+
+#[test]
+fn pack_and_tag_filters_combine_with_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = two_packs(dir.path());
+    let names = |q: AssetQuery| -> Vec<String> {
+        lib.search(&q)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.name)
+            .collect()
+    };
+    assert_eq!(
+        names(AssetQuery {
+            pack: Some("TEST0001".into()),
+            ..query("")
+        }),
+        ["Barrel Oak", "Crate", "Grass"]
+    );
+    assert_eq!(
+        names(AssetQuery {
+            tags: vec!["Barrels".into(), "Colorable".into()],
+            ..query("")
+        }),
+        ["Barrel Oak", "Barrel Oak", "Crate"],
+        "any of the tags; the two barrels are different images"
+    );
+    assert_eq!(
+        names(AssetQuery {
+            tags: vec!["Wood".into()],
+            ..query("crate")
+        }),
+        ["Crate"]
+    );
+    assert_eq!(
+        lib.count(&AssetQuery {
+            tags: vec!["Wood".into()],
+            pack: Some("TEST0002".into()),
+            ..query("")
+        })
+        .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn schema_2_indexes_are_migrated_with_tags_and_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(two_packs(dir.path()));
+    // Turn the index back into schema 2: no tag tables, no tag_sets_read.
+    let index = dir.path().join("store/index.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&index).unwrap();
+        conn.execute_batch(
+            "DROP TABLE asset_tags; DROP TABLE tag_sets;
+             ALTER TABLE packs DROP COLUMN tag_sets_read;
+             PRAGMA user_version = 2;",
+        )
+        .unwrap();
+    }
+    let lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    assert_eq!(
+        lib.count(&query("")).unwrap(),
+        4,
+        "assets kept, no re-import"
+    );
+    let f = lib.facets(&query("")).unwrap();
+    assert_eq!(
+        counts(&f.tags),
+        [("Barrels", 2), ("Colorable", 1), ("Wood", 3)]
+    );
+    assert_eq!(f.tag_sets.len(), 2, "tag sets read from the pack files");
 }

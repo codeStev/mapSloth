@@ -6,6 +6,45 @@ export enum Tool { select, place, pan, fill }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
 export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
+// One visible row of the browse tree (sections, categories, packs, tag sets, tags).
+export struct FilterRow { depth: int, key: string, label: string, count: string, expandable: bool, expanded: bool, selected: bool }
+
+component FilterItem inherits Rectangle {
+    in property <FilterRow> item;
+    callback pick(string);
+    callback toggle(string);
+    height: 22px;
+    border-radius: 3px;
+    background: item.selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
+    touch := TouchArea { clicked => { root.pick(item.key); } }
+    HorizontalLayout {
+        padding-left: 4px + item.depth * 14px;
+        padding-right: 6px;
+        spacing: 4px;
+        Rectangle {
+            width: 14px;
+            if item.expandable: Text {
+                text: item.expanded ? "▾" : "▸";
+                color: #bbb;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                width: parent.width;
+                height: parent.height;
+                TouchArea { clicked => { root.toggle(item.key); } }
+            }
+        }
+        Text {
+            text: item.label;
+            color: item.depth == 0 ? white : #ddd;
+            font-weight: item.depth == 0 ? 700 : 400;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text { text: item.count; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+    }
+}
 
 // One color of the palette; "" = the asset's original colors.
 component Swatch inherits Rectangle {
@@ -96,6 +135,15 @@ export component MainWindow inherits Window {
     in property <length> handles-y;
     in property <length> handles-width;
     in property <length> handles-height;
+    // Browse tree: rows, active filters, and its callbacks.
+    in property <[FilterRow]> filter-rows;
+    in property <string> filter-summary;
+    in-out property <bool> browse-open: false;
+    callback filter-picked(string);
+    callback filter-toggled(string);
+    callback clear-filters();
+    // Browse counts for the newest search arrived (background thread).
+    callback facets-ready();
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
@@ -299,6 +347,30 @@ export component MainWindow inherits Window {
                         search := LineEdit {
                             placeholder-text: "Search assets (name, tag, folder)";
                             edited(text) => { root.search-assets(text); }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Button {
+                                text: root.browse-open ? "Browse ▾" : "Browse ▸";
+                                clicked => { root.browse-open = !root.browse-open; }
+                            }
+                            Text {
+                                text: root.filter-summary == "" ? "All assets" : root.filter-summary;
+                                color: root.filter-summary == "" ? #8a8a8a : #d8cfff;
+                                font-size: 11px;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
+                        }
+                        if root.browse-open: ListView {
+                            height: 220px;
+                            for item in root.filter-rows: FilterItem {
+                                item: item;
+                                pick(key) => { root.filter-picked(key); }
+                                toggle(key) => { root.filter-toggled(key); }
+                            }
                         }
                         HorizontalLayout {
                             spacing: 4px;
