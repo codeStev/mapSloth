@@ -102,7 +102,8 @@ mod tests {
     fn committed_pup_config_is_up_to_date() {
         let fresh = std::env::temp_dir().join(format!("mapsloth-pup-{}.ron", std::process::id()));
         write_pup_config(&fresh, Severity::Error).unwrap();
-        let expected = fs::read_to_string(&fresh).unwrap();
+        // RON writes CRLF on Windows; compare with normalized line endings.
+        let expected = fs::read_to_string(&fresh).unwrap().replace("\r\n", "\n");
         let _ = fs::remove_file(&fresh);
         let committed = fs::read_to_string(repo_root().join("pup.ron"))
             .unwrap_or_default()
