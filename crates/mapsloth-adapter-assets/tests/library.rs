@@ -329,6 +329,29 @@ fn import_real_packs() {
         .unwrap();
     let page_time = t.elapsed();
     let t = std::time::Instant::now();
+    let middle = lib
+        .search(&AssetQuery {
+            offset: 60_000,
+            limit: 120,
+            ..Default::default()
+        })
+        .unwrap();
+    let middle_time = t.elapsed();
+    let t = std::time::Instant::now();
+    let all = lib
+        .search(&AssetQuery {
+            limit: usize::MAX,
+            ..Default::default()
+        })
+        .unwrap();
+    println!(
+        "page at offset 60000: {} in {:.0} ms | full listing: {} in {:.0} ms",
+        middle.len(),
+        middle_time.as_secs_f32() * 1000.0,
+        all.len(),
+        t.elapsed().as_secs_f32() * 1000.0
+    );
+    let t = std::time::Instant::now();
     let bytes = lib.read(&page[0].hash).unwrap().len();
     println!(
         "{} packs, {} unique assets ({} total) imported in {:.1} s | count 'tree' = {found} in {:.0} ms | first page in {:.0} ms | read {bytes} B in {:.1} ms",
