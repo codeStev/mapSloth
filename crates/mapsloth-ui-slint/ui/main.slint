@@ -8,6 +8,7 @@ export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, s
 export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
 
 // One row of the Layers section (top layer first).
+// `kind` is a short hint on what the layer is for (e.g. "above tokens").
 export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
 
 // A keyed note's marker on the map (map-area coordinates of its center).
@@ -578,29 +579,33 @@ export component MainWindow inherits Window {
                             accepted(text) => { root.level-renamed(text); keys.focus(); }
                         }
                         Text { text: "Layers"; color: white; font-weight: 700; }
-                        for layer in root.layer-rows: HorizontalLayout {
-                            height: 22px;
-                            spacing: 6px;
-                            CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
-                            Text { text: layer.name; color: layer.visible ? #ddd : #777; vertical-alignment: center; horizontal-stretch: 1; }
-                            Text { text: layer.kind; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
-                            Rectangle {
-                                width: 54px;
-                                border-radius: 3px;
-                                background: layer.target ? #4a3f8c : layer.holds-objects && target-touch.has-hover ? #3a3c40 : transparent;
+                        Text {
+                            text: "Click a layer to put new objects on it. The checkbox shows or hides it.";
+                            color: #8a8a8a;
+                            font-size: 11px;
+                            wrap: word-wrap;
+                        }
+                        for layer in root.layer-rows: Rectangle {
+                            height: 24px;
+                            border-radius: 3px;
+                            background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
+                            row-touch := TouchArea {
+                                enabled: layer.holds-objects;
+                                clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 2px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
                                 Text {
-                                    text: layer.target ? "placing" : layer.holds-objects ? "place here" : "";
-                                    color: layer.target ? white : #9a9a9a;
-                                    font-size: 10px;
-                                    horizontal-alignment: center;
+                                    text: layer.name;
+                                    color: !layer.visible ? #777 : layer.target ? white : #ddd;
+                                    font-weight: layer.target ? 700 : 400;
                                     vertical-alignment: center;
-                                    width: parent.width;
-                                    height: parent.height;
+                                    horizontal-stretch: 1;
                                 }
-                                target-touch := TouchArea {
-                                    enabled: layer.holds-objects;
-                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
-                                }
+                                Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
                             }
                         }
                         Rectangle { height: 1px; background: #111; }

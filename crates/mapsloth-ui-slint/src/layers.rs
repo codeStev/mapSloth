@@ -44,12 +44,13 @@ pub fn show(ui: &MainWindow, s: &State) {
         .map(|l| LayerRow {
             id: id_text(l.id),
             name: l.name.as_str().into(),
+            // What the layer is for, in plain words (its name says which one).
             kind: match l.kind {
-                LayerKind::Raster => "floor",
-                LayerKind::Vector => "vector",
-                LayerKind::Objects => "objects",
-                LayerKind::Overhead => "overhead",
-                LayerKind::Gm => "GM",
+                LayerKind::Raster => "floors and terrain",
+                LayerKind::Vector => "shapes",
+                LayerKind::Objects => "",
+                LayerKind::Overhead => "above tokens",
+                LayerKind::Gm => "only the GM sees it",
             }
             .into(),
             visible: l.visible,
