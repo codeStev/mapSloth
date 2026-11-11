@@ -732,6 +732,7 @@ export component MainWindow inherits Window {
                             Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
                             ComboBox {
                                 horizontal-stretch: 1;
+                                min-width: 80px;
                                 model: root.level-names;
                                 current-index: root.level-index;
                                 selected => { root.level-switched(self.current-index); keys.focus(); }
@@ -744,13 +745,16 @@ export component MainWindow inherits Window {
                             placeholder-text: "Level name (Enter to rename)";
                             accepted(text) => { root.level-renamed(text); keys.focus(); }
                         }
-                        Text { text: "Map size (cells)"; color: white; font-weight: 700; }
                         HorizontalLayout {
                             spacing: 4px;
-                            SpinBox { minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
-                            Text { text: "×"; color: #ddd; vertical-alignment: center; }
-                            SpinBox { minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
+                            Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                             Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
+                            Text { text: "×"; color: #ddd; vertical-alignment: center; }
+                            SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
                         }
                         Text { text: "Layers"; color: white; font-weight: 700; }
                         Text {
@@ -789,13 +793,17 @@ export component MainWindow inherits Window {
                             if root.light-selected: HorizontalLayout {
                                 spacing: 4px;
                                 Text { text: "Bright"; color: #ddd; vertical-alignment: center; }
-                                bright-edit := LineEdit {
+                                LineEdit {
+                                    min-width: 40px;
+                                    horizontal-stretch: 1;
                                     text <=> root.light-bright;
                                     input-type: decimal;
                                     accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
                                 }
                                 Text { text: "Dim"; color: #ddd; vertical-alignment: center; }
                                 LineEdit {
+                                    min-width: 40px;
+                                    horizontal-stretch: 1;
                                     text <=> root.light-dim;
                                     input-type: decimal;
                                     accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
@@ -808,13 +816,13 @@ export component MainWindow inherits Window {
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
+                            Text { text: "Scale all lights on this level"; color: #ddd; }
                             HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "All on this level"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
-                                Button { text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
-                                Button { text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
-                                Button { text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
-                                Button { text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
+                                Button { horizontal-stretch: 1; text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
+                                Button { horizontal-stretch: 1; text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
+                                Button { horizontal-stretch: 1; text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
+                                Button { horizontal-stretch: 1; text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
                             }
                             Rectangle { height: 1px; background: #111; }
                         }
@@ -830,11 +838,13 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 spacing: 4px;
                                 LineEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
                                     text <=> root.prefab-name;
                                     placeholder-text: "Prefab name";
                                     accepted(text) => { if (root.prefab-can-save) { root.prefab-saved(text); } keys.focus(); }
                                 }
-                                Button { text: "Save selection"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
+                                Button { text: "Save"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
                             }
                             for name[i] in root.prefab-names: Rectangle {
                                 height: 22px;
@@ -853,6 +863,7 @@ export component MainWindow inherits Window {
                                 spacing: 4px;
                                 Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
                                 ComboBox {
+                                    min-width: 60px;
                                     horizontal-stretch: 1;
                                     model: ["0°", "90°", "180°", "270°"];
                                     selected => { root.prefab-rotation-changed(self.current-index); keys.focus(); }
@@ -877,13 +888,13 @@ export component MainWindow inherits Window {
                             Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 4px;
-                                Button { text: "Link to map…"; clicked => { root.portal-choose-map(); } }
-                                Button { text: "Go to target"; clicked => { root.portal-follow(); } }
-                                Button { text: "Unlink"; clicked => { root.portal-unlink(); } }
+                                Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
+                                Button { horizontal-stretch: 1; text: "Go to"; clicked => { root.portal-follow(); } }
+                                Button { horizontal-stretch: 1; text: "Unlink"; clicked => { root.portal-unlink(); } }
                             }
                             if root.link-choices.length > 0: HorizontalLayout {
                                 spacing: 4px;
-                                choice := ComboBox { model: root.link-choices; horizontal-stretch: 1; }
+                                choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
                             }
                             Rectangle { height: 1px; background: #111; }
@@ -901,6 +912,8 @@ export component MainWindow inherits Window {
                                     accepted => { root.note-edited-done(); }
                                 }
                                 LineEdit {
+                                    min-width: 60px;
+                                    horizontal-stretch: 1;
                                     text <=> root.note-title;
                                     placeholder-text: "Title";
                                     edited(text) => { root.note-edited("title", text); }
