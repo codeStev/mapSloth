@@ -196,7 +196,13 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
         (s.fill_draft.clone(), next)
     };
     ui.set_draft_path(fill::path(s, &points, false).into());
-    ui.set_draft_dots(dots(s, &points, 4.0).into());
+    // Without a draft, the selected door's ends are handles for resizing.
+    let handles = if points.is_empty() {
+        door::selected_ends(s).map_or_else(Vec::new, |(_, ends)| ends.to_vec())
+    } else {
+        points.clone()
+    };
+    ui.set_draft_dots(dots(s, &handles, 4.0).into());
     let rubber = match (points.last(), next) {
         (Some(last), Some(next)) => fill::path(s, &[*last, next], false),
         _ => String::new(),

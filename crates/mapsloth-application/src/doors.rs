@@ -110,6 +110,61 @@ pub fn edit_door(
     editor.execute(&SetDoorCommand { door })
 }
 
+/// Narrowest a door can be dragged, in grid units.
+pub const MIN_DOOR_WIDTH: f64 = 0.25;
+
+/// Moves one end of door `id` (`end` 0 = start, 1 = end) to where `to`
+/// projects onto its wall segment, keeping it at least
+/// [`MIN_DOOR_WIDTH`] wide, on the segment and clear of other doors there.
+pub fn move_door_end(
+    editor: &mut SceneEditor,
+    id: DoorId,
+    end: usize,
+    to: Point,
+) -> Result<(), CommandError> {
+    let scene = editor.scene();
+    let door = scene.door(id).ok_or(CommandError::UnknownDoor(id))?;
+    let wall = scene
+        .wall(door.wall)
+        .ok_or(CommandError::UnknownWall(door.wall))?;
+    let (Some(&a), Some(&b)) = (
+        wall.points.get(door.segment),
+        wall.points.get(door.segment + 1),
+    ) else {
+        return Err(CommandError::UnknownWall(door.wall));
+    };
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let len = dx.hypot(dy);
+    if len <= MIN_DOOR_WIDTH {
+        return Ok(());
+    }
+    let t = ((to.x - a.x) * dx + (to.y - a.y) * dy) / (len * len);
+    let min = MIN_DOOR_WIDTH / len;
+    // Neighbouring doors on the same segment bound how far it can go.
+    let others = scene
+        .doors
+        .iter()
+        .filter(|d| d.id != id && d.wall == door.wall && d.segment == door.segment);
+    let (start, finish) = door.span;
+    let span = if end == 0 {
+        let floor = others
+            .map(|d| d.span.1)
+            .filter(|e| *e <= start + 1e-9)
+            .fold(0.0, f64::max);
+        (t.clamp(floor, finish - min), finish)
+    } else {
+        let ceiling = others
+            .map(|d| d.span.0)
+            .filter(|s| *s >= finish - 1e-9)
+            .fold(1.0, f64::min);
+        (start, t.clamp(start + min, ceiling))
+    };
+    if span == door.span {
+        return Ok(());
+    }
+    edit_door(editor, id, |d| d.span = span)
+}
+
 /// Removes door `id` (one undo step).
 pub fn remove_door(editor: &mut SceneEditor, id: DoorId) -> Result<(), CommandError> {
     editor.execute(&RemoveDoorCommand { id })
@@ -157,6 +212,36 @@ mod tests {
             [(0.0, 0.0), (8.0, 0.0), (8.0, 2.0)].map(|(x, y)| WallSnap::Grid(Point::new(x, y)));
         walls::add_wall(doc.editor_mut(), &mut ids, &points, Blocking::WALL).unwrap();
         (doc, ids)
+    }
+
+    #[test]
+    fn door_ends_drag_along_the_wall_within_limits() {
+        let (mut doc, mut ids) = setup();
+        let place = |doc: &mut Document, ids: &mut SequentialIdGenerator, x: f64| {
+            place_door(
+                doc.editor_mut(),
+                ids,
+                Point::new(x, 0.0),
+                0.3,
+                1.0,
+                DoorKind::Door,
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let door = place(&mut doc, &mut ids, 4.0);
+        let neighbour = place(&mut doc, &mut ids, 6.5);
+        let span = |doc: &Document| doc.scene().door(door).unwrap().span;
+        // Wider to the left (the cursor may be off the wall).
+        move_door_end(doc.editor_mut(), door, 0, Point::new(3.0, 0.4)).unwrap();
+        assert_eq!(span(&doc), (0.375, 0.5625));
+        // Not past the neighbour, not narrower than a quarter cell.
+        move_door_end(doc.editor_mut(), door, 1, Point::new(9.0, 0.0)).unwrap();
+        assert_eq!(span(&doc).1, doc.scene().door(neighbour).unwrap().span.0);
+        move_door_end(doc.editor_mut(), door, 1, Point::new(0.0, 0.0)).unwrap();
+        assert_eq!(span(&doc), (0.375, 0.375 + 0.25 / 8.0));
+        move_door_end(doc.editor_mut(), door, 0, Point::new(-5.0, 0.0)).unwrap();
+        assert_eq!(span(&doc).0, 0.0, "not off the segment");
     }
 
     #[test]
