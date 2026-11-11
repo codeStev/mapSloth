@@ -23,6 +23,8 @@ pub struct Settings {
     pub color: String,
     /// Whether the asset browser's Browse tree is open.
     pub browse_open: bool,
+    /// Whether the side panel's Map section (level, size, layers) is open.
+    pub map_open: bool,
     /// Seconds between autosaves (at least 5).
     pub autosave_seconds: u32,
     /// Options of tools on the plugin API, by tool id, then option name.
@@ -40,6 +42,7 @@ impl Default for Settings {
             export_resolution: 2,
             color: "#8a6a4b".into(),
             browse_open: false,
+            map_open: true,
             autosave_seconds: 30,
             tools: BTreeMap::new(),
         }
