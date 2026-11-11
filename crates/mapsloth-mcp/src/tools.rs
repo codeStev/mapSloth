@@ -14,7 +14,7 @@ use mapsloth_application::{
     selection::{self, Selection},
     snap::SnapMode,
     terrain::{self, Brush},
-    walls::{self, WallSnap},
+    walls::{self, WallSnap, hang_on_wall},
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
@@ -33,7 +33,7 @@ use mapsloth_domain::{
     terrain::SLOTS,
     wall::Blocking,
 };
-use std::sync::Arc;
+use std::{cmp::Reverse, sync::Arc};
 
 use mapsloth_plugin_api::{Host, HostContext, HostGone};
 use rmcp::{
@@ -45,10 +45,13 @@ use rmcp::{
     schemars, tool, tool_handler, tool_router,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::task;
 
 use crate::{overlay, params::*, png, snapshot::AssetFacts};
+
+/// How far (cells) from a wall a wall-mounted asset still hangs on it.
+const WALL_REACH: f64 = 1.0;
 
 /// Longest side of a screenshot in pixels.
 const MAX_SIDE: f64 = 2048.0;
@@ -62,7 +65,8 @@ pub struct MapSlothMcp {
 }
 
 fn ok(value: Value) -> CallToolResult {
-    let text = serde_json::to_string_pretty(&value).unwrap_or_else(|e| e.to_string());
+    // Compact: the reader is a model, and every byte costs context.
+    let text = serde_json::to_string(&value).unwrap_or_else(|e| e.to_string());
     CallToolResult::success(vec![Content::text(text)])
 }
 
@@ -331,6 +335,9 @@ pub struct PlaceObject {
     pub color: Option<String>,
     /// The layer's name (e.g. "Overhead"); default the app's object layer.
     pub layer: Option<String>,
+    /// Wall-mounted assets (sconces, shelves, banners) near a wall snap
+    /// flush to it, facing the room, like in the app; false places freely.
+    pub on_wall: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -653,15 +660,29 @@ impl MapSlothMcp {
                 None => cx.color,
             };
             let scale = p.scale.unwrap_or(1.0);
+            let at = Point::new(p.x, p.y);
+            let size = cx.assets.base_size(&asset);
+            let size = Point::new(size.x * scale, size.y * scale);
+            let hung = (p.on_wall.unwrap_or(true) && cx.assets.wall_mounted(&asset))
+                .then(|| hang_on_wall(cx.editor.scene(), at, size, size.y / 2.0 + WALL_REACH))
+                .flatten();
+            let (position, rotation) = hung.unwrap_or((at, p.rotation.unwrap_or(0.0)));
             let transform = Transform {
-                position: Point::new(p.x, p.y),
-                rotation: p.rotation.unwrap_or(0.0).rem_euclid(360.0),
+                position,
+                // `+ 0.0` turns -0 into 0.
+                rotation: rotation.rem_euclid(360.0) + 0.0,
                 scale: Point::new(scale, scale),
-                ..Transform::at(Point::new(p.x, p.y))
+                ..Transform::at(position)
             };
             let appearance = appearance(cx, &asset, color);
             match place_object(cx.editor, cx.ids, layer, asset, transform, appearance) {
-                Ok(id) => ok(json!({ "id": id_text(id.0) })),
+                Ok(id) => ok(json!({
+                    "id": id_text(id.0),
+                    "hung_on_wall": hung.is_some(),
+                    "x": position.x,
+                    "y": position.y,
+                    "rotation": transform.rotation,
+                })),
                 Err(e) => fail(e.to_string()),
             }
         })
@@ -1499,11 +1520,9 @@ impl MapSlothMcp {
         .await
     }
     #[tool(
-        description = "What the asset library holds: categories, packs and tag sets (e.g. furniture, nature) with counts, optionally for some search words. Use it before search_assets to learn which words, categories, packs and tags exist."
+        description = "What the asset library holds: categories, packs and tag sets (e.g. furniture, flora) with counts, optionally for some search words. Give tag_set to list that set's tags. Use it before search_assets to learn which words, categories, packs and tags exist."
     )]
     async fn asset_overview(&self, Parameters(p): Parameters<AssetOverview>) -> CallToolResult {
-        /// Tags shown per tag set (the busiest first).
-        const TAGS_PER_SET: usize = 40;
         self.on_main(move |cx| {
             let query = AssetQuery {
                 text: p.query.unwrap_or_default(),
@@ -1514,33 +1533,41 @@ impl MapSlothMcp {
                 (Ok(f), Ok(n)) => (f, n),
                 (Err(e), _) | (_, Err(e)) => return fail(e.to_string()),
             };
-            let counts = |list: &[FacetCount]| {
-                list.iter()
-                    .map(|f| json!({ "value": f.value, "label": f.label, "count": f.count }))
-                    .collect::<Vec<_>>()
-            };
-            let tag_sets: Vec<Value> = facets
+            if let Some(name) = p.tag_set {
+                let Some(set) = facets
+                    .tag_sets
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name.trim()))
+                else {
+                    return fail(format!("no tag set named {name}"));
+                };
+                let mut tags: Vec<&FacetCount> = set.tags.iter().collect();
+                tags.sort_by_key(|t| Reverse(t.count));
+                let tags: Map<String, Value> = tags
+                    .iter()
+                    .map(|t| (t.value.clone(), json!(t.count)))
+                    .collect();
+                return ok(json!({ "tag_set": set.name, "tags": tags }));
+            }
+            let packs: Vec<Value> = facets
+                .packs
+                .iter()
+                .map(|f| json!({ "id": f.value, "name": f.label, "count": f.count }))
+                .collect();
+            let categories: Map<String, Value> = facets
+                .categories
+                .iter()
+                .map(|f| (f.value.clone(), json!(f.count)))
+                .collect();
+            let tag_sets: Map<String, Value> = facets
                 .tag_sets
                 .iter()
-                .map(|set| {
-                    let mut tags: Vec<&FacetCount> = set.tags.iter().collect();
-                    tags.sort_by_key(|t| std::cmp::Reverse(t.count));
-                    json!({
-                        "name": set.name,
-                        "count": set.count,
-                        "tags": tags
-                            .iter()
-                            .take(TAGS_PER_SET)
-                            .map(|t| json!({ "tag": t.value, "count": t.count }))
-                            .collect::<Vec<_>>(),
-                        "more_tags": set.tags.len().saturating_sub(TAGS_PER_SET),
-                    })
-                })
+                .map(|set| (set.name.clone(), json!(set.count)))
                 .collect();
             ok(json!({
                 "assets": total,
-                "categories": counts(&facets.categories),
-                "packs": counts(&facets.packs),
+                "categories": categories,
+                "packs": packs,
                 "tag_sets": tag_sets,
             }))
         })
@@ -1598,8 +1625,8 @@ pub(crate) mod tests {
     use mapsloth_application::{
         document::{Document, new_scene},
         ports::{
-            AssetError, AssetFacets, AssetImages, AssetLibrary, AssetSummary, ImportReport,
-            NoAssets, PackInfo, SequentialIdGenerator, TagSet,
+            AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
+            ImportReport, NoAssets, PackInfo, SequentialIdGenerator, TagSet,
         },
     };
     use mapsloth_plugin_api::HostJob;
@@ -1670,6 +1697,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// A wall-mounted asset (1 × 0.5 cells); everything else is a placeholder.
+    fn sconce() -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", "b".repeat(64))).unwrap()
+    }
+
+    struct Lookup;
+
+    impl AssetLookup for Lookup {
+        fn base_size(&self, hash: &ContentHash) -> Point {
+            if *hash == sconce() {
+                Point::new(1.0, 0.5)
+            } else {
+                NoAssets.base_size(hash)
+            }
+        }
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+            None
+        }
+        fn colorable(&self, _: &ContentHash) -> bool {
+            false
+        }
+        fn wall_mounted(&self, hash: &ContentHash) -> bool {
+            *hash == sconce()
+        }
+    }
+
     /// Every asset is a grey square.
     pub(crate) struct Grey;
 
@@ -1703,7 +1756,7 @@ pub(crate) mod tests {
                     selection: &mut selection,
                     ids: &mut ids,
                     library: &Library,
-                    assets: &NoAssets,
+                    assets: &Lookup,
                     images: &Grey,
                     target_layer,
                     color: None,
@@ -1794,6 +1847,7 @@ pub(crate) mod tests {
                 scale: None,
                 color: None,
                 layer: None,
+                on_wall: None,
             }))
             .await,
         );
@@ -2108,6 +2162,7 @@ pub(crate) mod tests {
                 scale: None,
                 color: None,
                 layer: None,
+                on_wall: None,
             }))
             .await,
         );
@@ -2270,14 +2325,61 @@ pub(crate) mod tests {
             &t.asset_overview(Parameters(AssetOverview {
                 query: None,
                 category: None,
+                tag_set: None,
             }))
             .await,
         );
         assert_eq!(overview["assets"], 1);
-        assert_eq!(overview["categories"][0]["value"], "objects");
-        let set = &overview["tag_sets"][0];
-        assert_eq!(set["name"], "Furniture");
-        assert_eq!(set["tags"][0]["tag"], "Barrels", "busiest first");
+        assert_eq!(overview["categories"]["objects"], 1);
+        assert_eq!(overview["tag_sets"]["Furniture"], 1);
+        let set = json_of(
+            &t.asset_overview(Parameters(AssetOverview {
+                query: None,
+                category: None,
+                tag_set: Some("furniture".into()),
+            }))
+            .await,
+        );
+        assert_eq!(set["tags"]["Barrels"], 1);
+        let first = set["tags"].as_object().unwrap().keys().next().unwrap();
+        assert_eq!(first, "Barrels", "busiest first");
+    }
+
+    #[tokio::test]
+    async fn wall_mounted_assets_hang_on_walls() {
+        let t = tools();
+        json_of(
+            &t.draw_wall(Parameters(DrawWall {
+                points: vec![[0.0, 2.0], [6.0, 2.0]],
+                closed: None,
+                blocks: None,
+            }))
+            .await,
+        );
+        let place = |y: f64, on_wall| PlaceObject {
+            asset: sconce().as_str().into(),
+            x: 3.0,
+            y,
+            rotation: Some(45.0),
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall,
+        };
+        // Below the wall: flush against it (half its depth away), its top
+        // (the side mounted on the wall) towards the wall.
+        let hung = json_of(&t.place_object(Parameters(place(2.6, None))).await);
+        assert_eq!(hung["hung_on_wall"], true);
+        assert_eq!(hung["y"], 2.25);
+        assert_eq!(hung["rotation"], 0.0);
+        let above = json_of(&t.place_object(Parameters(place(1.5, None))).await);
+        assert_eq!(above["y"], 1.75);
+        assert_eq!(above["rotation"], 180.0);
+        let free = json_of(&t.place_object(Parameters(place(2.6, Some(false)))).await);
+        assert_eq!(free["hung_on_wall"], false);
+        assert_eq!(free["rotation"], 45.0);
+        let far = json_of(&t.place_object(Parameters(place(5.0, None))).await);
+        assert_eq!(far["hung_on_wall"], false, "too far from the wall");
     }
 
     #[tokio::test]
