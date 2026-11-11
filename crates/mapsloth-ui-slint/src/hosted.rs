@@ -31,6 +31,7 @@ fn id_of(kind: ToolKind) -> Option<&'static str> {
         ToolKind::Pan => Some("mapsloth.pan"),
         ToolKind::Fill => Some("mapsloth.fill"),
         ToolKind::Path => Some("mapsloth.path"),
+        ToolKind::Portal => Some("mapsloth.portal"),
         ToolKind::Door => Some("mapsloth.door"),
         ToolKind::Light => Some("mapsloth.light"),
         ToolKind::Note => Some("mapsloth.note"),
@@ -64,6 +65,8 @@ pub struct Hosted {
     /// An asset dragged from the browser and the panel widget (row, entry)
     /// it is over.
     dragging: Option<(ContentHash, Option<DropSpot>)>,
+    /// The document the tools last worked on.
+    generation: u64,
 }
 
 impl Hosted {
@@ -77,6 +80,7 @@ impl Hosted {
             model: Rc::new(VecModel::default()),
             drop_areas: Rc::default(),
             dragging: None,
+            generation: 0,
         }
     }
 
@@ -100,6 +104,24 @@ fn snap(ui: &MainWindow, zoom: f64) -> SnapSettings {
 
 /// Runs `f` with tool `index` and a context onto the state.
 fn run<R>(
+    ui: &MainWindow,
+    s: &mut State,
+    index: usize,
+    f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
+) -> R {
+    // Another document: drafts of the old one are dropped first.
+    let generation = s.document.generation();
+    if s.hosted.generation != generation {
+        s.hosted.generation = generation;
+        for i in 0..s.hosted.tools.len() {
+            with_context(ui, s, i, |tool, cx| tool.deactivate(cx));
+        }
+    }
+    with_context(ui, s, index, f)
+}
+
+/// [`run`] without the document check.
+fn with_context<R>(
     ui: &MainWindow,
     s: &mut State,
     index: usize,

@@ -50,7 +50,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::Color,
-    geometry::{Point, Rect},
+    geometry::Point,
     id::{LayerId, LevelId, PortalId},
     scene::{ContentHash, GridKind},
 };
@@ -135,9 +135,6 @@ struct State {
     selected_asset: Option<ContentHash>,
     /// Points of the wall being drawn with the Wall tool.
     wall_draft: Vec<WallSnap>,
-    /// The entrance of the portal being drawn with the Portal tool.
-    /// A drawn portal entrance and the level it is on, awaiting its target.
-    portal_draft: Option<(Rect, LevelId)>,
     /// The Stamp tool's prefabs and the one picked.
     stamps: stamp::Stamps,
     /// The portal whose label the panel shows.
@@ -196,7 +193,6 @@ impl State {
         self.selection.set_light(None);
         self.selection.set_note(None);
         self.selection.set_path(None);
-        self.portal_draft = None;
         self.selection.set_portal(None);
         self.link_choice = None;
         self.camera = None;
@@ -291,7 +287,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_asset: None,
         wall_draft: Vec::new(),
         vision_from: None,
-        portal_draft: None,
         stamps: stamp::Stamps::default(),
         shown_portal: Cell::new(None),
         link_choice: None,

@@ -1,17 +1,13 @@
-//! The Portal tool and portal panel: areas leading to another area on the
-//! same map, or to a portal in another map; following a link opens it.
+//! Portals on the map and the portal panel: areas leading to another area
+//! on the same map, or to a portal in another map; following a link opens
+//! it (the Portal tool is in `mapsloth-tools`).
 
 use std::path::{Path, PathBuf};
 
-use mapsloth_application::{
-    camera::Camera,
-    document::Document,
-    levels, portals,
-    snap::{self, SnapMode},
-};
+use mapsloth_application::{camera::Camera, document::Document, levels, portals};
 use mapsloth_domain::{
     geometry::{Point, Rect},
-    id::{AnchorId, LevelId, PortalId},
+    id::{AnchorId, PortalId},
     level::on_level,
     portal::{Anchor, Target, Trigger},
     scene::Scene,
@@ -34,68 +30,6 @@ pub struct LinkChoice {
     scene: Scene,
     file: Option<String>,
     anchors: Vec<(AnchorId, String)>,
-}
-
-impl State {
-    /// A dragged rectangle (screen corners) in world units, snapped.
-    fn portal_rect(&mut self, ui: &MainWindow, a: Point, b: Point, ctrl: bool) -> Rect {
-        let mode = if ctrl {
-            SnapMode::Off
-        } else {
-            usize::try_from(ui.get_snap_mode())
-                .ok()
-                .and_then(|i| SnapMode::ALL.get(i).copied())
-                .unwrap_or_default()
-        };
-        let kind = self.document.scene().grid.kind;
-        let (a, b) = (self.screen_to_world(a), self.screen_to_world(b));
-        Rect::spanning(
-            snap::snap_point_on(kind, a, mode),
-            snap::snap_point_on(kind, b, mode),
-        )
-    }
-}
-
-/// A drag in the Portal tool: the first one is the entrance, the second
-/// one the target on this map.
-pub fn dragged(ui: &MainWindow, s: &mut State, a: Point, b: Point, ctrl: bool) {
-    let rect = s.portal_rect(ui, a, b, ctrl);
-    if rect.max.x - rect.min.x < 0.1 || rect.max.y - rect.min.y < 0.1 {
-        return;
-    }
-    match s.portal_draft.take() {
-        None => {
-            s.portal_draft = Some((rect, s.document.scene().level.id));
-            s.status = "Now drag the target area (switch the level first for stairs), or press Enter to place it unlinked (link it to another map in the panel)".into();
-        }
-        Some((entrance, from)) => create(s, entrance, from, Some(rect)),
-    }
-}
-
-/// Places the drafted entrance without a target (Enter).
-pub fn finish(s: &mut State) {
-    if let Some((entrance, from)) = s.portal_draft.take() {
-        create(s, entrance, from, None);
-    }
-}
-
-fn create(s: &mut State, entrance: Rect, from: LevelId, to: Option<Rect>) {
-    let State {
-        services, document, ..
-    } = s;
-    s.status = match portals::add_portal(
-        document.editor_mut(),
-        services.ids.as_mut(),
-        entrance,
-        from,
-        to,
-    ) {
-        Ok(id) => {
-            s.selection.set_portal(Some(id));
-            "Portal added – name it and link it in the panel".into()
-        }
-        Err(e) => format!("Could not add the portal: {e}"),
-    };
 }
 
 /// Forgets a selected portal that no longer exists (e.g. after undo).
@@ -182,14 +116,6 @@ pub fn show(ui: &MainWindow, s: &State) {
                 ));
             }
         }
-    }
-    if let Some((draft, from)) = s.portal_draft {
-        let label = if from == s.document.scene().level.id {
-            "New portal"
-        } else {
-            "New portal (on another level)"
-        };
-        marker(draft, label, true);
     }
     ui.set_portal_markers(ModelRc::new(VecModel::from(markers)));
     ui.set_portal_links(links.into());
