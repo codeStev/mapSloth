@@ -4,7 +4,10 @@
 
 use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
 
-use mapsloth_application::snap::{SnapMode, SnapSettings};
+use mapsloth_application::{
+    camera::Camera,
+    snap::{SnapMode, SnapSettings},
+};
 use mapsloth_domain::{
     geometry::{Point, Rect},
     scene::ContentHash,
@@ -117,8 +120,11 @@ fn with_context<R>(
     index: usize,
     f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
 ) -> R {
-    let zoom = s.camera().zoom;
-    let snap = snap(ui, zoom);
+    // Before the first frame the view's size is unknown: tools get a
+    // stand-in camera, and the first frame fits the map as usual.
+    let fitted = s.camera.is_some();
+    let mut view_camera = s.camera.unwrap_or_default();
+    let snap = snap(ui, view_camera.zoom);
     let State {
         hosted,
         document,
@@ -136,7 +142,7 @@ fn with_context<R>(
     let mut cx = ToolContext {
         editor: document.editor_mut(),
         selection,
-        camera: camera.get_or_insert_with(Default::default),
+        camera: &mut view_camera,
         ids: services.ids.as_mut(),
         view_size: *map_size,
         snap,
@@ -146,7 +152,11 @@ fn with_context<R>(
         target_layer,
         status,
     };
-    f(hosted.tools[index].as_mut(), &mut cx)
+    let result = f(hosted.tools[index].as_mut(), &mut cx);
+    if fitted || view_camera != Camera::default() {
+        *camera = Some(view_camera);
+    }
+    result
 }
 
 /// Runs `f` with tool `index` and a view onto the state (none before the
