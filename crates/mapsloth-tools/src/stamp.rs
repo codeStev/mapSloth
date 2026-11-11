@@ -6,7 +6,9 @@ use std::sync::Arc;
 use mapsloth_application::{
     bake::{BakeOptions, bake_transparent},
     ports::{AssetImages, AssetLookup, PrefabInfo, PrefabStore},
-    prefabs, snap,
+    prefabs,
+    selection::Element,
+    snap,
 };
 use mapsloth_domain::{geometry::Point, id::LightId, scene::Scene};
 use mapsloth_plugin_api::{
@@ -248,6 +250,15 @@ impl Tool for StampTool {
 
     fn hint(&self) -> &str {
         "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
+    }
+
+    fn keeps_objects(&self) -> bool {
+        true
+    }
+
+    // A selected light goes into a new prefab.
+    fn keeps(&self, element: Element) -> bool {
+        matches!(element, Element::Light(_))
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {

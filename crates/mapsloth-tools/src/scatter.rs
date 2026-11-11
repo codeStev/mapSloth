@@ -4,7 +4,7 @@
 use mapsloth_application::scatter::{self, Rng, Scatter};
 use mapsloth_domain::{color::Appearance, geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
-    AssetItem, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
+    AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
@@ -105,6 +105,14 @@ impl Tool for ScatterTool {
 
     fn hint(&self) -> &str {
         "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
+    }
+
+    fn is_brush(&self) -> bool {
+        true
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {

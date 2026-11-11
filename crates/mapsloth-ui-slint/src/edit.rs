@@ -9,7 +9,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, hosted, input::Gesture, light, note, path,
+    MainWindow, Shared, State, action, door, fill, hosted, input::Gesture, light, note, path,
     portal, wall, with_state,
 };
 use mapsloth_plugin_api::ToolKey;
@@ -126,35 +126,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_tool_changed(action(ui, state, |ui, s| {
         hosted::switched(ui, s);
         s.status = ui.get_tool_help().to_string();
-        // A new tool starts fresh: what was selected only stays where the
-        // tool works on it (objects for Select and Stamp, a wall for the
-        // Wall tool, …).
-        let tool = ui.get_tool();
-        if !matches!(tool, Tool::Select | Tool::Stamp) {
-            s.selection.clear();
-        }
-        if !matches!(tool, Tool::Select | Tool::Wall) {
-            s.selection.set_wall(None);
-        }
-        if !matches!(tool, Tool::Select | Tool::Door) {
-            s.selection.set_door(None);
-        }
-        // Stamp saves a selected light into a new prefab.
-        if !matches!(tool, Tool::Select | Tool::Light | Tool::Stamp) {
-            s.selection.set_light(None);
-        }
-        if !matches!(tool, Tool::Select | Tool::Note) {
-            s.selection.set_note(None);
-        }
-        if !matches!(tool, Tool::Select | Tool::Portal) {
-            s.selection.set_portal(None);
-        }
-        if !matches!(tool, Tool::Select | Tool::Path) {
-            s.selection.set_path(None);
-        }
-        if tool != Tool::Select {
-            s.selection.set_fill(None);
-        }
     }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
@@ -186,22 +157,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
-        } else if matches!(
-            ui.get_tool(),
-            Tool::Place
-                | Tool::Fill
-                | Tool::Wall
-                | Tool::Door
-                | Tool::Light
-                | Tool::Note
-                | Tool::Terrain
-                | Tool::Scatter
-                | Tool::Liquid
-                | Tool::Path
-                | Tool::Portal
-                | Tool::Stamp
-        ) {
-            ui.set_tool(Tool::Select);
+        } else if hosted::leave(ui) {
             s.status = "Select tool".into();
         } else {
             s.selection.clear();

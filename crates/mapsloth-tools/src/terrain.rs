@@ -4,7 +4,7 @@
 use mapsloth_application::terrain::{self, Brush};
 use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
 use mapsloth_plugin_api::{
-    AssetItem, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
+    AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
@@ -79,6 +79,14 @@ impl Tool for TerrainTool {
 
     fn hint(&self) -> &str {
         "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
+    }
+
+    fn is_brush(&self) -> bool {
+        true
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {

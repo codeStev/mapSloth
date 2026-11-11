@@ -5,12 +5,11 @@ use std::cell::Ref;
 
 use mapsloth_application::camera::Camera;
 use mapsloth_application::{
-    snap::SnapMode,
     wall_check::{self, Overlap},
-    walls::{self, WallSnap},
+    walls::{self},
 };
+use mapsloth_domain::geometry::Point;
 use mapsloth_domain::scene::DistanceUnit;
-use mapsloth_domain::{geometry::Point, id::WallId};
 use slint::{ModelRc, SharedString, VecModel};
 
 use mapsloth_plugin_api::ToolKey;
@@ -18,32 +17,6 @@ use mapsloth_plugin_api::ToolKey;
 use crate::{
     MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
 };
-
-/// How close (logical pixels) points snap to walls and clicks hit them.
-pub const WALL_REACH: f64 = 8.0;
-
-impl State {
-    /// `screen` snapped for walls (Ctrl: grid snapping off, walls still attract).
-    pub fn wall_snap(
-        &mut self,
-        ui: &MainWindow,
-        screen: Point,
-        ctrl: bool,
-        ignore: &[WallId],
-    ) -> WallSnap {
-        let world = self.screen_to_world(screen);
-        let reach = WALL_REACH / self.camera().zoom;
-        let mode = if ctrl {
-            SnapMode::Off
-        } else {
-            usize::try_from(ui.get_snap_mode())
-                .ok()
-                .and_then(|i| SnapMode::ALL.get(i).copied())
-                .unwrap_or_default()
-        };
-        walls::snap_wall_point(self.document.scene(), world, reach, mode, ignore)
-    }
-}
 
 /// Forgets a selected wall that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {

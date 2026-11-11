@@ -2,7 +2,8 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 
-export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
+// A tool in the toolbar: its id and its button text (plugin API, ADR-0036).
+export struct ToolButton { id: string, label: string }
 
 // A portal area on the map (map-area coordinates).
 // One part of the picked prefab: an asset (or its lights) and how many.
@@ -165,7 +166,13 @@ export component MainWindow inherits Window {
     in property <string> cursor-position;
     in property <bool> can-undo;
     in property <bool> can-redo;
-    in-out property <Tool> tool: Tool.select;
+    // The active tool's id, and the tools in toolbar order.
+    in-out property <string> tool;
+    in property <[ToolButton]> tool-buttons;
+    // A key that may switch tools; true if it did.
+    callback tool-shortcut(string) -> bool;
+    // The active tool's mouse cursor: 0 arrow, 1 cross hairs, 2 hand.
+    in property <int> tool-cursor;
 
     // Asset browser.
     in property <[AssetRow]> asset-rows;
@@ -235,11 +242,11 @@ export component MainWindow inherits Window {
     function asset-dropped() {
         root.drop-asset();
     }
-    out property <string> tool-title: plugin-title != "" ? plugin-title : tool == Tool.select ? "Select (1)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
+    out property <string> tool-title: plugin-title;
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
     out property <bool> tool-has-options: tool-widgets.length > 0 && !tool-widgets-inspect;
-    out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && tool-widgets.length > 0);
+    out property <bool> tool-panel-shown: tool-widgets.length > 0;
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -269,6 +276,8 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    in property <string> tool-selection;
+    in property <string> tool-guides;
     // A see-through image of the overlay: size and the point placed at
     // (x, y) (cells), turn, pixels per cell; (x, y) in map-area coordinates.
     in property <bool> tool-image-visible;
@@ -287,7 +296,7 @@ export component MainWindow inherits Window {
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
-    out property <string> tool-help: plugin-hint != "" ? plugin-hint : tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
+    out property <string> tool-help: plugin-hint;
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -437,20 +446,7 @@ export component MainWindow inherits Window {
                 if (event.text == "a") { root.select-all(); return accept; }
                 return reject;
             }
-            if (event.text == "1") { root.tool = Tool.select; return accept; }
-            if (event.text == "2") { root.tool = Tool.place; return accept; }
-            if (event.text == "3") { root.tool = Tool.pan; return accept; }
-            if (event.text == "4") { root.tool = Tool.fill; return accept; }
-            if (event.text == "5") { root.tool = Tool.wall; return accept; }
-            if (event.text == "6") { root.tool = Tool.door; return accept; }
-            if (event.text == "7") { root.tool = Tool.light; return accept; }
-            if (event.text == "8") { root.tool = Tool.note; return accept; }
-            if (event.text == "9") { root.tool = Tool.terrain; return accept; }
-            if (event.text == "0") { root.tool = Tool.scatter; return accept; }
-            if (event.text == "l") { root.tool = Tool.liquid; return accept; }
-            if (event.text == "p") { root.tool = Tool.path; return accept; }
-            if (event.text == "t") { root.tool = Tool.portal; return accept; }
-            if (event.text == "k") { root.tool = Tool.stamp; return accept; }
+            if (root.tool-shortcut(event.text)) { return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[" || event.text == "]") {
@@ -494,20 +490,7 @@ export component MainWindow inherits Window {
                         Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
                         Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
                         Rectangle { width: 10px; }
-                        Button { text: "Select 1"; primary: root.tool == Tool.select; clicked => { root.tool = Tool.select; } }
-                        Button { text: "Place 2"; primary: root.tool == Tool.place; clicked => { root.tool = Tool.place; } }
-                        Button { text: "Pan 3"; primary: root.tool == Tool.pan; clicked => { root.tool = Tool.pan; } }
-                        Button { text: "Fill 4"; primary: root.tool == Tool.fill; clicked => { root.tool = Tool.fill; } }
-                        Button { text: "Wall 5"; primary: root.tool == Tool.wall; clicked => { root.tool = Tool.wall; } }
-                        Button { text: "Door 6"; primary: root.tool == Tool.door; clicked => { root.tool = Tool.door; } }
-                        Button { text: "Light 7"; primary: root.tool == Tool.light; clicked => { root.tool = Tool.light; } }
-                        Button { text: "Note 8"; primary: root.tool == Tool.note; clicked => { root.tool = Tool.note; } }
-                        Button { text: "Terrain 9"; primary: root.tool == Tool.terrain; clicked => { root.tool = Tool.terrain; } }
-                        Button { text: "Scatter 0"; primary: root.tool == Tool.scatter; clicked => { root.tool = Tool.scatter; } }
-                        Button { text: "Liquid L"; primary: root.tool == Tool.liquid; clicked => { root.tool = Tool.liquid; } }
-                        Button { text: "Path P"; primary: root.tool == Tool.path; clicked => { root.tool = Tool.path; } }
-                        Button { text: "Portal T"; primary: root.tool == Tool.portal; clicked => { root.tool = Tool.portal; } }
-                        Button { text: "Stamp K"; primary: root.tool == Tool.stamp; clicked => { root.tool = Tool.stamp; } }
+                        for t in root.tool-buttons: Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
                     // Row 2: view, snapping and checks (the same for every tool).
@@ -709,7 +692,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
                     TouchArea {
-                        mouse-cursor: root.tool == Tool.place || root.tool == Tool.fill || root.tool == Tool.wall || root.tool == Tool.door || root.tool == Tool.light || root.tool == Tool.note || root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid || root.tool == Tool.path || root.tool == Tool.portal ? MouseCursor.crosshair : root.tool == Tool.pan ? MouseCursor.grab : MouseCursor.default;
+                        mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
                             if (event.kind == PointerEventKind.down) {
                                 keys.focus();
@@ -768,6 +751,27 @@ export component MainWindow inherits Window {
                         commands: root.highlight-path;
                         stroke: #ffd040;
                         stroke-width: 2px;
+                    }
+                    if root.tool-selection != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-selection;
+                        fill: #ffd04020;
+                        stroke: #ffd040;
+                        stroke-width: 1px;
+                    }
+                    if root.tool-guides != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-guides;
+                        stroke: #40d0ff;
+                        stroke-width: 1px;
                     }
                     if root.tool-brush != "": Path {
                         x: 0; y: 0;
@@ -951,7 +955,7 @@ export component MainWindow inherits Window {
                     }
                     if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
                     if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
-                    if root.handles-visible && root.tool == Tool.select: Rectangle {
+                    if root.handles-visible: Rectangle {
                         x: root.handles-x;
                         y: root.handles-y;
                         width: root.handles-width;

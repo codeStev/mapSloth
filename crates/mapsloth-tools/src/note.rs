@@ -5,8 +5,8 @@
 use mapsloth_application::{notes, selection::Element};
 use mapsloth_domain::id::NoteId;
 use mapsloth_plugin_api::{
-    Click, Handled, ListRow, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolView, Widget,
+    Click, Cursor, Handled, ListRow, Panel, PanelEvent, PointerEvent, PointerPhase, Tool,
+    ToolContext, ToolKey, ToolView, Widget,
 };
 
 use crate::half_cell_point;
@@ -81,6 +81,10 @@ impl Tool for NoteTool {
 
     fn hint(&self) -> &str {
         "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn inspects(&self, element: Element) -> bool {

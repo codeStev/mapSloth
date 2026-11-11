@@ -95,6 +95,18 @@ pub enum Handled {
     No,
 }
 
+/// The mouse cursor over the map.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Cursor {
+    /// The arrow.
+    #[default]
+    Default,
+    /// Cross hairs, for placing and drawing.
+    Crosshair,
+    /// An open hand, for moving the view.
+    Grab,
+}
+
 /// Tells a click from a drag: a press that stays within [`CLICK_SLOP`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Click {
@@ -256,6 +268,8 @@ pub enum Style {
     Notice,
     /// The outline of a brush.
     Brush,
+    /// A box selecting what is in it.
+    Selection,
 }
 
 /// An image a tool shows (e.g. a baked preview). Equal when it is the same
@@ -309,6 +323,20 @@ pub enum Shape {
         rect: Rect,
         /// How it looks.
         style: Style,
+    },
+    /// The selection's transform handles around `rect`: corner handles to
+    /// scale and a round handle above it to rotate.
+    Handles {
+        /// The selection's bounding box.
+        rect: Rect,
+    },
+    /// An alignment guide across the whole view: a vertical line at x =
+    /// `at` or a horizontal one at y = `at`.
+    Guide {
+        /// Vertical (else horizontal).
+        vertical: bool,
+        /// Where it is, in grid units.
+        at: f64,
     },
     /// A see-through image (e.g. what a click would stamp).
     Image {
@@ -547,8 +575,31 @@ pub trait Tool {
     fn hint(&self) -> &str;
 
     /// Whether the tool's panel also edits a selected `element` of this
-    /// kind while the Select tool is active (e.g. the Light tool for lights).
+    /// kind while a tool without a panel (the Select tool) is active, e.g.
+    /// the Light tool for lights.
     fn inspects(&self, _element: Element) -> bool {
+        false
+    }
+
+    /// Whether a selected `element` stays selected when switching to this
+    /// tool (by default: the elements it edits).
+    fn keeps(&self, element: Element) -> bool {
+        self.inspects(element)
+    }
+
+    /// Whether selected objects stay selected when switching to this tool.
+    fn keeps_objects(&self) -> bool {
+        false
+    }
+
+    /// The mouse cursor over the map.
+    fn cursor(&self) -> Cursor {
+        Cursor::Default
+    }
+
+    /// Whether the pointer is a brush rather than a token (the vision
+    /// preview doesn't follow it).
+    fn is_brush(&self) -> bool {
         false
     }
 

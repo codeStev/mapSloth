@@ -8,8 +8,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{geometry::Point, wall::Blocking};
 use mapsloth_plugin_api::{
-    Click, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
-    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
+    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush;
@@ -107,6 +107,10 @@ impl Tool for WallTool {
 
     fn hint(&self) -> &str {
         "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn inspects(&self, element: Element) -> bool {

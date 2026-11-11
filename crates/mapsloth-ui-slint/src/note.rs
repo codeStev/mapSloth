@@ -2,20 +2,9 @@
 //! tool is in `mapsloth-tools`).
 
 use mapsloth_application::notes;
-use mapsloth_domain::{geometry::Point, id::NoteId};
 use slint::{ModelRc, VecModel};
 
 use crate::{MainWindow, State, generated::NoteMarker};
-
-/// How close (logical pixels) a click must be to a note marker to hit it.
-pub const NOTE_REACH: f64 = 14.0;
-
-/// Moves note `id` to `to` (within the drag's transaction).
-pub fn drag_to(s: &mut State, id: NoteId, to: Point) {
-    if let Err(e) = notes::edit_note(s.document.editor_mut(), id, |n| n.position = to) {
-        s.status = format!("Could not move the note: {e}");
-    }
-}
 
 /// Forgets a selected note that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {

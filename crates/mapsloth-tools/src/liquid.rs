@@ -4,8 +4,8 @@
 use mapsloth_application::fluids::{self, FluidField, LiquidBrush};
 use mapsloth_domain::{fluid::FluidKind, geometry::Point};
 use mapsloth_plugin_api::{
-    Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext, ToolKey,
-    ToolSettings, ToolView, Widget,
+    Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
+    ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush::{self, BrushSize};
@@ -60,6 +60,14 @@ impl Tool for LiquidTool {
 
     fn hint(&self) -> &str {
         "Drag to paint the liquid; Shift erases. [ and ] change the brush size."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
+    }
+
+    fn is_brush(&self) -> bool {
+        true
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {

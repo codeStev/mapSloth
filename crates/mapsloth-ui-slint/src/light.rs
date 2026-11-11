@@ -3,43 +3,10 @@
 
 use std::fmt::Write;
 
-use mapsloth_application::{
-    lights,
-    snap::{self, SnapMode},
-};
-use mapsloth_domain::{color::Color, geometry::Point, id::LightId};
+use mapsloth_application::lights;
+use mapsloth_domain::color::Color;
 
 use crate::{MainWindow, Shared, State, with_state};
-
-/// How close (logical pixels) a click must be to a light to select it.
-pub const LIGHT_REACH: f64 = 10.0;
-
-impl State {
-    /// `screen` in world units, snapped to half cells unless snapping is off.
-    pub fn light_point(&mut self, ui: &MainWindow, screen: Point, ctrl: bool) -> Point {
-        let world = self.screen_to_world(screen);
-        let off = ctrl || ui.get_snap_mode() == 0;
-        if off {
-            world
-        } else {
-            snap::snap_point_on(self.document.scene().grid.kind, world, SnapMode::HalfCells)
-        }
-    }
-}
-
-/// Moves light `id` to `to` (within the drag's transaction).
-pub fn drag_to(s: &mut State, id: LightId, to: Point) {
-    if s.document
-        .scene()
-        .light(id)
-        .is_some_and(|l| l.position == to)
-    {
-        return;
-    }
-    if let Err(e) = lights::edit_light(s.document.editor_mut(), id, |l| l.position = to) {
-        s.status = format!("Could not move the light: {e}");
-    }
-}
 
 /// Forgets a selected light that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {

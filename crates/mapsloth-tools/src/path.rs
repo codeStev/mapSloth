@@ -1,11 +1,11 @@
 //! The Path tool: draw a road or trail point by point with the texture in
 //! the tool's slot (ADR-0030).
 
-use mapsloth_application::{paths, snap};
+use mapsloth_application::{paths, selection::Element, snap};
 use mapsloth_domain::{geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
-    AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase,
-    Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
+    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush;
@@ -115,6 +115,14 @@ impl Tool for PathTool {
 
     fn hint(&self) -> &str {
         "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
+    }
+
+    fn keeps(&self, element: Element) -> bool {
+        matches!(element, Element::Path(_))
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {
