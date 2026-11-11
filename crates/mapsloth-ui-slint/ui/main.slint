@@ -5,6 +5,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, Spi
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
+// One part of the picked prefab: an asset (or its lights) and how many.
+export struct PrefabPart { name: string, image: image, count: int, light: bool }
+
 // One note in the tool panel's note list.
 export struct NoteRow { key: string, title: string, selected: bool }
 
@@ -385,6 +388,9 @@ export component MainWindow inherits Window {
     callback prefab-saved(string);
     callback prefab-picked(int);
     callback prefab-deleted();
+    // The picked prefab's parts; × takes one out of the prefab.
+    in property <[PrefabPart]> prefab-parts;
+    callback prefab-part-removed(int);
     // Turns new stamps by the given degrees (clockwise).
     callback stamp-turned(float);
     callback portal-label-accepted(string);
@@ -919,6 +925,20 @@ export component MainWindow inherits Window {
                                         image-fit: contain;
                                         transform-rotation: root.stamp-turn * 1deg;
                                     }
+                                }
+                                if root.prefab-parts.length > 0: Caption { text: "In this prefab (× takes it out)"; }
+                                for part[i] in root.prefab-parts: HorizontalLayout {
+                                    spacing: 6px;
+                                    height: 32px;
+                                    Rectangle {
+                                        width: 32px;
+                                        background: #111;
+                                        border-radius: 3px;
+                                        Image { source: part.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                        if part.light: Text { text: "☀"; color: #ffd27a; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                    Text { text: part.name + (part.count > 1 ? " ×" + part.count : ""); color: #ddd; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Button { text: "×"; clicked => { root.prefab-part-removed(i); keys.focus(); } }
                                 }
                                 HorizontalLayout {
                                     spacing: 4px;

@@ -23,7 +23,7 @@
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish). The texture comes from the tool panel's slot: click an asset while the Path tool is on, drop one onto the slot, or **Use picked asset**; the width menu sets the width. In the Select tool, click a path to select it and drag its points. |
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |
-| K | Stamp | Prefabs: select objects with the Select tool, name them in the tool panel and **Save** (lights on the objects come along). Pick a prefab (the panel shows it) and click the map to place a copy – a see-through preview follows the cursor, snapped and turned as it will land; **Shift + mouse wheel** turns the stamp by 90°, **Alt + mouse wheel** turns it freely (also ↺ / ↻ / 0° in the panel). Objects keep their layer kind (Overhead, GM). |
+| K | Stamp | Prefabs: select objects with the Select tool, name them in the tool panel and **Save** (lights on the objects come along). Pick a prefab (the panel shows it, and lists its assets and lights: × takes one out of the prefab) and click the map to place a copy – a see-through preview follows the cursor, snapped and turned as it will land; **Shift + mouse wheel** turns the stamp by 90°, **Alt + mouse wheel** turns it freely (also ↺ / ↻ / 0° in the panel). Objects keep their layer kind (Overhead, GM). |
 
 **Brushes** (Terrain, Scatter, Liquid): the slider in the tool panel sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush.
 
