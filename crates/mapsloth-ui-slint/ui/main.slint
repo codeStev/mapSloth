@@ -395,7 +395,7 @@ export component MainWindow inherits Window {
     in property <[LayerRow]> layer-rows;
     // Levels: names (bottom first), the current one, and editing them.
     in property <[string]> level-names;
-    in property <int> level-index;
+    in-out property <int> level-index;
     in-out property <string> level-name;
     callback level-switched(int);
     callback level-added();
@@ -1077,7 +1077,7 @@ export component MainWindow inherits Window {
                                     horizontal-stretch: 1;
                                     min-width: 80px;
                                     model: root.level-names;
-                                    current-index: root.level-index;
+                                    current-index <=> root.level-index;
                                     selected => { root.level-switched(self.current-index); keys.focus(); }
                                 }
                                 Button { text: "+"; clicked => { root.level-added(); } }
