@@ -25,7 +25,7 @@
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked. With a portal selected, the side panel names it, sets its trigger (**On entering**; **On interaction**: players confirm the move in Foundry; **GM only**: exported switched off, for the GM to turn on), links it to another map (**Link map…**, **Go to**, **Unlink**). |
 | K | Stamp | Prefabs: select objects with the Select tool, name them in the tool panel and **Save** (a light selected with the Select tool comes along; lights merely lying on the objects don't). Pick a prefab (the panel shows it, and lists its assets and lights: × takes one out of the prefab) and click the map to place a copy – a see-through preview follows the cursor, snapped and turned as it will land; **Shift + mouse wheel** turns the stamp by 90°, **Alt + mouse wheel** turns it freely (also ↺ / ↻ / 0° in the panel). Esc drops the picked prefab (again: back to Select). Objects keep their layer kind (Overhead, GM). |
 
-**Brushes** (Terrain, Scatter, Liquid): the slider in the tool panel sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush.
+**Brushes** (Terrain, Scatter, Liquid): the slider in the tool panel sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush. Each brush tool keeps its own size. Esc during a stroke takes it back.
 
 Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
 
