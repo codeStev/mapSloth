@@ -153,3 +153,55 @@ pub struct SelectObjects {
     /// The objects to select in the app (empty: select nothing).
     pub ids: Vec<String>,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetMap {
+    /// New width in cells (keeps the top-left corner).
+    pub width: Option<f64>,
+    /// New height in cells.
+    pub height: Option<f64>,
+    /// "square", "hex_row", "hex_column" or "none".
+    pub grid: Option<String>,
+    /// How much distance one cell stands for (e.g. 5 feet).
+    pub cell_size: Option<f64>,
+    /// 0 (daylight) to 1 (night) without lights; used by VTT exports.
+    pub darkness: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ScatterObjects {
+    /// Asset hashes to mix (one picked at random per copy).
+    pub assets: Vec<String>,
+    /// Colour per asset (same order; "#rrggbb" or null) for colourable assets.
+    pub colors: Option<Vec<Option<String>>>,
+    /// The brush stroke in cells, [[x, y], …]; one point scatters one dab.
+    pub points: Vec<[f64; 2]>,
+    /// Brush radius in cells; default 3.
+    pub radius: Option<f64>,
+    /// Copies per square cell; default 0.3.
+    pub density: Option<f64>,
+    /// Random size change, e.g. 0.15 = ±15 %; default 0.15.
+    pub scale_jitter: Option<f64>,
+    /// Seed for repeatable results; default 1.
+    pub seed: Option<u64>,
+    /// The layer's name (e.g. "Overhead"); default the app's object layer.
+    pub layer: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLevel {
+    /// The level's current name.
+    pub name: String,
+    /// Its new name.
+    pub new_name: Option<String>,
+    /// Remove the level with what is only on it.
+    pub remove: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetLayer {
+    /// The layer's name (as get_map lists it).
+    pub name: String,
+    /// Show (true) or hide (false) it.
+    pub visible: bool,
+}

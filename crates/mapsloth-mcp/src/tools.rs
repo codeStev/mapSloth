@@ -10,6 +10,7 @@ use mapsloth_application::{
     fluids::{self, FluidField, LiquidBrush},
     levels, lights, notes, paths, portals,
     ports::{AssetQuery, DecodedImage},
+    scatter::{Rng, Scatter, scatter},
     selection::{self, Selection},
     snap::SnapMode,
     terrain::{self, Brush},
@@ -17,15 +18,18 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
-    command::CommandError,
+    command::{
+        CommandError, MAX_MAP_CELLS, ResizeMapCommand, SetDarknessCommand, SetGridCommand,
+        SetLayerCommand,
+    },
     door::{DoorKind, DoorState},
     fill::rectangle,
     fluid::FluidKind,
     geometry::{Point, Rect, Transform},
-    id::{DoorId, FillId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
+    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
     note::Note,
     portal::{Target, Trigger},
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, GridKind, Scene},
     terrain::SLOTS,
     wall::Blocking,
 };
@@ -175,6 +179,37 @@ fn rect_json(r: Rect) -> Value {
     json!([r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y])
 }
 
+/// The layer named `name` that holds objects, or the app's object layer.
+fn object_layer(cx: &HostContext, name: Option<&str>) -> Result<LayerId, String> {
+    match name {
+        None => cx
+            .target_layer
+            .ok_or_else(|| "the map has no layer for objects".to_string()),
+        Some(name) => cx
+            .editor
+            .scene()
+            .layers
+            .iter()
+            .find(|l| l.name.eq_ignore_ascii_case(name.trim()))
+            .ok_or_else(|| format!("no layer named {name}"))
+            .and_then(|l| {
+                if l.kind.holds_objects() {
+                    Ok(l.id)
+                } else {
+                    Err(format!("layer {} holds no objects", l.name))
+                }
+            }),
+    }
+}
+
+/// How `color` shows on `asset`: as mask colour or tint, if it takes one.
+fn appearance(cx: &HostContext, asset: &ContentHash, color: Option<Color>) -> Appearance {
+    Appearance {
+        mask_color: color.filter(|_| cx.assets.colorable(asset)),
+        tint: color.filter(|_| cx.assets.tintable(asset)),
+    }
+}
+
 fn level_named(scene: &Scene, name: &str) -> Option<LevelId> {
     let name = name.trim();
     scene
@@ -284,6 +319,8 @@ pub struct PlaceObject {
     pub scale: Option<f64>,
     /// Colour for colorable assets, "#rrggbb"; default: the app's palette colour.
     pub color: Option<String>,
+    /// The layer's name (e.g. "Overhead"); default the app's object layer.
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -575,8 +612,9 @@ impl MapSlothMcp {
             let Some(asset) = ContentHash::parse(&p.asset) else {
                 return fail(format!("not an asset hash: {}", p.asset));
             };
-            let Some(layer) = cx.target_layer else {
-                return fail("the map has no layer for objects");
+            let layer = match object_layer(cx, p.layer.as_deref()) {
+                Ok(l) => l,
+                Err(e) => return fail(e),
             };
             let color = match p.color.as_deref() {
                 Some(_) => match parse_color(p.color.as_deref()) {
@@ -592,10 +630,7 @@ impl MapSlothMcp {
                 scale: Point::new(scale, scale),
                 ..Transform::at(Point::new(p.x, p.y))
             };
-            let appearance = Appearance {
-                mask_color: color.filter(|_| cx.assets.colorable(&asset)),
-                tint: color.filter(|_| cx.assets.tintable(&asset)),
-            };
+            let appearance = appearance(cx, &asset, color);
             match place_object(cx.editor, cx.ids, layer, asset, transform, appearance) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
@@ -1235,6 +1270,158 @@ impl MapSlothMcp {
         })
         .await
     }
+    #[tool(
+        description = "Change the map: size in cells (keeps the top-left corner), grid kind and cell size, darkness (0 day … 1 night). One undo step."
+    )]
+    async fn set_map(&self, Parameters(p): Parameters<SetMap>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let scene = cx.editor.scene();
+            let size = Point::new(
+                p.width.unwrap_or(scene.size.x),
+                p.height.unwrap_or(scene.size.y),
+            );
+            if !(1.0..=MAX_MAP_CELLS).contains(&size.x) || !(1.0..=MAX_MAP_CELLS).contains(&size.y)
+            {
+                return fail(format!("width and height must be 1 to {MAX_MAP_CELLS}"));
+            }
+            let mut grid = scene.grid.clone();
+            if let Some(kind) = p.grid.as_deref() {
+                grid.kind = match kind {
+                    "square" => GridKind::Square,
+                    "hex_row" => GridKind::HexRow,
+                    "hex_column" => GridKind::HexColumn,
+                    "none" => GridKind::None,
+                    other => return fail(format!("unknown grid {other}")),
+                };
+            }
+            if let Some(cell) = p.cell_size {
+                if cell.is_nan() || cell <= 0.0 {
+                    return fail("cell_size must be above 0");
+                }
+                grid.cell_size = cell;
+            }
+            let (size_changed, grid_changed) = (size != scene.size, grid != scene.grid);
+            cx.editor.begin_transaction("change map");
+            let mut result = Ok(());
+            if size_changed {
+                result = cx.editor.execute(&ResizeMapCommand::to(size));
+            }
+            if grid_changed && result.is_ok() {
+                result = cx.editor.execute(&SetGridCommand { grid });
+            }
+            if let (Some(darkness), true) = (p.darkness, result.is_ok()) {
+                result = cx.editor.execute(&SetDarknessCommand { darkness });
+            }
+            finish(cx, result.map(|()| map_info(cx)))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Scatter random copies of one or more assets (random turn, size and mirroring, kept apart) with a brush along a stroke, e.g. rocks, grass or debris. One undo step."
+    )]
+    async fn scatter_objects(&self, Parameters(p): Parameters<ScatterObjects>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let layer = match object_layer(cx, p.layer.as_deref()) {
+                Ok(l) => l,
+                Err(e) => return fail(e),
+            };
+            let colors = p.colors.unwrap_or_default();
+            let mut mix = Vec::new();
+            for (i, text) in p.assets.iter().enumerate() {
+                let Some(asset) = ContentHash::parse(text) else {
+                    return fail(format!("not an asset hash: {text}"));
+                };
+                let color = match parse_color(colors.get(i).cloned().flatten().as_deref()) {
+                    Ok(c) => c.or(cx.color),
+                    Err(e) => return fail(e),
+                };
+                let look = appearance(cx, &asset, color);
+                mix.push((asset, look));
+            }
+            if mix.is_empty() || p.points.is_empty() {
+                return fail("give at least one asset and one point");
+            }
+            let radius = p.radius.unwrap_or(3.0).clamp(0.25, 32.0);
+            let mut rng = Rng::new(p.seed.unwrap_or(1));
+            cx.editor.begin_transaction("scatter");
+            let mut placed = 0;
+            let mut result = Ok(());
+            for at in stroke(&points_of(&p.points), radius) {
+                let brush = Scatter {
+                    center: at,
+                    radius,
+                    density: p.density.unwrap_or(0.3).clamp(0.01, 4.0),
+                    scale_jitter: p.scale_jitter.unwrap_or(0.15).clamp(0.0, 0.9),
+                };
+                match scatter(cx.editor, layer, cx.ids, cx.assets, &mix, brush, &mut rng) {
+                    Ok(n) => placed += n,
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+            }
+            finish(cx, result.map(|()| json!({ "placed": placed })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Rename a level or remove it (with what is only on it; the last level stays). One undo step."
+    )]
+    async fn edit_level(&self, Parameters(p): Parameters<EditLevel>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(id) = level_named(cx.editor.scene(), &p.name) else {
+                return fail(format!("no level named {}", p.name));
+            };
+            if p.remove.unwrap_or(false) {
+                cx.selection.clear();
+                cx.selection.clear_element();
+                return match levels::remove_level(cx.editor, id) {
+                    Ok(()) => ok(json!({ "removed": p.name })),
+                    Err(e) => fail(e.to_string()),
+                };
+            }
+            let Some(new_name) = p
+                .new_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+            else {
+                return fail("give new_name or remove");
+            };
+            match levels::rename_level(cx.editor, id, new_name) {
+                Ok(()) => ok(json!({ "renamed": new_name })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Show or hide a layer (e.g. hide \"Overhead\" to see under roofs). One undo step."
+    )]
+    async fn set_layer(&self, Parameters(p): Parameters<SetLayer>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(mut layer) = cx
+                .editor
+                .scene()
+                .layers
+                .iter()
+                .find(|l| l.name.eq_ignore_ascii_case(p.name.trim()))
+                .cloned()
+            else {
+                return fail(format!("no layer named {}", p.name));
+            };
+            layer.visible = p.visible;
+            match cx.editor.execute(&SetLayerCommand { layer }) {
+                Ok(()) => ok(json!({ "visible": p.visible })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -1409,6 +1596,7 @@ mod tests {
                 "draw_path",
                 "draw_wall",
                 "edit_door",
+                "edit_level",
                 "edit_light",
                 "edit_note",
                 "get_map",
@@ -1419,9 +1607,12 @@ mod tests {
                 "place_object",
                 "recolor_objects",
                 "redo",
+                "scatter_objects",
                 "screenshot",
                 "search_assets",
                 "select_objects",
+                "set_layer",
+                "set_map",
                 "set_terrain_slot",
                 "switch_level",
                 "transform_objects",
@@ -1450,6 +1641,7 @@ mod tests {
                 rotation: Some(90.0),
                 scale: None,
                 color: None,
+                layer: None,
             }))
             .await,
         );
@@ -1763,6 +1955,7 @@ mod tests {
                 rotation: None,
                 scale: None,
                 color: None,
+                layer: None,
             }))
             .await,
         );
@@ -1775,6 +1968,125 @@ mod tests {
         );
         let map = json_of(&t.get_map().await);
         assert_eq!(map["selected_objects"], json!([id]));
+    }
+
+    #[tokio::test]
+    async fn the_map_is_resized_and_its_grid_changed() {
+        let t = tools();
+        let map = json_of(
+            &t.set_map(Parameters(SetMap {
+                width: Some(20.0),
+                height: None,
+                grid: Some("hex_row".into()),
+                cell_size: None,
+                darkness: Some(0.7),
+            }))
+            .await,
+        );
+        assert_eq!(map["size_cells"][0], 20.0);
+        assert_eq!(map["grid"]["kind"], "HexRow");
+        let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        assert_eq!(undone["undone"][0], "change map", "one step");
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["grid"]["kind"], "Square");
+        let bad = t
+            .set_map(Parameters(SetMap {
+                width: Some(0.0),
+                height: None,
+                grid: None,
+                cell_size: None,
+                darkness: None,
+            }))
+            .await;
+        assert_eq!(bad.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn scattering_places_copies_on_a_named_layer() {
+        let t = tools();
+        let scattered = json_of(
+            &t.scatter_objects(Parameters(ScatterObjects {
+                assets: vec![hash().as_str().into()],
+                colors: None,
+                points: vec![[10.0, 10.0], [20.0, 10.0]],
+                radius: Some(3.0),
+                density: Some(0.5),
+                scale_jitter: None,
+                seed: Some(7),
+                layer: Some("overhead".into()),
+            }))
+            .await,
+        );
+        let placed = scattered["placed"].as_u64().unwrap();
+        assert!(placed > 5, "{placed}");
+        let listed = json_of(
+            &t.list_objects(Parameters(ListObjects {
+                offset: None,
+                limit: None,
+            }))
+            .await,
+        );
+        assert_eq!(listed["objects"][0]["layer"], "Overhead");
+        let floor = t
+            .scatter_objects(Parameters(ScatterObjects {
+                assets: vec![hash().as_str().into()],
+                colors: None,
+                points: vec![[1.0, 1.0]],
+                radius: None,
+                density: None,
+                scale_jitter: None,
+                seed: None,
+                layer: Some("Floor".into()),
+            }))
+            .await;
+        assert_eq!(floor.is_error, Some(true), "the floor holds no objects");
+    }
+
+    #[tokio::test]
+    async fn levels_are_renamed_and_removed_and_layers_hidden() {
+        let t = tools();
+        json_of(
+            &t.add_level(Parameters(AddLevel {
+                name: "Attic".into(),
+                switch_to: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_level(Parameters(EditLevel {
+                name: "attic".into(),
+                new_name: Some("Loft".into()),
+                remove: None,
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["levels"][1]["name"], "Loft");
+        json_of(
+            &t.edit_level(Parameters(EditLevel {
+                name: "Loft".into(),
+                new_name: None,
+                remove: Some(true),
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["levels"].as_array().unwrap().len(), 1);
+        json_of(
+            &t.set_layer(Parameters(SetLayer {
+                name: "Overhead".into(),
+                visible: false,
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        let overhead = map["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["name"] == "Overhead")
+            .unwrap();
+        assert_eq!(overhead["visible"], false);
     }
 
     #[tokio::test]
