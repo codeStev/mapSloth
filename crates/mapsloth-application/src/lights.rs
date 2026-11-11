@@ -74,9 +74,21 @@ pub fn scale_light(editor: &mut SceneEditor, id: LightId, factor: f64) -> Result
 /// Grows (factor > 1) or shrinks every light on the current level, as one
 /// undo step. Returns how many lights changed.
 pub fn scale_level_lights(editor: &mut SceneEditor, factor: f64) -> Result<usize, CommandError> {
-    let commands: Vec<Box<dyn Command>> = editor
-        .scene()
-        .level_lights()
+    let base: Vec<Light> = editor.scene().level_lights().cloned().collect();
+    scale_lights_from(editor, &base, factor)
+}
+
+/// Sets each of `base`'s lights to its radii there times `factor` (at least
+/// half a cell), as one undo step; for a slider that scales from where the
+/// lights were when the drag started. Returns how many lights changed.
+pub fn scale_lights_from(
+    editor: &mut SceneEditor,
+    base: &[Light],
+    factor: f64,
+) -> Result<usize, CommandError> {
+    let commands: Vec<Box<dyn Command>> = base
+        .iter()
+        .filter(|l| editor.scene().light(l.id).is_some())
         .map(|l| {
             let mut light = l.clone();
             light.dim = (light.dim * factor).max(0.5);
@@ -213,6 +225,19 @@ mod tests {
 
     fn far(p: Point, o: Point) -> f64 {
         (p.x - o.x).hypot(p.y - o.y)
+    }
+
+    #[test]
+    fn a_slider_scales_from_the_start_and_not_compounding() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        place_light(doc.editor_mut(), &mut ids, Point::new(1.0, 1.0), None).unwrap();
+        let base: Vec<Light> = doc.scene().lights.clone();
+        for factor in [2.0, 1.5, 0.5] {
+            scale_lights_from(doc.editor_mut(), &base, factor).unwrap();
+        }
+        let l = &doc.scene().lights[0];
+        assert_eq!((l.bright, l.dim), (2.0, 4.0), "the last position counts");
     }
 
     #[test]

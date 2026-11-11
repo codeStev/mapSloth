@@ -273,7 +273,8 @@ export component MainWindow inherits Window {
     in-out property <string> light-dim;
     in property <string> light-unit;
     callback light-radii-accepted(string, string);
-    callback lights-scaled(float);
+    callback lights-scaling(float);
+    callback lights-scaling-done();
     // Draw the light preview.
     in-out property <bool> light-preview: true;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
@@ -618,13 +619,13 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                 }
-                                Caption { text: "Scale all lights on this level"; }
-                                HorizontalLayout {
-                                    spacing: 4px;
-                                    Button { horizontal-stretch: 1; text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
-                                    Button { horizontal-stretch: 1; text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
-                                    Button { horizontal-stretch: 1; text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
-                                    Button { horizontal-stretch: 1; text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
+                                Caption { text: "Scale all lights on this level: ×" + round(pow(2, lights-slider.value) * 100) / 100; }
+                                lights-slider := Slider {
+                                    minimum: -2;
+                                    maximum: 2;
+                                    value: 0;
+                                    changed(v) => { root.lights-scaling(pow(2, v)); }
+                                    released => { root.lights-scaling-done(); self.value = 0; keys.focus(); }
                                 }
                             }
 

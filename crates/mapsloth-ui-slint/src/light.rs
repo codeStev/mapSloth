@@ -10,7 +10,7 @@ use mapsloth_application::{
 use mapsloth_domain::{color::Color, geometry::Point, id::LightId, scene::DistanceUnit};
 use slint::SharedString;
 
-use crate::{MainWindow, Shared, State, with_state};
+use crate::{MainWindow, Shared, State, action, with_state};
 
 /// How close (logical pixels) a click must be to a light to select it.
 pub const LIGHT_REACH: f64 = 10.0;
@@ -188,12 +188,26 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         },
     );
     ui.on_light_radii_accepted(move |bright, dim| radii((bright, dim)));
-    ui.on_lights_scaled(with_state(ui, state, |_, s, factor: f32| {
-        s.status = match lights::scale_level_lights(s.document.editor_mut(), f64::from(factor)) {
-            Ok(0) => "There are no lights on this level".into(),
-            Ok(n) => format!("Scaled {n} lights ×{factor}"),
-            Err(e) => format!("Could not scale the lights: {e}"),
-        };
+    // The slider scales from the radii at the start of the drag; the whole
+    // drag is one undo step.
+    ui.on_lights_scaling(with_state(ui, state, |_, s, factor: f32| {
+        if s.light_scale_base.is_none() {
+            s.document.editor_mut().begin_transaction("scale lights");
+            s.light_scale_base = Some(s.document.scene().level_lights().cloned().collect());
+        }
+        let base = s.light_scale_base.clone().unwrap_or_default();
+        s.status =
+            match lights::scale_lights_from(s.document.editor_mut(), &base, f64::from(factor)) {
+                Ok(0) => "There are no lights on this level".into(),
+                Ok(n) => format!("Scaling {n} lights ×{factor:.2}"),
+                Err(e) => format!("Could not scale the lights: {e}"),
+            };
+        s.shown_light.set(None);
+    }));
+    ui.on_lights_scaling_done(action(ui, state, |_, s| {
+        if s.light_scale_base.take().is_some() {
+            s.document.editor_mut().commit_transaction();
+        }
     }));
     ui.on_resize_light(with_state(ui, state, |_, s, factor: f32| {
         let Some(id) = s.selected_light else {
