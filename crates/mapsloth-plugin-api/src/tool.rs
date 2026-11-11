@@ -1,0 +1,520 @@
+//! Interactive editing tools (ADR-0036): input in grid units, a preview
+//! overlay and a tool panel described as data. The UI routes input to the
+//! active tool and draws what it describes; tools change the scene only
+//! through commands.
+
+use mapsloth_application::{
+    camera::Camera,
+    editor::SceneEditor,
+    ports::{AssetLookup, IdGenerator},
+    selection::{Element, Selection},
+    snap::{SnapMode, SnapSettings},
+};
+use mapsloth_domain::{
+    color::Color,
+    geometry::{Point, Rect},
+    scene::{ContentHash, Scene},
+};
+
+/// A press that moves more than this many logical pixels is a drag.
+pub const CLICK_SLOP: f64 = 4.0;
+
+/// A mouse button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// The primary button.
+    Left,
+    /// The secondary button.
+    Right,
+    /// The wheel button.
+    Middle,
+}
+
+/// Modifier keys held during an event.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    /// Shift is held.
+    pub shift: bool,
+    /// Held Ctrl turns snapping off.
+    pub ctrl: bool,
+    /// Alt is held.
+    pub alt: bool,
+}
+
+/// What the pointer did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerPhase {
+    /// A button went down.
+    Press,
+    /// The pointer moved with the button down.
+    Drag,
+    /// The button went up.
+    Release,
+    /// The pointer moved with no button down.
+    Hover,
+}
+
+/// A pointer event on the map. Tools get the left button; the host pans
+/// with the right and middle buttons.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerEvent {
+    /// What happened.
+    pub phase: PointerPhase,
+    /// The button (the pressed one while dragging; `Left` when hovering).
+    pub button: Button,
+    /// Position in grid units.
+    pub world: Point,
+    /// Position in logical pixels from the map area's top-left corner.
+    pub screen: Point,
+    /// Modifier keys held.
+    pub modifiers: Modifiers,
+}
+
+/// A key the active tool may handle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKey {
+    /// Enter: finish what is being drawn.
+    Enter,
+    /// Esc: cancel what is being drawn.
+    Escape,
+    /// Delete or Backspace.
+    Delete,
+    /// A character key without Ctrl.
+    Char(char),
+}
+
+/// Whether a tool used a key (else the host handles it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Handled {
+    /// The tool used the key.
+    Yes,
+    /// The host handles the key.
+    No,
+}
+
+/// Tells a click from a drag: a press that stays within [`CLICK_SLOP`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Click {
+    start: Point,
+    dragged: bool,
+}
+
+impl Click {
+    /// A press at screen point `start`.
+    pub fn press(start: Point) -> Self {
+        Self {
+            start,
+            dragged: false,
+        }
+    }
+
+    /// The pointer moved to screen point `p`; returns whether it is a drag now.
+    pub fn moved(&mut self, p: Point) -> bool {
+        self.dragged |= (p.x - self.start.x).hypot(p.y - self.start.y) > CLICK_SLOP;
+        self.dragged
+    }
+
+    /// Whether the press moved beyond the slop.
+    pub fn dragged(&self) -> bool {
+        self.dragged
+    }
+
+    /// Screen point of the press.
+    pub fn start(&self) -> Point {
+        self.start
+    }
+}
+
+/// What a tool sees: the scene, the selection, the view and the toolbar
+/// settings. Given to the read-only calls ([`Tool::overlay`], [`Tool::panel`]).
+#[derive(Clone, Copy)]
+pub struct ToolView<'a> {
+    /// The scene being edited.
+    pub scene: &'a Scene,
+    /// Selected objects and element.
+    pub selection: &'a Selection,
+    /// The current view.
+    pub camera: Camera,
+    /// Map area size in logical pixels.
+    pub view_size: Point,
+    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    pub snap: SnapSettings,
+    /// Asset sizes and properties.
+    pub assets: &'a dyn AssetLookup,
+    /// The asset picked in the asset browser.
+    pub picked_asset: Option<&'a ContentHash>,
+    /// The palette color; `None` keeps assets' own colors.
+    pub color: Option<Color>,
+}
+
+impl ToolView<'_> {
+    /// `pixels` logical pixels in grid units at the current zoom (pick distances).
+    pub fn reach(&self, pixels: f64) -> f64 {
+        pixels / self.camera.zoom
+    }
+
+    /// Grid point `p` in screen coordinates.
+    pub fn to_screen(&self, p: Point) -> Point {
+        self.camera.world_to_screen(p, self.view_size)
+    }
+
+    /// The snapping that applies with `modifiers`: off while Ctrl is held.
+    pub fn snap(&self, modifiers: Modifiers) -> SnapSettings {
+        if modifiers.ctrl {
+            SnapSettings {
+                mode: SnapMode::Off,
+                objects: false,
+                threshold: 0.0,
+            }
+        } else {
+            self.snap
+        }
+    }
+}
+
+/// What a tool may change: everything in [`ToolView`] plus the editor
+/// (every scene change is a command, ADR-0006), the selection, the camera,
+/// new ids and the status message.
+pub struct ToolContext<'a> {
+    /// Executes commands on the scene, with undo and transactions.
+    pub editor: &'a mut SceneEditor,
+    /// Selected objects and element.
+    pub selection: &'a mut Selection,
+    /// The view (the Pan tool moves it).
+    pub camera: &'a mut Camera,
+    /// Source of ids for new elements.
+    pub ids: &'a mut dyn IdGenerator,
+    /// Map area size in logical pixels.
+    pub view_size: Point,
+    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    pub snap: SnapSettings,
+    /// Asset sizes and properties.
+    pub assets: &'a dyn AssetLookup,
+    /// The asset picked in the asset browser.
+    pub picked_asset: Option<&'a ContentHash>,
+    /// The palette color; `None` keeps assets' own colors.
+    pub color: Option<Color>,
+    /// The status bar message; tools say what happened or went wrong.
+    pub status: &'a mut String,
+}
+
+impl ToolContext<'_> {
+    /// A read-only view of the same state.
+    pub fn view(&self) -> ToolView<'_> {
+        ToolView {
+            scene: self.editor.scene(),
+            selection: self.selection,
+            camera: *self.camera,
+            view_size: self.view_size,
+            snap: self.snap,
+            assets: self.assets,
+            picked_asset: self.picked_asset,
+            color: self.color,
+        }
+    }
+
+    /// The scene being edited.
+    pub fn scene(&self) -> &Scene {
+        self.editor.scene()
+    }
+
+    /// Shows `message` in the status bar.
+    pub fn say(&mut self, message: impl Into<String>) {
+        *self.status = message.into();
+    }
+}
+
+/// How an overlay shape looks. A closed set, so all tools look alike.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    /// What is being drawn (wall points, polygon outline).
+    Draft,
+    /// The segment that the next click would add.
+    Next,
+    /// A selected element.
+    Highlight,
+    /// A problem (overlapping walls).
+    Warning,
+    /// Something to know (a narrow door).
+    Notice,
+}
+
+/// A preview drawn over the map, in grid units.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shape {
+    /// A polyline; `closed` joins the last point to the first.
+    Line {
+        /// Corner points.
+        points: Vec<Point>,
+        /// Whether the line returns to the first point.
+        closed: bool,
+        /// How it looks.
+        style: Style,
+    },
+    /// Dots (handles, polygon points).
+    Dots {
+        /// Dot centers.
+        points: Vec<Point>,
+        /// How they look.
+        style: Style,
+    },
+    /// A circle.
+    Circle {
+        /// Center.
+        center: Point,
+        /// Radius in grid units.
+        radius: f64,
+        /// How it looks.
+        style: Style,
+    },
+    /// A rectangle (e.g. an area being dragged).
+    Rect {
+        /// The area.
+        rect: Rect,
+        /// How it looks.
+        style: Style,
+    },
+}
+
+/// One control in a tool panel. `id`s are the tool's own; events name them.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Widget {
+    /// A heading over the controls below it.
+    Caption(String),
+    /// Small help text.
+    Hint(String),
+    /// A drop-down menu.
+    Menu {
+        /// Names the menu in events.
+        id: String,
+        /// The entries.
+        options: Vec<String>,
+        /// Index of the entry shown.
+        selected: usize,
+    },
+    /// A slider; it sends [`PanelEvent::Slider`] while dragged and
+    /// [`PanelEvent::SliderDone`] when let go.
+    Slider {
+        /// Names the slider in events.
+        id: String,
+        /// Shown above the slider.
+        label: String,
+        /// Left end.
+        min: f64,
+        /// Right end.
+        max: f64,
+        /// Current position.
+        value: f64,
+    },
+    /// A push button.
+    Button {
+        /// Names the button in events.
+        id: String,
+        /// The button text.
+        label: String,
+        /// Whether it can be pressed.
+        enabled: bool,
+    },
+    /// A text field. Single-line fields send [`PanelEvent::TextDone`] on
+    /// Enter; every change sends [`PanelEvent::Text`].
+    TextField {
+        /// Names the field in events.
+        id: String,
+        /// Shown above the field (empty: none).
+        label: String,
+        /// The text shown.
+        value: String,
+        /// Shown while the field is empty.
+        placeholder: String,
+        /// A multi-line text area instead of a single line.
+        multiline: bool,
+    },
+    /// Rows to pick from.
+    List {
+        /// Names the list in events.
+        id: String,
+        /// The rows, top to bottom.
+        rows: Vec<ListRow>,
+        /// Shown when there are no rows.
+        empty: String,
+    },
+}
+
+/// A row of a [`Widget::List`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ListRow {
+    /// Short highlighted key (e.g. a note's number).
+    pub key: String,
+    /// The row's text.
+    pub label: String,
+    /// Shown highlighted.
+    pub selected: bool,
+}
+
+/// A tool panel: controls from top to bottom. Empty = no panel.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Panel {
+    /// The controls.
+    pub widgets: Vec<Widget>,
+}
+
+impl Panel {
+    /// Whether the panel has no controls.
+    pub fn is_empty(&self) -> bool {
+        self.widgets.is_empty()
+    }
+}
+
+/// The user changed a panel control.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PanelEvent {
+    /// Menu `id` now shows option `index`.
+    Menu {
+        /// The menu.
+        id: String,
+        /// The entry now shown.
+        index: usize,
+    },
+    /// Slider `id` is being dragged to `value`.
+    Slider {
+        /// The slider.
+        id: String,
+        /// Its new position.
+        value: f64,
+    },
+    /// Slider `id` was let go.
+    SliderDone {
+        /// The slider.
+        id: String,
+    },
+    /// Button `id` was pressed.
+    Button {
+        /// The button.
+        id: String,
+    },
+    /// The text of field `id` changed.
+    Text {
+        /// The field.
+        id: String,
+        /// Its new text.
+        text: String,
+    },
+    /// Enter in single-line field `id`.
+    TextDone {
+        /// The field.
+        id: String,
+        /// Its text.
+        text: String,
+    },
+    /// Row `index` of list `id` was clicked.
+    ListPick {
+        /// The list.
+        id: String,
+        /// The clicked row.
+        index: usize,
+    },
+}
+
+/// An interactive editing tool (select, place, wall, …). Named `*Tool`.
+pub trait Tool {
+    /// Stable id, e.g. `mapsloth.light`.
+    fn id(&self) -> &str;
+
+    /// Display name, e.g. `Light`.
+    fn name(&self) -> &str;
+
+    /// The key that switches to the tool.
+    fn shortcut(&self) -> Option<char> {
+        None
+    }
+
+    /// How the tool works, for the status bar.
+    fn hint(&self) -> &str;
+
+    /// Whether the tool's panel also edits a selected `element` of this
+    /// kind while the Select tool is active (e.g. the Light tool for lights).
+    fn inspects(&self, _element: Element) -> bool {
+        false
+    }
+
+    /// The tool became active.
+    fn activate(&mut self, _cx: &mut ToolContext) {}
+
+    /// Another tool becomes active: drop drafts and close open transactions.
+    fn deactivate(&mut self, _cx: &mut ToolContext) {}
+
+    /// The pointer pressed, dragged, released or hovered on the map.
+    fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent);
+
+    /// A key while the tool is active; unhandled keys go to the host.
+    fn key(&mut self, _cx: &mut ToolContext, _key: ToolKey) -> Handled {
+        Handled::No
+    }
+
+    /// The preview over the map.
+    fn overlay(&self, _view: &ToolView) -> Vec<Shape> {
+        Vec::new()
+    }
+
+    /// The tool panel's controls.
+    fn panel(&self, _view: &ToolView) -> Panel {
+        Panel::default()
+    }
+
+    /// The user changed a control of the panel.
+    fn panel_event(&mut self, _cx: &mut ToolContext, _event: &PanelEvent) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_application::ports::NoAssets;
+    use mapsloth_domain::{
+        id::SceneId,
+        scene::{Grid, Scene},
+    };
+
+    use super::*;
+
+    #[test]
+    fn a_press_within_the_slop_stays_a_click() {
+        let mut click = Click::press(Point::new(10.0, 10.0));
+        assert!(!click.moved(Point::new(12.0, 12.0)));
+        assert!(click.moved(Point::new(20.0, 10.0)));
+        // Moving back doesn't make it a click again.
+        assert!(click.moved(Point::new(10.0, 10.0)));
+    }
+
+    #[test]
+    fn ctrl_turns_snapping_off() {
+        let scene = Scene::new(
+            SceneId(1),
+            "t",
+            Grid::default(),
+            Point::new(10.0, 10.0),
+            vec![],
+        );
+        let selection = Selection::default();
+        let snap = SnapSettings {
+            mode: SnapMode::Cells,
+            objects: true,
+            threshold: 0.5,
+        };
+        let view = ToolView {
+            scene: &scene,
+            selection: &selection,
+            camera: Camera::default(),
+            view_size: Point::new(100.0, 100.0),
+            snap,
+            assets: &NoAssets,
+            picked_asset: None,
+            color: None,
+        };
+        assert_eq!(view.snap(Modifiers::default()), snap);
+        let off = view.snap(Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        });
+        assert_eq!((off.mode, off.objects), (SnapMode::Off, false));
+        assert_eq!(view.reach(32.0), 1.0);
+    }
+}
