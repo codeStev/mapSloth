@@ -345,6 +345,19 @@ export component MainWindow inherits Window {
     in property <[string]> prefab-names;
     in property <int> prefab-index: -1;
     in property <bool> prefab-can-save;
+    // The picked prefab as an image: size and its center in it (cells),
+    // turn; on the map at the cursor (map-area coordinates, pixels per cell).
+    in property <image> stamp-image;
+    in property <bool> stamp-has-image;
+    in property <float> stamp-width;
+    in property <float> stamp-height;
+    in property <float> stamp-origin-x;
+    in property <float> stamp-origin-y;
+    in property <float> stamp-turn;
+    in property <bool> stamp-visible;
+    in property <length> stamp-x;
+    in property <length> stamp-y;
+    in property <float> stamp-cell-pixels;
     in-out property <string> prefab-name;
     callback prefab-saved(string);
     callback prefab-picked(int);
@@ -795,6 +808,18 @@ export component MainWindow inherits Window {
                                     }
                                 }
                                 if root.prefab-names.length == 0: Hint { text: "No prefabs yet"; }
+                                if root.stamp-has-image: Rectangle {
+                                    height: 140px;
+                                    background: #1d1e21;
+                                    border-radius: 4px;
+                                    Image {
+                                        source: root.stamp-image;
+                                        width: parent.width - 8px;
+                                        height: parent.height - 8px;
+                                        image-fit: contain;
+                                        transform-rotation: root.stamp-turn * 1deg;
+                                    }
+                                }
                                 HorizontalLayout {
                                     spacing: 4px;
                                     Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
@@ -874,6 +899,16 @@ export component MainWindow inherits Window {
                         commands: root.highlight-path;
                         stroke: #ffd040;
                         stroke-width: 2px;
+                    }
+                    if root.tool == Tool.stamp && root.stamp-visible: Image {
+                        source: root.stamp-image;
+                        width: root.stamp-width * root.stamp-cell-pixels * 1px;
+                        height: root.stamp-height * root.stamp-cell-pixels * 1px;
+                        x: root.stamp-x - root.stamp-origin-x * root.stamp-cell-pixels * 1px;
+                        y: root.stamp-y - root.stamp-origin-y * root.stamp-cell-pixels * 1px;
+                        transform-origin: { x: root.stamp-origin-x * root.stamp-cell-pixels * 1px, y: root.stamp-origin-y * root.stamp-cell-pixels * 1px };
+                        transform-rotation: root.stamp-turn * 1deg;
+                        opacity: 0.6;
                     }
                     if root.brush-visible && (root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid): Rectangle {
                         width: 2 * root.brush-radius * root.cell-pixels * 1px;

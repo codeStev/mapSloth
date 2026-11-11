@@ -277,6 +277,26 @@ pub fn bake(
     images: &dyn AssetImages,
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
+    bake_on(scene, assets, images, options, BACKGROUND)
+}
+
+/// Bakes `scene` onto a transparent image (previews such as prefabs).
+pub fn bake_transparent(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Baked, BakeError> {
+    bake_on(scene, assets, images, options, [0, 0, 0, 0])
+}
+
+fn bake_on(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+    background: [u8; 4],
+) -> Result<Baked, BakeError> {
     let ppc = options.pixels_per_cell.max(1) as f64;
     let (w, h) = (
         (scene.size.x * ppc).ceil() as u64,
@@ -294,7 +314,7 @@ pub fn bake(
     let mut canvas = Canvas {
         width: w as u32,
         height: h as u32,
-        rgba: BACKGROUND.repeat((w * h) as usize),
+        rgba: background.repeat((w * h) as usize),
     };
     let mut images = Images {
         source: images,
@@ -810,6 +830,16 @@ mod tests {
         let mirrored_left = pixel(&b, 21, 5);
         assert!(mirrored_left[2] > 200, "mirrored: blue on the left");
         assert_eq!(pixel(&b, 35, 15), BACKGROUND);
+    }
+
+    #[test]
+    fn transparent_bakes_leave_empty_space_clear() {
+        let f = fake();
+        let mut s = scene();
+        s.objects.push(object(1, 2, 0.5, 0.5));
+        let b = bake_transparent(&s, &f, &f, BakeOptions { pixels_per_cell: 4 }).unwrap();
+        assert_eq!(pixel(&b, 2, 2)[3], 255, "the object is opaque");
+        assert_eq!(pixel(&b, 14, 6), [0, 0, 0, 0], "nothing else is drawn");
     }
 
     #[test]
