@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL map renderer as underlay), the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: planning done, implementation starts with Phase 0.
+MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL map renderer as underlay), the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: MVP milestones M1–M6.5 are done; M7 (polish for an internal v0.1) is in progress, see the roadmap.
 
 ## Key documents
 - [TTRPG_FORMAT_SPEC.md](TTRPG_FORMAT_SPEC.md) — map and asset pack data format. Its names `.mapx`/`.mapack` are working titles: read them as `.slothmap`/`.slothpack` ([ADR-0003](docs/adr/0003-file-format-and-crate-naming.md)). Portable/embedded mode does not apply ([ADR-0008](docs/adr/0008-no-asset-bundling.md)).
@@ -31,9 +31,10 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Autosave | Every 30 s, unsaved changes go to recovery copies in `<data dir>/recovery` (never the user's file); offered for restoring at startup. | [0029](docs/adr/0029-autosave-with-recovery-copies.md) (proposed) |
 | Paths | Top-level `paths` (points, width, texture hash, smooth, fade); geometry shared by renderer and bake. | [0030](docs/adr/0030-paths-in-the-map-format.md) (proposed) |
 | Levels | Each level owns its art; walls/lights/notes/portals are map-wide with level sets; the scene holds the current level's art, others in `other_levels`. | [0032](docs/adr/0032-levels.md) |
-| Portals between levels | A same-map portal target may name its level; Foundry v14 export: same-spot stairs → `changeLevel` region on both levels, other links → `teleportToken` regions (absolute UUIDs). | [0033](docs/adr/0033-portals-between-levels.md) |
+| Portals between levels | A same-map portal target may name its level; Foundry v14 export: same-spot stairs → `changeLevel` region on both levels, other links → `teleportToken` regions (absolute UUIDs). | [0033](docs/adr/0033-portals-between-levels.md) (proposed) |
 | Prefabs | A prefab is a small scene (selected objects + an explicitly selected light, around the origin) saved as `<id>.slothprefab` in the map format under `<data dir>/prefabs` (`PrefabStore` port, `FilePrefabStore`); stamping copies with new ids in one undo step. | [0034](docs/adr/0034-prefabs.md) (proposed) |
 | Assets in maps | Never bundled; hash + pack id/version references; graceful missing-asset handling. | [0008](docs/adr/0008-no-asset-bundling.md) |
+| Pack reading wishes | Pack authors' flags (e.g. "don't read in 3rd-party tools") are shown in one confirmation dialog listing the packs, never enforced. | [0031](docs/adr/0031-pack-reading-wishes-are-informational.md) |
 | Asset store | Packs indexed **in place** (no copying): SQLite index (`rusqlite`, bundled) of content hashes, sizes, names, tags and locations; `image` for decoding; `AssetLibrary` port, `SqliteAssetLibrary` adapter. Tests use synthetic packs only. | [0009](docs/adr/0009-content-addressed-asset-store.md), [0023](docs/adr/0023-asset-store-indexes-packs-in-place.md), [0024](docs/adr/0024-rusqlite-for-the-asset-index.md), [0025](docs/adr/0025-image-for-decoding-assets.md) |
 | Testing | Layered strategy; benchmarks report on PRs, gate on `develop`/`main`; parser fuzzing in MVP. | [0010](docs/adr/0010-testing-strategy.md) |
 | Arch rules | Written in ADL (`docs/architecture/*.adl`); each ADL has exactly one cargo-pup rules file `xtask/src/rules/<name>.rs` and vice versa, one named lint per `ASSERT`. pup runs like Clippy. | [0011](docs/adr/0011-architecture-rules-as-adl.md), [0017](docs/adr/0017-architecture-checks-with-cargo-pup.md) |
