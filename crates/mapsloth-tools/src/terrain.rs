@@ -4,8 +4,8 @@
 use mapsloth_application::terrain::{self, Brush};
 use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
 use mapsloth_plugin_api::{
-    AssetItem, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush::{self, BrushSize};
@@ -151,7 +151,7 @@ impl Tool for TerrainTool {
                     items,
                     empty: String::new(),
                     removable: false,
-                    drop_on_items: true,
+                    drops: Drops::Items,
                 },
                 Widget::Button {
                     id: "use".into(),

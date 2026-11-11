@@ -4,8 +4,8 @@
 use mapsloth_application::scatter::{self, Rng, Scatter};
 use mapsloth_domain::{color::Appearance, geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
-    AssetItem, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush::{self, BrushSize};
@@ -173,7 +173,7 @@ impl Tool for ScatterTool {
                     items,
                     empty: "Drop assets here – until then the picked asset is scattered.".into(),
                     removable: true,
-                    drop_on_items: false,
+                    drops: Drops::Widget,
                 },
                 Widget::Button {
                     id: "add".into(),

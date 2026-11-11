@@ -17,9 +17,7 @@ use mapsloth_domain::{
 use mapsloth_plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{
-    MainWindow, Shared, State, Tool, door, hosted, light, note, path, stamp, wall, with_state,
-};
+use crate::{MainWindow, Shared, State, Tool, door, hosted, light, note, path, wall, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -53,11 +51,6 @@ pub enum Gesture {
     },
     /// Left press in the Wall tool; adds a point on release unless dragged.
     WallClick {
-        start: Point,
-        dragged: bool,
-    },
-    /// Left press in the Stamp tool; stamps on release unless dragged.
-    StampClick {
         start: Point,
         dragged: bool,
     },
@@ -311,10 +304,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
         return;
     }
     s.gesture = match (button, tool) {
-        (PointerEventButton::Left, Tool::Stamp) => Gesture::StampClick {
-            start: p,
-            dragged: false,
-        },
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
@@ -490,7 +479,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
-        Gesture::StampClick { start, dragged } => *dragged |= beyond_slop(*start, p),
         Gesture::PathPoint { id, index } => path::drag_point(ui, s, *id, *index, p, keys.ctrl),
         Gesture::NoteDrag { id, start, moving } => {
             if !*moving && beyond_slop(*start, p) {
@@ -675,10 +663,6 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         }
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Release, p, keys.shift, keys.ctrl),
-        Gesture::StampClick { dragged: false, .. } => {
-            let world = s.screen_to_world(p);
-            stamp::place(ui, s, world, keys.ctrl);
-        }
         Gesture::PathPoint { .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Path point moved".into();

@@ -5,12 +5,13 @@
 use mapsloth_domain::{
     command::{AddLightCommand, Command, CommandError, CompositeCommand, PlaceObjectCommand},
     geometry::{Point, rotate},
-    id::{LightId, ObjectId},
+    id::{LayerId, LightId, ObjectId},
     scene::{ContentHash, LayerKind, PlacedObject, Scene},
 };
 
 use crate::{
-    document::{Document, new_scene},
+    document::new_scene,
+    editor::SceneEditor,
     ports::IdGenerator,
     selection::{self, Selection},
 };
@@ -63,11 +64,12 @@ pub fn capture(
 }
 
 /// Places a copy of `prefab` centered at `at`, turned clockwise by
-/// `rotation` degrees, on the current level. Objects go on the target layer,
+/// `rotation` degrees, on the current level. Objects go on `target`,
 /// or on the first layer of their kind (Overhead, GM, …) if it isn't an
 /// object layer's. Returns the new objects.
 pub fn stamp(
-    doc: &mut Document,
+    editor: &mut SceneEditor,
+    target: LayerId,
     ids: &mut dyn IdGenerator,
     prefab: &Scene,
     at: Point,
@@ -77,8 +79,7 @@ pub fn stamp(
         let r = rotate(p, rotation);
         Point::new(at.x + r.x, at.y + r.y)
     };
-    let target = doc.object_layer()?;
-    let scene = doc.scene();
+    let scene = editor.scene();
     let mut commands: Vec<Box<dyn Command>> = Vec::new();
     let mut placed = Vec::new();
     for o in &prefab.objects {
@@ -107,7 +108,7 @@ pub fn stamp(
         light.levels = vec![scene.level.id];
         commands.push(Box::new(AddLightCommand { light, at: None }));
     }
-    doc.editor_mut().execute(&CompositeCommand {
+    editor.execute(&CompositeCommand {
         label: "stamp prefab",
         commands,
     })?;
@@ -140,7 +141,7 @@ mod tests {
     use mapsloth_domain::color::Appearance;
 
     use super::*;
-    use crate::{lights, ports::SequentialIdGenerator};
+    use crate::{document::Document, lights, ports::SequentialIdGenerator};
 
     fn asset(c: char) -> ContentHash {
         ContentHash::parse(&format!("sha256-{}", c.to_string().repeat(64))).unwrap()
@@ -225,7 +226,16 @@ mod tests {
         let torch = doc.scene().lights[0].id;
         let prefab = capture(doc.scene(), &selection, &[torch], "Torches", &mut ids).unwrap();
         let before = doc.scene().clone();
-        let placed = stamp(&mut doc, &mut ids, &prefab, Point::new(10.0, 10.0), 90.0).unwrap();
+        let target = doc.object_layer().unwrap();
+        let placed = stamp(
+            doc.editor_mut(),
+            target,
+            &mut ids,
+            &prefab,
+            Point::new(10.0, 10.0),
+            90.0,
+        )
+        .unwrap();
         assert_eq!(placed.len(), 2);
         let first = doc.scene().object(placed[0]).unwrap();
         assert!((first.transform.position.x - 10.0).abs() < 1e-9);

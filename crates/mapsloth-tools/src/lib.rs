@@ -13,6 +13,7 @@ mod path;
 mod place;
 mod portal;
 mod scatter;
+mod stamp;
 mod terrain;
 #[cfg(test)]
 mod testing;
@@ -27,17 +28,24 @@ pub use path::PathTool;
 pub use place::PlaceTool;
 pub use portal::PortalTool;
 pub use scatter::ScatterTool;
+pub use stamp::StampTool;
 pub use terrain::TerrainTool;
 
-use mapsloth_application::snap::{self, SnapMode};
+use std::sync::Arc;
+
+use mapsloth_application::{
+    ports::{AssetImages, PrefabStore},
+    snap::{self, SnapMode},
+};
 use mapsloth_domain::{
     geometry::Point,
     scene::{DistanceUnit, Scene},
 };
 use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
 
-/// The built-in tools on the plugin API, in toolbar order.
-pub fn built_in() -> Vec<Box<dyn Tool>> {
+/// The built-in tools on the plugin API, in toolbar order. Prefabs are
+/// kept in `prefabs`; their previews decode assets with `images`.
+pub fn built_in(prefabs: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(PlaceTool::default()),
         Box::new(PanTool::default()),
@@ -50,6 +58,7 @@ pub fn built_in() -> Vec<Box<dyn Tool>> {
         Box::new(LiquidTool::default()),
         Box::new(PathTool::default()),
         Box::new(PortalTool::default()),
+        Box::new(StampTool::new(prefabs, images)),
     ]
 }
 
