@@ -5,6 +5,8 @@
 //! The server runs a tokio runtime on a thread of its own; every tool hands
 //! its work to the app's main thread through [`Host`].
 
+mod overlay;
+mod params;
 mod png;
 mod tools;
 
