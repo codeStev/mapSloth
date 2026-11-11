@@ -3,7 +3,7 @@
 //! through the palette's `pick-color`, so recolouring stays one undo step.
 
 use mapsloth_domain::color::Color;
-use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, SharedString};
+use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::{MainWindow, Shared, State, action};
 
@@ -52,6 +52,16 @@ fn parse(text: &str) -> Option<Color> {
         format!("#{text}")
     };
     Color::from_hex(&hex)
+}
+
+/// Marks the wheel when the current colour isn't one of the palette's.
+pub fn show_current(ui: &MainWindow, color: Option<Color>) {
+    let hex = color.map(Color::to_hex).unwrap_or_default();
+    let custom = !ui.get_palette().iter().any(|p| p.hex == hex.as_str());
+    ui.set_custom_current(custom);
+    if let Some(c) = color.filter(|_| custom) {
+        ui.set_custom_fill(slint::Color::from_argb_u8(c.a, c.r, c.g, c.b));
+    }
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
