@@ -124,6 +124,34 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     ui.on_tool_changed(action(ui, state, |ui, s| {
         s.status = ui.get_tool_help().to_string();
+        // A new tool starts fresh: what was selected only stays where the
+        // tool works on it (objects for Select and Stamp, a wall for the
+        // Wall tool, …).
+        let tool = ui.get_tool();
+        if !matches!(tool, Tool::Select | Tool::Stamp) {
+            s.selection.clear();
+        }
+        if !matches!(tool, Tool::Select | Tool::Wall) {
+            s.selected_wall = None;
+        }
+        if !matches!(tool, Tool::Select | Tool::Door) {
+            s.selected_door = None;
+        }
+        if !matches!(tool, Tool::Select | Tool::Light) {
+            s.selected_light = None;
+        }
+        if !matches!(tool, Tool::Select | Tool::Note) {
+            s.selected_note = None;
+        }
+        if !matches!(tool, Tool::Select | Tool::Portal) {
+            s.selected_portal = None;
+        }
+        if !matches!(tool, Tool::Select | Tool::Path) {
+            s.selected_path = None;
+        }
+        if tool != Tool::Select {
+            s.selected_fill = None;
+        }
     }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
