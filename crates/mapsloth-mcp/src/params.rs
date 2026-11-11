@@ -213,3 +213,11 @@ pub struct PreviewAssets {
     /// Longest side of each thumbnail in pixels; default 128, at most 256.
     pub size: Option<u32>,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AssetOverview {
+    /// Only count assets matching these search words; empty = the whole library.
+    pub query: Option<String>,
+    /// Only count this category.
+    pub category: Option<String>,
+}
