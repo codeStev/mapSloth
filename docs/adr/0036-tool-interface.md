@@ -1,6 +1,6 @@
 # 0036. The `Tool` interface: built-in tools as plugins
 
-- Status: Proposed
+- Status: Accepted (decided by the project owner on 2026-11-11)
 - Date: 2026-11-11
 
 ## Context
