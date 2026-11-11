@@ -205,3 +205,11 @@ pub struct SetLayer {
     /// Show (true) or hide (false) it.
     pub visible: bool,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PreviewAssets {
+    /// Asset hashes from search_assets, at most 12.
+    pub assets: Vec<String>,
+    /// Longest side of each thumbnail in pixels; default 128, at most 256.
+    pub size: Option<u32>,
+}

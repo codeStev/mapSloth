@@ -9,6 +9,7 @@ mod bridge;
 mod overlay;
 mod params;
 mod png;
+mod snapshot;
 mod tools;
 
 use std::{
@@ -18,6 +19,7 @@ use std::{
     time::Duration,
 };
 
+use mapsloth_application::ports::AssetImages;
 use mapsloth_plugin_api::{Host, Service, ToolSettings};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -39,31 +41,49 @@ struct Running {
 /// Serves MCP on localhost while switched on.
 pub struct McpService {
     port: u16,
+    /// Decodes asset images off the app's main thread.
+    images: Arc<dyn AssetImages>,
     running: Option<Running>,
 }
 
-impl Default for McpService {
-    fn default() -> Self {
-        Self {
-            port: DEFAULT_PORT,
-            running: None,
-        }
-    }
-}
-
 impl McpService {
+    /// A server on the default port, decoding assets with `images`.
+    pub fn new(images: Arc<dyn AssetImages>) -> Self {
+        Self::with_port(DEFAULT_PORT, images)
+    }
+
     /// A server on `port` instead of the default one.
-    pub fn with_port(port: u16) -> Self {
+    pub fn with_port(port: u16, images: Arc<dyn AssetImages>) -> Self {
         Self {
             port,
+            images,
             running: None,
         }
     }
 
     /// The address clients connect to.
     pub fn url(&self) -> String {
-        format!("http://127.0.0.1:{}/mcp", self.port)
+        url_of(self.port)
     }
+}
+
+/// The settings key of the server.
+pub const SERVICE_ID: &str = "mapsloth.mcp";
+
+fn url_of(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
+}
+
+fn port_in(settings: &ToolSettings) -> Option<u16> {
+    settings
+        .get("port")
+        .and_then(|p| p.parse::<u16>().ok())
+        .filter(|p| *p != 0)
+}
+
+/// The address of the server configured by `settings` (its stored options).
+pub fn configured_url(settings: Option<&ToolSettings>) -> String {
+    url_of(settings.and_then(port_in).unwrap_or(DEFAULT_PORT))
 }
 
 /// How long connected clients get to finish once the server stops.
@@ -71,12 +91,17 @@ const GRACE: Duration = Duration::from_millis(500);
 
 /// Serves `host`'s map on `listener` until `stop` fires (then at most
 /// [`GRACE`] longer).
-async fn serve(host: Host, listener: TcpListener, stop: oneshot::Receiver<()>) {
+async fn serve(
+    host: Host,
+    images: Arc<dyn AssetImages>,
+    listener: TcpListener,
+    stop: oneshot::Receiver<()>,
+) {
     // Only localhost hosts are accepted (against DNS rebinding).
     let config = StreamableHttpServerConfig::default();
     let sessions = config.cancellation_token.clone();
     let service = StreamableHttpService::new(
-        move || Ok(MapSlothMcp::new(host.clone())),
+        move || Ok(MapSlothMcp::new(host.clone(), images.clone())),
         Arc::new(LocalSessionManager::default()),
         config,
     );
@@ -98,7 +123,7 @@ async fn serve(host: Host, listener: TcpListener, stop: oneshot::Receiver<()>) {
 
 impl Service for McpService {
     fn id(&self) -> &str {
-        "mapsloth.mcp"
+        SERVICE_ID
     }
 
     fn name(&self) -> &str {
@@ -110,6 +135,7 @@ impl Service for McpService {
             return Ok(format!("MCP server running on {}", self.url()));
         }
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
+        let images = self.images.clone();
         let (stop, stopped) = oneshot::channel();
         // The thread reports whether the port could be bound.
         let (bound, bound_rx) = mpsc::sync_channel(1);
@@ -131,7 +157,7 @@ impl Service for McpService {
                     match TcpListener::bind(addr).await {
                         Ok(listener) => {
                             let _ = bound.send(Ok(()));
-                            serve(host, listener, stopped).await;
+                            serve(host, images, listener, stopped).await;
                         }
                         Err(e) => {
                             let _ = bound.send(Err(format!("port {}: {e}", addr.port())));
@@ -170,11 +196,7 @@ impl Service for McpService {
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
-        if let Some(port) = settings
-            .get("port")
-            .and_then(|p| p.parse::<u16>().ok())
-            .filter(|p| *p != 0)
-        {
+        if let Some(port) = port_in(settings) {
             self.port = port;
         }
     }
@@ -189,20 +211,19 @@ impl Drop for McpService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::tests::Grey;
+
+    fn service(port: u16) -> McpService {
+        McpService::with_port(port, Arc::new(Grey))
+    }
 
     #[test]
     fn the_server_starts_stops_and_reports_a_busy_port() {
         let host = Host::new(|_| false);
-        let mut service = McpService {
-            port: 47_351,
-            running: None,
-        };
+        let mut service = service(47_351);
         let message = service.start(host.clone()).expect("starts");
         assert!(message.contains("127.0.0.1:47351/mcp"), "{message}");
-        let mut second = McpService {
-            port: 47_351,
-            running: None,
-        };
+        let mut second = self::service(47_351);
         assert!(second.start(host.clone()).is_err(), "the port is taken");
         service.stop();
         assert!(second.start(host).is_ok(), "free again");
@@ -210,11 +231,14 @@ mod tests {
 
     #[test]
     fn the_port_is_kept_in_the_settings() {
-        let mut service = McpService::default();
-        service.restore(&[("port".to_string(), "8123".to_string())].into());
+        let mut service = service(DEFAULT_PORT);
+        let options: ToolSettings = [("port".to_string(), "8123".to_string())].into();
+        service.restore(&options);
         assert_eq!(
             service.settings().get("port").map(String::as_str),
             Some("8123")
         );
+        assert_eq!(configured_url(Some(&options)), "http://127.0.0.1:8123/mcp");
+        assert_eq!(configured_url(None), "http://127.0.0.1:7350/mcp");
     }
 }

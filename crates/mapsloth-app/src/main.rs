@@ -25,8 +25,7 @@ use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
-use mapsloth_mcp::{McpService, run_stdio_bridge};
-use mapsloth_plugin_api::Service;
+use mapsloth_mcp::{McpService, SERVICE_ID, configured_url, run_stdio_bridge};
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
 use uuid::Uuid;
@@ -111,9 +110,9 @@ fn services(dir: &Path) -> Result<Services, String> {
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
         tools: mapsloth_tools::built_in(
             Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
-            images,
+            images.clone(),
         ),
-        services: vec![Box::new(McpService::default())],
+        services: vec![Box::new(McpService::new(images))],
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(settings_store()),
         exporters: vec![
@@ -130,15 +129,9 @@ fn settings_store() -> FileSettingsStore {
 
 /// Bridges stdio to the app's MCP server, on the port from the settings.
 fn mcp_stdio() -> ExitCode {
-    let mut server = McpService::default();
-    if let Some(options) = settings_store()
-        .load()
-        .ok()
-        .and_then(|s| s.services.get(server.id()).cloned())
-    {
-        server.restore(&options);
-    }
-    match run_stdio_bridge(server.url()) {
+    let settings = settings_store().load().ok();
+    let options = settings.as_ref().and_then(|s| s.services.get(SERVICE_ID));
+    match run_stdio_bridge(configured_url(options)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("mapsloth: {e}");
