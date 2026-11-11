@@ -122,6 +122,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         };
     }));
 
+    ui.on_tool_changed(action(ui, state, |ui, s| {
+        s.status = ui.get_tool_help().to_string();
+    }));
+
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
 
     ui.on_select_all(action(ui, state, |_, s| {

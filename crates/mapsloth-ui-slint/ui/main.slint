@@ -1,6 +1,6 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ListView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
@@ -107,6 +107,19 @@ component AssetTile inherits Rectangle {
     }
 }
 
+// Small grey explanation text in panels.
+component Hint inherits Text {
+    color: #8a8a8a;
+    font-size: 11px;
+    wrap: word-wrap;
+}
+
+// A label above a control in the tool panel.
+component Caption inherits Text {
+    color: #ddd;
+    font-size: 12px;
+}
+
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
     preferred-width: 1280px;
@@ -176,6 +189,18 @@ export component MainWindow inherits Window {
 
     // Map area in logical pixels; the renderer draws exactly there.
     out property <length> map-y: toolbar.height;
+    out property <length> map-x: map.x;
+    // The left panel with the current tool's options.
+    in-out property <bool> tool-panel-open: true;
+    out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.pan ? "Pan (3)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.door ? "Door (6)" : tool == Tool.light ? "Light (7)" : tool == Tool.note ? "Note (8)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
+    // Tools with options get the tool panel; others only while a selected
+    // wall, door or light has options.
+    out property <bool> tool-has-options: tool == Tool.fill || tool == Tool.wall || tool == Tool.door || tool == Tool.light || tool == Tool.terrain || tool == Tool.scatter || tool == Tool.liquid || tool == Tool.path || tool == Tool.stamp;
+    out property <bool> tool-panel-shown: tool-has-options || wall-selected || door-selected || light-selected;
+    // Switching tools puts its how-to into the status bar.
+    callback tool-changed();
+    changed tool => { root.tool-changed(); }
+    out property <string> tool-help: tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them and edit them on the right." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Save new prefabs from the selection in the tool panel.";
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -449,7 +474,7 @@ export component MainWindow inherits Window {
                         Button { text: "Stamp K"; primary: root.tool == Tool.stamp; clicked => { root.tool = Tool.stamp; } }
                         Rectangle { horizontal-stretch: 1; }
                     }
-                    // Row 2: tool options, view and snapping.
+                    // Row 2: view, snapping and checks (the same for every tool).
                     HorizontalLayout {
                         spacing: 6px;
                         Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
@@ -481,67 +506,6 @@ export component MainWindow inherits Window {
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
-                        if root.tool == Tool.terrain: ComboBox {
-                            width: 200px;
-                            model: root.terrain-slot-names;
-                            current-index <=> root.terrain-slot;
-                            selected => { keys.focus(); }
-                        }
-                        if root.tool == Tool.terrain: Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); } }
-                        if root.tool == Tool.path: ComboBox {
-                            width: 120px;
-                            model: ["Width 0.5", "Width 1", "Width 1.5", "Width 2", "Width 3", "Width 4"];
-                            current-index <=> root.path-width;
-                            selected => { keys.focus(); }
-                        }
-                        if root.tool == Tool.liquid: ComboBox {
-                            width: 110px;
-                            model: ["Water", "Lava", "Swamp", "Acid"];
-                            current-index <=> root.liquid-kind;
-                            selected => { keys.focus(); }
-                        }
-                        if root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid: HorizontalLayout {
-                            spacing: 4px;
-                            Text { text: "Brush"; color: #ddd; vertical-alignment: center; }
-                            Slider {
-                                width: 140px;
-                                minimum: 0.25;
-                                maximum: 16;
-                                value <=> root.brush-radius;
-                                released => { keys.focus(); }
-                            }
-                            Text {
-                                width: 46px;
-                                text: round(root.brush-radius * 100) / 100;
-                                color: #ddd;
-                                vertical-alignment: center;
-                            }
-                        }
-                        if root.tool == Tool.terrain: ComboBox {
-                            width: 110px;
-                            model: ["Soft", "Medium", "Strong"];
-                            current-index <=> root.brush-strength;
-                            selected => { keys.focus(); }
-                        }
-                        if root.tool == Tool.scatter: ComboBox {
-                            width: 110px;
-                            model: ["Sparse", "Medium", "Dense"];
-                            current-index <=> root.scatter-density;
-                            selected => { keys.focus(); }
-                        }
-                        if root.tool == Tool.fill: Button { text: "Fill map"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); } }
-                        if root.tool == Tool.door || root.door-selected: ComboBox {
-                            width: 150px;
-                            model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
-                            current-index <=> root.door-kind;
-                            selected => { root.door-kind-changed(self.current-index); keys.focus(); }
-                        }
-                        if root.tool == Tool.wall || root.wall-selected: ComboBox {
-                            width: 150px;
-                            model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
-                            current-index <=> root.wall-preset;
-                            selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
-                        }
                         if root.wall-check && root.wall-issues: Text {
                             text: root.overlap-summary;
                             color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
@@ -561,6 +525,183 @@ export component MainWindow inherits Window {
             }
 
             HorizontalLayout {
+                if root.tool-panel-shown && root.tool-panel-open: Rectangle {
+                    width: 250px;
+                    background: #2b2d30;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 6px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: root.tool-has-options ? root.tool-title : "Selection"; color: white; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                                Button { text: "‹"; clicked => { root.tool-panel-open = false; keys.focus(); } }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+
+                            if root.tool == Tool.fill: Button { text: "Fill map with the picked asset"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); keys.focus(); } }
+
+                            if root.tool == Tool.wall || root.wall-selected: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: root.wall-selected ? "Selected wall blocks" : "New walls block"; }
+                                ComboBox {
+                                    model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
+                                    current-index <=> root.wall-preset;
+                                    selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.door || root.door-selected: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: root.door-selected ? "Selected door" : "New doors"; }
+                                ComboBox {
+                                    model: ["Door", "Window", "Secret door", "Portcullis", "Gate"];
+                                    current-index <=> root.door-kind;
+                                    selected => { root.door-kind-changed(self.current-index); keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.light || root.light-selected: VerticalLayout {
+                                spacing: 4px;
+                                if root.light-selected: VerticalLayout {
+                                    spacing: 4px;
+                                    Caption { text: "Selected light (" + root.light-unit + ", Enter applies)"; }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        Text { text: "Bright"; color: #ddd; vertical-alignment: center; }
+                                        LineEdit {
+                                            min-width: 40px;
+                                            horizontal-stretch: 1;
+                                            input-type: decimal;
+                                            text <=> root.light-bright;
+                                            accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
+                                        }
+                                        Text { text: "Dim"; color: #ddd; vertical-alignment: center; }
+                                        LineEdit {
+                                            min-width: 40px;
+                                            horizontal-stretch: 1;
+                                            input-type: decimal;
+                                            text <=> root.light-dim;
+                                            accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
+                                        }
+                                    }
+                                }
+                                Caption { text: "Scale all lights on this level"; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Button { horizontal-stretch: 1; text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
+                                    Button { horizontal-stretch: 1; text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
+                                    Button { horizontal-stretch: 1; text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
+                                    Button { horizontal-stretch: 1; text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
+                                }
+                            }
+
+                            if root.tool == Tool.terrain: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Slot to paint (Shift: slot 1)"; }
+                                ComboBox {
+                                    model: root.terrain-slot-names;
+                                    current-index <=> root.terrain-slot;
+                                    selected => { keys.focus(); }
+                                }
+                                Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); keys.focus(); } }
+                                Caption { text: "Strength"; }
+                                ComboBox {
+                                    model: ["Soft", "Medium", "Strong"];
+                                    current-index <=> root.brush-strength;
+                                    selected => { keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.liquid: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Liquid"; }
+                                ComboBox {
+                                    model: ["Water", "Lava", "Swamp", "Acid"];
+                                    current-index <=> root.liquid-kind;
+                                    selected => { keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.scatter: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Density"; }
+                                ComboBox {
+                                    model: ["Sparse", "Medium", "Dense"];
+                                    current-index <=> root.scatter-density;
+                                    selected => { keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Brush radius: " + round(root.brush-radius * 100) / 100 + " cells ([ and ])"; }
+                                Slider {
+                                    minimum: 0.25;
+                                    maximum: 16;
+                                    value <=> root.brush-radius;
+                                    released => { keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.path: VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Width"; }
+                                ComboBox {
+                                    model: ["0.5 cells", "1 cell", "1.5 cells", "2 cells", "3 cells", "4 cells"];
+                                    current-index <=> root.path-width;
+                                    selected => { keys.focus(); }
+                                }
+                            }
+
+                            if root.tool == Tool.stamp: VerticalLayout {
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    LineEdit {
+                                        min-width: 60px;
+                                        horizontal-stretch: 1;
+                                        text <=> root.prefab-name;
+                                        placeholder-text: "Prefab name";
+                                        accepted(text) => { if (root.prefab-can-save) { root.prefab-saved(text); } keys.focus(); }
+                                    }
+                                    Button { text: "Save"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
+                                }
+                                for name[i] in root.prefab-names: Rectangle {
+                                    height: 22px;
+                                    border-radius: 3px;
+                                    background: i == root.prefab-index ? #4a3f8c : prefab-touch.has-hover ? #3a3c40 : transparent;
+                                    prefab-touch := TouchArea { clicked => { root.prefab-picked(i); keys.focus(); } }
+                                    Text {
+                                        x: 6px;
+                                        text: name;
+                                        color: i == root.prefab-index ? white : #ddd;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.prefab-names.length == 0: Hint { text: "No prefabs yet"; }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
+                                    ComboBox {
+                                        min-width: 60px;
+                                        horizontal-stretch: 1;
+                                        model: ["0°", "90°", "180°", "270°"];
+                                        selected => { root.prefab-rotation-changed(self.current-index); keys.focus(); }
+                                    }
+                                    Button { text: "Delete"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
+                    width: 22px;
+                    background: #2b2d30;
+                    TouchArea { clicked => { root.tool-panel-open = true; keys.focus(); } }
+                    Text { text: "›"; color: #ddd; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                }
                 map := Rectangle {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
@@ -818,91 +959,6 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 1px; background: #111; }
-                        if root.tool == Tool.light || root.light-selected: VerticalLayout {
-                            spacing: 4px;
-                            Text { text: "Lights"; color: white; font-weight: 700; }
-                            if root.light-selected: HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Bright"; color: #ddd; vertical-alignment: center; }
-                                LineEdit {
-                                    min-width: 40px;
-                                    horizontal-stretch: 1;
-                                    text <=> root.light-bright;
-                                    input-type: decimal;
-                                    accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
-                                }
-                                Text { text: "Dim"; color: #ddd; vertical-alignment: center; }
-                                LineEdit {
-                                    min-width: 40px;
-                                    horizontal-stretch: 1;
-                                    text <=> root.light-dim;
-                                    input-type: decimal;
-                                    accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
-                                }
-                                Text { text: root.light-unit; color: #9a9a9a; vertical-alignment: center; }
-                            }
-                            Text {
-                                text: "Radii as the VTT uses them (Enter applies). The light preview darkens the map like the VTT at the map's darkness.";
-                                color: #8a8a8a;
-                                font-size: 11px;
-                                wrap: word-wrap;
-                            }
-                            Text { text: "Scale all lights on this level"; color: #ddd; }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Button { horizontal-stretch: 1; text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
-                                Button { horizontal-stretch: 1; text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
-                                Button { horizontal-stretch: 1; text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
-                                Button { horizontal-stretch: 1; text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
-                            }
-                            Rectangle { height: 1px; background: #111; }
-                        }
-                        if root.tool == Tool.stamp: VerticalLayout {
-                            spacing: 4px;
-                            Text { text: "Prefabs"; color: white; font-weight: 700; }
-                            Text {
-                                text: "Select objects (Select tool), name them and save; lights on them come along. Pick a prefab and click the map to stamp it (Ctrl: no snapping).";
-                                color: #8a8a8a;
-                                font-size: 11px;
-                                wrap: word-wrap;
-                            }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                LineEdit {
-                                    min-width: 60px;
-                                    horizontal-stretch: 1;
-                                    text <=> root.prefab-name;
-                                    placeholder-text: "Prefab name";
-                                    accepted(text) => { if (root.prefab-can-save) { root.prefab-saved(text); } keys.focus(); }
-                                }
-                                Button { text: "Save"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
-                            }
-                            for name[i] in root.prefab-names: Rectangle {
-                                height: 22px;
-                                border-radius: 3px;
-                                background: i == root.prefab-index ? #4a3f8c : prefab-touch.has-hover ? #3a3c40 : transparent;
-                                prefab-touch := TouchArea { clicked => { root.prefab-picked(i); keys.focus(); } }
-                                Text {
-                                    x: 6px;
-                                    text: name;
-                                    color: i == root.prefab-index ? white : #ddd;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            if root.prefab-names.length == 0: Text { text: "No prefabs yet"; color: #777; font-size: 11px; }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
-                                ComboBox {
-                                    min-width: 60px;
-                                    horizontal-stretch: 1;
-                                    model: ["0°", "90°", "180°", "270°"];
-                                    selected => { root.prefab-rotation-changed(self.current-index); keys.focus(); }
-                                }
-                                Button { text: "Delete"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
-                            }
-                            Rectangle { height: 1px; background: #111; }
-                        }
                         if root.portal-selected: VerticalLayout {
                             spacing: 4px;
                             Text { text: "Portal"; color: white; font-weight: 700; }
@@ -1025,14 +1081,15 @@ export component MainWindow inherits Window {
                 }
             }
 
+            // Two lines, so tool explanations fit; fixed so the map doesn't jump.
             Rectangle {
-                height: 26px;
+                height: 40px;
                 background: #2b2d30;
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
                     spacing: 16px;
-                    Text { text: root.status; color: #c8c8c8; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: root.status; color: #c8c8c8; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
                     Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
                 }
             }

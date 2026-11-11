@@ -130,7 +130,7 @@ fn length(cells: f64, cell_size: f64) -> String {
     format!("{v}")
 }
 
-/// Shows the selected light's radii in the Lights panel when the light or
+/// Shows the selected light's radii in the tool panel when the light or
 /// its radii changed, leaving what is being typed alone otherwise.
 pub fn show(ui: &MainWindow, s: &State) {
     let scene = s.document.scene();

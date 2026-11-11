@@ -169,7 +169,7 @@ struct State {
     shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
     /// Map size last pushed to the Map size row (so typing isn't overwritten).
     shown_size: Cell<Option<(u64, Point)>>,
-    /// Light radii last pushed to the Lights panel.
+    /// Light radii last pushed to the tool panel.
     shown_light: Cell<Option<(LightId, f64, f64, f64)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,

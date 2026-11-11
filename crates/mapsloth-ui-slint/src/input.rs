@@ -942,7 +942,7 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
         return;
     };
     let mut placed = placed;
-    let p = Point::new(x, y - ui.get_map_y() as f64);
+    let p = Point::new(x - ui.get_map_x() as f64, y - ui.get_map_y() as f64);
     let over_map = !cancelled
         && (0.0..ui.get_map_width() as f64).contains(&p.x)
         && (0.0..ui.get_map_height() as f64).contains(&p.y);

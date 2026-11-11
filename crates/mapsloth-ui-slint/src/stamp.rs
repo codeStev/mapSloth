@@ -91,7 +91,7 @@ pub fn place(ui: &MainWindow, s: &mut State, world: Point, ctrl: bool) {
         ..
     } = s;
     let Some((_, prefab)) = &stamps.picked else {
-        s.status = "Pick a prefab in the Prefabs panel first".into();
+        s.status = "Pick a prefab in the tool panel first".into();
         return;
     };
     s.status = match prefabs::stamp(document, services.ids.as_mut(), prefab, at, stamps.rotation) {

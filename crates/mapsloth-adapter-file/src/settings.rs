@@ -42,6 +42,7 @@ impl SettingsStore for FileSettingsStore {
             snap_objects: flag("snapObjects", d.snap_objects),
             light_preview: flag("lightPreview", d.light_preview),
             wall_check: flag("wallCheck", d.wall_check),
+            tool_panel_open: flag("toolPanelOpen", d.tool_panel_open),
             export_resolution: int("exportResolution", d.export_resolution),
             // Older files stored an index into the former size menu.
             brush_radius: v
@@ -79,6 +80,7 @@ impl SettingsStore for FileSettingsStore {
             "snapObjects": s.snap_objects,
             "lightPreview": s.light_preview,
             "wallCheck": s.wall_check,
+            "toolPanelOpen": s.tool_panel_open,
             "exportResolution": s.export_resolution,
             "brushRadius": s.brush_radius,
             "brushStrength": s.brush_strength,

@@ -2,8 +2,9 @@
 
 ## The window
 - **Toolbar, row 1:** New, Open…, Save, Export…, Undo/Redo, and the tools.
-- **Toolbar, row 2:** fit the view, snapping, export resolution, previews, and the options of the current tool.
-- **Side panel:** Map size, Level, Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
+- **Toolbar, row 2:** what stays the same for every tool: fit the view, grid, snapping, export resolution, darkness, previews and Wall check.
+- **Tool panel (left):** the options of the current tool (wall type, door kind, lights, terrain slots, brush, prefabs, …) and of a selected wall, door or light; tools without options (Select, Place, Pan, Note, Portal) don't show it. **‹** folds it away, **›** opens it again. Switching tools shows how the tool works in the status bar.
+- **Side panel (right):** Map size, Level, Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
 - **Map:** scroll to zoom; drag with the right or middle mouse button to pan.
 
 ## Tools
@@ -15,16 +16,16 @@
 | 4 | Fill | Drag a rectangle, or click points of a polygon (click the first point or press Enter to close), to cover it with the picked asset as a floor. **Fill map** covers the whole map. |
 | 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). With **Wall check** (row 2, on by default, in every tool) walls lying on top of other walls are marked red; **Fix overlaps** cuts the redundant pieces (a wall over a door keeps the door blocked even when it's open). Overlaps where both walls have a door are left for you. **▶ Next** centers the view on one issue after the other. Wall check also marks doors narrower than a cell in orange, with a badge showing their width: a medium token doesn't fit through them (not an error, just something to know; windows don't count). |
 | 6 | Door | Click a wall to put a door into it; drag the dots at a selected door's ends to resize it (also in the Select tool; Ctrl: no snapping); click a door to open or close it (try it with the light or vision preview). The menu sets the kind (door, window, secret door, portcullis, gate). |
-| 7 | Light | Click to place a light. The **Lights** panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level (×½, ×0.8, ×1.25, ×2; one undo step). |
+| 7 | Light | Click to place a light. The tool panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level (×½, ×0.8, ×1.25, ×2; one undo step). |
 | 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
 | 9 | Terrain | Drag to paint the chosen terrain slot (Shift: back to slot 1). **Use picked asset** puts the asset picked in the Assets panel into the slot. |
 | 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |
-| K | Stamp | Prefabs: select objects with the Select tool, name them in the Prefabs panel and **Save** (lights on the objects come along). Pick a prefab and click the map to place a copy; **Turn** rotates new copies by 90° steps. Objects keep their layer kind (Overhead, GM). |
+| K | Stamp | Prefabs: select objects with the Select tool, name them in the tool panel and **Save** (lights on the objects come along). Pick a prefab and click the map to place a copy; **Turn** rotates new copies by 90° steps. Objects keep their layer kind (Overhead, GM). |
 
-**Brushes** (Terrain, Scatter, Liquid): the slider in row 2 sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush.
+**Brushes** (Terrain, Scatter, Liquid): the slider in the tool panel sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush.
 
 Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
 

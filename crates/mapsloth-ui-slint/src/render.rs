@@ -40,7 +40,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
 fn draw(ui: &MainWindow, s: &mut State) {
     let scale = ui.window().scale_factor() as f64;
     let window_h = ui.window().size().height as f64;
-    let (top, w, h) = (
+    let (left, top, w, h) = (
+        ui.get_map_x() as f64,
         ui.get_map_y() as f64,
         ui.get_map_width() as f64,
         ui.get_map_height() as f64,
@@ -53,8 +54,9 @@ fn draw(ui: &MainWindow, s: &mut State) {
     if first {
         crate::refresh(ui, s);
     }
+    // The map area starts right of the tool panel and below the toolbar.
     let rect_px = [
-        0,
+        (left * scale).round() as i32,
         (window_h - (top + h) * scale).round() as i32,
         (w * scale).round() as i32,
         (h * scale).round() as i32,
