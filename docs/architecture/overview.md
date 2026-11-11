@@ -42,7 +42,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-app`); `SequentialIdGenerator` in tests |
 | `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
 | `Importer` (plugin API) | `DungeondraftImporter` |
-| `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host` |
+| `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
 
 ## Key rules
 | Rule | ADR |

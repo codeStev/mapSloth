@@ -81,6 +81,14 @@ MapSloth can let an AI assistant such as Claude look at and edit the open map th
 claude mcp add --transport http mapsloth http://127.0.0.1:7350/mcp
 ```
 
+Clients that only start servers as programs (such as Claude Desktop) use MapSloth's own executable with `--mcp-stdio`; it passes their requests to the running app, so MapSloth must be open with the MCP server switched on. For Claude Desktop, in `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "mapsloth": { "command": "/path/to/MapSloth.AppImage", "args": ["--mcp-stdio"] } } }
+```
+
+On Windows, use the path to `MapSloth.exe`.
+
 The assistant can read the map (levels, layers, objects, walls, doors, lights, notes, floors, paths, portals), search your asset library, place (also on another layer), scatter, move, turn, scale, recolour, select and delete objects, resize the map and change its grid and darkness, show or hide layers, draw walls, add and edit doors, lights and notes, lay floors and paths, paint terrain and liquids, add, rename, remove and switch levels, add portals (also stairs to another level), delete any of these, undo and redo, and take a screenshot of the current level with walls, doors, lights, notes and portals drawn on top. Every change shows at once and is one undo step, so you can undo it like your own. Coordinates are grid cells from the map's top-left corner. The port can be changed in the settings file (`services` → `mapsloth.mcp` → `port`).
 
 ## Where files live
