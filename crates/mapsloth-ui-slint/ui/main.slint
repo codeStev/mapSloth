@@ -5,6 +5,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, Spi
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
+// One asset of the Scatter list.
+export struct ScatterRow { name: string, image: image }
+
 // One terrain slot in the tool panel.
 export struct TerrainSlotRow { name: string, image: image, filled: bool }
 
@@ -202,6 +205,19 @@ export component MainWindow inherits Window {
     in-out property <length> slots-y;
     in-out property <length> slots-width;
     in-out property <string> dragged-hash;
+    // The Scatter list in the tool panel and where it is (for dropping assets on it).
+    in property <[ScatterRow]> scatter-rows;
+    callback scatter-asset-added(string);
+    callback scatter-asset-removed(int);
+    callback scatter-add-picked();
+    in-out property <length> scatter-x;
+    in-out property <length> scatter-y;
+    in-out property <length> scatter-width;
+    in-out property <length> scatter-height;
+    in-out property <bool> drop-scatter;
+    function over-scatter(x: length, y: length) -> bool {
+        return root.tool == Tool.scatter && root.tool-panel-open && x >= root.scatter-x && x <= root.scatter-x + root.scatter-width && y >= root.scatter-y && y <= root.scatter-y + root.scatter-height;
+    }
     in-out property <int> drop-slot: -1;
     // The terrain slot at window position (x, y), or -1.
     function slot-at(x: length, y: length) -> int {
@@ -215,13 +231,18 @@ export component MainWindow inherits Window {
     function asset-dragged(hash: string, x: length, y: length, ctrl: bool) {
         root.dragged-hash = hash;
         root.drop-slot = root.slot-at(x, y);
+        root.drop-scatter = root.over-scatter(x, y);
         root.drag-asset(hash, x, y, ctrl);
     }
     function asset-dropped() {
         if (root.drop-slot >= 0) {
             root.terrain-slot-assigned(root.drop-slot, root.dragged-hash);
         }
+        if (root.drop-scatter) {
+            root.scatter-asset-added(root.dragged-hash);
+        }
         root.drop-slot = -1;
+        root.drop-scatter = false;
         root.drop-asset();
     }
     out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.pan ? "Pan (3)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.door ? "Door (6)" : tool == Tool.light ? "Light (7)" : tool == Tool.note ? "Note (8)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
@@ -690,6 +711,35 @@ export component MainWindow inherits Window {
 
                             if root.tool == Tool.scatter: VerticalLayout {
                                 spacing: 4px;
+                                Caption { text: "Assets (a random one per copy)"; }
+                                scatter-area := Rectangle {
+                                    init => { root.scatter-x = self.absolute-position.x; root.scatter-y = self.absolute-position.y; root.scatter-width = self.width; root.scatter-height = self.height; }
+                                    changed absolute-position => { root.scatter-x = self.absolute-position.x; root.scatter-y = self.absolute-position.y; }
+                                    changed width => { root.scatter-width = self.width; }
+                                    changed height => { root.scatter-height = self.height; }
+                                    border-radius: 4px;
+                                    border-width: 2px;
+                                    border-color: root.drop-scatter ? #ffd040 : #3a3c40;
+                                    min-height: 44px;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 4px;
+                                        for row[i] in root.scatter-rows: HorizontalLayout {
+                                            spacing: 6px;
+                                            height: 40px;
+                                            Rectangle {
+                                                width: 40px;
+                                                background: #111;
+                                                border-radius: 3px;
+                                                Image { source: row.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                            }
+                                            Text { text: row.name; color: white; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                            Button { text: "×"; clicked => { root.scatter-asset-removed(i); keys.focus(); } }
+                                        }
+                                        if root.scatter-rows.length == 0: Hint { text: "Drop assets here – until then the picked asset is scattered."; }
+                                    }
+                                }
+                                Button { text: "Add picked asset"; enabled: root.selected-asset != ""; clicked => { root.scatter-add-picked(); keys.focus(); } }
                                 Caption { text: "Density"; }
                                 ComboBox {
                                     model: ["Sparse", "Medium", "Dense"];

@@ -5,10 +5,20 @@ use mapsloth_application::{
     levels,
     scatter::{self, Scatter},
 };
-use mapsloth_domain::{command::SetLayerCommand, geometry::Point, id::LayerId, scene::LayerKind};
+use mapsloth_domain::{
+    color::Appearance,
+    command::SetLayerCommand,
+    geometry::Point,
+    id::LayerId,
+    scene::{ContentHash, LayerKind},
+};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::LayerRow, terrain, with_state};
+use crate::{
+    MainWindow, Shared, State, action,
+    generated::{LayerRow, ScatterRow},
+    terrain, with_state,
+};
 
 /// Scatter densities in the density menu, objects per square cell.
 const DENSITIES: [f64; 3] = [0.1, 0.3, 0.6];
@@ -70,10 +80,25 @@ pub fn show(ui: &MainWindow, s: &State) {
 
 /// A scatter dab at `world` with the picked asset onto the target layer.
 pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
-    let Some(asset) = s.selected_asset.clone() else {
-        s.status = "Pick an asset in the Assets panel to scatter".into();
-        return;
+    // The Scatter list, or the picked asset while the list is empty.
+    let hashes: Vec<ContentHash> = if s.scatter_assets.is_empty() {
+        s.selected_asset.iter().cloned().collect()
+    } else {
+        s.scatter_assets.clone()
     };
+    if hashes.is_empty() {
+        s.status =
+            "Add assets to the Scatter list (drop them on it) or pick one in the Assets panel"
+                .into();
+        return;
+    }
+    let mix: Vec<(ContentHash, Appearance)> = hashes
+        .into_iter()
+        .map(|h| {
+            let appearance = s.new_appearance(&h);
+            (h, appearance)
+        })
+        .collect();
     let pick = |options: &[f64], i: i32, default: f64| {
         usize::try_from(i)
             .ok()
@@ -86,7 +111,6 @@ pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
         density: pick(&DENSITIES, ui.get_scatter_density(), 0.3),
         scale_jitter: 0.15,
     };
-    let appearance = s.new_appearance(&asset);
     let State {
         services,
         document,
@@ -98,8 +122,7 @@ pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
         document,
         services.ids.as_mut(),
         assets.as_ref(),
-        &asset,
-        appearance,
+        &mix,
         brush,
         rng,
     ) {
@@ -108,6 +131,39 @@ pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
         }
         Err(e) => s.status = format!("Could not scatter: {e}"),
     }
+}
+
+/// Pushes the Scatter list (names and thumbnails) when it changed or
+/// thumbnails arrived.
+pub fn show_scatter(ui: &MainWindow, s: &State) {
+    let key = (s.scatter_assets.clone(), true);
+    if s.shown_scatter.borrow().as_ref() == Some(&key) {
+        return;
+    }
+    let mut all_ready = true;
+    let rows: Vec<ScatterRow> = s
+        .scatter_assets
+        .iter()
+        .map(|h| {
+            let (image, ready) = s.assets.thumbnail(h);
+            all_ready &= ready;
+            ScatterRow {
+                name: s.assets.name(h).into(),
+                image,
+            }
+        })
+        .collect();
+    *s.shown_scatter.borrow_mut() = Some((s.scatter_assets.clone(), all_ready));
+    ui.set_scatter_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+fn add_scatter_asset(s: &mut State, hash: ContentHash) {
+    if s.scatter_assets.contains(&hash) {
+        s.status = "That asset is already in the Scatter list".into();
+        return;
+    }
+    s.status = format!("Scattering {} – drag on the map", s.assets.name(&hash));
+    s.scatter_assets.push(hash);
 }
 
 /// After switching levels: what was selected lives on the old level.
@@ -123,6 +179,23 @@ fn forget_selection(s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_scatter_asset_added(with_state(ui, state, |_, s, hash: SharedString| {
+        if let Some(hash) = ContentHash::parse(&hash) {
+            add_scatter_asset(s, hash);
+        }
+    }));
+    ui.on_scatter_add_picked(action(ui, state, |_, s| match s.selected_asset.clone() {
+        Some(hash) => add_scatter_asset(s, hash),
+        None => s.status = "Pick an asset in the Assets panel first".into(),
+    }));
+    ui.on_scatter_asset_removed(with_state(ui, state, |_, s, index: i32| {
+        if let Some(i) = usize::try_from(index)
+            .ok()
+            .filter(|i| *i < s.scatter_assets.len())
+        {
+            s.scatter_assets.remove(i);
+        }
+    }));
     ui.on_level_switched(with_state(ui, state, |_, s, index: i32| {
         let Some(id) = usize::try_from(index)
             .ok()

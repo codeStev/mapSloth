@@ -179,6 +179,10 @@ struct State {
     hover: Option<(Point, bool)>,
     /// The lights as they were when the scale-all slider started moving.
     light_scale_base: Option<Vec<Light>>,
+    /// Assets the Scatter tool mixes (empty: the picked asset).
+    scatter_assets: Vec<ContentHash>,
+    /// The Scatter list last pushed, and whether its thumbnails were ready.
+    shown_scatter: RefCell<Option<(Vec<ContentHash>, bool)>>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
@@ -348,6 +352,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_light: Cell::new(None),
         hover: None,
         light_scale_base: None,
+        scatter_assets: Vec::new(),
+        shown_scatter: RefCell::new(None),
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
         rng: Rng::new(seed),
@@ -417,6 +423,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
     terrain::show_brush(ui, state);
+    layers::show_scatter(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
