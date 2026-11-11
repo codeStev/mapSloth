@@ -2,12 +2,19 @@
 //! calls on the main thread between frames, and lets the user switch them
 //! on and off in the toolbar.
 
-use std::{cell::OnceCell, collections::BTreeMap};
+use std::{
+    cell::OnceCell,
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
-use mapsloth_plugin_api::{Host, HostContext, HostJob, Service, ToolSettings};
+use mapsloth_domain::geometry::Point;
+use mapsloth_plugin_api::{
+    DocumentState, Documents, Host, HostContext, HostJob, MapJob, Service, ToolSettings,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::ServiceRow, refresh, with_state};
+use crate::{MainWindow, Shared, State, files, generated::ServiceRow, refresh, with_state};
 
 /// Settings key under which a service's on/off state is kept.
 const ENABLED: &str = "enabled";
@@ -37,8 +44,15 @@ pub fn hosted(services: Vec<Box<dyn Service>>) -> Vec<Hosted> {
         .collect()
 }
 
-/// Runs `job` with the open map.
+/// Runs `job` with the open map or its file.
 fn run_job(s: &mut State, job: HostJob) {
+    match job {
+        HostJob::Map(job) => with_context(s, job),
+        HostJob::Document(job) => job(&mut AppDocuments(s)),
+    }
+}
+
+fn with_context(s: &mut State, job: MapJob) {
     let target_layer = s.document.object_layer().ok();
     let State {
         document,
@@ -62,6 +76,34 @@ fn run_job(s: &mut State, job: HostJob) {
         status,
     };
     job(&mut cx);
+}
+
+/// The open map's file actions. Dropping unsaved changes keeps their
+/// autosave copy, so a service's mistake can still be recovered.
+struct AppDocuments<'a>(&'a mut State);
+
+impl Documents for AppDocuments<'_> {
+    fn state(&self) -> DocumentState {
+        let document = &self.0.document;
+        DocumentState {
+            path: document.path().map(Path::to_path_buf),
+            title: document.title().trim_end_matches(" *").to_string(),
+            dirty: document.is_dirty(),
+        }
+    }
+
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+        files::save_to(self.0, path)
+    }
+
+    fn open(&mut self, path: &Path) -> Result<String, String> {
+        files::open_file(self.0, path)
+    }
+
+    fn new_map(&mut self, size: Point) -> Result<(), String> {
+        files::new_document(self.0, size);
+        Ok(())
+    }
 }
 
 /// A host whose jobs run on the UI thread, then refresh the window.
