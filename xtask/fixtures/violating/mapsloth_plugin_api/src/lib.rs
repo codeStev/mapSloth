@@ -6,6 +6,7 @@ use mapsloth_adapter_file as _;
 pub trait Tool {}
 pub trait Exporter {}
 pub trait Importer {}
+pub trait Service {}
 
 /// naming assert_3: a Tool not named *Tool.
 pub struct Pencil;
@@ -18,3 +19,7 @@ impl Exporter for Uvtt {}
 /// naming assert_5: an Importer not named *Importer.
 pub struct Pack;
 impl Importer for Pack {}
+
+/// naming assert_7: a Service not named *Service.
+pub struct Server;
+impl Service for Server {}

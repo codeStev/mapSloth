@@ -1,4 +1,4 @@
-// ADL: docs/architecture/naming.adl sha256=8685c03587feb3cdd4f8a6d16172f30d87f3d7238260b0da95658fdff5f8f2fd
+// ADL: docs/architecture/naming.adl sha256=61ee4dad20f4343c60fc7eea6d18ce2a039a227483fc4e8f73e0d68a7ba4358e
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007).
 
 use cargo_pup_lint_config::{LintBuilder, Severity, StructLintExt};
@@ -48,7 +48,8 @@ pub fn rules(r: &mut Rules) {
     );
     r.assert(
         "ASSERT(CLASSES that implement Tool are named *Tool)",
-        |b, n| named_after(b, sev, n, "mapsloth_plugin_api::Tool", "Tool"),
+        // Plugin API traits live in submodules, re-exported at the root.
+        |b, n| named_after(b, sev, n, "mapsloth_plugin_api::(.*::)?Tool", "Tool"),
     );
     r.assert(
         "ASSERT(CLASSES that implement Exporter are named *Exporter)",
@@ -57,5 +58,9 @@ pub fn rules(r: &mut Rules) {
     r.assert(
         "ASSERT(CLASSES that implement Importer are named *Importer)",
         |b, n| named_after(b, sev, n, "mapsloth_plugin_api::Importer", "Importer"),
+    );
+    r.assert(
+        "ASSERT(CLASSES that implement Service are named *Service)",
+        |b, n| named_after(b, sev, n, "mapsloth_plugin_api::(.*::)?Service", "Service"),
     );
 }
