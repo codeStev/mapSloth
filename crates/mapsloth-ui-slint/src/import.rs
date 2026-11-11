@@ -7,7 +7,7 @@ use mapsloth_domain::scene::ContentHash;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, Shared, State, Tool, action, hosted, with_state};
+use crate::{MainWindow, Shared, State, action, hosted, with_state};
 
 /// Packs whose author asks other mapping software not to read them get
 /// one confirmation listing them all; the import is never refused
@@ -145,7 +145,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         // others switch to Place.
         s.status = format!("Picked “{name}” – it's used by this tool's options");
         if !hosted::asset_picked(ui, s, &hash) {
-            ui.set_tool(Tool::Place);
+            ui.set_tool(hosted::PLACE.into());
             s.status = format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
         }
     }));

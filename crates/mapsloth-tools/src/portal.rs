@@ -2,13 +2,14 @@
 //! or, for stairs, after switching levels), or press Enter to leave it
 //! unlinked (ADR-0033). Linking to other maps happens in the side panel.
 
-use mapsloth_application::{portals, snap};
+use mapsloth_application::{portals, selection::Element, snap};
 use mapsloth_domain::{
     geometry::{Point, Rect},
     id::LevelId,
 };
 use mapsloth_plugin_api::{
-    Click, Handled, PointerEvent, PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolView,
+    Click, Cursor, Handled, PointerEvent, PointerPhase, Shape, Style, Tool, ToolContext, ToolKey,
+    ToolView,
 };
 
 /// Draws portals.
@@ -65,6 +66,14 @@ impl Tool for PortalTool {
 
     fn hint(&self) -> &str {
         "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
+    }
+
+    fn keeps(&self, element: Element) -> bool {
+        matches!(element, Element::Portal(_))
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {

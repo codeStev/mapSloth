@@ -10,40 +10,25 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Button, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase, Shape,
-    Style, Tool, ToolContext, ToolKey, ToolView, Widget,
+    Button, Cursor, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase,
+    Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
-    generated::{PanelAsset, PanelItem, PanelWidget, Tool as ToolKind},
+    generated::{PanelAsset, PanelItem, PanelWidget, ToolButton},
     with_state,
 };
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
 
-/// Ids of the tools on the plugin API by toolbar entry.
-fn id_of(kind: ToolKind) -> Option<&'static str> {
-    match kind {
-        ToolKind::Place => Some("mapsloth.place"),
-        ToolKind::Pan => Some("mapsloth.pan"),
-        ToolKind::Fill => Some("mapsloth.fill"),
-        ToolKind::Wall => Some("mapsloth.wall"),
-        ToolKind::Path => Some("mapsloth.path"),
-        ToolKind::Portal => Some("mapsloth.portal"),
-        ToolKind::Stamp => Some("mapsloth.stamp"),
-        ToolKind::Door => Some("mapsloth.door"),
-        ToolKind::Light => Some("mapsloth.light"),
-        ToolKind::Note => Some("mapsloth.note"),
-        ToolKind::Terrain => Some("mapsloth.terrain"),
-        ToolKind::Scatter => Some("mapsloth.scatter"),
-        ToolKind::Liquid => Some("mapsloth.liquid"),
-        _ => None,
-    }
-}
+/// The tool Esc leads back to and new documents start with.
+const SELECT: &str = "mapsloth.select";
+/// The tool picking an asset switches to unless the active tool uses it.
+pub const PLACE: &str = "mapsloth.place";
 
 /// A panel widget (row) that takes dropped assets, and the entry on it.
 type DropSpot = (usize, Option<usize>);
@@ -90,8 +75,7 @@ impl Hosted {
         }
     }
 
-    fn index(&self, kind: ToolKind) -> Option<usize> {
-        let id = id_of(kind)?;
+    fn index(&self, id: &str) -> Option<usize> {
         self.tools.iter().position(|t| t.id() == id)
     }
 }
@@ -188,19 +172,17 @@ fn view<R>(
     Some(f(s.hosted.tools[index].as_ref(), &view))
 }
 
-/// Whether the active toolbar tool is on the plugin API.
-pub fn is_active(ui: &MainWindow, s: &State) -> bool {
-    s.hosted.index(ui.get_tool()).is_some()
-}
-
 /// The tool whose panel shows: the active one, or in the Select tool the
 /// one that edits the selected element. `true` = it inspects.
 fn panel_tool(ui: &MainWindow, s: &State) -> Option<(usize, bool)> {
-    let kind = ui.get_tool();
-    if let Some(i) = s.hosted.index(kind) {
-        return Some((i, false));
+    let active = s.hosted.index(&ui.get_tool())?;
+    let own = view(ui, s, active, |tool, v| !tool.panel(v).is_empty()).unwrap_or(false);
+    if own {
+        return Some((active, false));
     }
-    let element = s.selection.element().filter(|_| kind == ToolKind::Select)?;
+    // A tool without a panel shows the panel of the tool that edits the
+    // selected element (the Select tool with a door selected: the Door tool's).
+    let element = s.selection.element()?;
     s.hosted
         .tools
         .iter()
@@ -217,10 +199,16 @@ pub fn pointer(
     shift: bool,
     ctrl: bool,
 ) {
-    let Some(index) = s.hosted.index(ui.get_tool()) else {
+    let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return;
     };
     if phase == PointerPhase::Press {
+        // The tool editing the selection finishes what is open (typing).
+        if let Some((other, true)) = panel_tool(ui, s)
+            && other != index
+        {
+            run(ui, s, other, |tool, cx| tool.deactivate(cx));
+        }
         s.hosted.typing = None;
     }
     let world = s.screen_to_world(screen);
@@ -240,7 +228,7 @@ pub fn pointer(
 
 /// A key for the active tool; `true` if it used it.
 pub fn key(ui: &MainWindow, s: &mut State, key: ToolKey) -> bool {
-    let Some(index) = s.hosted.index(ui.get_tool()) else {
+    let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return false;
     };
     run(ui, s, index, |tool, cx| tool.key(cx, key)) == Handled::Yes
@@ -251,7 +239,7 @@ pub fn key(ui: &MainWindow, s: &mut State, key: ToolKey) -> bool {
 pub fn settle(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
     let targets = [
-        s.hosted.index(ui.get_tool()),
+        s.hosted.index(&ui.get_tool()),
         panel_tool(ui, s).map(|(i, _)| i),
     ];
     for (n, index) in targets.into_iter().enumerate() {
@@ -269,7 +257,7 @@ pub fn switched(ui: &MainWindow, s: &mut State) {
     if let Some(old) = s.hosted.active.take() {
         run(ui, s, old, |tool, cx| tool.deactivate(cx));
     }
-    let new = s.hosted.index(ui.get_tool());
+    let new = s.hosted.index(&ui.get_tool());
     if let Some(i) = new {
         run(ui, s, i, |tool, cx| tool.activate(cx));
     }
@@ -284,12 +272,53 @@ pub fn switched(ui: &MainWindow, s: &mut State) {
     });
     ui.set_plugin_hint(hint.into());
     ui.set_plugin_title(title.into());
+    let cursor = new.map_or(Cursor::Default, |i| s.hosted.tools[i].cursor());
+    ui.set_tool_cursor(match cursor {
+        Cursor::Default => 0,
+        Cursor::Crosshair => 1,
+        Cursor::Grab => 2,
+    });
+    keep_selection(s, new);
+}
+
+/// After switching to tool `index`: what was selected only stays where the
+/// tool works on it (objects for Select and Stamp, a wall for Wall, …).
+fn keep_selection(s: &mut State, index: Option<usize>) {
+    let tool = index.map(|i| s.hosted.tools[i].as_ref());
+    let keep_objects = tool.is_some_and(|t| t.keeps_objects());
+    let keep_element = s
+        .selection
+        .element()
+        .is_some_and(|e| tool.is_some_and(|t| t.keeps(e)));
+    if !keep_objects {
+        s.selection.clear();
+    }
+    if !keep_element {
+        s.selection.clear_element();
+    }
+}
+
+/// Esc with nothing to cancel: back to the Select tool. Returns `false` if
+/// it is active already.
+pub fn leave(ui: &MainWindow) -> bool {
+    if ui.get_tool() == SELECT {
+        return false;
+    }
+    ui.set_tool(SELECT.into());
+    true
+}
+
+/// Whether the active tool's pointer is a brush.
+pub fn is_brush(ui: &MainWindow, s: &State) -> bool {
+    s.hosted
+        .index(&ui.get_tool())
+        .is_some_and(|i| s.hosted.tools[i].is_brush())
 }
 
 /// An asset was picked in the browser: `true` if the active tool works
 /// with it (else the host switches to placing it).
 pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
-    let Some(index) = s.hosted.index(ui.get_tool()) else {
+    let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return false;
     };
     run(ui, s, index, |tool, cx| tool.asset_picked(cx, asset)) == Handled::Yes
@@ -564,9 +593,9 @@ fn circle(c: Point, r: f64, out: &mut String) {
 }
 
 /// The overlay's path commands by layer: draft, dots, next, highlight,
-/// warning, notice, brush.
-fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
-    let mut out: [String; 7] = Default::default();
+/// warning, notice, brush, selection, guides.
+fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
+    let mut out: [String; 9] = Default::default();
     let slot = |style: Style| match style {
         Style::Draft => 0,
         Style::Next => 2,
@@ -574,6 +603,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
         Style::Warning => 4,
         Style::Notice => 5,
         Style::Brush => 6,
+        Style::Selection => 7,
     };
     for shape in shapes {
         match shape {
@@ -596,7 +626,16 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
                 radius * v.camera.zoom,
                 &mut out[slot(*style)],
             ),
-            Shape::Image { .. } => {}
+            Shape::Image { .. } | Shape::Handles { .. } => {}
+            Shape::Guide { vertical, at } => {
+                let q = v.to_screen(Point::new(*at, *at));
+                let (w, h) = (v.view_size.x, v.view_size.y);
+                let _ = if *vertical {
+                    write!(out[8], "M {:.1} 0 L {:.1} {h:.1} ", q.x, q.x)
+                } else {
+                    write!(out[8], "M 0 {:.1} L {w:.1} {:.1} ", q.y, q.y)
+                };
+            }
             Shape::Rect { rect, style } => line(
                 v,
                 &[
@@ -615,7 +654,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
 
 /// Draws the active tool's overlay.
 fn show_overlay(ui: &MainWindow, s: &State) {
-    let drawn = s.hosted.index(ui.get_tool()).and_then(|i| {
+    let drawn = s.hosted.index(&ui.get_tool()).and_then(|i| {
         view(ui, s, i, |tool, v| {
             let shapes = tool.overlay(v);
             // The first image of the overlay, at its place on the screen.
@@ -629,10 +668,23 @@ fn show_overlay(ui: &MainWindow, s: &State) {
                 } => Some((picture.clone(), v.to_screen(*at), *origin, *size, *rotation)),
                 _ => None,
             });
-            (overlay_paths(v, &shapes), picture, v.camera.zoom)
+            let handles = shapes.iter().find_map(|shape| match shape {
+                Shape::Handles { rect } => {
+                    Some(Rect::spanning(v.to_screen(rect.min), v.to_screen(rect.max)))
+                }
+                _ => None,
+            });
+            (overlay_paths(v, &shapes), picture, v.camera.zoom, handles)
         })
     });
-    let (paths, picture, zoom) = drawn.unwrap_or_default();
+    let (paths, picture, zoom, handles) = drawn.unwrap_or_default();
+    ui.set_handles_visible(handles.is_some());
+    if let Some(h) = handles {
+        ui.set_handles_x(h.min.x as f32);
+        ui.set_handles_y(h.min.y as f32);
+        ui.set_handles_width((h.max.x - h.min.x) as f32);
+        ui.set_handles_height((h.max.y - h.min.y) as f32);
+    }
     ui.set_tool_image_visible(picture.is_some());
     if let Some((picture, at, origin, size, rotation)) = picture {
         ui.set_tool_image(image(s, &picture));
@@ -645,7 +697,19 @@ fn show_overlay(ui: &MainWindow, s: &State) {
         ui.set_tool_image_turn(rotation as f32);
         ui.set_tool_image_cell_pixels(zoom as f32);
     }
-    let [draft, dots, next, highlight, warning, notice, brush] = paths;
+    let [
+        draft,
+        dots,
+        next,
+        highlight,
+        warning,
+        notice,
+        brush,
+        selection,
+        guides,
+    ] = paths;
+    ui.set_tool_selection(selection.into());
+    ui.set_tool_guides(guides.into());
     ui.set_tool_brush(brush.into());
     ui.set_tool_draft(draft.into());
     ui.set_tool_dots(dots.into());
@@ -768,6 +832,39 @@ pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    {
+        let s = state.borrow();
+        let buttons: Vec<ToolButton> = s
+            .hosted
+            .tools
+            .iter()
+            .map(|t| ToolButton {
+                id: t.id().into(),
+                label: match t.shortcut() {
+                    Some(key) => format!("{} {}", t.name(), key.to_uppercase()),
+                    None => t.name().to_string(),
+                }
+                .into(),
+            })
+            .collect();
+        ui.set_tool_buttons(ModelRc::new(VecModel::from(buttons)));
+    }
+    ui.set_tool(SELECT.into());
+    let shortcut = {
+        let (weak, state) = (ui.as_weak(), state.clone());
+        move |text: SharedString| {
+            let (Some(ui), Some(c)) = (weak.upgrade(), text.chars().next()) else {
+                return false;
+            };
+            let s = state.borrow();
+            let Some(tool) = s.hosted.tools.iter().find(|t| t.shortcut() == Some(c)) else {
+                return false;
+            };
+            ui.set_tool(tool.id().into());
+            true
+        }
+    };
+    ui.on_tool_shortcut(shortcut);
     let area = {
         let areas = state.borrow().hosted.drop_areas.clone();
         move |row: i32, x: f32, y: f32, w: f32, h: f32| {
@@ -804,7 +901,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 return false;
             };
             let mut s = state.borrow_mut();
-            let Some(index) = s.hosted.index(ui.get_tool()) else {
+            let Some(index) = s.hosted.index(&ui.get_tool()) else {
                 return false;
             };
             let modifiers = Modifiers {

@@ -13,6 +13,7 @@ mod path;
 mod place;
 mod portal;
 mod scatter;
+mod select;
 mod stamp;
 mod terrain;
 #[cfg(test)]
@@ -29,6 +30,7 @@ pub use path::PathTool;
 pub use place::PlaceTool;
 pub use portal::PortalTool;
 pub use scatter::ScatterTool;
+pub use select::{ROTATE_HANDLE_OFFSET, SelectTool};
 pub use stamp::StampTool;
 pub use terrain::TerrainTool;
 pub use wall::WallTool;
@@ -49,6 +51,7 @@ use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
 /// kept in `prefabs`; their previews decode assets with `images`.
 pub fn built_in(prefabs: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> Vec<Box<dyn Tool>> {
     vec![
+        Box::new(SelectTool::default()),
         Box::new(PlaceTool::default()),
         Box::new(PanTool::default()),
         Box::new(FillTool::default()),

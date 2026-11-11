@@ -2,7 +2,7 @@
 //! to the grid and to other objects; wall-mounted assets hang on walls.
 
 use mapsloth_application::{document::place_object, snap};
-use mapsloth_plugin_api::{Click, PointerEvent, PointerPhase, Tool, ToolContext};
+use mapsloth_plugin_api::{Click, Cursor, PointerEvent, PointerPhase, Tool, ToolContext};
 
 /// How far (logical pixels) beyond its back edge a wall-mounted asset
 /// looks for a wall to hang on.
@@ -29,6 +29,10 @@ impl Tool for PlaceTool {
 
     fn hint(&self) -> &str {
         "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

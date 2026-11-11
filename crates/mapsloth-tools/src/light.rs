@@ -4,8 +4,8 @@
 use mapsloth_application::{lights, selection::Element};
 use mapsloth_domain::{id::LightId, light::Light};
 use mapsloth_plugin_api::{
-    Click, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolKey,
-    ToolView, Widget,
+    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
+    ToolKey, ToolView, Widget,
 };
 
 use crate::{half_cell_point, unit};
@@ -109,6 +109,10 @@ impl Tool for LightTool {
 
     fn hint(&self) -> &str {
         "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn inspects(&self, element: Element) -> bool {

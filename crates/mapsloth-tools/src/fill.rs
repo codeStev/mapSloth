@@ -8,8 +8,8 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Click, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
-    ToolContext, ToolKey, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
+    Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 
 /// How close (logical pixels) a click must be to the first point to close
@@ -97,6 +97,10 @@ impl Tool for FillTool {
 
     fn hint(&self) -> &str {
         "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {

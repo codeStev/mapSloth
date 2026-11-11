@@ -61,7 +61,7 @@ mod generated {
     slint::include_modules!();
 }
 
-use generated::{MainWindow, Tool};
+use generated::MainWindow;
 
 /// Mask color of new colorable objects until the user picks another
 /// (first swatch of the palette in `ui/main.slint`).
@@ -340,7 +340,6 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    show_handles(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
     ui.set_grid_kind(match state.document.scene().grid.kind {
@@ -359,23 +358,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();
-}
-
-/// Places the transform handles around the selection (screen coordinates).
-fn show_handles(ui: &MainWindow, state: &State) {
-    let (Some(camera), Some(bounds)) = (state.camera, state.selection_bounds()) else {
-        ui.set_handles_visible(false);
-        return;
-    };
-    let (min, max) = (
-        camera.world_to_screen(bounds.min, state.map_size),
-        camera.world_to_screen(bounds.max, state.map_size),
-    );
-    ui.set_handles_x(min.x as f32);
-    ui.set_handles_y(min.y as f32);
-    ui.set_handles_width((max.x - min.x) as f32);
-    ui.set_handles_height((max.y - min.y) as f32);
-    ui.set_handles_visible(true);
 }
 
 /// Decodes finish on worker threads; post one `images-ready` to the UI

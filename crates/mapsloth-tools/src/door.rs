@@ -14,8 +14,8 @@ use mapsloth_domain::{
     scene::{GridKind, Scene},
 };
 use mapsloth_plugin_api::{
-    Click, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolKey,
-    ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
+    ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::unit;
@@ -51,14 +51,14 @@ pub struct DoorTool {
 }
 
 /// The two ends of door `id` in grid units.
-fn ends(scene: &Scene, id: DoorId) -> Option<[Point; 2]> {
+pub(crate) fn ends(scene: &Scene, id: DoorId) -> Option<[Point; 2]> {
     let door = scene.door(id)?;
     let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
     Some([a, b])
 }
 
 /// The end of the selected door under screen point `p`.
-fn end_under(view: &ToolView, p: Point) -> Option<(DoorId, usize)> {
+pub(crate) fn end_under(view: &ToolView, p: Point) -> Option<(DoorId, usize)> {
     let id = view.selection.door()?;
     ends(view.scene, id)?
         .iter()
@@ -70,7 +70,7 @@ fn end_under(view: &ToolView, p: Point) -> Option<(DoorId, usize)> {
 }
 
 /// "Door 5 ft wide (1.00 cells)" for door `id`.
-fn width_status(scene: &Scene, id: DoorId) -> String {
+pub(crate) fn width_status(scene: &Scene, id: DoorId) -> String {
     let Some([a, b]) = ends(scene, id) else {
         return String::new();
     };
@@ -161,6 +161,10 @@ impl Tool for DoorTool {
 
     fn hint(&self) -> &str {
         "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Crosshair
     }
 
     fn inspects(&self, element: Element) -> bool {

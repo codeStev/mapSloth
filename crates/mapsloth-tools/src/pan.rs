@@ -1,7 +1,7 @@
 //! The Pan tool: drag to move the view.
 
 use mapsloth_domain::geometry::Point;
-use mapsloth_plugin_api::{PointerEvent, PointerPhase, Tool, ToolContext};
+use mapsloth_plugin_api::{Cursor, PointerEvent, PointerPhase, Tool, ToolContext};
 
 /// Moves the view with the left button (every tool pans with the right
 /// and middle buttons).
@@ -26,6 +26,10 @@ impl Tool for PanTool {
 
     fn hint(&self) -> &str {
         "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map."
+    }
+
+    fn cursor(&self) -> Cursor {
+        Cursor::Grab
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
