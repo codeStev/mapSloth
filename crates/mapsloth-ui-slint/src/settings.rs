@@ -16,7 +16,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_light_preview(settings.light_preview);
     ui.set_wall_check(settings.wall_check);
     ui.set_export_resolution(settings.export_resolution as i32);
-    ui.set_brush_size(settings.brush_size as i32);
+    ui.set_brush_radius(settings.brush_radius as f32);
     ui.set_brush_strength(settings.brush_strength as i32);
     ui.set_scatter_density(settings.scatter_density as i32);
     ui.set_liquid_kind(settings.liquid_kind as i32);
@@ -35,7 +35,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         light_preview: ui.get_light_preview(),
         wall_check: ui.get_wall_check(),
         export_resolution: index(ui.get_export_resolution()),
-        brush_size: index(ui.get_brush_size()),
+        brush_radius: f64::from(ui.get_brush_radius()),
         brush_strength: index(ui.get_brush_strength()),
         scatter_density: index(ui.get_scatter_density()),
         liquid_kind: index(ui.get_liquid_kind()),

@@ -2,7 +2,7 @@
 
 use std::{fs, path::PathBuf};
 
-use mapsloth_application::settings::{Settings, SettingsError, SettingsStore};
+use mapsloth_application::settings::{OLD_BRUSH_SIZES, Settings, SettingsError, SettingsStore};
 use serde_json::{Map, Value, json};
 
 /// Stores settings as JSON in a file.
@@ -43,7 +43,16 @@ impl SettingsStore for FileSettingsStore {
             light_preview: flag("lightPreview", d.light_preview),
             wall_check: flag("wallCheck", d.wall_check),
             export_resolution: int("exportResolution", d.export_resolution),
-            brush_size: int("brushSize", d.brush_size),
+            // Older files stored an index into the former size menu.
+            brush_radius: v
+                .get("brushRadius")
+                .and_then(Value::as_f64)
+                .unwrap_or_else(|| {
+                    v.get("brushSize")
+                        .and_then(Value::as_u64)
+                        .and_then(|i| OLD_BRUSH_SIZES.get(i as usize).copied())
+                        .unwrap_or(d.brush_radius)
+                }),
             brush_strength: int("brushStrength", d.brush_strength),
             scatter_density: int("scatterDensity", d.scatter_density),
             liquid_kind: int("liquidKind", d.liquid_kind),
@@ -71,7 +80,7 @@ impl SettingsStore for FileSettingsStore {
             "lightPreview": s.light_preview,
             "wallCheck": s.wall_check,
             "exportResolution": s.export_resolution,
-            "brushSize": s.brush_size,
+            "brushRadius": s.brush_radius,
             "brushStrength": s.brush_strength,
             "scatterDensity": s.scatter_density,
             "liquidKind": s.liquid_kind,

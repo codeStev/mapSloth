@@ -408,6 +408,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     show_handles(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
+    terrain::show_brush(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {

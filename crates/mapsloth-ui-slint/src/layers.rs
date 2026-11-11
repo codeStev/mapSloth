@@ -8,12 +8,10 @@ use mapsloth_application::{
 use mapsloth_domain::{command::SetLayerCommand, geometry::Point, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::LayerRow, with_state};
+use crate::{MainWindow, Shared, State, action, generated::LayerRow, terrain, with_state};
 
 /// Scatter densities in the density menu, objects per square cell.
 const DENSITIES: [f64; 3] = [0.1, 0.3, 0.6];
-/// Scatter brush radii (the brush size menu), in grid cells.
-const RADII: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 
 fn id_text(id: LayerId) -> SharedString {
     format!("{:032x}", id.0).into()
@@ -84,7 +82,7 @@ pub fn scatter_at(ui: &MainWindow, s: &mut State, world: Point) {
     };
     let brush = Scatter {
         center: world,
-        radius: pick(&RADII, ui.get_brush_size(), 2.0),
+        radius: terrain::brush_radius(ui),
         density: pick(&DENSITIES, ui.get_scatter_density(), 0.3),
         scale_jitter: 0.15,
     };

@@ -1,6 +1,6 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ListView, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
@@ -242,7 +242,9 @@ export component MainWindow inherits Window {
     // Terrain tool: slot names, chosen slot, brush, assigning the picked asset.
     in property <[string]> terrain-slot-names;
     in-out property <int> terrain-slot: 0;
-    in-out property <int> brush-size: 2;
+    // Brush radius in cells (Terrain, Scatter, Liquid) and its preview circle.
+    in-out property <float> brush-radius: 2;
+    in property <string> brush-path;
     in-out property <int> brush-strength: 1;
     callback terrain-use-asset();
     // Grid kind (index: square, hex rows, hex columns, none), from the map.
@@ -388,8 +390,15 @@ export component MainWindow inherits Window {
             if (event.text == "k") { root.tool = Tool.stamp; return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
-            if (event.text == "[") { root.resize-light(0.8); return accept; }
-            if (event.text == "]") { root.resize-light(1.25); return accept; }
+            if (event.text == "[" || event.text == "]") {
+                // Brush tools: brush size; otherwise the selected light.
+                if (root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid) {
+                    root.brush-radius = clamp(root.brush-radius * (event.text == "[" ? 0.8 : 1.25), 0.25, 16);
+                } else {
+                    root.resize-light(event.text == "[" ? 0.8 : 1.25);
+                }
+                return accept;
+            }
             if (event.text == Key.Return) { root.confirm(); return accept; }
             if (event.text == "f") { root.fit-view(); return accept; }
             if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
@@ -491,11 +500,22 @@ export component MainWindow inherits Window {
                             current-index <=> root.liquid-kind;
                             selected => { keys.focus(); }
                         }
-                        if root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid: ComboBox {
-                            width: 120px;
-                            model: ["Brush 0.5", "Brush 1", "Brush 2", "Brush 4", "Brush 8"];
-                            current-index <=> root.brush-size;
-                            selected => { keys.focus(); }
+                        if root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid: HorizontalLayout {
+                            spacing: 4px;
+                            Text { text: "Brush"; color: #ddd; vertical-alignment: center; }
+                            Slider {
+                                width: 140px;
+                                minimum: 0.25;
+                                maximum: 16;
+                                value <=> root.brush-radius;
+                                released => { keys.focus(); }
+                            }
+                            Text {
+                                width: 46px;
+                                text: round(root.brush-radius * 100) / 100;
+                                color: #ddd;
+                                vertical-alignment: center;
+                            }
                         }
                         if root.tool == Tool.terrain: ComboBox {
                             width: 110px;
@@ -599,6 +619,17 @@ export component MainWindow inherits Window {
                         commands: root.highlight-path;
                         stroke: #ffd040;
                         stroke-width: 2px;
+                    }
+                    if root.brush-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.brush-path;
+                        stroke: white;
+                        stroke-width: 1.5px;
+                        opacity: 0.8;
                     }
                     if root.draft-next != "": Path {
                         x: 0; y: 0;

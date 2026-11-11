@@ -24,6 +24,8 @@
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |
 | K | Stamp | Prefabs: select objects with the Select tool, name them in the Prefabs panel and **Save** (lights on the objects come along). Pick a prefab and click the map to place a copy; **Turn** rotates new copies by 90° steps. Objects keep their layer kind (Overhead, GM). |
 
+**Brushes** (Terrain, Scatter, Liquid): the slider in row 2 sets the radius freely from ¼ to 16 cells, [ and ] change it by 20 %; a circle at the cursor shows the brush.
+
 Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
 
 Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to place freely. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
@@ -39,7 +41,7 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | + / − | Scale the selection up / down |
 | Arrow keys (Shift: finer) | Nudge the selection |
 | O | Open/close the selected door, switch the selected light on/off |
-| [ / ] | Shrink / grow the selected light |
+| [ / ] | Shrink / grow the brush (Terrain, Scatter, Liquid) or the selected light |
 | V | Vision preview: darken what can't be seen from the cursor |
 | F | Fit the map into view |
 | G | Next grid snap mode |

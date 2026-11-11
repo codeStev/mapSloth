@@ -1,14 +1,15 @@
 //! The Terrain tool: paint terrain slots with a soft brush and assign the
 //! picked asset to a slot.
 
-use mapsloth_application::terrain::{self, Brush};
+use mapsloth_application::{
+    settings::{MAX_BRUSH, MIN_BRUSH},
+    terrain::{self, Brush},
+};
 use mapsloth_domain::{geometry::Point, terrain::SLOTS};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action};
+use crate::{MainWindow, Shared, State, Tool, action};
 
-/// Brush radii in the size menu, in grid cells.
-const RADII: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 /// Brush strengths in the strength menu.
 const STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
 
@@ -19,11 +20,38 @@ fn pick<T: Copy>(options: &[T], index: i32, default: T) -> T {
         .unwrap_or(default)
 }
 
+/// The brush radius from the toolbar, in grid cells.
+pub fn brush_radius(ui: &MainWindow) -> f64 {
+    f64::from(ui.get_brush_radius()).clamp(MIN_BRUSH, MAX_BRUSH)
+}
+
+/// A circle of the brush's size around the cursor while a brush tool is on.
+pub fn show_brush(ui: &MainWindow, s: &State) {
+    let brush_tool = matches!(ui.get_tool(), Tool::Terrain | Tool::Scatter | Tool::Liquid);
+    let (Some((p, _)), Some(camera), true) = (s.hover, s.camera, brush_tool) else {
+        ui.set_brush_path(SharedString::new());
+        return;
+    };
+    let r = brush_radius(ui) * camera.zoom;
+    ui.set_brush_path(
+        format!(
+            "M {:.1} {:.1} A {r:.1} {r:.1} 0 1 0 {:.1} {:.1} A {r:.1} {r:.1} 0 1 0 {:.1} {:.1}",
+            p.x - r,
+            p.y,
+            p.x + r,
+            p.y,
+            p.x - r,
+            p.y
+        )
+        .into(),
+    );
+}
+
 /// The brush from the toolbar at `center`; Shift paints slot 1 (the base).
 fn brush(ui: &MainWindow, center: Point, shift: bool) -> Brush {
     Brush {
         center,
-        radius: pick(&RADII, ui.get_brush_size(), 2.0),
+        radius: brush_radius(ui),
         slot: if shift {
             0
         } else {
