@@ -562,7 +562,11 @@ fn show_panel(ui: &MainWindow, s: &State) {
                 .typing
                 .as_deref()
                 .is_some_and(|t| widget_id(new) == Some(t));
-            if shown.1[row].as_ref() != Some(new) && !typing {
+            if typing {
+                // The field shows what is typed (two-way binding); remember
+                // what the tool made of it, so later changes (undo) show.
+                shown.1[row] = Some(new.clone());
+            } else if shown.1[row].as_ref() != Some(new) {
                 let (data, kept) = push(row, new);
                 hosted.model.set_row_data(row, data);
                 shown.1[row] = kept;
