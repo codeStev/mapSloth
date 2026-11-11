@@ -5,6 +5,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, Spi
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
+// One note in the tool panel's note list.
+export struct NoteRow { key: string, title: string, selected: bool }
+
 // One asset of the Scatter list.
 export struct ScatterRow { name: string, image: image }
 
@@ -207,6 +210,9 @@ export component MainWindow inherits Window {
     in-out property <string> dragged-hash;
     // The Scatter list in the tool panel and where it is (for dropping assets on it).
     in property <[ScatterRow]> scatter-rows;
+    // Notes of the current level for the Note tool's list.
+    in property <[NoteRow]> note-rows;
+    callback note-picked(int);
     callback scatter-asset-added(string);
     callback scatter-asset-removed(int);
     callback scatter-add-picked();
@@ -248,12 +254,12 @@ export component MainWindow inherits Window {
     out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.pan ? "Pan (3)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.door ? "Door (6)" : tool == Tool.light ? "Light (7)" : tool == Tool.note ? "Note (8)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
-    out property <bool> tool-has-options: tool == Tool.fill || tool == Tool.wall || tool == Tool.door || tool == Tool.light || tool == Tool.terrain || tool == Tool.scatter || tool == Tool.liquid || tool == Tool.path || tool == Tool.stamp;
-    out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && (wall-selected || door-selected || light-selected));
+    out property <bool> tool-has-options: tool == Tool.fill || tool == Tool.wall || tool == Tool.door || tool == Tool.light || tool == Tool.terrain || tool == Tool.scatter || tool == Tool.liquid || tool == Tool.path || tool == Tool.stamp || tool == Tool.note;
+    out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && (wall-selected || door-selected || light-selected || note-selected));
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
-    out property <string> tool-help: tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them and edit them on the right." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Save new prefabs from the selection in the tool panel.";
+    out property <string> tool-help: tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Save new prefabs from the selection in the tool panel.";
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -782,6 +788,58 @@ export component MainWindow inherits Window {
                                 }
                             }
 
+                            if root.tool == Tool.note || (root.tool == Tool.select && root.note-selected): VerticalLayout {
+                                spacing: 4px;
+                                Caption { text: "Notes on this level"; }
+                                for row[i] in root.note-rows: Rectangle {
+                                    height: 22px;
+                                    border-radius: 3px;
+                                    background: row.selected ? #4a3f8c : note-row-touch.has-hover ? #3a3c40 : transparent;
+                                    note-row-touch := TouchArea { clicked => { root.note-picked(i); keys.focus(); } }
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        spacing: 6px;
+                                        Text { text: row.key; color: #ffd27a; font-weight: 700; vertical-alignment: center; width: 32px; }
+                                        Text { text: row.title; color: row.selected ? white : #ddd; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                    }
+                                }
+                                if root.note-rows.length == 0: Hint { text: "No notes on this level yet."; }
+                                if root.note-selected: VerticalLayout {
+                                    spacing: 4px;
+                                    Caption { text: "Selected note"; }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        LineEdit {
+                                            width: 56px;
+                                            text <=> root.note-key;
+                                            placeholder-text: "Key";
+                                            edited(text) => { root.note-edited("key", text); }
+                                            accepted => { root.note-edited-done(); }
+                                        }
+                                        LineEdit {
+                                            min-width: 60px;
+                                            horizontal-stretch: 1;
+                                            text <=> root.note-title;
+                                            placeholder-text: "Title";
+                                            edited(text) => { root.note-edited("title", text); }
+                                            accepted => { root.note-edited-done(); }
+                                        }
+                                    }
+                                    Text { text: "Read aloud"; color: #9a9a9a; font-size: 11px; }
+                                    TextEdit {
+                                        height: 110px;
+                                        text <=> root.note-read-aloud;
+                                        edited(text) => { root.note-edited("read-aloud", text); }
+                                    }
+                                    Text { text: "GM notes"; color: #9a9a9a; font-size: 11px; }
+                                    TextEdit {
+                                        height: 110px;
+                                        text <=> root.note-gm-notes;
+                                        edited(text) => { root.note-edited("gm-notes", text); }
+                                    }
+                                }
+                            }
+
                             if root.tool == Tool.stamp: VerticalLayout {
                                 spacing: 4px;
                                 HorizontalLayout {
@@ -1130,41 +1188,6 @@ export component MainWindow inherits Window {
                                 spacing: 4px;
                                 choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
-                            }
-                            Rectangle { height: 1px; background: #111; }
-                        }
-                        if root.note-selected: VerticalLayout {
-                            spacing: 4px;
-                            Text { text: "Note"; color: white; font-weight: 700; }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                LineEdit {
-                                    width: 56px;
-                                    text <=> root.note-key;
-                                    placeholder-text: "Key";
-                                    edited(text) => { root.note-edited("key", text); }
-                                    accepted => { root.note-edited-done(); }
-                                }
-                                LineEdit {
-                                    min-width: 60px;
-                                    horizontal-stretch: 1;
-                                    text <=> root.note-title;
-                                    placeholder-text: "Title";
-                                    edited(text) => { root.note-edited("title", text); }
-                                    accepted => { root.note-edited-done(); }
-                                }
-                            }
-                            Text { text: "Read aloud"; color: #9a9a9a; font-size: 11px; }
-                            TextEdit {
-                                height: 64px;
-                                text <=> root.note-read-aloud;
-                                edited(text) => { root.note-edited("read-aloud", text); }
-                            }
-                            Text { text: "GM notes"; color: #9a9a9a; font-size: 11px; }
-                            TextEdit {
-                                height: 64px;
-                                text <=> root.note-gm-notes;
-                                edited(text) => { root.note-edited("gm-notes", text); }
                             }
                             Rectangle { height: 1px; background: #111; }
                         }
