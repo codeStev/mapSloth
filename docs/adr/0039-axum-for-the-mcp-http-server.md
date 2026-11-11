@@ -1,6 +1,6 @@
 # 0039. `axum` for the MCP HTTP server
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-11
 
 ## Context
