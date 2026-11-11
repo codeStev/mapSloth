@@ -198,6 +198,12 @@ impl State {
     }
 }
 
+/// Tells the user that MapSloth couldn't start (a native dialog; on
+/// Windows release builds there is no console to print to).
+pub fn startup_error(message: &str) {
+    files::error_dialog("MapSloth could not start", message);
+}
+
 /// Runs the application window until it's closed. Opens `open` if given.
 pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     // The map underlay needs an OpenGL context (ADR-0021).
