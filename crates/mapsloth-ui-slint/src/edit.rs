@@ -137,7 +137,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         if !matches!(tool, Tool::Select | Tool::Door) {
             s.selected_door = None;
         }
-        if !matches!(tool, Tool::Select | Tool::Light) {
+        // Stamp saves a selected light into a new prefab.
+        if !matches!(tool, Tool::Select | Tool::Light | Tool::Stamp) {
             s.selected_light = None;
         }
         if !matches!(tool, Tool::Select | Tool::Note) {

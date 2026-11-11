@@ -1,5 +1,5 @@
-//! Use case: prefabs (stamps). Selected objects, with the lights sitting on
-//! them, become a small scene around the origin (ADR-0034); stamping places
+//! Use case: prefabs (stamps). Selected objects (and an explicitly selected
+//! light) become a small scene around the origin (ADR-0034); stamping places
 //! a copy with new ids at a point, optionally rotated. One undo step.
 
 use mapsloth_domain::{
@@ -15,15 +15,13 @@ use crate::{
     selection::{self, Selection},
 };
 
-/// How close (grid units) a light must be to a selected object's center to
-/// count as sitting on it.
-const ON_OBJECT: f64 = 0.5;
-
-/// A prefab named `name` from the selected objects and the lights on them,
-/// centered on the origin. `None` if nothing is selected.
+/// A prefab named `name` from the selected objects and the explicitly
+/// chosen `lights` (never ones that merely lie near the objects), centered
+/// on the objects. `None` if no object is selected.
 pub fn capture(
     scene: &Scene,
     selection: &Selection,
+    lights: &[LightId],
     name: &str,
     ids: &mut dyn IdGenerator,
 ) -> Option<Scene> {
@@ -54,12 +52,7 @@ pub fn capture(
         copy.transform.position = offset(o.transform.position);
         prefab.objects.push(copy);
     }
-    for l in scene.level_lights().filter(|l| {
-        prefab.objects.iter().any(|o| {
-            let p = offset(l.position);
-            (o.transform.position.x - p.x).hypot(o.transform.position.y - p.y) <= ON_OBJECT
-        })
-    }) {
+    for l in scene.level_lights().filter(|l| lights.contains(&l.id)) {
         let mut copy = l.clone();
         copy.id = LightId(ids.next_id());
         copy.position = offset(l.position);
@@ -187,9 +180,15 @@ mod tests {
     }
 
     #[test]
-    fn a_prefab_holds_the_selection_and_its_lights_around_the_origin() {
+    fn a_prefab_holds_the_selection_and_only_chosen_lights_around_the_origin() {
         let (doc, mut ids, selection) = torch_map();
-        let prefab = capture(doc.scene(), &selection, "Torches", &mut ids).unwrap();
+        let near = capture(doc.scene(), &selection, &[], "Torches", &mut ids).unwrap();
+        assert!(
+            near.lights.is_empty(),
+            "a light lying on an object isn't taken along"
+        );
+        let torch = doc.scene().lights[0].id;
+        let prefab = capture(doc.scene(), &selection, &[torch], "Torches", &mut ids).unwrap();
         assert_eq!(prefab.name, "Torches");
         let positions: Vec<Point> = prefab
             .objects
@@ -197,9 +196,9 @@ mod tests {
             .map(|o| o.transform.position)
             .collect();
         assert_eq!(positions, [Point::new(-1.0, 0.0), Point::new(1.0, 0.0)]);
-        assert_eq!(prefab.lights.len(), 1, "only the light on an object");
+        assert_eq!(prefab.lights.len(), 1, "the chosen light");
         assert!((prefab.lights[0].position.x - 1.2).abs() < 1e-9);
-        assert!(capture(doc.scene(), &Selection::default(), "x", &mut ids).is_none());
+        assert!(capture(doc.scene(), &Selection::default(), &[torch], "x", &mut ids).is_none());
     }
 
     #[test]
@@ -207,7 +206,8 @@ mod tests {
         let (doc, mut ids, mut selection) = torch_map();
         let all: Vec<ObjectId> = doc.scene().objects.iter().map(|o| o.id).collect();
         selection.set(all);
-        let mut prefab = capture(doc.scene(), &selection, "All", &mut ids).unwrap();
+        let lights: Vec<LightId> = doc.scene().lights.iter().map(|l| l.id).collect();
+        let mut prefab = capture(doc.scene(), &selection, &lights, "All", &mut ids).unwrap();
         assert_eq!(
             parts(&prefab),
             [(asset('a'), 1), (asset('b'), 1), (asset('c'), 1)]
@@ -222,7 +222,8 @@ mod tests {
     #[test]
     fn stamping_places_a_turned_copy_in_one_undo_step() {
         let (mut doc, mut ids, selection) = torch_map();
-        let prefab = capture(doc.scene(), &selection, "Torches", &mut ids).unwrap();
+        let torch = doc.scene().lights[0].id;
+        let prefab = capture(doc.scene(), &selection, &[torch], "Torches", &mut ids).unwrap();
         let before = doc.scene().clone();
         let placed = stamp(&mut doc, &mut ids, &prefab, Point::new(10.0, 10.0), 90.0).unwrap();
         assert_eq!(placed.len(), 2);

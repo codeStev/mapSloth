@@ -7,7 +7,7 @@ use mapsloth_application::{
     prefabs,
     snap::{self, SnapMode},
 };
-use mapsloth_domain::{geometry::Point, scene::Scene};
+use mapsloth_domain::{geometry::Point, id::LightId, scene::Scene};
 use slint::{Image, ModelRc, SharedString, VecModel};
 
 use crate::{
@@ -179,9 +179,12 @@ fn remove_part(s: &mut State, index: usize) {
 fn save(s: &mut State, name: &str) {
     let name = name.trim();
     let name = if name.is_empty() { "Prefab" } else { name };
+    // Only a light the user selected comes along, never ones lying nearby.
+    let lights: Vec<LightId> = s.selected_light.into_iter().collect();
     let Some(prefab) = prefabs::capture(
         s.document.scene(),
         &s.selection,
+        &lights,
         name,
         s.services.ids.as_mut(),
     ) else {
