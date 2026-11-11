@@ -5,16 +5,19 @@
 use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
 
 use mapsloth_application::snap::{SnapMode, SnapSettings};
-use mapsloth_domain::geometry::Point;
+use mapsloth_domain::{
+    geometry::{Point, Rect},
+    scene::ContentHash,
+};
 use mapsloth_plugin_api::{
     Button, Handled, Modifiers, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
     ToolContext, ToolKey, ToolView, Widget,
 };
-use slint::{Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State,
-    generated::{PanelItem, PanelWidget, Tool as ToolKind},
+    generated::{PanelAsset, PanelItem, PanelWidget, Tool as ToolKind},
     with_state,
 };
 
@@ -28,9 +31,15 @@ fn id_of(kind: ToolKind) -> Option<&'static str> {
         ToolKind::Door => Some("mapsloth.door"),
         ToolKind::Light => Some("mapsloth.light"),
         ToolKind::Note => Some("mapsloth.note"),
+        ToolKind::Terrain => Some("mapsloth.terrain"),
+        ToolKind::Scatter => Some("mapsloth.scatter"),
+        ToolKind::Liquid => Some("mapsloth.liquid"),
         _ => None,
     }
 }
+
+/// A panel widget (row) that takes dropped assets, and the entry on it.
+type DropSpot = (usize, Option<usize>);
 
 /// The tools on the plugin API and what the host tracks around them.
 pub struct Hosted {
@@ -44,6 +53,14 @@ pub struct Hosted {
     /// pushed again on the next refresh.
     shown: RefCell<(Option<usize>, Vec<Option<Widget>>)>,
     model: Rc<VecModel<PanelWidget>>,
+    /// Where each panel widget that takes dropped assets is (window
+    /// coordinates), by row.
+    /// Shared with the window's callback, which may run while the state
+    /// is borrowed.
+    drop_areas: Rc<RefCell<Vec<(usize, Rect)>>>,
+    /// An asset dragged from the browser and the panel widget (row, entry)
+    /// it is over.
+    dragging: Option<(ContentHash, Option<DropSpot>)>,
 }
 
 impl Hosted {
@@ -55,6 +72,8 @@ impl Hosted {
             typing: None,
             shown: RefCell::new((None, Vec::new())),
             model: Rc::new(VecModel::default()),
+            drop_areas: Rc::default(),
+            dragging: None,
         }
     }
 
@@ -98,6 +117,7 @@ fn run<R>(
         map_size,
         ..
     } = s;
+    let target_layer = document.object_layer().ok();
     let mut cx = ToolContext {
         editor: document.editor_mut(),
         selection,
@@ -108,6 +128,7 @@ fn run<R>(
         assets: assets.as_ref(),
         picked_asset: selected_asset.as_ref(),
         color: *color,
+        target_layer,
         status,
     };
     f(hosted.tools[index].as_mut(), &mut cx)
@@ -131,6 +152,7 @@ fn view<R>(
         assets: s.assets.as_ref(),
         picked_asset: s.selected_asset.as_ref(),
         color: s.color,
+        target_layer: s.document.object_layer().ok(),
     };
     Some(f(s.hosted.tools[index].as_ref(), &view))
 }
@@ -244,7 +266,8 @@ pub fn restore(s: &mut State, options: &BTreeMap<String, mapsloth_plugin_api::To
     }
 }
 
-fn widget_row(w: &Widget) -> PanelWidget {
+/// The panel row for `w`, and whether all its thumbnails were ready.
+fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
     let strings = |v: &[String]| -> ModelRc<SharedString> {
         ModelRc::new(VecModel::from(
             v.iter()
@@ -265,7 +288,11 @@ fn widget_row(w: &Widget) -> PanelWidget {
         value: 0.0,
         enabled: true,
         rows: ModelRc::default(),
+        assets: ModelRc::default(),
+        removable: false,
+        drop_hover: -2,
     };
+    let mut ready = true;
     match w {
         Widget::Caption(text) => row.label = text.into(),
         Widget::Hint(text) => {
@@ -313,6 +340,42 @@ fn widget_row(w: &Widget) -> PanelWidget {
             row.text = value.into();
             row.placeholder = placeholder.into();
         }
+        Widget::Assets {
+            id,
+            items,
+            empty,
+            removable,
+            ..
+        } => {
+            row.kind = 8;
+            row.id = id.into();
+            row.placeholder = empty.into();
+            row.removable = *removable;
+            let assets: Vec<PanelAsset> = items
+                .iter()
+                .map(|item| match &item.asset {
+                    Some(hash) => {
+                        let (image, done) = s.assets.thumbnail(hash);
+                        ready &= done;
+                        PanelAsset {
+                            image,
+                            name: s.assets.name(hash).into(),
+                            caption: item.caption.as_str().into(),
+                            filled: true,
+                            selected: item.selected,
+                        }
+                    }
+                    None => PanelAsset {
+                        image: Default::default(),
+                        name: item.empty.as_str().into(),
+                        caption: item.caption.as_str().into(),
+                        filled: false,
+                        selected: item.selected,
+                    },
+                })
+                .collect();
+            row.assets = ModelRc::new(VecModel::from(assets));
+        }
         Widget::List { id, rows, empty } => {
             row.kind = 7;
             row.id = id.into();
@@ -328,7 +391,7 @@ fn widget_row(w: &Widget) -> PanelWidget {
             ));
         }
     }
-    row
+    (row, ready)
 }
 
 /// The id of a widget, if it has one.
@@ -339,6 +402,7 @@ fn widget_id(w: &Widget) -> Option<&str> {
         | Widget::Slider { id, .. }
         | Widget::Button { id, .. }
         | Widget::TextField { id, .. }
+        | Widget::Assets { id, .. }
         | Widget::List { id, .. } => Some(id),
     }
 }
@@ -361,23 +425,38 @@ fn show_panel(ui: &MainWindow, s: &State) {
                     && widget_id(old) == widget_id(new)
             })
         });
+    // Pushes widget `row`; it stays due (`None`) while thumbnails decode.
+    let hover = hosted.dragging.as_ref().and_then(|(_, over)| *over);
+    let push = |row: usize, w: &Widget| {
+        let (mut data, ready) = widget_row(s, w);
+        if let Some((r, entry)) = hover
+            && r == row
+        {
+            data.drop_hover = entry.map_or(-1, |e| e as i32);
+        }
+        (data, (ready && hover.is_none()).then(|| w.clone()))
+    };
     if !same_shape {
-        hosted
-            .model
-            .set_vec(panel.widgets.iter().map(widget_row).collect::<Vec<_>>());
-        *shown = (
-            target.map(|(i, _)| i),
-            panel.widgets.into_iter().map(Some).collect(),
-        );
+        let (rows, kept): (Vec<_>, Vec<_>) = panel
+            .widgets
+            .iter()
+            .enumerate()
+            .map(|(row, w)| push(row, w))
+            .unzip();
+        // New rows report where they are once they exist.
+        hosted.drop_areas.borrow_mut().clear();
+        hosted.model.set_vec(rows);
+        *shown = (target.map(|(i, _)| i), kept);
     } else {
-        for (row, new) in panel.widgets.into_iter().enumerate() {
+        for (row, new) in panel.widgets.iter().enumerate() {
             let typing = hosted
                 .typing
                 .as_deref()
-                .is_some_and(|t| widget_id(&new) == Some(t));
-            if shown.1[row].as_ref() != Some(&new) && !typing {
-                hosted.model.set_row_data(row, widget_row(&new));
-                shown.1[row] = Some(new);
+                .is_some_and(|t| widget_id(new) == Some(t));
+            if shown.1[row].as_ref() != Some(new) && !typing {
+                let (data, kept) = push(row, new);
+                hosted.model.set_row_data(row, data);
+                shown.1[row] = kept;
             }
         }
     }
@@ -415,15 +494,16 @@ fn circle(c: Point, r: f64, out: &mut String) {
 }
 
 /// The overlay's path commands by layer: draft, dots, next, highlight,
-/// warning, notice.
-fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 6] {
-    let mut out: [String; 6] = Default::default();
+/// warning, notice, brush.
+fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
+    let mut out: [String; 7] = Default::default();
     let slot = |style: Style| match style {
         Style::Draft => 0,
         Style::Next => 2,
         Style::Highlight => 3,
         Style::Warning => 4,
         Style::Notice => 5,
+        Style::Brush => 6,
     };
     for shape in shapes {
         match shape {
@@ -469,7 +549,8 @@ fn show_overlay(ui: &MainWindow, s: &State) {
         .index(ui.get_tool())
         .and_then(|i| view(ui, s, i, |tool, v| overlay_paths(v, &tool.overlay(v))))
         .unwrap_or_default();
-    let [draft, dots, next, highlight, warning, notice] = paths;
+    let [draft, dots, next, highlight, warning, notice, brush] = paths;
+    ui.set_tool_brush(brush.into());
     ui.set_tool_draft(draft.into());
     ui.set_tool_dots(dots.into());
     ui.set_tool_next(next.into());
@@ -496,6 +577,8 @@ fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
         | PanelEvent::Button { id }
         | PanelEvent::Text { id, .. }
         | PanelEvent::TextDone { id, .. }
+        | PanelEvent::Remove { id, .. }
+        | PanelEvent::Drop { id, .. }
         | PanelEvent::ListPick { id, .. } => id.clone(),
     };
     s.hosted.typing = matches!(event, PanelEvent::Text { .. }).then(|| id.clone());
@@ -512,7 +595,121 @@ fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
     }
 }
 
+/// The panel widget (row, entry) under window point `p` that takes
+/// dropped assets.
+fn drop_target(ui: &MainWindow, s: &State, p: Point) -> Option<DropSpot> {
+    if !ui.get_tool_panel_open() {
+        return None;
+    }
+    let (row, rect) = s
+        .hosted
+        .drop_areas
+        .borrow()
+        .iter()
+        .copied()
+        .find(|(_, r)| r.contains(p))?;
+    // Entries are 48 px high, 4 px apart, inside 4 px of padding.
+    let entry = |count: usize| {
+        let i = ((p.y - rect.min.y - 4.0) / 52.0).floor();
+        (i >= 0.0 && (i as usize) < count).then_some(i as usize)
+    };
+    let panel = panel_tool(ui, s).and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))?;
+    match panel.widgets.get(row)? {
+        Widget::Assets {
+            items,
+            drop_on_items: true,
+            ..
+        } => entry(items.len()).map(|e| (row, Some(e))),
+        Widget::Assets { .. } => Some((row, None)),
+        _ => None,
+    }
+}
+
+/// An asset from the browser is dragged at window point `p`: marks the
+/// panel widget it would land on.
+pub fn drag_over(ui: &MainWindow, s: &mut State, asset: &ContentHash, p: Point) {
+    let over = drop_target(ui, s, p);
+    let before = s.hosted.dragging.as_ref().and_then(|(_, o)| *o);
+    s.hosted.dragging = Some((asset.clone(), over));
+    if before != over {
+        let mut shown = s.hosted.shown.borrow_mut();
+        for row in [before, over].into_iter().flatten().map(|(r, _)| r) {
+            if let Some(w) = shown.1.get_mut(row) {
+                *w = None;
+            }
+        }
+    }
+}
+
+/// The dragged asset was let go: a panel widget under it gets it.
+/// Returns whether one did.
+pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
+    let Some((asset, over)) = s.hosted.dragging.take() else {
+        return false;
+    };
+    let Some((row, index)) = over else {
+        return false;
+    };
+    if let Some(w) = s.hosted.shown.borrow_mut().1.get_mut(row) {
+        *w = None;
+    }
+    let panel = panel_tool(ui, s)
+        .and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))
+        .unwrap_or_default();
+    let Some(id) = panel
+        .widgets
+        .get(row)
+        .and_then(widget_id)
+        .map(str::to_string)
+    else {
+        return false;
+    };
+    panel_event(ui, s, PanelEvent::Drop { id, index, asset });
+    true
+}
+
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    let area = {
+        let areas = state.borrow().hosted.drop_areas.clone();
+        move |row: i32, x: f32, y: f32, w: f32, h: f32| {
+            let Ok(row) = usize::try_from(row) else {
+                return;
+            };
+            let rect = Rect::spanning(
+                Point::new(f64::from(x), f64::from(y)),
+                Point::new(f64::from(x + w), f64::from(y + h)),
+            );
+            let mut areas = areas.borrow_mut();
+            areas.retain(|(r, _)| *r != row);
+            areas.push((row, rect));
+        }
+    };
+    ui.on_tool_drop_area(area);
+    let key = {
+        let (weak, state) = (ui.as_weak(), state.clone());
+        move |text: SharedString| {
+            let (Some(ui), Some(c)) = (weak.upgrade(), text.chars().next()) else {
+                return false;
+            };
+            let mut s = state.borrow_mut();
+            let used = self::key(&ui, &mut s, ToolKey::Char(c));
+            crate::refresh(&ui, &s);
+            used
+        }
+    };
+    ui.on_tool_key(key);
+    let remove = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
+        let index = usize::try_from(index).unwrap_or(0);
+        panel_event(
+            ui,
+            s,
+            PanelEvent::Remove {
+                id: id.into(),
+                index,
+            },
+        );
+    });
+    ui.on_tool_remove(move |id, index| remove((id, index)));
     ui.set_tool_widgets(ModelRc::from(state.borrow().hosted.model.clone()));
     let menu = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);

@@ -19,14 +19,6 @@ pub struct Settings {
     pub tool_panel_open: bool,
     /// Export resolution (index into the resolution menu).
     pub export_resolution: u32,
-    /// Brush radius in grid cells (Terrain, Scatter, Liquid).
-    pub brush_radius: f64,
-    /// Terrain brush strength (index).
-    pub brush_strength: u32,
-    /// Scatter density (index).
-    pub scatter_density: u32,
-    /// Liquid kind (index).
-    pub liquid_kind: u32,
     /// Wall blocking preset (index).
     pub wall_preset: u32,
     /// Mask color for new colorable objects (`#rrggbb`), empty = original.
@@ -48,10 +40,6 @@ impl Default for Settings {
             wall_check: true,
             tool_panel_open: true,
             export_resolution: 2,
-            brush_radius: 2.0,
-            brush_strength: 1,
-            scatter_density: 1,
-            liquid_kind: 0,
             wall_preset: 0,
             color: "#8a6a4b".into(),
             browse_open: false,
@@ -65,8 +53,6 @@ impl Default for Settings {
 pub const MIN_BRUSH: f64 = 0.25;
 /// Largest brush radius, in grid cells.
 pub const MAX_BRUSH: f64 = 16.0;
-/// Brush radii of the old size menu (settings written before free sizes).
-pub const OLD_BRUSH_SIZES: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
 
 impl Settings {
     /// Clamps every value into its valid range.
@@ -79,14 +65,6 @@ impl Settings {
         };
         clamp(&mut self.snap_mode, 3, d.snap_mode);
         clamp(&mut self.export_resolution, 5, d.export_resolution);
-        self.brush_radius = if self.brush_radius.is_finite() {
-            self.brush_radius.clamp(MIN_BRUSH, MAX_BRUSH)
-        } else {
-            d.brush_radius
-        };
-        clamp(&mut self.brush_strength, 2, d.brush_strength);
-        clamp(&mut self.scatter_density, 2, d.scatter_density);
-        clamp(&mut self.liquid_kind, 3, d.liquid_kind);
         clamp(&mut self.wall_preset, 3, d.wall_preset);
         self.autosave_seconds = self.autosave_seconds.clamp(5, 3600);
         self
@@ -122,13 +100,11 @@ mod tests {
     fn out_of_range_values_fall_back_to_defaults() {
         let s = Settings {
             snap_mode: 9,
-            brush_radius: 100.0,
             autosave_seconds: 1,
             ..Settings::default()
         }
         .sanitized();
         assert_eq!(s.snap_mode, 1);
-        assert_eq!(s.brush_radius, MAX_BRUSH, "clamped");
         assert_eq!(s.autosave_seconds, 5);
     }
 }

@@ -16,14 +16,12 @@ mod import;
 mod input;
 mod layers;
 mod light;
-mod liquid;
 mod note;
 mod path;
 mod portal;
 mod render;
 mod settings;
 mod stamp;
-mod terrain;
 mod wall;
 
 use std::{
@@ -45,7 +43,6 @@ use mapsloth_application::{
         AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
         SceneRepository, Viewport,
     },
-    scatter::Rng,
     selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
@@ -56,7 +53,6 @@ use mapsloth_domain::{
     geometry::{Point, Rect},
     id::{LayerId, LevelId, PortalId},
     scene::{ContentHash, GridKind},
-    terrain::SLOTS,
 };
 use mapsloth_plugin_api::{Exporter, Importer, Tool as PluginTool};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -120,9 +116,6 @@ struct Ports {
     prefabs: Box<dyn PrefabStore>,
 }
 
-/// The textures of the terrain slots (`None` = no terrain yet).
-type TerrainSlots = Option<[Option<ContentHash>; SLOTS]>;
-
 /// Overlapping walls and the (generation, revision, level) they were found for.
 type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
 
@@ -161,21 +154,12 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// Assets the Scatter tool mixes (empty: the picked asset).
-    scatter_assets: Vec<ContentHash>,
     /// The Path tool's texture (the picked asset while empty).
     path_texture: Option<ContentHash>,
-    /// The Scatter list last pushed, and whether its thumbnails were ready.
-    shown_scatter: RefCell<Option<(Vec<ContentHash>, bool)>>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
     overlaps: RefCell<OverlapCache>,
-    /// Randomness for the Scatter tool.
-    rng: Rng,
-    /// Terrain slots the slot tiles were last filled from, and whether all
-    /// their thumbnails were decoded.
-    shown_slots: RefCell<Option<(TerrainSlots, bool)>>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
     /// Mask color for new colorable objects; `None` keeps the original.
@@ -304,7 +288,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         },
         None => Document::new(new_scene(services.ids.as_mut())),
     };
-    let seed = services.ids.next_id() as u64;
     let state: Shared = Rc::new(RefCell::new(State {
         services,
         document,
@@ -322,16 +305,12 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         stamps: stamp::Stamps::default(),
         shown_portal: Cell::new(None),
         link_choice: None,
-        shown_slots: RefCell::new(None),
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        scatter_assets: Vec::new(),
         path_texture: None,
-        shown_scatter: RefCell::new(None),
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
-        rng: Rng::new(seed),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
@@ -355,7 +334,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
-    terrain::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
     stamp::connect(&ui, &state);
@@ -398,8 +376,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     show_handles(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    terrain::show_brush(ui, state);
-    layers::show_scatter(ui, state);
     path::show(ui, state);
     ui.set_wall_selected(state.selection.wall().is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
@@ -409,7 +385,6 @@ fn refresh(ui: &MainWindow, state: &State) {
         GridKind::None => 3,
     });
     note::show(ui, state);
-    terrain::show(ui, state);
     portal::show(ui, state);
     stamp::show(ui, state);
     layers::show(ui, state);

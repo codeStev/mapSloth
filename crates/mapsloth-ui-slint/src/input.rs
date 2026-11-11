@@ -18,8 +18,8 @@ use mapsloth_plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, hosted, layers, light, liquid, note, path, portal,
-    stamp, terrain, wall, with_state,
+    MainWindow, Shared, State, Tool, door, fill, hosted, light, note, path, portal, stamp, wall,
+    with_state,
 };
 
 /// A press that moves more than this many logical pixels is a drag.
@@ -81,17 +81,6 @@ pub enum Gesture {
     PathPoint {
         id: PathId,
         index: usize,
-    },
-    /// Painting liquid (an open "paint liquid" transaction).
-    Liquid(Box<liquid::Stroke>),
-    /// Scattering (an open "scatter" transaction); `last` = last dab.
-    Scatter {
-        last: Point,
-    },
-    /// Painting terrain (an open "paint terrain" transaction).
-    Paint {
-        last: Point,
-        shift: bool,
     },
     /// Left button down in a tool on the plugin API (`hosted.rs`).
     Hosted,
@@ -361,24 +350,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
-        (PointerEventButton::Left, Tool::Liquid) => {
-            let world = s.screen_to_world(p);
-            Gesture::Liquid(Box::new(liquid::start(ui, s, world, keys.shift)))
-        }
-        (PointerEventButton::Left, Tool::Scatter) => {
-            let world = s.screen_to_world(p);
-            s.document.editor_mut().begin_transaction("scatter");
-            layers::scatter_at(ui, s, world);
-            Gesture::Scatter { last: world }
-        }
-        (PointerEventButton::Left, Tool::Terrain) => {
-            let world = s.screen_to_world(p);
-            terrain::start_stroke(ui, s, world, keys.shift);
-            Gesture::Paint {
-                last: world,
-                shift: keys.shift,
-            }
-        }
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
@@ -569,23 +540,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             }
         }
         Gesture::PathPoint { id, index } => path::drag_point(ui, s, *id, *index, p, keys.ctrl),
-        Gesture::Liquid(stroke) => {
-            let world = s.screen_to_world(p);
-            liquid::continue_to(ui, s, stroke, world);
-        }
-        Gesture::Scatter { last } => {
-            let world = s.screen_to_world(p);
-            // A new dab every half cell of movement.
-            if (world.x - last.x).hypot(world.y - last.y) >= 0.5 {
-                *last = world;
-                layers::scatter_at(ui, s, world);
-            }
-        }
-        Gesture::Paint { last, shift } => {
-            let world = s.screen_to_world(p);
-            terrain::continue_stroke(ui, s, *last, world, *shift);
-            *last = world;
-        }
         Gesture::NoteDrag { id, start, moving } => {
             if !*moving && beyond_slop(*start, p) {
                 *moving = true;
@@ -806,9 +760,6 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Release, p, keys.shift, keys.ctrl),
-        Gesture::Paint { .. } => terrain::end_stroke(s),
-        Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
-        Gesture::Liquid(_) => liquid::end(s),
         Gesture::PathClick { dragged: false, .. } => path::click(ui, s, p, keys.ctrl),
         Gesture::StampClick { dragged: false, .. } => {
             let world = s.screen_to_world(p);
@@ -904,6 +855,7 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
     let Some(asset) = ContentHash::parse(hash) else {
         return;
     };
+    hosted::drag_over(ui, s, &asset, Point::new(x, y));
     if !matches!(s.gesture, Gesture::DropAsset { .. }) {
         s.selected_asset = Some(asset.clone());
         s.gesture = Gesture::DropAsset {
@@ -977,6 +929,10 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
 /// The dragged asset was released: keeps the preview as a placed object.
 fn drop_asset(ui: &MainWindow, s: &mut State) {
     s.show_guides(ui, &[]);
+    if hosted::dropped(ui, s) {
+        s.gesture = Gesture::None;
+        return;
+    }
     if let Gesture::DropAsset {
         placed: Some(id), ..
     } = std::mem::replace(&mut s.gesture, Gesture::None)

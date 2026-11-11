@@ -11,7 +11,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     geometry::Point,
     id::{LayerId, SceneId, WallId},
-    scene::{Grid, Layer, LayerKind, Scene},
+    scene::{ContentHash, Grid, Layer, LayerKind, Scene},
     wall::Blocking,
 };
 use mapsloth_plugin_api::{
@@ -28,6 +28,7 @@ pub struct Harness {
     pub snap: SnapSettings,
     pub status: String,
     pub modifiers: Modifiers,
+    pub picked_asset: Option<ContentHash>,
 }
 
 impl Harness {
@@ -57,6 +58,7 @@ impl Harness {
             },
             status: String::new(),
             modifiers: Modifiers::default(),
+            picked_asset: None,
         }
     }
 
@@ -88,8 +90,9 @@ impl Harness {
             view_size: self.view_size,
             snap: self.snap,
             assets: &NoAssets,
-            picked_asset: None,
+            picked_asset: self.picked_asset.as_ref(),
             color: None,
+            target_layer: Some(LayerId(1)),
             status: &mut self.status,
         }
     }
@@ -102,8 +105,9 @@ impl Harness {
             view_size: self.view_size,
             snap: self.snap,
             assets: &NoAssets,
-            picked_asset: None,
+            picked_asset: self.picked_asset.as_ref(),
             color: None,
+            target_layer: Some(LayerId(1)),
         }
     }
 

@@ -17,10 +17,6 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_wall_check(settings.wall_check);
     ui.set_tool_panel_open(settings.tool_panel_open);
     ui.set_export_resolution(settings.export_resolution as i32);
-    ui.set_brush_radius(settings.brush_radius as f32);
-    ui.set_brush_strength(settings.brush_strength as i32);
-    ui.set_scatter_density(settings.scatter_density as i32);
-    ui.set_liquid_kind(settings.liquid_kind as i32);
     ui.set_wall_preset(settings.wall_preset as i32);
     ui.set_browse_open(settings.browse_open);
     s.color = Color::from_hex(&settings.color);
@@ -37,10 +33,6 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),
-        brush_radius: f64::from(ui.get_brush_radius()),
-        brush_strength: index(ui.get_brush_strength()),
-        scatter_density: index(ui.get_scatter_density()),
-        liquid_kind: index(ui.get_liquid_kind()),
         wall_preset: index(ui.get_wall_preset()),
         color: s.color.map(Color::to_hex).unwrap_or_default(),
         browse_open: ui.get_browse_open(),

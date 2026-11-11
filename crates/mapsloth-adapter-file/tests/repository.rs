@@ -435,13 +435,8 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
     let store = FileSettingsStore::new(&path);
     assert_eq!(store.load().unwrap(), Settings::default(), "no file yet");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(
-        &path,
-        r#"{"brushSize": 4, "snapMode": 42, "fromTheFuture": [1]}"#,
-    )
-    .unwrap();
+    std::fs::write(&path, r#"{"snapMode": 42, "fromTheFuture": [1]}"#).unwrap();
     let loaded = store.load().unwrap();
-    assert_eq!(loaded.brush_radius, 8.0, "the old size menu's last entry");
     assert_eq!(
         loaded.snap_mode,
         Settings::default().snap_mode,

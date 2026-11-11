@@ -11,9 +11,14 @@ export struct PrefabPart { name: string, image: image, count: int, light: bool }
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// An entry of an assets widget in a tool panel (plugin API, ADR-0036).
+export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool }
+
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
-// 6 multi-line text, 7 list.
+// 6 multi-line text, 7 list, 8 assets. `drop-hover`: an asset dragged
+// from the browser is over the widget (-1) or over entry n (assets only;
+// -2: neither).
 export struct PanelWidget {
     kind: int,
     id: string,
@@ -27,13 +32,11 @@ export struct PanelWidget {
     value: float,
     enabled: bool,
     rows: [PanelItem],
+    assets: [PanelAsset],
+    removable: bool,
+    drop-hover: int,
 }
 
-// One asset of the Scatter list.
-export struct ScatterRow { name: string, image: image }
-
-// One terrain slot in the tool panel.
-export struct TerrainSlotRow { name: string, image: image, filled: bool }
 
 // A Wall check badge at a narrow door (center in map-area coordinates).
 export struct IssueBadge { x: length, y: length, label: string, current: bool }
@@ -222,15 +225,7 @@ export component MainWindow inherits Window {
     out property <length> map-x: map.x;
     // The left panel with the current tool's options.
     in-out property <bool> tool-panel-open: true;
-    // Terrain slots in the tool panel and where they are (for dropping assets on them).
-    in property <[TerrainSlotRow]> terrain-slots;
-    callback terrain-slot-assigned(int, string);
-    in-out property <length> slots-x;
-    in-out property <length> slots-y;
-    in-out property <length> slots-width;
     in-out property <string> dragged-hash;
-    // The Scatter list in the tool panel and where it is (for dropping assets on it).
-    in property <[ScatterRow]> scatter-rows;
     // The Path tool's texture slot and where it is (for dropping assets on it).
     in property <string> path-texture-name;
     in property <image> path-texture-image;
@@ -243,47 +238,17 @@ export component MainWindow inherits Window {
     function over-path-slot(x: length, y: length) -> bool {
         return root.tool == Tool.path && root.tool-panel-open && x >= root.path-slot-x && x <= root.path-slot-x + root.path-slot-width && y >= root.path-slot-y && y <= root.path-slot-y + 56px;
     }
-    callback scatter-asset-added(string);
-    callback scatter-asset-removed(int);
-    callback scatter-add-picked();
-    in-out property <length> scatter-x;
-    in-out property <length> scatter-y;
-    in-out property <length> scatter-width;
-    in-out property <length> scatter-height;
-    in-out property <bool> drop-scatter;
-    function over-scatter(x: length, y: length) -> bool {
-        return root.tool == Tool.scatter && root.tool-panel-open && x >= root.scatter-x && x <= root.scatter-x + root.scatter-width && y >= root.scatter-y && y <= root.scatter-y + root.scatter-height;
-    }
-    in-out property <int> drop-slot: -1;
-    // The terrain slot at window position (x, y), or -1.
-    function slot-at(x: length, y: length) -> int {
-        if (root.tool != Tool.terrain || !root.tool-panel-open || x < root.slots-x || x > root.slots-x + root.slots-width || y < root.slots-y) {
-            return -1;
-        }
-        let index = floor((y - root.slots-y) / 60px);
-        return index < root.terrain-slots.length ? index : -1;
-    }
     // An asset dragged from the browser: onto the map, or onto a terrain slot.
     function asset-dragged(hash: string, x: length, y: length, ctrl: bool) {
         root.dragged-hash = hash;
-        root.drop-slot = root.slot-at(x, y);
-        root.drop-scatter = root.over-scatter(x, y);
         root.drop-path = root.over-path-slot(x, y);
         root.drag-asset(hash, x, y, ctrl);
     }
     function asset-dropped() {
-        if (root.drop-slot >= 0) {
-            root.terrain-slot-assigned(root.drop-slot, root.dragged-hash);
-        }
-        if (root.drop-scatter) {
-            root.scatter-asset-added(root.dragged-hash);
-        }
         if (root.drop-path) {
             root.path-texture-dropped(root.dragged-hash);
         }
         root.drop-path = false;
-        root.drop-slot = -1;
-        root.drop-scatter = false;
         root.drop-asset();
     }
     out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
@@ -303,6 +268,11 @@ export component MainWindow inherits Window {
     callback tool-text(string, string);
     callback tool-text-done(string, string);
     callback tool-list-pick(string, int);
+    callback tool-remove(string, int);
+    // Where widget n of the panel is (window coordinates), for dropping assets.
+    callback tool-drop-area(int, length, length, length, length);
+    // A character key for the active tool; true if it used it.
+    callback tool-key(string) -> bool;
     // How the active tool works, if it's on the plugin API.
     in property <string> plugin-hint;
     // Overlay of the active tool (path commands in map-area coordinates).
@@ -312,6 +282,7 @@ export component MainWindow inherits Window {
     in property <string> tool-highlight;
     in property <string> tool-warning;
     in property <string> tool-notice;
+    in property <string> tool-brush;
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
@@ -358,18 +329,6 @@ export component MainWindow inherits Window {
     // Enter: finish what is being drawn.
     callback confirm();
 
-    // Terrain tool: slot names, chosen slot, brush, assigning the picked asset.
-    in-out property <int> terrain-slot: 0;
-    // Brush radius in cells (Terrain, Scatter, Liquid) and its preview circle.
-    in-out property <float> brush-radius: 2;
-    // Brush circle: where it is (map-area coordinates) and pixels per cell;
-    // its size follows brush-radius directly, so the slider shows live.
-    in property <bool> brush-visible;
-    in property <length> brush-x;
-    in property <length> brush-y;
-    in property <float> cell-pixels;
-    in-out property <int> brush-strength: 1;
-    callback terrain-use-asset();
     // Grid kind (index: square, hex rows, hex columns, none), from the map.
     in property <int> grid-kind;
     callback grid-kind-changed(int);
@@ -415,10 +374,6 @@ export component MainWindow inherits Window {
     callback portal-unlink();
     // Path tool width (index into the menu).
     in-out property <int> path-width: 2;
-    // Liquid tool kind (index into the menu: water, lava, swamp, acid).
-    in-out property <int> liquid-kind: 0;
-    // Scatter tool density (index into the menu).
-    in-out property <int> scatter-density: 1;
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
     // Levels: names (bottom first), the current one, and editing them.
@@ -531,10 +486,8 @@ export component MainWindow inherits Window {
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[" || event.text == "]") {
-                // Brush tools: brush size; otherwise the selected light.
-                if (root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid) {
-                    root.brush-radius = clamp(root.brush-radius * (event.text == "[" ? 0.8 : 1.25), 0.25, 16);
-                } else {
+                // The active tool first (brush size), else the selected light.
+                if (!root.tool-key(event.text)) {
                     root.resize-light(event.text == "[" ? 0.8 : 1.25);
                 }
                 return accept;
@@ -670,7 +623,7 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            for w in root.tool-widgets: VerticalLayout {
+                            for w[wi] in root.tool-widgets: VerticalLayout {
                                 spacing: 4px;
                                 if w.kind == 0: Caption { text: w.label; }
                                 if w.kind == 1: Hint { text: w.label; }
@@ -732,109 +685,45 @@ export component MainWindow inherits Window {
                                     }
                                     if w.rows.length == 0: Hint { text: w.placeholder; }
                                 }
-                            }
-
-                            if root.tool == Tool.terrain: VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: "Slots: click to paint with one (Shift: slot 1)"; }
-                                Hint { text: "Drop a texture from the assets onto a slot to put it there."; }
-                                slots-area := VerticalLayout {
-                                    spacing: 4px;
-                                    init => { root.slots-x = self.absolute-position.x; root.slots-y = self.absolute-position.y; root.slots-width = self.width; }
-                                    changed absolute-position => { root.slots-x = self.absolute-position.x; root.slots-y = self.absolute-position.y; }
-                                    changed width => { root.slots-width = self.width; }
-                                    for slot[i] in root.terrain-slots: Rectangle {
-                                        height: 56px;
-                                        border-radius: 4px;
-                                        background: i == root.terrain-slot ? #4a3f8c : slot-touch.has-hover ? #3a3c40 : #232427;
-                                        border-color: i == root.drop-slot ? #ffd040 : transparent;
-                                        border-width: 2px;
-                                        slot-touch := TouchArea {
-                                            clicked => { root.terrain-slot = i; keys.focus(); }
-                                        }
-                                        HorizontalLayout {
-                                            padding: 4px;
-                                            spacing: 6px;
-                                            Rectangle {
-                                                width: 48px;
-                                                background: #111;
-                                                border-radius: 3px;
-                                                Image { source: slot.image; width: parent.width; height: parent.height; image-fit: cover; }
-                                            }
-                                            VerticalLayout {
-                                                alignment: center;
-                                                Text { text: "Slot " + (i + 1) + (i == 0 ? " · base" : ""); color: #9a9a9a; font-size: 10px; }
-                                                Text { text: slot.name; color: slot.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; min-width: 0px; }
-                                            }
-                                        }
-                                    }
-                                }
-                                Button { text: "Use picked asset for the slot"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); keys.focus(); } }
-                                Caption { text: "Strength"; }
-                                ComboBox {
-                                    model: ["Soft", "Medium", "Strong"];
-                                    current-index <=> root.brush-strength;
-                                    selected => { keys.focus(); }
-                                }
-                            }
-
-                            if root.tool == Tool.liquid: VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: "Liquid"; }
-                                ComboBox {
-                                    model: ["Water", "Lava", "Swamp", "Acid"];
-                                    current-index <=> root.liquid-kind;
-                                    selected => { keys.focus(); }
-                                }
-                            }
-
-                            if root.tool == Tool.scatter: VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: "Assets (a random one per copy)"; }
-                                scatter-area := Rectangle {
-                                    init => { root.scatter-x = self.absolute-position.x; root.scatter-y = self.absolute-position.y; root.scatter-width = self.width; root.scatter-height = self.height; }
-                                    changed absolute-position => { root.scatter-x = self.absolute-position.x; root.scatter-y = self.absolute-position.y; }
-                                    changed width => { root.scatter-width = self.width; }
-                                    changed height => { root.scatter-height = self.height; }
+                                if w.kind == 8: Rectangle {
+                                    init => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                                    changed absolute-position => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                                    changed width => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                                    changed height => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                                     border-radius: 4px;
                                     border-width: 2px;
-                                    border-color: root.drop-scatter ? #ffd040 : #3a3c40;
+                                    border-color: w.drop-hover == -1 ? #ffd040 : #3a3c40;
                                     min-height: 44px;
                                     VerticalLayout {
                                         padding: 4px;
                                         spacing: 4px;
-                                        for row[i] in root.scatter-rows: HorizontalLayout {
-                                            spacing: 6px;
-                                            height: 40px;
-                                            Rectangle {
-                                                width: 40px;
-                                                background: #111;
-                                                border-radius: 3px;
-                                                Image { source: row.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                        for a[i] in w.assets: Rectangle {
+                                            height: 48px;
+                                            border-radius: 4px;
+                                            background: a.selected ? #4a3f8c : asset-touch.has-hover ? #3a3c40 : #232427;
+                                            border-color: i == w.drop-hover ? #ffd040 : transparent;
+                                            border-width: 2px;
+                                            asset-touch := TouchArea { clicked => { root.tool-list-pick(w.id, i); keys.focus(); } }
+                                            HorizontalLayout {
+                                                padding: 4px;
+                                                spacing: 6px;
+                                                Rectangle {
+                                                    width: 40px;
+                                                    background: #111;
+                                                    border-radius: 3px;
+                                                    Image { source: a.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                                }
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    horizontal-stretch: 1;
+                                                    if a.caption != "": Text { text: a.caption; color: #9a9a9a; font-size: 10px; }
+                                                    Text { text: a.name; color: a.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; min-width: 0px; }
+                                                }
+                                                if w.removable: Button { text: "×"; clicked => { root.tool-remove(w.id, i); keys.focus(); } }
                                             }
-                                            Text { text: row.name; color: white; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
-                                            Button { text: "×"; clicked => { root.scatter-asset-removed(i); keys.focus(); } }
                                         }
-                                        if root.scatter-rows.length == 0: Hint { text: "Drop assets here – until then the picked asset is scattered."; }
+                                        if w.assets.length == 0: Hint { text: w.placeholder; }
                                     }
-                                }
-                                Button { text: "Add picked asset"; enabled: root.selected-asset != ""; clicked => { root.scatter-add-picked(); keys.focus(); } }
-                                Caption { text: "Density"; }
-                                ComboBox {
-                                    model: ["Sparse", "Medium", "Dense"];
-                                    current-index <=> root.scatter-density;
-                                    selected => { keys.focus(); }
-                                }
-                            }
-
-                            if root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid: VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: "Brush radius: " + round(root.brush-radius * 100) / 100 + " cells ([ and ])"; }
-                                Slider {
-                                    minimum: 0.25;
-                                    maximum: 16;
-                                    value <=> root.brush-radius;
-                                    released => { keys.focus(); }
                                 }
                             }
 
@@ -1012,6 +901,16 @@ export component MainWindow inherits Window {
                         stroke: #ffd040;
                         stroke-width: 2px;
                     }
+                    if root.tool-brush != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-brush;
+                        stroke: #ffffffcc;
+                        stroke-width: 1.5px;
+                    }
                     if root.tool-warning != "": Path {
                         x: 0; y: 0;
                         width: parent.width;
@@ -1083,15 +982,6 @@ export component MainWindow inherits Window {
                         transform-origin: { x: root.stamp-origin-x * root.stamp-cell-pixels * 1px, y: root.stamp-origin-y * root.stamp-cell-pixels * 1px };
                         transform-rotation: root.stamp-turn * 1deg;
                         opacity: 0.6;
-                    }
-                    if root.brush-visible && (root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid): Rectangle {
-                        width: 2 * root.brush-radius * root.cell-pixels * 1px;
-                        height: self.width;
-                        x: root.brush-x - self.width / 2;
-                        y: root.brush-y - self.height / 2;
-                        border-radius: self.width / 2;
-                        border-color: #ffffffcc;
-                        border-width: 1.5px;
                     }
                     if root.draft-next != "": Path {
                         x: 0; y: 0;
