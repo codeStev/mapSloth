@@ -11,7 +11,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Appearance,
     geometry::{Point, Rect, Transform},
-    id::{LightId, NoteId, ObjectId, PathId, WallId},
+    id::{DoorId, LightId, NoteId, ObjectId, PathId, WallId},
     scene::ContentHash,
 };
 use slint::{SharedString, platform::PointerEventButton};
@@ -118,6 +118,11 @@ pub enum Gesture {
     DoorClick {
         start: Point,
         dragged: bool,
+    },
+    /// Dragging one end (0 or 1) of the selected door along its wall.
+    DoorEnd {
+        door: DoorId,
+        end: usize,
     },
     /// Dragging a point of the selected wall (and the walls joined there).
     WallVertex {
@@ -336,6 +341,14 @@ fn handle_at(s: &mut State, p: Point) -> Option<Gesture> {
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, keys: Keys) {
     note::finish_typing(s);
     let tool = ui.get_tool();
+    if button == PointerEventButton::Left
+        && matches!(tool, Tool::Select | Tool::Door)
+        && let Some((door, end)) = door::end_under(s, p)
+    {
+        s.document.editor_mut().begin_transaction("resize door");
+        s.gesture = Gesture::DoorEnd { door, end };
+        return;
+    }
     s.gesture = match (button, tool) {
         (PointerEventButton::Left, Tool::Place) => Gesture::Place {
             start: p,
@@ -619,6 +632,12 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         | Gesture::DoorClick { start, dragged }
         | Gesture::LightClick { start, dragged }
         | Gesture::NoteClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::DoorEnd { door, end } => {
+            let to = s.wall_snap(ui, p, keys.ctrl, &[]).point();
+            if let Err(e) = doors::move_door_end(s.document.editor_mut(), *door, *end, to) {
+                s.status = format!("Could not resize the door: {e}");
+            }
+        }
         Gesture::WallVertex { wall, at } => {
             let snap = s.wall_snap(ui, p, keys.ctrl, &[*wall]);
             let to = snap.point();
@@ -843,6 +862,10 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::WallVertex { .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = "Wall point moved".into();
+        }
+        Gesture::DoorEnd { door, .. } => {
+            s.document.editor_mut().commit_transaction();
+            s.status = door::width_status(s, door);
         }
         Gesture::Box {
             start,
