@@ -47,3 +47,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Proposed |
 | [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Proposed |
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
+| [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Proposed |
