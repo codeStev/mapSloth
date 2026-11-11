@@ -46,12 +46,22 @@ fn draw(ui: &MainWindow, s: &mut State) {
         ui.get_map_width() as f64,
         ui.get_map_height() as f64,
     );
+    // The tool panel opening or closing moves the map area's left edge:
+    // move the view with it, so the scene stays where it is on screen
+    // (the panel covers its left part instead of pushing it aside).
+    let moved = s.map_left.is_some_and(|old| (old - left).abs() > 0.5);
+    if moved && let (Some(old), Some(camera)) = (s.map_left, s.camera.as_mut()) {
+        let shift = (left + w / 2.0) - (old + s.map_size.x / 2.0);
+        camera.center.x += shift / camera.zoom;
+    }
+    s.map_left = Some(left);
     s.map_size = Point::new(w.max(1.0), h.max(1.0));
     // The first frame creates the camera; overlays placed in screen
-    // coordinates (handles, note markers) need one refresh after that.
+    // coordinates (handles, note markers) need one refresh after that,
+    // and after the view moved with the map area.
     let first = s.camera.is_none();
     let camera = *s.camera();
-    if first {
+    if first || moved {
         crate::refresh(ui, s);
     }
     // The map area starts right of the tool panel and below the toolbar.

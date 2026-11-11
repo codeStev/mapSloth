@@ -123,6 +123,8 @@ struct State {
     camera: Option<Camera>,
     /// Map area size in logical pixels.
     map_size: Point,
+    /// Left edge of the map area (window coordinates) at the last frame.
+    map_left: Option<f64>,
     gesture: input::Gesture,
     /// The tools on the plugin API.
     hosted: hosted::Hosted,
@@ -276,6 +278,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selection: Selection::default(),
         camera: None,
         map_size: Point::new(1.0, 1.0),
+        map_left: None,
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::new(tools),
         selected_asset: None,
