@@ -7,11 +7,13 @@ use mapsloth_domain::{
     color::Appearance,
     command::CommandError,
     geometry::{Point, Transform},
+    id::LayerId,
     scene::ContentHash,
 };
 
 use crate::{
-    document::Document,
+    document::place_object,
+    editor::SceneEditor,
     ports::{AssetLookup, IdGenerator},
 };
 
@@ -54,7 +56,8 @@ pub struct Scatter {
 /// mix count towards the density. Returns how many it placed. Within a
 /// transaction, a drag is one undo step.
 pub fn scatter(
-    document: &mut Document,
+    editor: &mut SceneEditor,
+    layer: LayerId,
     ids: &mut dyn IdGenerator,
     assets: &dyn AssetLookup,
     mix: &[(ContentHash, Appearance)],
@@ -70,8 +73,8 @@ pub fn scatter(
     };
     let area = std::f64::consts::PI * brush.radius * brush.radius;
     let wanted = (brush.density * area).round() as usize;
-    let near = |document: &Document, p: Point, d: f64| {
-        document
+    let near = |editor: &SceneEditor, p: Point, d: f64| {
+        editor
             .scene()
             .objects
             .iter()
@@ -79,7 +82,7 @@ pub fn scatter(
             .filter(|o| (o.transform.position.x - p.x).hypot(o.transform.position.y - p.y) < d)
             .count()
     };
-    let present = near(document, brush.center, brush.radius);
+    let present = near(editor, brush.center, brush.radius);
     let mut placed = 0;
     // A bounded number of tries: crowded brushes simply place fewer.
     for _ in 0..wanted.saturating_sub(present) * 4 {
@@ -93,7 +96,7 @@ pub fn scatter(
             brush.center.x + angle.cos() * distance,
             brush.center.y + angle.sin() * distance,
         );
-        if near(document, p, spacing(asset)) > 0 {
+        if near(editor, p, spacing(asset)) > 0 {
             continue;
         }
         let factor = 1.0 + (rng.unit() * 2.0 - 1.0) * brush.scale_jitter;
@@ -103,7 +106,7 @@ pub fn scatter(
             scale: Point::new(factor, factor),
             mirror: rng.unit() < 0.5,
         };
-        document.place_object_with(ids, asset.clone(), transform, *appearance)?;
+        place_object(editor, ids, layer, asset.clone(), transform, *appearance)?;
         placed += 1;
     }
     Ok(placed)
@@ -113,7 +116,7 @@ pub fn scatter(
 mod tests {
     use super::*;
     use crate::{
-        document::new_scene,
+        document::{Document, new_scene},
         ports::{NoAssets, SequentialIdGenerator},
     };
 
@@ -143,8 +146,10 @@ mod tests {
         };
         let mut rng = Rng::new(42);
         doc.editor_mut().begin_transaction("scatter");
+        let layer = doc.object_layer().unwrap();
         let first = scatter(
-            &mut doc,
+            doc.editor_mut(),
+            layer,
             &mut ids,
             &NoAssets,
             &[(asset(), Appearance::default())],
@@ -153,7 +158,8 @@ mod tests {
         )
         .unwrap();
         let again = scatter(
-            &mut doc,
+            doc.editor_mut(),
+            layer,
             &mut ids,
             &NoAssets,
             &[(asset(), Appearance::default())],
@@ -193,7 +199,17 @@ mod tests {
             (asset(), Appearance::default()),
             (other.clone(), Appearance::default()),
         ];
-        let placed = scatter(&mut doc, &mut ids, &NoAssets, &mix, brush, &mut Rng::new(3)).unwrap();
+        let layer = doc.object_layer().unwrap();
+        let placed = scatter(
+            doc.editor_mut(),
+            layer,
+            &mut ids,
+            &NoAssets,
+            &mix,
+            brush,
+            &mut Rng::new(3),
+        )
+        .unwrap();
         let objects = &doc.scene().objects;
         assert_eq!(objects.len(), placed);
         assert!(objects.iter().any(|o| o.asset == asset()));
@@ -201,6 +217,16 @@ mod tests {
             objects.iter().any(|o| o.asset == other),
             "both assets come up"
         );
-        assert!(scatter(&mut doc, &mut ids, &NoAssets, &[], brush, &mut Rng::new(3)).unwrap() == 0);
+        let layer = doc.object_layer().unwrap();
+        let none = scatter(
+            doc.editor_mut(),
+            layer,
+            &mut ids,
+            &NoAssets,
+            &[],
+            brush,
+            &mut Rng::new(3),
+        );
+        assert_eq!(none.unwrap(), 0);
     }
 }

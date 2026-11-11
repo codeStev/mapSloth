@@ -13,8 +13,9 @@ use mapsloth_application::{
     snap::{SnapMode, SnapSettings},
 };
 use mapsloth_domain::{
-    color::Color,
+    color::{Appearance, Color},
     geometry::{Point, Rect},
+    id::LayerId,
     scene::{ContentHash, Scene},
 };
 
@@ -147,9 +148,20 @@ pub struct ToolView<'a> {
     pub picked_asset: Option<&'a ContentHash>,
     /// The palette color; `None` keeps assets' own colors.
     pub color: Option<Color>,
+    /// The layer new objects go on (`None`: the map has no object layer).
+    pub target_layer: Option<LayerId>,
 }
 
 impl ToolView<'_> {
+    /// How a new object of `asset` looks: the palette color on colorable
+    /// assets' red mask, or as a tint on grey textures meant to be tinted.
+    pub fn appearance(&self, asset: &ContentHash) -> Appearance {
+        Appearance {
+            mask_color: self.color.filter(|_| self.assets.colorable(asset)),
+            tint: self.color.filter(|_| self.assets.tintable(asset)),
+        }
+    }
+
     /// `pixels` logical pixels in grid units at the current zoom (pick distances).
     pub fn reach(&self, pixels: f64) -> f64 {
         pixels / self.camera.zoom
@@ -196,6 +208,8 @@ pub struct ToolContext<'a> {
     pub picked_asset: Option<&'a ContentHash>,
     /// The palette color; `None` keeps assets' own colors.
     pub color: Option<Color>,
+    /// The layer new objects go on (`None`: the map has no object layer).
+    pub target_layer: Option<LayerId>,
     /// The status bar message; tools say what happened or went wrong.
     pub status: &'a mut String,
 }
@@ -212,6 +226,7 @@ impl ToolContext<'_> {
             assets: self.assets,
             picked_asset: self.picked_asset,
             color: self.color,
+            target_layer: self.target_layer,
         }
     }
 
@@ -239,6 +254,8 @@ pub enum Style {
     Warning,
     /// Something to know (a narrow door).
     Notice,
+    /// The outline of a brush.
+    Brush,
 }
 
 /// A preview drawn over the map, in grid units.
@@ -331,6 +348,22 @@ pub enum Widget {
         /// A multi-line text area instead of a single line.
         multiline: bool,
     },
+    /// Assets with thumbnails (e.g. texture slots, a list of assets to
+    /// mix). Clicking one sends [`PanelEvent::ListPick`]; dropping an asset
+    /// from the browser sends [`PanelEvent::Drop`].
+    Assets {
+        /// Names the widget in events.
+        id: String,
+        /// The entries, top to bottom.
+        items: Vec<AssetItem>,
+        /// Shown when there are no entries.
+        empty: String,
+        /// Entries get a × that sends [`PanelEvent::Remove`].
+        removable: bool,
+        /// Dropped assets land on the entry under the cursor (slots)
+        /// instead of the widget as a whole (lists).
+        drop_on_items: bool,
+    },
     /// Rows to pick from.
     List {
         /// Names the list in events.
@@ -349,6 +382,19 @@ pub struct ListRow {
     pub key: String,
     /// The row's text.
     pub label: String,
+    /// Shown highlighted.
+    pub selected: bool,
+}
+
+/// An entry of a [`Widget::Assets`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AssetItem {
+    /// The asset; its name and thumbnail come from the library.
+    pub asset: Option<ContentHash>,
+    /// Small text above the name (e.g. `Slot 1 · base`).
+    pub caption: String,
+    /// Shown instead of a name while there is no asset.
+    pub empty: String,
     /// Shown highlighted.
     pub selected: bool,
 }
@@ -408,7 +454,24 @@ pub enum PanelEvent {
         /// Its text.
         text: String,
     },
-    /// Row `index` of list `id` was clicked.
+    /// The × of entry `index` of assets widget `id` was clicked.
+    Remove {
+        /// The widget.
+        id: String,
+        /// The entry.
+        index: usize,
+    },
+    /// `asset` was dropped onto assets widget `id`, on entry `index` if
+    /// the widget takes drops on its entries.
+    Drop {
+        /// The widget.
+        id: String,
+        /// The entry it landed on.
+        index: Option<usize>,
+        /// The dropped asset.
+        asset: ContentHash,
+    },
+    /// Row `index` of list (or assets widget) `id` was clicked.
     ListPick {
         /// The list.
         id: String,
@@ -522,6 +585,7 @@ mod tests {
             assets: &NoAssets,
             picked_asset: None,
             color: None,
+            target_layer: None,
         };
         assert_eq!(view.snap(Modifiers::default()), snap);
         let off = view.snap(Modifiers {

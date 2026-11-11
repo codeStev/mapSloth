@@ -1,0 +1,281 @@
+//! The Terrain tool: paint the terrain's four texture slots with a soft
+//! brush (ADR-0028); Shift paints slot 1, the base. A drag is one undo step.
+
+use mapsloth_application::terrain::{self, Brush};
+use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
+use mapsloth_plugin_api::{
+    AssetItem, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
+    ToolKey, ToolSettings, ToolView, Widget,
+};
+
+use crate::brush::{self, BrushSize};
+
+/// Brush strengths in menu order: how far one dab moves the weights.
+const STRENGTHS: [(f64, &str); 3] = [(0.15, "Soft"), (0.35, "Medium"), (0.8, "Strong")];
+
+/// Paints terrain.
+#[derive(Debug)]
+pub struct TerrainTool {
+    size: BrushSize,
+    /// The slot painted (Shift: slot 0).
+    slot: usize,
+    /// Index into [`STRENGTHS`].
+    strength: usize,
+    /// The stroke in progress: last dab and whether Shift was held at its start.
+    stroke: Option<(Point, bool)>,
+}
+
+impl Default for TerrainTool {
+    fn default() -> Self {
+        Self {
+            size: BrushSize::default(),
+            slot: 0,
+            strength: 1,
+            stroke: None,
+        }
+    }
+}
+
+impl TerrainTool {
+    fn dab(&self, cx: &mut ToolContext, at: Point, base: bool) {
+        let brush = Brush {
+            center: at,
+            radius: self.size.radius,
+            slot: if base { 0 } else { self.slot },
+            strength: STRENGTHS[self.strength].0,
+        };
+        if let Err(e) = terrain::paint(cx.editor, brush) {
+            cx.say(format!("Could not paint: {e}"));
+        }
+    }
+
+    fn assign(&mut self, cx: &mut ToolContext, slot: usize, asset: ContentHash) {
+        let message = match terrain::set_slot(cx.editor, slot, Some(asset)) {
+            Ok(()) => {
+                self.slot = slot;
+                format!(
+                    "Slot {} uses the asset – drag on the map to paint it",
+                    slot + 1
+                )
+            }
+            Err(e) => format!("Could not set the terrain texture: {e}"),
+        };
+        cx.say(message);
+    }
+}
+
+impl Tool for TerrainTool {
+    fn id(&self) -> &str {
+        "mapsloth.terrain"
+    }
+
+    fn name(&self) -> &str {
+        "Terrain"
+    }
+
+    fn shortcut(&self) -> Option<char> {
+        Some('9')
+    }
+
+    fn hint(&self) -> &str {
+        "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size."
+    }
+
+    fn deactivate(&mut self, cx: &mut ToolContext) {
+        if self.stroke.take().is_some() {
+            cx.editor.commit_transaction();
+        }
+        self.size.cursor = None;
+    }
+
+    fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
+        if key == ToolKey::Escape && self.stroke.take().is_some() {
+            let message = match cx.editor.rollback_transaction() {
+                Ok(()) => "Cancelled".to_string(),
+                Err(e) => format!("Could not cancel: {e}"),
+            };
+            cx.say(message);
+            return Handled::Yes;
+        }
+        self.size.key(key)
+    }
+
+    fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
+        self.size.cursor = Some(event.world);
+        match event.phase {
+            PointerPhase::Press => {
+                let base = event.modifiers.shift;
+                cx.editor.begin_transaction("paint terrain");
+                self.dab(cx, event.world, base);
+                self.stroke = Some((event.world, base));
+            }
+            PointerPhase::Drag => {
+                if let Some((last, base)) = self.stroke {
+                    let spacing = (self.size.radius * 0.25).max(0.05);
+                    for p in brush::along(last, event.world, spacing) {
+                        self.dab(cx, p, base);
+                    }
+                    self.stroke = Some((event.world, base));
+                }
+            }
+            PointerPhase::Release => {
+                if self.stroke.take().is_some() {
+                    cx.editor.commit_transaction();
+                    cx.say("Painted terrain");
+                }
+            }
+            PointerPhase::Hover => {}
+        }
+    }
+
+    fn overlay(&self, view: &ToolView) -> Vec<Shape> {
+        vec![self.size.outline(view)]
+    }
+
+    fn panel(&self, view: &ToolView) -> Panel {
+        let slots = view.scene.terrain.as_ref().map(|t| t.slots.clone());
+        let items = (0..SLOTS)
+            .map(|i| AssetItem {
+                asset: slots.as_ref().and_then(|s| s[i].clone()),
+                caption: format!("Slot {}{}", i + 1, if i == 0 { " · base" } else { "" }),
+                empty: "Empty – drop a texture here".into(),
+                selected: i == self.slot,
+            })
+            .collect();
+        Panel {
+            widgets: vec![
+                Widget::Caption("Slots: click to paint with one (Shift: slot 1)".into()),
+                Widget::Hint("Drop a texture from the assets onto a slot to put it there.".into()),
+                Widget::Assets {
+                    id: "slots".into(),
+                    items,
+                    empty: String::new(),
+                    removable: false,
+                    drop_on_items: true,
+                },
+                Widget::Button {
+                    id: "use".into(),
+                    label: "Use picked asset for the slot".into(),
+                    enabled: view.picked_asset.is_some(),
+                },
+                Widget::Caption("Strength".into()),
+                Widget::Menu {
+                    id: "strength".into(),
+                    options: STRENGTHS.iter().map(|s| s.1.to_string()).collect(),
+                    selected: self.strength,
+                },
+                self.size.slider(),
+            ],
+        }
+    }
+
+    fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
+        match event {
+            PanelEvent::ListPick { id, index } if id == "slots" && *index < SLOTS => {
+                self.slot = *index;
+            }
+            PanelEvent::Drop {
+                id,
+                index: Some(slot),
+                asset,
+            } if id == "slots" && *slot < SLOTS => self.assign(cx, *slot, asset.clone()),
+            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
+                Some(asset) => self.assign(cx, self.slot, asset),
+                None => cx.say("Pick a terrain texture in the Assets panel first"),
+            },
+            PanelEvent::Menu { id, index } if id == "strength" && *index < STRENGTHS.len() => {
+                self.strength = *index;
+            }
+            PanelEvent::Slider { id, value } => {
+                self.size.slid(id, *value);
+            }
+            _ => {}
+        }
+    }
+
+    fn settings(&self) -> ToolSettings {
+        let mut s = ToolSettings::new();
+        self.size.save(&mut s);
+        s.insert("strength".into(), self.strength.to_string());
+        s
+    }
+
+    fn restore(&mut self, settings: &ToolSettings) {
+        self.size.restore(settings);
+        if let Some(i) = brush::option(&STRENGTHS, settings, "strength") {
+            self.strength = i;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_application::terrain::weights_at;
+
+    use super::*;
+    use crate::testing::Harness;
+
+    fn texture(c: char) -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", c.to_string().repeat(64))).unwrap()
+    }
+
+    #[test]
+    fn a_dropped_texture_fills_the_slot_and_a_stroke_paints_it_in_one_step() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Drop {
+                id: "slots".into(),
+                index: Some(2),
+                asset: texture('b'),
+            },
+        );
+        let terrain = h.scene().terrain.as_ref().unwrap();
+        assert_eq!(terrain.slots[2], Some(texture('b')));
+        let steps = h.editor.undo_label().map(str::to_string);
+        h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+        let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0));
+        assert!(w[2] > 0.3, "slot 3 painted: {w:?}");
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(
+            h.editor.undo_label().map(str::to_string),
+            steps,
+            "one undo step"
+        );
+    }
+
+    #[test]
+    fn the_picked_asset_goes_into_the_chosen_slot() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        h.panel_event(
+            &mut tool,
+            PanelEvent::ListPick {
+                id: "slots".into(),
+                index: 1,
+            },
+        );
+        h.picked_asset = Some(texture('c'));
+        h.panel_event(&mut tool, PanelEvent::Button { id: "use".into() });
+        assert_eq!(
+            h.scene().terrain.as_ref().unwrap().slots[1],
+            Some(texture('c'))
+        );
+    }
+
+    #[test]
+    fn strength_and_size_are_kept_between_sessions() {
+        let tool = TerrainTool {
+            strength: 2,
+            size: BrushSize {
+                radius: 5.0,
+                cursor: None,
+            },
+            ..TerrainTool::default()
+        };
+        let mut restored = TerrainTool::default();
+        restored.restore(&tool.settings());
+        assert_eq!((restored.strength, restored.size.radius), (2, 5.0));
+    }
+}

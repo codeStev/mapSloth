@@ -187,18 +187,30 @@ impl Document {
         appearance: Appearance,
     ) -> Result<ObjectId, CommandError> {
         let layer = self.object_layer()?;
-        let id = ObjectId(ids.next_id());
-        let object = PlacedObject {
-            id,
-            layer,
-            asset,
-            transform,
-            appearance,
-            opaque: Default::default(),
-        };
-        self.editor.execute(&PlaceObjectCommand::on_top(object))?;
-        Ok(id)
+        place_object(&mut self.editor, ids, layer, asset, transform, appearance)
     }
+}
+
+/// Places `asset` with `transform` and `appearance` on top of `layer`.
+pub fn place_object(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    layer: LayerId,
+    asset: ContentHash,
+    transform: Transform,
+    appearance: Appearance,
+) -> Result<ObjectId, CommandError> {
+    let id = ObjectId(ids.next_id());
+    let object = PlacedObject {
+        id,
+        layer,
+        asset,
+        transform,
+        appearance,
+        opaque: Default::default(),
+    };
+    editor.execute(&PlaceObjectCommand::on_top(object))?;
+    Ok(id)
 }
 
 impl Document {
