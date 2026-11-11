@@ -4,7 +4,7 @@
 - **Toolbar, row 1:** New, Open…, Save, Export…, Undo/Redo, and the tools.
 - **Toolbar, row 2:** what stays the same for every tool: fit the view, grid, snapping, export resolution, darkness, previews and Wall check.
 - **Tool panel (left):** the options of the current tool (wall type, door kind, lights, terrain slots, brush, prefabs, …) and, in the Select tool, of a selected wall, door or light; tools without options (Select, Place, Pan, Portal) don't show it. **‹** folds it away, **›** opens it again. The map stays where it is when the panel opens or closes; the panel covers its left edge. Switching tools shows how the tool works in the status bar and lets go of what was selected (objects stay selected for Select and Stamp).
-- **Side panel (right):** the **Map** section (Level, Map size, Layers; click its header to fold it away and make room for the assets), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
+- **Side panel (right):** the **Map** section (Level, Map size, Layers; click its header to fold it away and make room for the assets), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette. Search results come best match first: words in the asset's name count more than in its folder or tags, and shorter names come before longer ones (so "stool" shows plain stools before broken ones); browsing without search words lists assets by name.
 - **Map:** scroll to zoom; drag with the right or middle mouse button to pan.
 
 ## Tools
