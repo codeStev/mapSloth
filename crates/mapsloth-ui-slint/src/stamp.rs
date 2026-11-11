@@ -231,7 +231,14 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         };
         reload(s);
     }));
-    ui.on_prefab_rotation_changed(with_state(ui, state, |_, s, index: i32| {
-        s.stamps.rotation = f64::from(index.clamp(0, 3)) * 90.0;
+    ui.on_stamp_turned(with_state(ui, state, |_, s, degrees: f32| {
+        let turned = (s.stamps.rotation + f64::from(degrees)).rem_euclid(360.0);
+        // Land exactly on whole degrees near 0/90/180/270 after many small turns.
+        s.stamps.rotation = if (turned - turned.round()).abs() < 1e-6 {
+            turned.round() % 360.0
+        } else {
+            turned
+        };
+        s.status = format!("Stamps turned {:.0}°", s.stamps.rotation);
     }));
 }
