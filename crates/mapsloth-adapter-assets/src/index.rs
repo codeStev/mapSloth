@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use crate::sources::{Location, TagSets};
 
 /// Bumped when the schema changes incompatibly; older indexes are rebuilt.
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = "
 CREATE TABLE packs (
@@ -46,9 +46,19 @@ CREATE TABLE locations (
 );
 CREATE INDEX locations_hash ON locations(hash);
 CREATE INDEX locations_name ON locations(name);
--- Full-text search over name, path and tags; rowid = locations.rowid.
-CREATE VIRTUAL TABLE locations_fts USING fts5(search);
 ";
+
+/// Full-text search, rowid = locations.rowid: the name apart from path and
+/// tags, so name matches rank first (schema 4).
+const SEARCH_TABLE: &str = "CREATE VIRTUAL TABLE locations_fts USING fts5(name, rest);";
+
+/// Fills the search table for the locations matching `{where}`.
+const FILL_SEARCH: &str = "INSERT INTO locations_fts (rowid, name, rest)
+     SELECT rowid, lower(name), lower(path || ' ' || replace(tags, char(10), ' '))
+     FROM locations";
+
+/// How much a match in the name counts against one in path or tags.
+const NAME_WEIGHT: f64 = 10.0;
 
 /// Tables added in schema 3: tags per location, and Dungeondraft tag sets.
 const TAG_TABLES: &str = "
@@ -81,6 +91,9 @@ pub fn open(path: &std::path::Path) -> Result<Connection, AssetError> {
         .map_err(db)?;
     if version == 2 {
         migrate_from_2(&conn)?;
+    }
+    if (2..SCHEMA_VERSION).contains(&version) {
+        migrate_search_table(&conn)?;
     } else if version != SCHEMA_VERSION {
         conn.execute_batch(
             "DROP TABLE IF EXISTS locations_fts; DROP TABLE IF EXISTS locations;
@@ -89,6 +102,7 @@ pub fn open(path: &std::path::Path) -> Result<Connection, AssetError> {
         )
         .map_err(db)?;
         conn.execute_batch(SCHEMA).map_err(db)?;
+        conn.execute_batch(SEARCH_TABLE).map_err(db)?;
         conn.execute_batch(TAG_TABLES).map_err(db)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .map_err(db)?;
@@ -130,8 +144,22 @@ fn migrate_from_2(conn: &Connection) -> Result<(), AssetError> {
             }
         }
     }
-    conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"))
+    conn.execute_batch("PRAGMA user_version = 3; COMMIT;")
         .map_err(db)
+}
+
+/// Schema 3 → 4: the search table gets the name as a column of its own
+/// (for ranking), rebuilt from the locations; no re-import needed.
+fn migrate_search_table(conn: &Connection) -> Result<(), AssetError> {
+    conn.execute_batch(&format!(
+        "BEGIN;
+         DROP TABLE IF EXISTS locations_fts;
+         {SEARCH_TABLE}
+         {FILL_SEARCH};
+         PRAGMA user_version = {SCHEMA_VERSION};
+         COMMIT;"
+    ))
+    .map_err(db)
 }
 
 /// Dungeondraft packs whose tag sets haven't been read yet: (id, source).
@@ -245,11 +273,8 @@ pub fn store_pack(
                 .map_err(db)?;
         }
     }
-    tx.execute(
-        "INSERT INTO locations_fts (rowid, search) SELECT rowid, search FROM locations WHERE pack = ?1",
-        [&pack.id],
-    )
-    .map_err(db)?;
+    tx.execute(&format!("{FILL_SEARCH} WHERE pack = ?1"), [&pack.id])
+        .map_err(db)?;
     write_tag_sets(&tx, &pack.id, tag_sets)?;
     tx.commit().map_err(db)?;
     Ok(new)
@@ -288,22 +313,22 @@ pub fn packs(conn: &Connection) -> Result<Vec<PackInfo>, AssetError> {
     .map_err(db)
 }
 
-/// `WHERE` clause and parameters for a query. Search words become quoted
-/// prefix terms of one FTS5 query: `"oak"* AND "bar"*`.
-fn filter(query: &AssetQuery) -> (String, Vec<String>) {
-    let mut clauses = Vec::new();
-    let mut values = Vec::new();
+/// The search words as one FTS5 query of quoted prefix terms:
+/// `"oak"* AND "bar"*`; `None` without words.
+fn match_terms(query: &AssetQuery) -> Option<String> {
     let terms: Vec<String> = query
         .text
         .split_whitespace()
         .map(|w| format!("\"{}\"*", w.to_lowercase().replace('"', "\"\"")))
         .collect();
-    if !terms.is_empty() {
-        clauses.push(
-            "l.rowid IN (SELECT rowid FROM locations_fts WHERE locations_fts MATCH ?)".to_string(),
-        );
-        values.push(terms.join(" AND "));
-    }
+    (!terms.is_empty()).then(|| terms.join(" AND "))
+}
+
+/// Conditions on `l` (locations) other than the search words, with their
+/// parameters.
+fn conditions(query: &AssetQuery) -> (Vec<String>, Vec<String>) {
+    let mut clauses = Vec::new();
+    let mut values = Vec::new();
     if let Some(category) = &query.category {
         clauses.push("l.category = ?".to_string());
         values.push(category.clone());
@@ -318,6 +343,19 @@ fn filter(query: &AssetQuery) -> (String, Vec<String>) {
             "EXISTS (SELECT 1 FROM asset_tags t WHERE t.pack = l.pack AND t.path = l.path AND t.tag IN ({marks}))"
         ));
         values.extend(query.tags.iter().cloned());
+    }
+    (clauses, values)
+}
+
+/// `WHERE` clause and parameters for a query, search words included.
+fn filter(query: &AssetQuery) -> (String, Vec<String>) {
+    let (mut clauses, mut values) = conditions(query);
+    if let Some(terms) = match_terms(query) {
+        clauses.insert(
+            0,
+            "l.rowid IN (SELECT rowid FROM locations_fts WHERE locations_fts MATCH ?)".to_string(),
+        );
+        values.insert(0, terms);
     }
     let clause = if clauses.is_empty() {
         String::new()
@@ -378,16 +416,39 @@ const COLORABLE_TAG: &str = "colorable";
 const SUMMARY_COLUMNS: &str =
     "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height, MAX(l.tags), MIN(l.path)";
 
-/// Matching assets ordered by name, each hash once (under its
-/// alphabetically first name). Streams rows in name order from the name
-/// index and stops as soon as `offset + limit` distinct assets were seen, so
-/// a first page is cheap and a full listing needs no grouping.
+/// Matching assets, each hash once: with search words the most relevant
+/// first (FTS5's bm25, matches in the name weighing [`NAME_WEIGHT`] times
+/// more than in path or tags, shorter names first among equals), without
+/// them (or with a single letter) by name. Streams rows in that order and stops as soon as
+/// `offset + limit` distinct assets were seen, so a first page is cheap.
 pub fn search(conn: &Connection, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
-    let (clause, values) = filter(query);
-    let sql = format!(
-        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height, l.tags, l.path
-         FROM locations l JOIN assets a ON a.hash = l.hash {clause} ORDER BY l.name, l.hash"
-    );
+    let columns = "l.hash, l.name, l.category, l.pack, a.width, a.height, l.tags, l.path";
+    // A single letter matches most of a library and says nothing about
+    // relevance: it stays in (cheap) name order.
+    let ranked = query.text.trim().chars().count() > 1;
+    let (sql, values) = match match_terms(query).filter(|_| ranked) {
+        Some(terms) => {
+            let (clauses, mut values) = conditions(query);
+            values.insert(0, terms);
+            let more: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
+            let sql = format!(
+                "SELECT {columns}
+                 FROM locations_fts f JOIN locations l ON l.rowid = f.rowid
+                 JOIN assets a ON a.hash = l.hash
+                 WHERE locations_fts MATCH ?{more}
+                 ORDER BY bm25(locations_fts, {NAME_WEIGHT}, 1.0), length(l.name), l.name, l.hash"
+            );
+            (sql, values)
+        }
+        None => {
+            let (clause, values) = filter(query);
+            let sql = format!(
+                "SELECT {columns}
+                 FROM locations l JOIN assets a ON a.hash = l.hash {clause} ORDER BY l.name, l.hash"
+            );
+            (sql, values)
+        }
+    };
     let mut stmt = conn.prepare(&sql).map_err(db)?;
     let params: Vec<&dyn ToSql> = values.iter().map(|v| v as &dyn ToSql).collect();
     let mut rows = stmt.query_map(params.as_slice(), summary).map_err(db)?;

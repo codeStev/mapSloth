@@ -608,3 +608,87 @@ fn assets_are_found_by_pack_path_even_with_another_extension() {
         None
     );
 }
+
+/// Stools named and tagged like real packs: matches in the name come first,
+/// shorter names before longer ones, path or tag matches last.
+fn stools(dir: &Path) -> SqliteAssetLibrary {
+    let images = dir.join("Furniture");
+    std::fs::create_dir_all(images.join("Stools")).unwrap();
+    for (i, name) in [
+        "Stools/Stool_Broken_Wood_A.png",
+        "Stools/Stool_Wood_A.png",
+        "Stools/Bench_Wood_A.png",
+        "Stool_Fallen_Wood_Dark_A.png",
+        "Table_Wood_A.png",
+    ]
+    .iter()
+    .enumerate()
+    {
+        std::fs::write(images.join(name), png(8, 8, 10 + i as u8)).unwrap();
+    }
+    let mut lib = SqliteAssetLibrary::open(&dir.join("store")).unwrap();
+    lib.import(&images, &mut no_progress()).unwrap();
+    lib
+}
+
+fn names(lib: &SqliteAssetLibrary, text: &str) -> Vec<String> {
+    lib.search(&query(text))
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect()
+}
+
+#[test]
+fn search_results_are_ranked_by_relevance() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = stools(dir.path());
+    assert_eq!(
+        names(&lib, "stool"),
+        [
+            "Stool Wood A",
+            "Stool Broken Wood A",
+            "Stool Fallen Wood Dark A",
+            // Only its folder says "Stools".
+            "Bench Wood A",
+        ]
+    );
+    assert_eq!(names(&lib, "wood stool")[0], "Stool Wood A");
+    assert_eq!(
+        names(&lib, ""),
+        [
+            "Bench Wood A",
+            "Stool Broken Wood A",
+            "Stool Fallen Wood Dark A",
+            "Stool Wood A",
+            "Table Wood A",
+        ],
+        "browsing without words stays alphabetical"
+    );
+    assert_eq!(
+        names(&lib, "s")[..2],
+        ["Bench Wood A", "Stool Broken Wood A"],
+        "a single letter stays alphabetical too"
+    );
+}
+
+#[test]
+fn schema_3_indexes_get_the_ranked_search_table() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(stools(dir.path()));
+    // Turn the search table back into schema 3's single column.
+    let index = dir.path().join("store/index.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&index).unwrap();
+        conn.execute_batch(
+            "DROP TABLE locations_fts;
+             CREATE VIRTUAL TABLE locations_fts USING fts5(search);
+             INSERT INTO locations_fts (rowid, search) SELECT rowid, search FROM locations;
+             PRAGMA user_version = 3;",
+        )
+        .unwrap();
+    }
+    let lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    assert_eq!(names(&lib, "stool")[0], "Stool Wood A", "no re-import");
+    assert_eq!(lib.count(&query("stool")).unwrap(), 4);
+}
