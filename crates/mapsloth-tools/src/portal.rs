@@ -134,14 +134,17 @@ impl Tool for PortalTool {
                 style: Style::Highlight,
             });
             let text = if level == view.scene.level.id {
-                "New portal"
+                "New portal".to_string()
             } else {
-                "New portal (on another level)"
+                let name = view
+                    .scene
+                    .levels()
+                    .into_iter()
+                    .find(|l| l.id == level)
+                    .map_or_else(|| "another level".to_string(), |l| l.name.clone());
+                format!("New portal (on level {name})")
             };
-            shapes.push(Shape::Label {
-                at: rect.min,
-                text: text.into(),
-            });
+            shapes.push(Shape::Label { at: rect.min, text });
         }
         if let Some(rect) = self.rect {
             shapes.push(Shape::Rect {
@@ -185,7 +188,7 @@ mod tests {
         let shapes = h.overlay(&tool);
         assert!(shapes.contains(&Shape::Label {
             at: Point::new(1.0, 1.0),
-            text: "New portal (on another level)".into(),
+            text: "New portal (on level Ground floor)".into(),
         }));
         assert!(shapes.iter().any(|s| matches!(s, Shape::Rect { .. })));
     }
