@@ -1,6 +1,6 @@
 [package]
 name = "mapsloth-adapter-assets"
-description = "Driven adapter: content-addressed asset store, catalog and pack importers."
+description = "Driven adapter: asset library indexing packs in place (SQLite), pack importers and image decoding."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

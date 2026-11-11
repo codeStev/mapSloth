@@ -1,4 +1,4 @@
-//! Published plugin surface of MapSloth: Tool, Exporter, Importer, AssetSource.
+//! Published plugin surface of MapSloth: Tool, Exporter, Importer (AssetSource to come).
 //!
 //! Built-in features implement these traits too (ADR-0007). Implementors are
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
