@@ -7,7 +7,7 @@ use mapsloth_domain::scene::ContentHash;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, Shared, State, Tool, action, with_state};
+use crate::{MainWindow, Shared, State, Tool, action, path, with_state};
 
 /// Packs whose author asks other mapping software not to read them get
 /// one confirmation listing them all; the import is never refused
@@ -140,9 +140,20 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             return;
         };
         let name = s.grid.summary(&hash).map(|a| a.name).unwrap_or_default();
-        s.selected_asset = Some(hash);
-        ui.set_tool(Tool::Place);
-        s.status = format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
+        s.selected_asset = Some(hash.clone());
+        // Tools that work with assets keep going with the picked one; the
+        // others switch to Place.
+        match ui.get_tool() {
+            Tool::Path => path::set_texture(s, hash),
+            Tool::Fill | Tool::Scatter | Tool::Terrain => {
+                s.status = format!("Picked “{name}” – it's used by this tool's options");
+            }
+            _ => {
+                ui.set_tool(Tool::Place);
+                s.status =
+                    format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
+            }
+        }
     }));
 
     ui.on_search_ready(action(ui, state, |ui, s| {

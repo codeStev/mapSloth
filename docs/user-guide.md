@@ -11,7 +11,7 @@
 | Key | Tool | How it works |
 |---|---|---|
 | 1 | Select | Click objects, walls, doors, lights, notes or floor fills to select them; drag objects to move them; drag on empty space for a selection box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps). Drag wall points to reshape walls. |
-| 2 | Place | Click to place the asset picked in the Assets panel. You can also drag an asset from the panel onto the map. |
+| 2 | Place | Click to place the asset picked in the Assets panel (clicking an asset switches to Place, except in Fill, Path, Scatter and Terrain, which use it themselves). Colorable assets take the palette color; textures from Dungeondraft's *colorable* folders are tinted with it (also as floors). You can also drag an asset from the panel onto the map. |
 | 3 | Pan | Drag to move the view. |
 | 4 | Fill | Drag a rectangle, or click points of a polygon (click the first point or press Enter to close), to cover it with the picked asset as a floor. **Fill map** covers the whole map. |
 | 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). With **Wall check** (row 2, on by default, in every tool) walls lying on top of other walls are marked red; **Fix overlaps** cuts the redundant pieces (a wall over a door keeps the door blocked even when it's open). Overlaps where both walls have a door are left for you. **▶ Next** centers the view on one issue after the other. Wall check also marks doors narrower than a cell in orange, with a badge showing their width: a medium token doesn't fit through them (not an error, just something to know; windows don't count). |
@@ -21,7 +21,7 @@
 | 9 | Terrain | Drag to paint the slot chosen in the tool panel (Shift: slot 1, the base). The panel shows the four slots with previews: click one to paint with it, drop a texture from the Assets panel onto a slot to put it there. |
 | 0 | Scatter | Drag to scatter copies with random rotation, size and mirroring. The tool panel holds a list of assets to mix (drop assets from the Assets panel onto it, or **Add picked asset**; × removes one); each copy is a random one of them. With an empty list, the picked asset is scattered. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
-| P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
+| P | Path | Click points of a road or trail (click the last point again or press Enter to finish). The texture comes from the tool panel's slot: click an asset while the Path tool is on, drop one onto the slot, or **Use picked asset**; the width menu sets the width. In the Select tool, click a path to select it and drag its points. |
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |
 | K | Stamp | Prefabs: select objects with the Select tool, name them in the tool panel and **Save** (lights on the objects come along). Pick a prefab (the panel shows it) and click the map to place a copy – a see-through preview follows the cursor, snapped and turned as it will land; **Turn** rotates new copies by 90° steps. Objects keep their layer kind (Overhead, GM). |
 

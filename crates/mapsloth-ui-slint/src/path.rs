@@ -1,13 +1,14 @@
 //! The Path tool and path editing: draw a road point by point with the
-//! picked texture; select a path, drag its points, delete it.
+//! texture in the tool's slot; select a path, drag its points, delete it.
 
 use mapsloth_application::{
     paths,
     snap::{self, SnapMode},
 };
-use mapsloth_domain::{geometry::Point, id::PathId};
+use mapsloth_domain::{geometry::Point, id::PathId, scene::ContentHash};
+use slint::{Image, SharedString};
 
-use crate::{MainWindow, State, fill};
+use crate::{MainWindow, Shared, State, action, fill, with_state};
 
 /// Path widths in the width menu, in grid cells.
 const WIDTHS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
@@ -62,8 +63,8 @@ pub fn finish(ui: &MainWindow, s: &mut State) {
         s.status = "A path needs at least two points".into();
         return;
     }
-    let Some(texture) = s.selected_asset.clone() else {
-        s.status = "Pick a path texture in the Assets panel first".into();
+    let Some(texture) = s.path_texture.clone().or_else(|| s.selected_asset.clone()) else {
+        s.status = "Put a texture into the Path tool's slot first (click or drop an asset)".into();
         return;
     };
     let State {
@@ -137,4 +138,38 @@ pub fn delete_selected(s: &mut State) -> bool {
 pub fn highlight(s: &State) -> Option<String> {
     let path = s.selected_path.and_then(|id| s.document.scene().path(id))?;
     Some(fill::path(s, &path.points, path.closed))
+}
+
+/// Puts `hash` into the Path tool's texture slot.
+pub fn set_texture(s: &mut State, hash: ContentHash) {
+    s.status = format!(
+        "Paths use “{}” – click points on the map",
+        s.assets.name(&hash)
+    );
+    s.path_texture = Some(hash);
+}
+
+/// Shows the Path tool's texture slot.
+pub fn show(ui: &MainWindow, s: &State) {
+    let Some(hash) = &s.path_texture else {
+        ui.set_path_texture_name("Empty – drop or click a texture".into());
+        ui.set_path_texture_image(Image::default());
+        return;
+    };
+    // A thumbnail still decoding shows on the refresh after images-ready.
+    let (image, _) = s.assets.thumbnail(hash);
+    ui.set_path_texture_name(s.assets.name(hash).into());
+    ui.set_path_texture_image(image);
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_path_texture_dropped(with_state(ui, state, |_, s, hash: SharedString| {
+        if let Some(hash) = ContentHash::parse(&hash) {
+            set_texture(s, hash);
+        }
+    }));
+    ui.on_path_use_picked(action(ui, state, |_, s| match s.selected_asset.clone() {
+        Some(hash) => set_texture(s, hash),
+        None => s.status = "Pick an asset in the Assets panel first".into(),
+    }));
 }
