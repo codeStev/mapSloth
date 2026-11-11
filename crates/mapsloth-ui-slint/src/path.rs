@@ -133,11 +133,6 @@ pub fn delete_selected(s: &mut State) -> bool {
     true
 }
 
-/// Outline of the path being drawn, if any.
-pub fn draft(s: &State) -> Option<String> {
-    (!s.path_draft.is_empty()).then(|| fill::path(s, &s.path_draft, false))
-}
-
 /// The selected path's control points as a line, if any.
 pub fn highlight(s: &State) -> Option<String> {
     let path = s.selected_path.and_then(|id| s.document.scene().path(id))?;

@@ -1009,6 +1009,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         |ui, s, (x, y, shift, ctrl): (f32, f32, bool, bool)| {
             let p = Point::new(x as f64, y as f64);
             drag(ui, s, p, Keys { shift, ctrl });
+            s.hover = Some((p, ctrl));
             let world = s.screen_to_world(p);
             s.vision_from = Some(world);
             ui.set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());
