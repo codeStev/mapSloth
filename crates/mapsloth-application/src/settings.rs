@@ -29,6 +29,8 @@ pub struct Settings {
     pub autosave_seconds: u32,
     /// Options of tools on the plugin API, by tool id, then option name.
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
+    /// Options of service plugins (incl. whether they run), by id.
+    pub services: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for Settings {
@@ -45,6 +47,7 @@ impl Default for Settings {
             map_open: true,
             autosave_seconds: 30,
             tools: BTreeMap::new(),
+            services: BTreeMap::new(),
         }
     }
 }

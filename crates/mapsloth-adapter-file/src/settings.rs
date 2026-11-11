@@ -70,6 +70,7 @@ impl SettingsStore for FileSettingsStore {
             map_open: flag("mapOpen", d.map_open),
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
             tools: tools(v.get("tools")),
+            services: tools(v.get("services")),
         }
         .sanitized())
     }
@@ -92,6 +93,7 @@ impl SettingsStore for FileSettingsStore {
             "mapOpen": s.map_open,
             "autosaveSeconds": s.autosave_seconds,
             "tools": s.tools,
+            "services": s.services,
         });
         if let Value::Object(map) = ours {
             out.extend(map);

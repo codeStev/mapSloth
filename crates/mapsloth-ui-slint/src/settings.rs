@@ -3,7 +3,7 @@
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::color::Color;
 
-use crate::{MainWindow, State, hosted};
+use crate::{MainWindow, State, hosted, services};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -22,6 +22,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     s.color = Color::from_hex(&settings.color);
     s.autosave_seconds = settings.autosave_seconds;
     hosted::restore(s, &settings.tools);
+    services::restore(ui, s, &settings.services);
 }
 
 /// The current settings from the window and the state.
@@ -38,6 +39,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         map_open: ui.get_map_open(),
         autosave_seconds: s.autosave_seconds,
         tools: hosted::settings(s),
+        services: services::settings(s),
     }
     .sanitized()
 }

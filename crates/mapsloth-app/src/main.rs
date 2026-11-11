@@ -21,6 +21,7 @@ use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
+use mapsloth_mcp::McpService;
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
 use uuid::Uuid;
@@ -107,6 +108,7 @@ fn services(dir: &Path) -> Result<Services, String> {
             Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
             images,
         ),
+        services: vec![Box::new(McpService::default())],
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
         exporters: vec![

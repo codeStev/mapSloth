@@ -2,6 +2,9 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 
+// A service plugin in the toolbar and whether it runs (ADR-0038).
+export struct ServiceRow { id: string, name: string, on: bool }
+
 // A tool in the toolbar: its id and its button text (plugin API, ADR-0036).
 export struct ToolButton { id: string, label: string }
 
@@ -175,6 +178,9 @@ export component MainWindow inherits Window {
     // The active tool's id, and the tools in toolbar order.
     in-out property <string> tool;
     in property <[ToolButton]> tool-buttons;
+    // Service plugins (e.g. the MCP server): on/off in the toolbar.
+    in property <[ServiceRow]> service-rows;
+    callback service-toggled(string);
     // A key that may switch tools; true if it did.
     callback tool-shortcut(string) -> bool;
     // The active tool's mouse cursor: 0 arrow, 1 cross hairs, 2 hand.
@@ -559,6 +565,11 @@ export component MainWindow inherits Window {
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
+                        for svc in root.service-rows: CheckBox {
+                            text: svc.name;
+                            checked: svc.on;
+                            toggled => { root.service-toggled(svc.id); keys.focus(); }
+                        }
                         if root.wall-check && root.wall-issues: Text {
                             text: root.overlap-summary;
                             color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;

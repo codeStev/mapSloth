@@ -7,7 +7,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  ┌──────────────────────────┐             ┌──────────────────────────────┐
  │ mapsloth-ui-slint (UI)   │             │ mapsloth-adapter-file        │  scenes, recovery, prefabs, settings
  │ mapsloth-tools (built-in │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
- │ tools); future: CLI, WASM│             │ mapsloth-import-dungeondraft │  Importer
+ │ tools), mapsloth-mcp     │             │ mapsloth-import-dungeondraft │  Importer
  └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter
               │ calls use cases           │   -uvtt, -image              │
               │                           │ mapsloth-render              │  Viewport (OpenGL)
@@ -20,7 +20,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
- mapsloth-plugin-api  published plugin traits (Tool, Exporter, Importer; AssetSource to come)
+ mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
 ```
@@ -42,6 +42,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-app`); `SequentialIdGenerator` in tests |
 | `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
 | `Importer` (plugin API) | `DungeondraftImporter` |
+| `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host` |
 
 ## Key rules
 | Rule | ADR |

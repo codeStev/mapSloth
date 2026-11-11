@@ -6,7 +6,7 @@ DEFINE SYSTEM MapSloth AS mapsloth
 DEFINE DOMAIN Domain AS mapsloth_domain
 DEFINE DOMAIN Application AS mapsloth_application
 DEFINE DOMAIN PluginApi AS mapsloth_plugin_api
-DEFINE DOMAIN Adapters AS mapsloth_adapter_file, mapsloth_adapter_assets, mapsloth_render, mapsloth_export_uvtt, mapsloth_export_foundry, mapsloth_export_image, mapsloth_import_dungeondraft, mapsloth_ui_slint, mapsloth_tools
+DEFINE DOMAIN Adapters AS mapsloth_adapter_file, mapsloth_adapter_assets, mapsloth_render, mapsloth_export_uvtt, mapsloth_export_foundry, mapsloth_export_image, mapsloth_import_dungeondraft, mapsloth_ui_slint, mapsloth_tools, mapsloth_mcp
 DEFINE DOMAIN App AS mapsloth_app
 DEFINE LIBRARY SlothFormat AS sloth_format
 ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Adapters, App, SlothFormat})

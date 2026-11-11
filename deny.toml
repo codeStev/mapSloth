@@ -108,6 +108,7 @@ deny = [
     { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-mcp", wrappers = ["mapsloth-app"] },
     { name = "sloth-format", wrappers = ["mapsloth-adapter-file"] },
 ]
 
