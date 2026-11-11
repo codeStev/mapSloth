@@ -4,12 +4,13 @@
 //! 32-digit hex strings the tools return.
 
 use mapsloth_application::{
-    bake::{BakeOptions, bake},
+    bake::{BakeOptions, bake, bake_levels},
     document::place_object,
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
     levels, lights, notes, paths, portals,
-    ports::{AssetImages, AssetQuery, DecodedImage, FacetCount},
+    ports::{AssetQuery, DecodedImage, FacetCount},
+    prefabs,
     scatter::{Rng, Scatter, scatter},
     selection::{self, Selection},
     snap::SnapMode,
@@ -26,16 +27,19 @@ use mapsloth_domain::{
     fill::rectangle,
     fluid::FluidKind,
     geometry::{Point, Rect, Transform},
-    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
+    id::{
+        AnchorId, DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId,
+        WallId,
+    },
     note::Note,
-    portal::{Target, Trigger},
+    portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, Scene},
     terrain::SLOTS,
     wall::Blocking,
 };
-use std::{cmp::Reverse, sync::Arc};
+use std::{cmp::Reverse, path::PathBuf, sync::Arc};
 
-use mapsloth_plugin_api::{Host, HostContext, HostGone};
+use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone, level_path};
 use rmcp::{
     ServerHandler,
     handler::server::wrapper::Parameters,
@@ -48,7 +52,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::task;
 
-use crate::{overlay, params::*, png, snapshot::AssetFacts};
+use crate::{Ports, lighting, overlay, params::*, png, snapshot::AssetFacts};
 
 /// How far (cells) from a wall a wall-mounted asset still hangs on it.
 const WALL_REACH: f64 = 1.0;
@@ -60,8 +64,8 @@ const MAX_SIDE: f64 = 2048.0;
 #[derive(Clone)]
 pub struct MapSlothMcp {
     host: Host,
-    /// Decodes asset images on the server's threads.
-    images: Arc<dyn AssetImages>,
+    /// Images, prefabs and exporters, used on the server's threads.
+    ports: Arc<Ports>,
 }
 
 fn ok(value: Value) -> CallToolResult {
@@ -95,6 +99,49 @@ fn parse_color(text: Option<&str>) -> Result<Option<Color>, String> {
                 .map(Some)
                 .ok_or_else(|| format!("not a colour: {t} (use #rrggbb)"))
         }
+    }
+}
+
+/// `text` as an absolute path to a map file with `extension`.
+fn map_file(text: &str, extension: &str) -> Result<PathBuf, String> {
+    let path = PathBuf::from(text);
+    if !path.is_absolute() {
+        return Err("give an absolute path".into());
+    }
+    if path.extension().and_then(|e| e.to_str()) != Some(extension) {
+        return Err(format!("the file must end in .{extension}"));
+    }
+    Ok(path)
+}
+
+/// Whether the open map may be dropped: no unsaved changes, or the
+/// caller says to discard them.
+fn may_drop(state: DocumentState, discard: Option<bool>) -> Result<(), String> {
+    if state.dirty && !discard.unwrap_or(false) {
+        return Err(format!(
+            "\"{}\" has unsaved changes: save_map first, or ask the user and pass discard_changes: true",
+            state.title
+        ));
+    }
+    Ok(())
+}
+
+fn parse_trigger(name: &str) -> Result<Trigger, String> {
+    match name {
+        "enter" => Ok(Trigger::Enter),
+        "interact" => Ok(Trigger::Interact),
+        "gm" => Ok(Trigger::Gm),
+        other => Err(format!("unknown trigger {other}")),
+    }
+}
+
+fn parse_blocking(name: &str) -> Result<Blocking, String> {
+    match name {
+        "wall" => Ok(Blocking::WALL),
+        "terrain" => Ok(Blocking::TERRAIN),
+        "invisible" => Ok(Blocking::INVISIBLE),
+        "ethereal" => Ok(Blocking::ETHEREAL),
+        other => Err(format!("unknown wall kind {other}")),
     }
 }
 
@@ -418,12 +465,27 @@ pub struct Screenshot {
     /// Draw walls (red), doors (yellow), lights (their colour, circle =
     /// dim radius), notes (orange dots) and portals (cyan); default true.
     pub overlay: Option<bool>,
+    /// Show the map's darkness and its lights as a VTT would (lights stop
+    /// at walls); default false: the export image, fully lit.
+    pub lighting: Option<bool>,
 }
 
 impl MapSlothMcp {
-    /// Tools working on `host`'s map, decoding assets with `images`.
-    pub fn new(host: Host, images: Arc<dyn AssetImages>) -> Self {
-        Self { host, images }
+    /// Tools working on `host`'s map with `ports`.
+    pub fn new(host: Host, ports: Arc<Ports>) -> Self {
+        Self { host, ports }
+    }
+
+    /// Runs `f` on the main thread with the map's file actions.
+    async fn on_documents(
+        &self,
+        f: impl FnOnce(&mut dyn Documents) -> CallToolResult + Send + 'static,
+    ) -> CallToolResult {
+        let host = self.host.clone();
+        task::spawn_blocking(move || host.call_documents(f))
+            .await
+            .unwrap_or(Err(HostGone))
+            .unwrap_or_else(|e| fail(e.to_string()))
     }
 
     /// Runs `main` on the main thread, then `rest` with its result on a
@@ -431,11 +493,11 @@ impl MapSlothMcp {
     async fn on_main_then<T: Send + 'static>(
         &self,
         main: impl FnOnce(&mut HostContext) -> T + Send + 'static,
-        rest: impl FnOnce(T, &dyn AssetImages) -> CallToolResult + Send + 'static,
+        rest: impl FnOnce(T, &Ports) -> CallToolResult + Send + 'static,
     ) -> CallToolResult {
-        let (host, images) = (self.host.clone(), self.images.clone());
+        let (host, ports) = (self.host.clone(), self.ports.clone());
         task::spawn_blocking(move || match host.call(main) {
-            Ok(value) => rest(value, images.as_ref()),
+            Ok(value) => rest(value, &ports),
             Err(e) => fail(e.to_string()),
         })
         .await
@@ -461,7 +523,21 @@ impl MapSlothMcp {
         description = "The open map: name, size in cells, grid, levels, layers, how many objects/walls/doors/lights/notes the current level has, the selection, and what undo/redo would do."
     )]
     async fn get_map(&self) -> CallToolResult {
-        self.on_main(|cx| ok(map_info(cx))).await
+        let host = self.host.clone();
+        let file = task::spawn_blocking(move || host.call_documents(|d| d.state())).await;
+        let Ok(Ok(file)) = file else {
+            return fail(HostGone.to_string());
+        };
+        self.on_main(move |cx| {
+            let mut info = map_info(cx);
+            info["file"] = json!({
+                "path": file.path,
+                "title": file.title,
+                "unsaved_changes": file.dirty,
+            });
+            ok(info)
+        })
+        .await
     }
 
     #[tool(
@@ -777,12 +853,9 @@ impl MapSlothMcp {
             if p.points.len() < 2 {
                 return fail("a wall needs at least two points");
             }
-            let blocks = match p.blocks.as_deref().unwrap_or("wall") {
-                "wall" => Blocking::WALL,
-                "terrain" => Blocking::TERRAIN,
-                "invisible" => Blocking::INVISIBLE,
-                "ethereal" => Blocking::ETHEREAL,
-                other => return fail(format!("unknown wall kind {other}")),
+            let blocks = match parse_blocking(p.blocks.as_deref().unwrap_or("wall")) {
+                Ok(b) => b,
+                Err(e) => return fail(e),
             };
             let scene = cx.editor.scene();
             let mut snaps: Vec<WallSnap> = p
@@ -907,7 +980,7 @@ impl MapSlothMcp {
                 let scene = cx.editor.scene();
                 (scene.clone(), AssetFacts::of(scene, cx.assets))
             },
-            move |(scene, facts), images| {
+            move |(scene, facts), ports| {
                 let area = p.area.unwrap_or([0.0, 0.0, scene.size.x, scene.size.y]);
                 let longest = area[2].max(area[3]).max(0.1);
                 let ppc = f64::from(p.pixels_per_cell.unwrap_or(32))
@@ -916,10 +989,13 @@ impl MapSlothMcp {
                 let options = BakeOptions {
                     pixels_per_cell: ppc,
                 };
-                let mut full = match bake(&scene, &facts, images, options) {
+                let mut full = match bake(&scene, &facts, ports.images.as_ref(), options) {
                     Ok(b) => b.image,
                     Err(e) => return fail(e.to_string()),
                 };
+                if p.lighting.unwrap_or(false) {
+                    lighting::light(&scene, &mut full, ppc);
+                }
                 if p.overlay.unwrap_or(true) {
                     overlay::draw(&scene, &mut full, ppc);
                 }
@@ -1152,11 +1228,9 @@ impl MapSlothMcp {
     )]
     async fn add_portal(&self, Parameters(p): Parameters<AddPortal>) -> CallToolResult {
         self.on_main(move |cx| {
-            let trigger = match p.trigger.as_deref().unwrap_or("enter") {
-                "enter" => Trigger::Enter,
-                "interact" => Trigger::Interact,
-                "gm" => Trigger::Gm,
-                other => return fail(format!("unknown trigger {other}")),
+            let trigger = match parse_trigger(p.trigger.as_deref().unwrap_or("enter")) {
+                Ok(t) => t,
+                Err(e) => return fail(e),
             };
             let rect =
                 |[x, y, w, h]: [f64; 4]| Rect::spanning(Point::new(x, y), Point::new(x + w, y + h));
@@ -1234,7 +1308,7 @@ impl MapSlothMcp {
         .await
     }
 
-    #[tool(description = "Change a door's kind or open/close it. One undo step.")]
+    #[tool(description = "Change a door's kind or width, or open/close it. One undo step.")]
     async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
@@ -1245,7 +1319,8 @@ impl MapSlothMcp {
                 Ok(k) => k,
                 Err(e) => return fail(e),
             };
-            let result = doors::edit_door(cx.editor, id, |d| {
+            cx.editor.begin_transaction("edit door");
+            let mut result = doors::edit_door(cx.editor, id, |d| {
                 if let Some(k) = kind {
                     d.kind = k;
                 }
@@ -1257,10 +1332,10 @@ impl MapSlothMcp {
                     };
                 }
             });
-            match result {
-                Ok(()) => ok(json!({ "changed": p.id })),
-                Err(e) => fail(e.to_string()),
+            if let (Some(width), true) = (p.width, result.is_ok()) {
+                result = doors::resize_door(cx.editor, id, width);
             }
+            finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
         .await
     }
@@ -1497,7 +1572,8 @@ impl MapSlothMcp {
                     .map(|h| (format!("{} ({})", asset_name(cx, &h), h.as_str()), h))
                     .collect::<Vec<_>>()
             },
-            move |named, images| {
+            move |named, ports| {
+                let images = ports.images.as_ref();
                 let content = named
                     .into_iter()
                     .flat_map(|(label, hash)| {
@@ -1573,6 +1649,435 @@ impl MapSlothMcp {
         })
         .await
     }
+    #[tool(
+        description = "Change a wall: new corner points (its doors move along) and/or what it blocks. One undo step."
+    )]
+    async fn edit_wall(&self, Parameters(p): Parameters<EditWall>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => WallId(id),
+                Err(e) => return fail(e),
+            };
+            let blocks = match p.blocks.as_deref().map(parse_blocking).transpose() {
+                Ok(b) => b,
+                Err(e) => return fail(e),
+            };
+            if p.points.as_ref().is_some_and(|points| points.len() < 2) {
+                return fail("a wall needs at least two points");
+            }
+            cx.editor.begin_transaction("edit wall");
+            let mut result = Ok(());
+            if let Some(points) = &p.points {
+                result = walls::reshape_wall(cx.editor, id, points_of(points));
+            }
+            if let (Some(blocks), true) = (blocks, result.is_ok()) {
+                result = walls::set_blocking(cx.editor, id, blocks);
+            }
+            finish(cx, result.map(|()| json!({ "changed": p.id })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a path: points, width, texture, smoothness, edge softness, loop. One undo step."
+    )]
+    async fn edit_path(&self, Parameters(p): Parameters<EditPath>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => PathId(id),
+                Err(e) => return fail(e),
+            };
+            let texture = match p.texture.as_deref().map(|t| ContentHash::parse(t).ok_or(t)) {
+                None => None,
+                Some(Ok(t)) => Some(t),
+                Some(Err(t)) => return fail(format!("not an asset hash: {t}")),
+            };
+            if p.points.as_ref().is_some_and(|points| points.len() < 2) {
+                return fail("a path needs at least two points");
+            }
+            let result = paths::edit_path(cx.editor, id, |path| {
+                if let Some(points) = &p.points {
+                    path.points = points_of(points);
+                }
+                if let Some(width) = p.width {
+                    path.width = width.max(0.1);
+                }
+                if let Some(texture) = texture {
+                    path.texture = texture;
+                }
+                if let Some(smooth) = p.smooth {
+                    path.smooth = smooth;
+                }
+                if let Some(fade) = p.fade {
+                    path.fade = fade.clamp(0.0, 1.0);
+                }
+                if let Some(closed) = p.closed {
+                    path.closed = closed;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a floor fill: outline (polygon or rect), texture, scale, tint. One undo step."
+    )]
+    async fn edit_fill(&self, Parameters(p): Parameters<EditFill>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => FillId(id),
+                Err(e) => return fail(e),
+            };
+            let polygon = match (&p.polygon, p.rect) {
+                (Some(points), _) if points.len() >= 3 => Some(points_of(points)),
+                (Some(_), _) => return fail("a fill needs at least three points"),
+                (None, Some([x, y, w, h])) if w > 0.0 && h > 0.0 => Some(rectangle(
+                    Rect::spanning(Point::new(x, y), Point::new(x + w, y + h)),
+                )),
+                (None, Some(_)) => return fail("the rect needs a size"),
+                (None, None) => None,
+            };
+            let texture = match p.texture.as_deref().map(|t| ContentHash::parse(t).ok_or(t)) {
+                None => None,
+                Some(Ok(t)) => Some(t),
+                Some(Err(t)) => return fail(format!("not an asset hash: {t}")),
+            };
+            // `Some(None)` removes the tint.
+            let tint = match p.color.as_deref() {
+                None => None,
+                Some("none") => Some(None),
+                Some(c) => match parse_color(Some(c)) {
+                    Ok(c) => Some(c),
+                    Err(e) => return fail(e),
+                },
+            };
+            let result = fills::edit_fill(cx.editor, id, |f| {
+                if let Some(polygon) = polygon {
+                    f.polygon = polygon;
+                }
+                if let Some(texture) = texture {
+                    f.texture = texture;
+                }
+                if let Some(scale) = p.scale {
+                    f.scale = scale.max(0.01);
+                }
+                if let Some(tint) = tint {
+                    f.tint = tint;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a portal: name, trigger, entrance or target area, unlink it, one-way or both ways, on or off. One undo step."
+    )]
+    async fn edit_portal(&self, Parameters(p): Parameters<EditPortal>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => PortalId(id),
+                Err(e) => return fail(e),
+            };
+            let trigger = match p.trigger.as_deref().map(parse_trigger).transpose() {
+                Ok(t) => t,
+                Err(e) => return fail(e),
+            };
+            let rect =
+                |[x, y, w, h]: [f64; 4]| Rect::spanning(Point::new(x, y), Point::new(x + w, y + h));
+            let here = cx.editor.scene().level.id;
+            let ids = &mut *cx.ids;
+            let result = portals::edit_portal(cx.editor, id, |portal| {
+                if let Some(label) = p.label {
+                    portal.label = label;
+                }
+                if let Some(trigger) = trigger {
+                    portal.trigger = trigger;
+                }
+                if let Some(entrance) = p.entrance {
+                    portal.anchor.rect = rect(entrance);
+                }
+                if p.unlink == Some(true) {
+                    portal.target = Target::None;
+                } else if let Some(target) = p.target {
+                    match &mut portal.target {
+                        Target::Here(anchor) => anchor.rect = rect(target),
+                        _ => {
+                            let on_other_level = !portal.levels.contains(&here);
+                            portal.target = Target::Here(Anchor {
+                                id: AnchorId(ids.next_id()),
+                                rect: rect(target),
+                                facing: 0.0,
+                                level: on_other_level.then_some(here),
+                            });
+                        }
+                    }
+                }
+                if let Some(both) = p.bidirectional {
+                    portal.bidirectional = both;
+                }
+                if let Some(active) = p.active {
+                    portal.active = active;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "The saved prefabs (groups of objects and lights from the Stamp tool) by name and key."
+    )]
+    async fn list_prefabs(&self) -> CallToolResult {
+        let ports = self.ports.clone();
+        task::spawn_blocking(move || match ports.prefabs.list() {
+            Ok(list) => ok(json!(
+                list.iter()
+                    .map(|p| json!({ "name": p.name, "key": p.key }))
+                    .collect::<Vec<_>>()
+            )),
+            Err(e) => fail(e.to_string()),
+        })
+        .await
+        .unwrap_or_else(|e| fail(e.to_string()))
+    }
+
+    #[tool(
+        description = "Place a copy of a saved prefab centred at a point, turned by a rotation. One undo step."
+    )]
+    async fn stamp_prefab(&self, Parameters(p): Parameters<StampPrefab>) -> CallToolResult {
+        let ports = self.ports.clone();
+        let wanted = p.prefab.clone();
+        let loaded = task::spawn_blocking(move || {
+            let list = ports.prefabs.list().map_err(|e| e.to_string())?;
+            let key = list
+                .iter()
+                .find(|i| i.key == wanted)
+                .or_else(|| {
+                    list.iter()
+                        .find(|i| i.name.eq_ignore_ascii_case(wanted.trim()))
+                })
+                .map(|i| i.key.clone())
+                .ok_or_else(|| format!("no prefab named {wanted}"))?;
+            ports.prefabs.load(&key).map_err(|e| e.to_string())
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        let prefab = match loaded {
+            Ok(prefab) => prefab,
+            Err(e) => return fail(e),
+        };
+        self.on_main(move |cx| {
+            let layer = match object_layer(cx, p.layer.as_deref()) {
+                Ok(l) => l,
+                Err(e) => return fail(e),
+            };
+            let at = Point::new(p.x, p.y);
+            let rotation = p.rotation.unwrap_or(0.0);
+            match prefabs::stamp(cx.editor, layer, cx.ids, &prefab, at, rotation) {
+                Ok(placed) => ok(json!({
+                    "objects": placed.iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
+                })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Save objects (and lights to carry along) as a prefab the user can stamp in the app."
+    )]
+    async fn save_prefab(&self, Parameters(p): Parameters<SavePrefab>) -> CallToolResult {
+        let name = p.name.trim().to_string();
+        if name.is_empty() {
+            return fail("give the prefab a name");
+        }
+        let mut lights = Vec::new();
+        for text in p.lights.iter().flatten() {
+            match parse_id(text) {
+                Ok(id) => lights.push(LightId(id)),
+                Err(e) => return fail(e),
+            }
+        }
+        // Copying happens on the app's thread, writing the file doesn't.
+        self.on_main_then(
+            move |cx| {
+                let selection = selection_of(cx.editor.scene(), &p.objects)?;
+                prefabs::capture(cx.editor.scene(), &selection, &lights, &name, cx.ids)
+                    .ok_or_else(|| "give at least one object".to_string())
+            },
+            |captured, ports| match captured.and_then(|prefab| {
+                let key = ports.prefabs.save(&prefab).map_err(|e| e.to_string())?;
+                Ok((key, prefab.name))
+            }) {
+                Ok((key, name)) => ok(json!({ "key": key, "name": name })),
+                Err(e) => fail(e),
+            },
+        )
+        .await
+    }
+
+    #[tool(
+        description = "Save the map to its file, or to a new .slothmap file (absolute path). Never replaces another existing file unless overwrite is true; ask the user first."
+    )]
+    async fn save_map(&self, Parameters(p): Parameters<SaveMap>) -> CallToolResult {
+        let path = match p
+            .path
+            .as_deref()
+            .map(|t| map_file(t, "slothmap"))
+            .transpose()
+        {
+            Ok(path) => path,
+            Err(e) => return fail(e),
+        };
+        self.on_documents(move |d| {
+            let current = d.state().path;
+            if let Some(path) = &path
+                && path.exists()
+                && current.as_deref() != Some(path.as_path())
+                && !p.overwrite.unwrap_or(false)
+            {
+                return fail(format!(
+                    "{} exists; ask the user, then pass overwrite: true",
+                    path.display()
+                ));
+            }
+            if path.is_none() && current.is_none() {
+                return fail("the map has no file yet: give a path ending in .slothmap");
+            }
+            match d.save(path.as_deref()) {
+                Ok(saved) => ok(json!({ "saved": saved })),
+                Err(e) => fail(e),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Open a map file (absolute path; .slothmap or another tool's map the app imports, e.g. .dungeondraft_map) in place of the open one. With unsaved changes it refuses unless discard_changes is true; ask the user first."
+    )]
+    async fn open_map(&self, Parameters(p): Parameters<OpenMap>) -> CallToolResult {
+        let path = PathBuf::from(&p.path);
+        if !path.is_absolute() || !path.is_file() {
+            return fail(format!("no file at {} (give an absolute path)", p.path));
+        }
+        self.on_documents(move |d| {
+            if let Err(e) = may_drop(d.state(), p.discard_changes) {
+                return fail(e);
+            }
+            match d.open(&path) {
+                Ok(status) => ok(json!({ "opened": path, "status": status })),
+                Err(e) => fail(e),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Start a new, empty map of width × height cells in place of the open one. With unsaved changes it refuses unless discard_changes is true; ask the user first."
+    )]
+    async fn new_map(&self, Parameters(p): Parameters<NewMap>) -> CallToolResult {
+        if !(1.0..=MAX_MAP_CELLS).contains(&p.width) || !(1.0..=MAX_MAP_CELLS).contains(&p.height) {
+            return fail(format!("width and height must be 1 to {MAX_MAP_CELLS}"));
+        }
+        self.on_documents(move |d| {
+            if let Err(e) = may_drop(d.state(), p.discard_changes) {
+                return fail(e);
+            }
+            match d.new_map(Point::new(p.width, p.height)) {
+                Ok(()) => ok(json!({ "size_cells": [p.width, p.height] })),
+                Err(e) => fail(e),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Levels go to one file each where the format needs it. Never replaces an existing file unless overwrite is true; ask the user first."
+    )]
+    async fn export_map(&self, Parameters(p): Parameters<ExportMap>) -> CallToolResult {
+        let formats: Vec<String> = self
+            .ports
+            .exporters
+            .iter()
+            .map(|e| format!("{} (.{})", e.name(), e.extension()))
+            .collect();
+        let path = PathBuf::from(&p.path);
+        let extension = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_lowercase);
+        let Some(exporter) = self
+            .ports
+            .exporters
+            .iter()
+            .find(|e| extension.as_deref() == Some(e.extension()))
+            .cloned()
+        else {
+            return fail(format!(
+                "use one of these extensions: {}",
+                formats.join(", ")
+            ));
+        };
+        if !path.is_absolute() {
+            return fail("give an absolute path");
+        }
+        if path.exists() && !p.overwrite.unwrap_or(false) {
+            return fail(format!(
+                "{} exists; ask the user, then pass overwrite: true",
+                path.display()
+            ));
+        }
+        let ppc = p.pixels_per_cell.unwrap_or(100).clamp(10, 256);
+        self.on_main_then(
+            |cx| {
+                let scene = cx.editor.scene();
+                (scene.clone(), AssetFacts::of(scene, cx.assets))
+            },
+            move |(scene, facts), ports| {
+                let options = BakeOptions {
+                    pixels_per_cell: ppc,
+                };
+                let levels = match bake_levels(&scene, &facts, ports.images.as_ref(), options) {
+                    Ok(levels) => levels,
+                    Err(e) => return fail(e.to_string()),
+                };
+                if let Err(e) = exporter.export(&scene, &levels, &path) {
+                    return fail(e.to_string());
+                }
+                let files: Vec<PathBuf> = if levels.len() > 1 {
+                    (0..levels.len())
+                        .map(|i| level_path(&path, &levels, i))
+                        .collect()
+                } else {
+                    vec![path.clone()]
+                };
+                let mut missing: Vec<&str> = levels
+                    .iter()
+                    .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
+                    .collect();
+                missing.sort_unstable();
+                missing.dedup();
+                ok(json!({
+                    "format": exporter.name(),
+                    "pixels_per_cell": ppc,
+                    "files": files,
+                    "missing_assets": missing,
+                }))
+            },
+        )
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -1614,22 +2119,31 @@ pub fn server_info() -> ServerConfig {
             "MapSloth battlemap editor. Coordinates are grid cells (x right, y down, origin top-left). \
              Start with get_map; find assets with search_assets and place them by hash. Every edit \
              is one undo step in the app and shows live; the user may edit at the same time, so \
-             read the map again before relying on earlier answers. Use screenshot to look at the result.",
+             read the map again before relying on earlier answers. Use screenshot to look at the result. \
+             Save, open, start or export maps only when the user asks, and never pass discard_changes \
+             or overwrite without asking the user first.",
         )
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::{path::Path, sync::mpsc, thread};
+    use std::{
+        collections::HashMap,
+        path::Path,
+        sync::{Mutex, mpsc},
+        thread,
+    };
 
     use mapsloth_application::{
-        document::{Document, new_scene},
+        bake::LevelBake,
+        document::{Document, new_scene, new_scene_of},
         ports::{
             AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
-            ImportReport, NoAssets, PackInfo, SequentialIdGenerator, TagSet,
+            ImportReport, NoAssets, PackInfo, PrefabInfo, PrefabStore, RepositoryError,
+            SceneRepository, SequentialIdGenerator, TagSet,
         },
     };
-    use mapsloth_plugin_api::HostJob;
+    use mapsloth_plugin_api::{ExportError, Exporter, HostJob};
 
     use super::*;
 
@@ -1738,7 +2252,128 @@ pub(crate) mod tests {
 
     /// Tools on a new map owned by a stand-in for the app's main thread.
     fn tools() -> MapSlothMcp {
-        MapSlothMcp::new(fake_host(), Arc::new(Grey))
+        MapSlothMcp::new(fake_host(), Arc::new(test_ports()))
+    }
+
+    /// Grey images, prefabs in memory, one exporter writing `.txt` files.
+    pub(crate) fn test_ports() -> Ports {
+        Ports {
+            images: Arc::new(Grey),
+            prefabs: Box::new(Prefabs::default()),
+            exporters: vec![Arc::new(TextExporter)],
+        }
+    }
+
+    /// Scenes in memory; saving also leaves an empty file, so checks for
+    /// existing files see it.
+    #[derive(Default)]
+    struct Repository(Mutex<HashMap<PathBuf, Scene>>);
+
+    impl SceneRepository for Repository {
+        fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
+            self.0
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned()
+                .ok_or(RepositoryError::NotFound)
+        }
+        fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
+            std::fs::write(path, b"").map_err(|e| RepositoryError::Io(e.to_string()))?;
+            self.0
+                .lock()
+                .unwrap()
+                .insert(path.to_path_buf(), scene.clone());
+            Ok(())
+        }
+    }
+
+    #[derive(Default)]
+    struct Prefabs(Mutex<Vec<(String, Scene)>>);
+
+    impl PrefabStore for Prefabs {
+        fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
+            let mut all = self.0.lock().unwrap();
+            let key = format!("p{}", all.len());
+            all.push((key.clone(), prefab.clone()));
+            Ok(key)
+        }
+        fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, s)| PrefabInfo {
+                    key: key.clone(),
+                    name: s.name.clone(),
+                })
+                .collect())
+        }
+        fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
+            let all = self.0.lock().unwrap();
+            let found = all.iter().find(|(k, _)| k == key);
+            found
+                .map(|(_, s)| s.clone())
+                .ok_or(RepositoryError::NotFound)
+        }
+        fn remove(&self, _: &str) -> Result<(), RepositoryError> {
+            unimplemented!()
+        }
+    }
+
+    /// Writes how many levels it got.
+    struct TextExporter;
+
+    impl Exporter for TextExporter {
+        fn name(&self) -> &str {
+            "Text"
+        }
+        fn extension(&self) -> &str {
+            "txt"
+        }
+        fn export(&self, _: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+            std::fs::write(path, levels.len().to_string())
+                .map_err(|e| ExportError::Io(e.to_string()))
+        }
+    }
+
+    /// The file actions of the stand-in app.
+    struct Files<'a> {
+        document: &'a mut Document,
+        repository: &'a Repository,
+        ids: &'a mut SequentialIdGenerator,
+    }
+
+    impl Documents for Files<'_> {
+        fn state(&self) -> DocumentState {
+            DocumentState {
+                path: self.document.path().map(Path::to_path_buf),
+                title: self.document.title(),
+                dirty: self.document.is_dirty(),
+            }
+        }
+        fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+            match path {
+                Some(p) => self
+                    .document
+                    .save_as(self.repository, p)
+                    .map_err(|e| e.to_string())?,
+                None => self
+                    .document
+                    .save(self.repository)
+                    .map_err(|_| "no path".to_string())?,
+            }
+            Ok(self.document.path().unwrap().to_path_buf())
+        }
+        fn open(&mut self, path: &Path) -> Result<String, String> {
+            *self.document = Document::open(self.repository, path).map_err(|e| e.to_string())?;
+            Ok("opened".into())
+        }
+        fn new_map(&mut self, size: Point) -> Result<(), String> {
+            *self.document = Document::new(new_scene_of(self.ids, size));
+            Ok(())
+        }
     }
 
     /// A host for a new map owned by a stand-in for the app's main thread.
@@ -1747,22 +2382,32 @@ pub(crate) mod tests {
         thread::spawn(move || {
             let mut ids = SequentialIdGenerator::default();
             let mut document = Document::new(new_scene(&mut ids));
+            let repository = Repository::default();
             let mut selection = Selection::default();
             let mut status = String::new();
             for job in rx {
-                let target_layer = document.object_layer().ok();
-                let mut cx = HostContext {
-                    editor: document.editor_mut(),
-                    selection: &mut selection,
-                    ids: &mut ids,
-                    library: &Library,
-                    assets: &Lookup,
-                    images: &Grey,
-                    target_layer,
-                    color: None,
-                    status: &mut status,
-                };
-                job(&mut cx);
+                match job {
+                    HostJob::Map(job) => {
+                        let target_layer = document.object_layer().ok();
+                        let mut cx = HostContext {
+                            editor: document.editor_mut(),
+                            selection: &mut selection,
+                            ids: &mut ids,
+                            library: &Library,
+                            assets: &Lookup,
+                            images: &Grey,
+                            target_layer,
+                            color: None,
+                            status: &mut status,
+                        };
+                        job(&mut cx);
+                    }
+                    HostJob::Document(job) => job(&mut Files {
+                        document: &mut document,
+                        repository: &repository,
+                        ids: &mut ids,
+                    }),
+                }
             }
         });
         Host::new(move |job| tx.send(job).is_ok())
@@ -1797,18 +2442,28 @@ pub(crate) mod tests {
                 "draw_path",
                 "draw_wall",
                 "edit_door",
+                "edit_fill",
                 "edit_level",
                 "edit_light",
                 "edit_note",
+                "edit_path",
+                "edit_portal",
+                "edit_wall",
+                "export_map",
                 "get_map",
                 "list_elements",
                 "list_objects",
+                "list_prefabs",
+                "new_map",
+                "open_map",
                 "paint_liquid",
                 "paint_terrain",
                 "place_object",
                 "preview_assets",
                 "recolor_objects",
                 "redo",
+                "save_map",
+                "save_prefab",
                 "scatter_objects",
                 "screenshot",
                 "search_assets",
@@ -1816,6 +2471,7 @@ pub(crate) mod tests {
                 "set_layer",
                 "set_map",
                 "set_terrain_slot",
+                "stamp_prefab",
                 "switch_level",
                 "transform_objects",
                 "undo",
@@ -2116,11 +2772,15 @@ pub(crate) mod tests {
                 id: door["id"].as_str().unwrap().into(),
                 kind: Some("secret".into()),
                 open: Some(true),
+                width: Some(2.0),
             }))
             .await,
         );
         let doors = listed(&t, "doors").await;
         assert_eq!(doors[0]["kind"], "secret");
+        let ends = &doors[0]["ends"];
+        let width = ends[1][0].as_f64().unwrap() - ends[0][0].as_f64().unwrap();
+        assert_eq!(width.abs(), 2.0);
         assert_eq!(doors[0]["state"], "open");
         let light = json_of(
             &t.add_light(Parameters(AddLight {
@@ -2382,6 +3042,254 @@ pub(crate) mod tests {
         assert_eq!(far["hung_on_wall"], false, "too far from the wall");
     }
 
+    /// A fresh directory for files a test writes.
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mapsloth-mcp-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[tokio::test]
+    async fn walls_paths_fills_and_portals_are_edited() {
+        let t = tools();
+        let wall = json_of(
+            &t.draw_wall(Parameters(DrawWall {
+                points: vec![[0.0, 0.0], [4.0, 0.0]],
+                closed: None,
+                blocks: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_wall(Parameters(EditWall {
+                id: wall["id"].as_str().unwrap().into(),
+                points: Some(vec![[0.0, 0.0], [6.0, 0.0], [6.0, 3.0]]),
+                blocks: Some("terrain".into()),
+            }))
+            .await,
+        );
+        let walls = listed(&t, "walls").await;
+        assert_eq!(walls[0]["points"].as_array().unwrap().len(), 3);
+        assert_eq!(walls[0]["blocks"], "terrain");
+        let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        assert_eq!(undone["undone"], json!(["edit wall"]), "one step");
+
+        let texture = hash().as_str().to_string();
+        let path = json_of(
+            &t.draw_path(Parameters(DrawPath {
+                texture: texture.clone(),
+                points: vec![[0.0, 5.0], [8.0, 5.0]],
+                width: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_path(Parameters(EditPath {
+                id: path["id"].as_str().unwrap().into(),
+                points: None,
+                width: Some(3.0),
+                texture: None,
+                smooth: Some(false),
+                fade: None,
+                closed: None,
+            }))
+            .await,
+        );
+        assert_eq!(listed(&t, "paths").await[0]["width"], 3.0);
+
+        let fill = json_of(
+            &t.add_fill(Parameters(AddFill {
+                texture,
+                polygon: None,
+                rect: Some([0.0, 0.0, 2.0, 2.0]),
+                scale: None,
+                color: Some("#ff0000".into()),
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_fill(Parameters(EditFill {
+                id: fill["id"].as_str().unwrap().into(),
+                polygon: None,
+                rect: Some([1.0, 1.0, 5.0, 5.0]),
+                texture: None,
+                scale: Some(0.5),
+                color: Some("none".into()),
+            }))
+            .await,
+        );
+        assert_eq!(
+            listed(&t, "fills").await[0]["polygon"][2],
+            json!([6.0, 6.0])
+        );
+
+        let portal = json_of(
+            &t.add_portal(Parameters(AddPortal {
+                entrance: [1.0, 1.0, 1.0, 1.0],
+                target: None,
+                target_level: None,
+                label: None,
+                trigger: None,
+            }))
+            .await,
+        );
+        let id = portal["id"].as_str().unwrap().to_string();
+        let edit = |target, unlink| EditPortal {
+            id: id.clone(),
+            label: Some("Well".into()),
+            trigger: Some("gm".into()),
+            entrance: None,
+            target,
+            unlink,
+            bidirectional: Some(false),
+            active: None,
+        };
+        json_of(
+            &t.edit_portal(Parameters(edit(Some([9.0, 9.0, 1.0, 1.0]), None)))
+                .await,
+        );
+        let portals = listed(&t, "portals").await;
+        assert_eq!(portals[0]["label"], "Well");
+        assert_eq!(portals[0]["trigger"], "gm");
+        assert_eq!(portals[0]["target"]["area"], json!([9.0, 9.0, 1.0, 1.0]));
+        json_of(&t.edit_portal(Parameters(edit(None, Some(true)))).await);
+        assert!(listed(&t, "portals").await[0]["target"].is_null());
+    }
+
+    #[tokio::test]
+    async fn prefabs_are_saved_listed_and_stamped() {
+        let t = tools();
+        let placed = json_of(
+            &t.place_object(Parameters(PlaceObject {
+                asset: hash().as_str().into(),
+                x: 3.0,
+                y: 3.0,
+                rotation: None,
+                scale: None,
+                color: None,
+                layer: None,
+                on_wall: None,
+            }))
+            .await,
+        );
+        let saved = json_of(
+            &t.save_prefab(Parameters(SavePrefab {
+                name: "Barrel pile".into(),
+                objects: vec![placed["id"].as_str().unwrap().into()],
+                lights: None,
+            }))
+            .await,
+        );
+        assert_eq!(saved["name"], "Barrel pile");
+        let list = json_of(&t.list_prefabs().await);
+        assert_eq!(list[0]["name"], "Barrel pile");
+        let stamped = json_of(
+            &t.stamp_prefab(Parameters(StampPrefab {
+                prefab: "barrel pile".into(),
+                x: 10.0,
+                y: 10.0,
+                rotation: None,
+                layer: None,
+            }))
+            .await,
+        );
+        assert_eq!(stamped["objects"].as_array().unwrap().len(), 1);
+        let missing = t
+            .stamp_prefab(Parameters(StampPrefab {
+                prefab: "Tower".into(),
+                x: 0.0,
+                y: 0.0,
+                rotation: None,
+                layer: None,
+            }))
+            .await;
+        assert_eq!(missing.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
+        let t = tools();
+        let dir = scratch("files");
+        let file = dir.join("tavern.slothmap");
+        let save = |path: Option<&Path>, overwrite| SaveMap {
+            path: path.map(|p| p.display().to_string()),
+            overwrite,
+        };
+        let no_file = t.save_map(Parameters(save(None, None))).await;
+        assert_eq!(no_file.is_error, Some(true), "nowhere to save yet");
+        let wrong = t
+            .save_map(Parameters(save(Some(&dir.join("x.png")), None)))
+            .await;
+        assert_eq!(wrong.is_error, Some(true), "only .slothmap");
+        json_of(&t.save_map(Parameters(save(Some(&file), None))).await);
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["file"]["unsaved_changes"], false);
+        assert_eq!(map["file"]["path"], file.display().to_string());
+
+        // Unsaved changes are never dropped unless asked to.
+        json_of(
+            &t.add_note(Parameters(AddNote {
+                x: 1.0,
+                y: 1.0,
+                key: None,
+                title: None,
+                read_aloud: None,
+                gm_notes: None,
+            }))
+            .await,
+        );
+        let new = |discard_changes| NewMap {
+            width: 10.0,
+            height: 8.0,
+            discard_changes,
+        };
+        let refused = t.new_map(Parameters(new(None))).await;
+        assert_eq!(refused.is_error, Some(true));
+        json_of(&t.new_map(Parameters(new(Some(true)))).await);
+        assert_eq!(
+            json_of(&t.get_map().await)["size_cells"],
+            json!([10.0, 8.0])
+        );
+
+        // Another file is only replaced when asked to.
+        let other = dir.join("other.slothmap");
+        std::fs::write(&other, b"").unwrap();
+        let kept = t.save_map(Parameters(save(Some(&other), None))).await;
+        assert_eq!(kept.is_error, Some(true));
+        json_of(&t.save_map(Parameters(save(Some(&other), Some(true)))).await);
+
+        json_of(
+            &t.open_map(Parameters(OpenMap {
+                path: file.display().to_string(),
+                discard_changes: None,
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["file"]["path"], file.display().to_string());
+        assert_eq!(map["size_cells"], json!([40.0, 30.0]));
+
+        let export = |path: PathBuf, overwrite| ExportMap {
+            path: path.display().to_string(),
+            pixels_per_cell: Some(10),
+            overwrite,
+        };
+        let unknown = t
+            .export_map(Parameters(export(dir.join("map.xyz"), None)))
+            .await;
+        let text = &unknown.content[0].as_text().unwrap().text;
+        assert!(text.contains("Text (.txt)"), "{text}");
+        let out = dir.join("map.txt");
+        let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
+        assert_eq!(exported["files"], json!([out.display().to_string()]));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "1");
+        let again = t.export_map(Parameters(export(out.clone(), None))).await;
+        assert_eq!(again.is_error, Some(true), "exists");
+        json_of(&t.export_map(Parameters(export(out, Some(true)))).await);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[tokio::test]
     async fn a_screenshot_is_a_png() {
         let t = tools();
@@ -2390,6 +3298,7 @@ pub(crate) mod tests {
                 pixels_per_cell: Some(8),
                 area: Some([0.0, 0.0, 4.0, 3.0]),
                 overlay: None,
+                lighting: None,
             }))
             .await;
         assert_ne!(shot.is_error, Some(true), "{shot:?}");

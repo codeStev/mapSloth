@@ -25,7 +25,8 @@ use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
-use mapsloth_mcp::{McpService, SERVICE_ID, configured_url, run_stdio_bridge};
+use mapsloth_mcp::{McpService, Ports, SERVICE_ID, configured_url, run_stdio_bridge};
+use mapsloth_plugin_api::Exporter;
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
 use uuid::Uuid;
@@ -96,6 +97,17 @@ fn services(dir: &Path) -> Result<Services, String> {
         .map_err(|e| format!("asset library at {}: {e}", dir.display()))?;
     let images: Arc<dyn AssetImages> =
         Arc::new(AssetImageDecoder::open(dir).map_err(|e| e.to_string())?);
+    let exporters: Vec<Arc<dyn Exporter>> = vec![
+        Arc::new(UvttExporter),
+        Arc::new(FoundryExporter),
+        Arc::new(PngExporter),
+    ];
+    let prefab_dir = data_dir().join("prefabs");
+    let mcp = McpService::new(Ports {
+        images: images.clone(),
+        prefabs: Box::new(FilePrefabStore::new(prefab_dir.clone())),
+        exporters: exporters.clone(),
+    });
     let owned = dir.to_path_buf();
     let open_library: OpenLibrary = Arc::new(move || {
         SqliteAssetLibrary::open(&owned).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
@@ -108,18 +120,11 @@ fn services(dir: &Path) -> Result<Services, String> {
         images: images.clone(),
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
-        tools: mapsloth_tools::built_in(
-            Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
-            images.clone(),
-        ),
-        services: vec![Box::new(McpService::new(images))],
+        tools: mapsloth_tools::built_in(Box::new(FilePrefabStore::new(prefab_dir)), images),
+        services: vec![Box::new(mcp)],
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(settings_store()),
-        exporters: vec![
-            Arc::new(UvttExporter),
-            Arc::new(FoundryExporter),
-            Arc::new(PngExporter),
-        ],
+        exporters,
     })
 }
 
