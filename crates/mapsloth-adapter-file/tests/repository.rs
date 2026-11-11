@@ -447,11 +447,15 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
         Settings::default().snap_mode,
         "out of range"
     );
-    let changed = Settings {
+    let mut changed = Settings {
         light_preview: false,
         color: String::new(),
         ..loaded
     };
+    changed.tools.insert(
+        "mapsloth.door".into(),
+        [("kind".to_string(), "2".to_string())].into(),
+    );
     store.save(&changed).unwrap();
     assert_eq!(store.load().unwrap(), changed);
     let raw = file_json_plain(&path);

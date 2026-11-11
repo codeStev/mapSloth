@@ -3,6 +3,8 @@
 //! active tool and draws what it describes; tools change the scene only
 //! through commands.
 
+use std::collections::BTreeMap;
+
 use mapsloth_application::{
     camera::Camera,
     editor::SceneEditor,
@@ -415,6 +417,9 @@ pub enum PanelEvent {
     },
 }
 
+/// A tool's options kept between sessions (in the settings file), by name.
+pub type ToolSettings = BTreeMap<String, String>;
+
 /// An interactive editing tool (select, place, wall, …). Named `*Tool`.
 pub trait Tool {
     /// Stable id, e.g. `mapsloth.light`.
@@ -463,6 +468,15 @@ pub trait Tool {
 
     /// The user changed a control of the panel.
     fn panel_event(&mut self, _cx: &mut ToolContext, _event: &PanelEvent) {}
+
+    /// Options to keep for the next session (e.g. menu choices).
+    fn settings(&self) -> ToolSettings {
+        ToolSettings::new()
+    }
+
+    /// Takes over options kept from an earlier session; unknown or invalid
+    /// entries are ignored.
+    fn restore(&mut self, _settings: &ToolSettings) {}
 }
 
 #[cfg(test)]
