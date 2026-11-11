@@ -6,7 +6,11 @@ use mapsloth_application::notes;
 use mapsloth_domain::{geometry::Point, id::NoteId};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::NoteMarker, with_state};
+use crate::{
+    MainWindow, Shared, State,
+    generated::{NoteMarker, NoteRow},
+    with_state,
+};
 
 /// How close (logical pixels) a click must be to a note marker to hit it.
 pub const NOTE_REACH: f64 = 14.0;
@@ -84,6 +88,17 @@ pub fn show(ui: &MainWindow, s: &State) {
         })
         .collect();
     ui.set_note_markers(ModelRc::new(VecModel::from(markers)));
+    let rows: Vec<NoteRow> = s
+        .document
+        .scene()
+        .level_notes()
+        .map(|n| NoteRow {
+            key: n.key.as_str().into(),
+            title: n.title.as_str().into(),
+            selected: s.selected_note == Some(n.id),
+        })
+        .collect();
+    ui.set_note_rows(ModelRc::new(VecModel::from(rows)));
 
     let note = s.selected_note.and_then(|id| s.document.scene().note(id));
     ui.set_note_selected(note.is_some());
@@ -102,6 +117,27 @@ pub fn show(ui: &MainWindow, s: &State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    // The note list: select a note and center the view on it.
+    ui.on_note_picked(with_state(ui, state, |_, s, index: i32| {
+        finish_typing(s);
+        let Some((id, at)) = usize::try_from(index).ok().and_then(|i| {
+            s.document
+                .scene()
+                .level_notes()
+                .nth(i)
+                .map(|n| (n.id, n.position))
+        }) else {
+            return;
+        };
+        s.selection.clear();
+        s.selected_wall = None;
+        s.selected_door = None;
+        s.selected_light = None;
+        s.selected_note = Some(id);
+        if let Some(camera) = s.camera.as_mut() {
+            camera.center = at;
+        }
+    }));
     let edited = with_state(
         ui,
         state,

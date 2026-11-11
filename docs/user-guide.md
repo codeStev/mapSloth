@@ -4,7 +4,7 @@
 - **Toolbar, row 1:** New, Open…, Save, Export…, Undo/Redo, and the tools.
 - **Toolbar, row 2:** what stays the same for every tool: fit the view, grid, snapping, export resolution, darkness, previews and Wall check.
 - **Tool panel (left):** the options of the current tool (wall type, door kind, lights, terrain slots, brush, prefabs, …) and, in the Select tool, of a selected wall, door or light; tools without options (Select, Place, Pan, Note, Portal) don't show it. **‹** folds it away, **›** opens it again. Switching tools shows how the tool works in the status bar and lets go of what was selected (objects stay selected for Select and Stamp).
-- **Side panel (right):** Map size, Level, Layers, the note editor (when a note is selected), and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
+- **Side panel (right):** Map size, Level, Layers, and the Assets browser with search, Browse (categories, packs, tag sets, tags) and the color palette.
 - **Map:** scroll to zoom; drag with the right or middle mouse button to pan.
 
 ## Tools
@@ -17,7 +17,7 @@
 | 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). With **Wall check** (row 2, on by default, in every tool) walls lying on top of other walls are marked red; **Fix overlaps** cuts the redundant pieces (a wall over a door keeps the door blocked even when it's open). Overlaps where both walls have a door are left for you. **▶ Next** centers the view on one issue after the other. Wall check also marks doors narrower than a cell in orange, with a badge showing their width: a medium token doesn't fit through them (not an error, just something to know; windows don't count). |
 | 6 | Door | Click a wall to put a door into it; drag the dots at a selected door's ends to resize it (also in the Select tool; Ctrl: no snapping); click a door to open or close it (try it with the light or vision preview). The menu sets the kind (door, window, secret door, portcullis, gate). |
 | 7 | Light | Click to place a light. The tool panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level with a slider (×¼ to ×4 from where they were when you started dragging; one undo step). |
-| 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
+| 8 | Note | Click to add a numbered note. The tool panel lists the level's notes (click one to select it and center the view on it) and edits the selected note's key, title, read-aloud text and GM notes. |
 | 9 | Terrain | Drag to paint the slot chosen in the tool panel (Shift: slot 1, the base). The panel shows the four slots with previews: click one to paint with it, drop a texture from the Assets panel onto a slot to put it there. |
 | 0 | Scatter | Drag to scatter copies with random rotation, size and mirroring. The tool panel holds a list of assets to mix (drop assets from the Assets panel onto it, or **Add picked asset**; × removes one); each copy is a random one of them. With an empty list, the picked asset is scattered. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
