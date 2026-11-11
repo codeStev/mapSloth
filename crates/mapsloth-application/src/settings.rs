@@ -13,6 +13,8 @@ pub struct Settings {
     pub snap_objects: bool,
     /// Draw the light preview.
     pub light_preview: bool,
+    /// Mark walls lying on other walls (in every tool).
+    pub wall_check: bool,
     /// Export resolution (index into the resolution menu).
     pub export_resolution: u32,
     /// Brush size (index into the size menu).
@@ -41,6 +43,7 @@ impl Default for Settings {
             snap_mode: 1,
             snap_objects: true,
             light_preview: true,
+            wall_check: true,
             export_resolution: 2,
             brush_size: 2,
             brush_strength: 1,

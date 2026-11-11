@@ -11,7 +11,7 @@ use mapsloth_application::{
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
 use slint::SharedString;
 
-use crate::{MainWindow, Shared, State, Tool, action, door, fill, light, path, portal, with_state};
+use crate::{MainWindow, Shared, State, action, door, fill, light, path, portal, with_state};
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -173,10 +173,11 @@ fn overlaps(s: &State) -> Ref<'_, Vec<Overlap>> {
     Ref::map(s.overlaps.borrow(), |(_, found)| found)
 }
 
-/// Marks overlapping walls in red and sums them up (Wall tool only).
+/// Marks overlapping walls in red and sums them up (while Wall check is on).
 pub fn show_overlaps(ui: &MainWindow, s: &State) {
-    if ui.get_tool() != Tool::Wall {
+    if !ui.get_wall_check() {
         ui.set_overlap_path(SharedString::new());
+        ui.set_overlap_count(0);
         return;
     }
     let found = overlaps(s);
