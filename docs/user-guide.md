@@ -56,7 +56,7 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 The **Level** menu above the layers switches floors; **+** adds a level above the current one, **−** removes the current level (with the walls, lights and notes only on it), and the name field renames it (Enter). Each level has its own art (floors, objects, terrain, liquids, paths); walls, doors, lights, notes and portals belong to the level they were drawn on. **Stairs:** with the Portal tool, drag the entrance, switch to the other level, then drag the target there; *Follow* jumps between the floors.
 
 ## Colors and layers
-- Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. With a light selected, the palette recolors the light.
+- Colorable assets (Dungeondraft's "Colorable" tag) use the palette color when placed; with objects selected, picking a color recolors them. ∅ keeps the original colors. The round swatch after ∅ opens a colour wheel for any colour: click or drag on the wheel for hue and saturation, set the brightness with the slider or type a hex code, then **Apply**. With a light selected, the palette recolors the light.
 - **Layers:** click a layer to put new objects on it (highlighted); the checkbox shows or hides it. *Overhead* is drawn above tokens (roofs, tree tops), *GM* is only visible to the game master, *Floor* holds floors and terrain.
 
 ## Importing Dungeondraft maps
