@@ -6,18 +6,27 @@
 use mapsloth_application::{
     bake::{BakeOptions, bake},
     document::place_object,
-    doors, lights,
+    doors, fills,
+    fluids::{self, FluidField, LiquidBrush},
+    levels, lights, notes, paths, portals,
     ports::{AssetQuery, DecodedImage},
     selection::{self, Selection},
     snap::SnapMode,
+    terrain::{self, Brush},
     walls::{self, WallSnap},
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::DoorKind,
-    geometry::{Point, Transform},
-    id::ObjectId,
+    command::CommandError,
+    door::{DoorKind, DoorState},
+    fill::rectangle,
+    fluid::FluidKind,
+    geometry::{Point, Rect, Transform},
+    id::{DoorId, FillId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
+    note::Note,
+    portal::{Target, Trigger},
     scene::{ContentHash, Scene},
+    terrain::SLOTS,
     wall::Blocking,
 };
 use mapsloth_plugin_api::{Host, HostContext, HostGone};
@@ -33,7 +42,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task;
 
-use crate::png;
+use crate::{overlay, params::*, png};
 
 /// Longest side of a screenshot in pixels.
 const MAX_SIDE: f64 = 2048.0;
@@ -121,6 +130,81 @@ fn selection_of(scene: &Scene, ids: &[String]) -> Result<Selection, String> {
     Ok(selection)
 }
 
+/// Commits an edit's transaction if it worked, else takes it back.
+fn finish(cx: &mut HostContext, result: Result<Value, CommandError>) -> CallToolResult {
+    match result {
+        Ok(value) => {
+            cx.editor.commit_transaction();
+            ok(value)
+        }
+        Err(e) => {
+            let _ = cx.editor.rollback_transaction();
+            fail(e.to_string())
+        }
+    }
+}
+
+fn points_of(points: &[[f64; 2]]) -> Vec<Point> {
+    points.iter().map(|&[x, y]| Point::new(x, y)).collect()
+}
+
+/// Dabs along `points`, at most `spacing` apart, starting at the first.
+fn stroke(points: &[Point], spacing: f64) -> Vec<Point> {
+    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let steps = ((b.x - a.x).hypot(b.y - a.y) / spacing).ceil().max(1.0) as usize;
+        out.extend((1..=steps).map(|i| {
+            let t = i as f64 / steps as f64;
+            Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+        }));
+    }
+    out
+}
+
+fn level_name(scene: &Scene, id: LevelId) -> Option<String> {
+    scene
+        .levels()
+        .iter()
+        .find(|l| l.id == id)
+        .map(|l| l.name.clone())
+}
+
+/// `[x, y, width, height]`.
+fn rect_json(r: Rect) -> Value {
+    json!([r.min.x, r.min.y, r.max.x - r.min.x, r.max.y - r.min.y])
+}
+
+fn level_named(scene: &Scene, name: &str) -> Option<LevelId> {
+    let name = name.trim();
+    scene
+        .levels()
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(name))
+        .map(|l| l.id)
+}
+
+fn set_note_texts(
+    n: &mut Note,
+    key: Option<String>,
+    title: Option<String>,
+    read_aloud: Option<String>,
+    gm_notes: Option<String>,
+) {
+    if let Some(k) = key {
+        n.key = k;
+    }
+    if let Some(t) = title {
+        n.title = t;
+    }
+    if let Some(r) = read_aloud {
+        n.read_aloud = r;
+    }
+    if let Some(g) = gm_notes {
+        n.gm_notes = g;
+    }
+}
+
 /// The map's state for an assistant.
 fn map_info(cx: &HostContext) -> Value {
     let scene = cx.editor.scene();
@@ -147,6 +231,13 @@ fn map_info(cx: &HostContext) -> Value {
             "doors": scene.level_doors().count(),
             "lights": scene.level_lights().count(),
             "notes": scene.level_notes().count(),
+            "fills": scene.fills.len(),
+            "paths": scene.paths.len(),
+            "portals": scene.level_portals().count(),
+            "liquid_areas": scene.fluids.len(),
+            "terrain_slots": scene.terrain.as_ref().map(|t| {
+                t.slots.iter().map(|s| s.as_ref().map(ContentHash::as_str)).collect::<Vec<_>>()
+            }),
         },
         "selected_objects": cx.selection.ids().iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
         "can_undo": cx.editor.undo_label(),
@@ -164,7 +255,8 @@ pub struct ListObjects {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct ListElements {
-    /// What to list: "walls", "doors", "lights" or "notes" (current level).
+    /// What to list (current level): "walls", "doors", "lights", "notes",
+    /// "fills", "paths" or "portals".
     pub kind: String,
 }
 
@@ -269,6 +361,9 @@ pub struct Screenshot {
     pub pixels_per_cell: Option<u32>,
     /// Only this area, [x, y, width, height] in cells; default the whole map.
     pub area: Option<[f64; 4]>,
+    /// Draw walls (red), doors (yellow), lights (their colour, circle =
+    /// dim radius), notes (orange dots) and portals (cyan); default true.
+    pub overlay: Option<bool>,
 }
 
 impl MapSlothMcp {
@@ -383,9 +478,52 @@ impl MapSlothMcp {
                         })
                     })
                     .collect(),
+                "fills" => scene
+                    .fills
+                    .iter()
+                    .map(|f| {
+                        json!({
+                            "id": id_text(f.id.0),
+                            "texture": f.texture.as_str(),
+                            "polygon": f.polygon.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect(),
+                "paths" => scene
+                    .paths
+                    .iter()
+                    .map(|path| {
+                        json!({
+                            "id": id_text(path.id.0),
+                            "texture": path.texture.as_str(),
+                            "points": path.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                            "width": path.width,
+                        })
+                    })
+                    .collect(),
+                "portals" => scene
+                    .level_portals()
+                    .map(|portal| {
+                        let target = match &portal.target {
+                            Target::None => Value::Null,
+                            Target::Here(a) => json!({
+                                "area": rect_json(a.rect),
+                                "level": a.level.and_then(|l| level_name(scene, l)),
+                            }),
+                            Target::Elsewhere { .. } => json!("another map"),
+                        };
+                        json!({
+                            "id": id_text(portal.id.0),
+                            "label": portal.label,
+                            "entrance": rect_json(portal.anchor.rect),
+                            "target": target,
+                            "trigger": format!("{:?}", portal.trigger).to_lowercase(),
+                        })
+                    })
+                    .collect(),
                 other => {
                     return fail(format!(
-                        "unknown kind {other}: use walls, doors, lights or notes"
+                        "unknown kind {other}: use walls, doors, lights, notes, fills, paths or portals"
                     ));
                 }
             };
@@ -696,7 +834,11 @@ impl MapSlothMcp {
                 Ok(b) => b,
                 Err(e) => return fail(e.to_string()),
             };
-            let image = crop(&baked.image, area, ppc);
+            let mut full = baked.image;
+            if p.overlay.unwrap_or(true) {
+                overlay::draw(scene, &mut full, ppc);
+            }
+            let image = crop(&full, area, ppc);
             match png::encode(&image) {
                 Ok(bytes) => CallToolResult::success(vec![
                     Content::image(png::base64(&bytes), "image/png"),
@@ -707,6 +849,389 @@ impl MapSlothMcp {
                 ]),
                 Err(e) => fail(e),
             }
+        })
+        .await
+    }
+    #[tool(
+        description = "Add a level above the current one (e.g. an upper floor) and switch to it unless switch_to is false. Walls, lights and objects you add go on the current level. One undo step."
+    )]
+    async fn add_level(&self, Parameters(p): Parameters<AddLevel>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let here = cx.editor.scene().level.id;
+            cx.editor.begin_transaction("add level");
+            // Adding a level switches to it.
+            let result = levels::add_level(cx.editor, cx.ids, p.name.trim()).and_then(|id| {
+                if !p.switch_to.unwrap_or(true) {
+                    levels::switch_level(cx.editor, here)?;
+                }
+                Ok(id)
+            });
+            finish(cx, result.map(|id| json!({ "id": id_text(id.0) })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Switch to another level by name; listing and editing tools work on the current level. Like in the app, a switch is an undo step."
+    )]
+    async fn switch_level(&self, Parameters(p): Parameters<SwitchLevel>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(id) = level_named(cx.editor.scene(), &p.name) else {
+                return fail(format!("no level named {}", p.name));
+            };
+            cx.selection.clear();
+            cx.selection.clear_element();
+            match levels::switch_level(cx.editor, id) {
+                Ok(()) => ok(json!({ "current_level": level_name(cx.editor.scene(), id) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Cover a polygon or rectangle with a repeating floor texture (on the floor layer, under objects). One undo step."
+    )]
+    async fn add_fill(&self, Parameters(p): Parameters<AddFill>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(texture) = ContentHash::parse(&p.texture) else {
+                return fail(format!("not an asset hash: {}", p.texture));
+            };
+            let polygon = match (p.polygon, p.rect) {
+                (Some(points), _) if points.len() >= 3 => points_of(&points),
+                (None, Some([x, y, w, h])) if w > 0.0 && h > 0.0 => {
+                    rectangle(Rect::spanning(Point::new(x, y), Point::new(x + w, y + h)))
+                }
+                _ => return fail("give a polygon of at least three points or a rect with a size"),
+            };
+            let tint = match parse_color(p.color.as_deref()) {
+                Ok(c) => c,
+                Err(e) => return fail(e),
+            };
+            let scale = p.scale.unwrap_or(1.0);
+            match fills::add_fill(cx.editor, cx.ids, texture, polygon, scale, tint) {
+                Ok(id) => ok(json!({ "id": id_text(id.0) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(description = "Draw a road or trail through points with a path texture. One undo step.")]
+    async fn draw_path(&self, Parameters(p): Parameters<DrawPath>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(texture) = ContentHash::parse(&p.texture) else {
+                return fail(format!("not an asset hash: {}", p.texture));
+            };
+            if p.points.len() < 2 {
+                return fail("a path needs at least two points");
+            }
+            let width = p.width.unwrap_or(1.5);
+            match paths::add_path(cx.editor, cx.ids, points_of(&p.points), width, texture) {
+                Ok(id) => ok(json!({ "id": id_text(id.0) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Put a terrain texture into slot 1–4 of the painted terrain (slot 1 is the base covering the whole map). One undo step."
+    )]
+    async fn set_terrain_slot(&self, Parameters(p): Parameters<SetTerrainSlot>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(texture) = ContentHash::parse(&p.texture) else {
+                return fail(format!("not an asset hash: {}", p.texture));
+            };
+            if !(1..=SLOTS).contains(&p.slot) {
+                return fail("slot must be 1 to 4");
+            }
+            match terrain::set_slot(cx.editor, p.slot - 1, Some(texture)) {
+                Ok(()) => ok(json!({ "slot": p.slot })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Paint terrain slot 1–4 with a soft brush along a stroke (fill the slot first with set_terrain_slot). One undo step."
+    )]
+    async fn paint_terrain(&self, Parameters(p): Parameters<PaintTerrain>) -> CallToolResult {
+        self.on_main(move |cx| {
+            if !(1..=SLOTS).contains(&p.slot) {
+                return fail("slot must be 1 to 4");
+            }
+            if p.points.is_empty() {
+                return fail("give at least one point");
+            }
+            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let strength = p.strength.unwrap_or(0.35).clamp(0.05, 1.0);
+            cx.editor.begin_transaction("paint terrain");
+            let mut result = terrain::ensure_terrain(cx.editor);
+            for at in stroke(&points_of(&p.points), radius * 0.25) {
+                if result.is_err() {
+                    break;
+                }
+                let brush = Brush {
+                    center: at,
+                    radius,
+                    slot: p.slot - 1,
+                    strength,
+                };
+                result = terrain::paint(cx.editor, brush);
+            }
+            finish(cx, result.map(|()| json!({ "painted": true })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Paint water, lava, swamp or acid with a soft brush along a stroke (erase=true removes it). One undo step."
+    )]
+    async fn paint_liquid(&self, Parameters(p): Parameters<PaintLiquid>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let kind = match p.kind.as_deref().unwrap_or("water") {
+                "water" => FluidKind::Water,
+                "lava" => FluidKind::Lava,
+                "swamp" => FluidKind::Swamp,
+                "acid" => FluidKind::Acid,
+                other => return fail(format!("unknown liquid {other}")),
+            };
+            if p.points.is_empty() {
+                return fail("give at least one point");
+            }
+            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
+            cx.editor.begin_transaction("paint liquid");
+            let mut result = Ok(());
+            for at in stroke(&points_of(&p.points), (radius * 0.25).max(0.1)) {
+                let brush = LiquidBrush {
+                    center: at,
+                    radius,
+                    kind: kind.clone(),
+                    erase: p.erase.unwrap_or(false),
+                };
+                result = fluids::paint(cx.editor, cx.ids, &mut field, &brush);
+                if result.is_err() {
+                    break;
+                }
+            }
+            finish(cx, result.map(|()| json!({ "painted": true })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Add a keyed note (numbered marker) with title, read-aloud text and GM notes. One undo step."
+    )]
+    async fn add_note(&self, Parameters(p): Parameters<AddNote>) -> CallToolResult {
+        self.on_main(move |cx| {
+            cx.editor.begin_transaction("add note");
+            let result =
+                notes::place_note(cx.editor, cx.ids, Point::new(p.x, p.y)).and_then(|id| {
+                    notes::edit_note(cx.editor, id, |n| {
+                        set_note_texts(n, p.key, p.title, p.read_aloud, p.gm_notes);
+                    })
+                    .map(|()| id)
+                });
+            finish(cx, result.map(|id| json!({ "id": id_text(id.0) })))
+        })
+        .await
+    }
+
+    #[tool(description = "Change a note's key, title, texts or position. One undo step.")]
+    async fn edit_note(&self, Parameters(p): Parameters<EditNote>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => NoteId(id),
+                Err(e) => return fail(e),
+            };
+            let result = notes::edit_note(cx.editor, id, |n| {
+                set_note_texts(n, p.key, p.title, p.read_aloud, p.gm_notes);
+                if let Some([x, y]) = p.position {
+                    n.position = Point::new(x, y);
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Add a portal: an entrance area on the current level leading to a target area on this level or (stairs) on target_level. One undo step."
+    )]
+    async fn add_portal(&self, Parameters(p): Parameters<AddPortal>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let trigger = match p.trigger.as_deref().unwrap_or("enter") {
+                "enter" => Trigger::Enter,
+                "interact" => Trigger::Interact,
+                "gm" => Trigger::Gm,
+                other => return fail(format!("unknown trigger {other}")),
+            };
+            let rect =
+                |[x, y, w, h]: [f64; 4]| Rect::spanning(Point::new(x, y), Point::new(x + w, y + h));
+            let here = cx.editor.scene().level.id;
+            let there = match p.target_level.as_deref() {
+                None => here,
+                Some(name) => match level_named(cx.editor.scene(), name) {
+                    Some(id) => id,
+                    None => return fail(format!("no level named {name}")),
+                },
+            };
+            cx.editor.begin_transaction("add portal");
+            // The target lies on the level that is current when it's added.
+            let result = levels::switch_level(cx.editor, there)
+                .and_then(|()| {
+                    portals::add_portal(
+                        cx.editor,
+                        cx.ids,
+                        rect(p.entrance),
+                        here,
+                        p.target.map(rect),
+                    )
+                })
+                .and_then(|id| {
+                    levels::switch_level(cx.editor, here)?;
+                    portals::edit_portal(cx.editor, id, |portal| {
+                        portal.trigger = trigger;
+                        if let Some(label) = p.label {
+                            portal.label = label;
+                        }
+                    })?;
+                    Ok(id)
+                });
+            finish(cx, result.map(|id| json!({ "id": id_text(id.0) })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a light: position, bright/dim radius (cells), colour, on/off. One undo step."
+    )]
+    async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => LightId(id),
+                Err(e) => return fail(e),
+            };
+            let color = match parse_color(p.color.as_deref()) {
+                Ok(c) => c,
+                Err(e) => return fail(e),
+            };
+            let result = lights::edit_light(cx.editor, id, |l| {
+                if let Some([x, y]) = p.position {
+                    l.position = Point::new(x, y);
+                }
+                if let Some(d) = p.dim {
+                    l.dim = d.max(0.0);
+                }
+                if let Some(b) = p.bright {
+                    l.bright = b.max(0.0);
+                }
+                l.bright = l.bright.min(l.dim);
+                if let Some(c) = color {
+                    l.color = c;
+                }
+                if let Some(on) = p.on {
+                    l.on = on;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(description = "Change a door's kind or open/close it. One undo step.")]
+    async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => DoorId(id),
+                Err(e) => return fail(e),
+            };
+            let kind = match p.kind.as_deref().map(|k| door_kind(Some(k))).transpose() {
+                Ok(k) => k,
+                Err(e) => return fail(e),
+            };
+            let result = doors::edit_door(cx.editor, id, |d| {
+                if let Some(k) = kind {
+                    d.kind = k;
+                }
+                if let Some(open) = p.open {
+                    d.state = if open {
+                        DoorState::Open
+                    } else {
+                        DoorState::Closed
+                    };
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Delete walls, doors, lights, notes, paths, fills or portals by id. One undo step."
+    )]
+    async fn delete_elements(&self, Parameters(p): Parameters<DeleteElements>) -> CallToolResult {
+        const KINDS: [&str; 7] = [
+            "walls", "doors", "lights", "notes", "paths", "fills", "portals",
+        ];
+        if !KINDS.contains(&p.kind.as_str()) {
+            return fail(format!("unknown kind {}: use {}", p.kind, KINDS.join(", ")));
+        }
+        self.on_main(move |cx| {
+            let mut ids = Vec::new();
+            for text in &p.ids {
+                match parse_id(text) {
+                    Ok(id) => ids.push(id),
+                    Err(e) => return fail(e),
+                }
+            }
+            cx.editor.begin_transaction("delete elements");
+            let mut result = Ok(());
+            for id in ids {
+                result = match p.kind.as_str() {
+                    "walls" => walls::remove_wall(cx.editor, WallId(id)),
+                    "doors" => doors::remove_door(cx.editor, DoorId(id)),
+                    "lights" => lights::remove_light(cx.editor, LightId(id)),
+                    "notes" => notes::remove_note(cx.editor, NoteId(id)),
+                    "paths" => paths::remove_path(cx.editor, PathId(id)),
+                    "fills" => fills::remove_fill(cx.editor, FillId(id)),
+                    "portals" => portals::remove_portal(cx.editor, PortalId(id)),
+                    _ => unreachable!("checked above"),
+                };
+                if result.is_err() {
+                    break;
+                }
+            }
+            cx.selection.clear_element();
+            finish(cx, result.map(|()| json!({ "deleted": p.ids.len() })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Select objects in the app (shows the user what you mean; empty list: select nothing)."
+    )]
+    async fn select_objects(&self, Parameters(p): Parameters<SelectObjects>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let selection = match selection_of(cx.editor.scene(), &p.ids) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
+            cx.selection.clear_element();
+            cx.selection.set(selection.ids().iter().copied());
+            ok(json!({ "selected": p.ids.len() }))
         })
         .await
     }
@@ -874,17 +1399,31 @@ mod tests {
             names,
             [
                 "add_door",
+                "add_fill",
+                "add_level",
                 "add_light",
+                "add_note",
+                "add_portal",
+                "delete_elements",
                 "delete_objects",
+                "draw_path",
                 "draw_wall",
+                "edit_door",
+                "edit_light",
+                "edit_note",
                 "get_map",
                 "list_elements",
                 "list_objects",
+                "paint_liquid",
+                "paint_terrain",
                 "place_object",
                 "recolor_objects",
                 "redo",
                 "screenshot",
                 "search_assets",
+                "select_objects",
+                "set_terrain_slot",
+                "switch_level",
                 "transform_objects",
                 "undo",
             ]
@@ -1001,6 +1540,243 @@ mod tests {
         assert_eq!(missed.is_error, Some(true), "no wall there");
     }
 
+    fn listed(t: &MapSlothMcp, kind: &str) -> impl Future<Output = Value> {
+        let t = t.clone();
+        let kind = kind.to_string();
+        async move { json_of(&t.list_elements(Parameters(ListElements { kind })).await) }
+    }
+
+    #[tokio::test]
+    async fn stairs_lead_to_the_upper_level() {
+        let t = tools();
+        json_of(
+            &t.add_level(Parameters(AddLevel {
+                name: "Upstairs".into(),
+                switch_to: Some(false),
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["levels"].as_array().unwrap().len(), 2);
+        assert_eq!(map["levels"][0]["current"], true, "still on the ground");
+        let portal = json_of(
+            &t.add_portal(Parameters(AddPortal {
+                entrance: [4.0, 4.0, 1.0, 1.0],
+                target: Some([4.0, 4.0, 1.0, 1.0]),
+                target_level: Some("upstairs".into()),
+                label: Some("Stairs".into()),
+                trigger: Some("interact".into()),
+            }))
+            .await,
+        );
+        let portals = listed(&t, "portals").await;
+        assert_eq!(portals[0]["id"], portal["id"]);
+        assert_eq!(portals[0]["label"], "Stairs");
+        assert_eq!(portals[0]["trigger"], "interact");
+        assert_eq!(portals[0]["target"]["level"], "Upstairs");
+        assert_eq!(portals[0]["entrance"], json!([4.0, 4.0, 1.0, 1.0]));
+        // One undo step takes the whole portal back.
+        json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        assert_eq!(listed(&t, "portals").await, json!([]));
+        json_of(
+            &t.switch_level(Parameters(SwitchLevel {
+                name: "Upstairs".into(),
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["levels"][1]["current"], true);
+        let missing = t
+            .switch_level(Parameters(SwitchLevel {
+                name: "Cellar".into(),
+            }))
+            .await;
+        assert_eq!(missing.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn ground_is_filled_pathed_painted_and_flooded() {
+        let t = tools();
+        let texture = hash().as_str().to_string();
+        let fill = json_of(
+            &t.add_fill(Parameters(AddFill {
+                texture: texture.clone(),
+                polygon: None,
+                rect: Some([1.0, 1.0, 4.0, 3.0]),
+                scale: None,
+                color: None,
+            }))
+            .await,
+        );
+        let fills = listed(&t, "fills").await;
+        assert_eq!(fills[0]["id"], fill["id"]);
+        assert_eq!(fills[0]["polygon"].as_array().unwrap().len(), 4);
+        json_of(
+            &t.draw_path(Parameters(DrawPath {
+                texture: texture.clone(),
+                points: vec![[0.0, 5.0], [10.0, 5.0]],
+                width: None,
+            }))
+            .await,
+        );
+        assert_eq!(listed(&t, "paths").await[0]["width"], 1.5);
+        json_of(
+            &t.set_terrain_slot(Parameters(SetTerrainSlot { slot: 2, texture }))
+                .await,
+        );
+        json_of(
+            &t.paint_terrain(Parameters(PaintTerrain {
+                slot: 2,
+                points: vec![[3.0, 3.0], [8.0, 3.0]],
+                radius: None,
+                strength: Some(1.0),
+            }))
+            .await,
+        );
+        json_of(
+            &t.paint_liquid(Parameters(PaintLiquid {
+                kind: Some("lava".into()),
+                points: vec![[10.0, 10.0], [14.0, 10.0]],
+                radius: Some(2.0),
+                erase: None,
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert!(map["current_level"]["terrain_slots"][1].is_string());
+        assert_eq!(map["current_level"]["liquid_areas"], 1);
+        // Each stroke is one undo step.
+        let undone = json_of(&t.undo(Parameters(Steps { steps: Some(2) })).await);
+        assert_eq!(undone["undone"][0], "paint liquid");
+        assert_eq!(undone["undone"][1], "paint terrain");
+        let bad = t
+            .set_terrain_slot(Parameters(SetTerrainSlot {
+                slot: 5,
+                texture: hash().as_str().into(),
+            }))
+            .await;
+        assert_eq!(bad.is_error, Some(true));
+        let fill_id = fill["id"].as_str().unwrap().to_string();
+        json_of(
+            &t.delete_elements(Parameters(DeleteElements {
+                kind: "fills".into(),
+                ids: vec![fill_id],
+            }))
+            .await,
+        );
+        assert_eq!(listed(&t, "fills").await, json!([]));
+    }
+
+    #[tokio::test]
+    async fn notes_lights_and_doors_are_edited() {
+        let t = tools();
+        let note = json_of(
+            &t.add_note(Parameters(AddNote {
+                x: 2.0,
+                y: 3.0,
+                key: None,
+                title: Some("Crypt".into()),
+                read_aloud: None,
+                gm_notes: Some("A ghoul waits.".into()),
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_note(Parameters(EditNote {
+                id: note["id"].as_str().unwrap().into(),
+                key: Some("A1".into()),
+                title: None,
+                read_aloud: None,
+                gm_notes: None,
+                position: Some([5.0, 5.0]),
+            }))
+            .await,
+        );
+        let notes = listed(&t, "notes").await;
+        assert_eq!(notes[0]["key"], "A1");
+        assert_eq!(notes[0]["title"], "Crypt");
+        assert_eq!(notes[0]["x"], 5.0);
+        json_of(
+            &t.draw_wall(Parameters(DrawWall {
+                points: vec![[0.0, 2.0], [6.0, 2.0]],
+                closed: None,
+                blocks: None,
+            }))
+            .await,
+        );
+        let door = json_of(
+            &t.add_door(Parameters(AddDoor {
+                x: 3.0,
+                y: 2.0,
+                kind: None,
+                width: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_door(Parameters(EditDoor {
+                id: door["id"].as_str().unwrap().into(),
+                kind: Some("secret".into()),
+                open: Some(true),
+            }))
+            .await,
+        );
+        let doors = listed(&t, "doors").await;
+        assert_eq!(doors[0]["kind"], "secret");
+        assert_eq!(doors[0]["state"], "open");
+        let light = json_of(
+            &t.add_light(Parameters(AddLight {
+                x: 3.0,
+                y: 4.0,
+                bright: None,
+                dim: None,
+                color: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.edit_light(Parameters(EditLight {
+                id: light["id"].as_str().unwrap().into(),
+                position: None,
+                bright: Some(9.0),
+                dim: Some(6.0),
+                color: Some("#ff8800".into()),
+                on: Some(false),
+            }))
+            .await,
+        );
+        let lights = listed(&t, "lights").await;
+        assert_eq!(lights[0]["dim"], 6.0);
+        assert_eq!(lights[0]["bright"], 6.0, "bright never exceeds dim");
+        assert_eq!(lights[0]["color"], "#ff8800");
+        assert_eq!(lights[0]["on"], false);
+    }
+
+    #[tokio::test]
+    async fn objects_are_selected() {
+        let t = tools();
+        let placed = json_of(
+            &t.place_object(Parameters(PlaceObject {
+                asset: hash().as_str().into(),
+                x: 1.0,
+                y: 1.0,
+                rotation: None,
+                scale: None,
+                color: None,
+            }))
+            .await,
+        );
+        let id = placed["id"].as_str().unwrap().to_string();
+        json_of(
+            &t.select_objects(Parameters(SelectObjects {
+                ids: vec![id.clone()],
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["selected_objects"], json!([id]));
+    }
+
     #[tokio::test]
     async fn a_screenshot_is_a_png() {
         let t = tools();
@@ -1008,6 +1784,7 @@ mod tests {
             .screenshot(Parameters(Screenshot {
                 pixels_per_cell: Some(8),
                 area: Some([0.0, 0.0, 4.0, 3.0]),
+                overlay: None,
             }))
             .await;
         assert_ne!(shot.is_error, Some(true), "{shot:?}");

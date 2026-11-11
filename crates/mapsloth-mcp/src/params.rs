@@ -1,0 +1,155 @@
+//! Parameters of the tools for levels, ground, notes, portals and editing
+//! elements (the first tools' parameters live next to them in `tools.rs`).
+
+use rmcp::schemars;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddLevel {
+    /// The new level's name.
+    pub name: String,
+    /// Switch to it afterwards; default true.
+    pub switch_to: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SwitchLevel {
+    /// The level's name (as get_map lists it).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddFill {
+    /// A floor texture's hash (search_assets, e.g. category "tilesets" or "terrain").
+    pub texture: String,
+    /// The area as a polygon in cells, [[x, y], …]; or use `rect`.
+    pub polygon: Option<Vec<[f64; 2]>>,
+    /// The area as [x, y, width, height] in cells.
+    pub rect: Option<[f64; 4]>,
+    /// Texture scale; default 1.
+    pub scale: Option<f64>,
+    /// Tint for grey textures, "#rrggbb".
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DrawPath {
+    /// The path texture's hash (search_assets, e.g. category "paths").
+    pub texture: String,
+    /// Points along the path in cells, at least two; it is drawn smooth.
+    pub points: Vec<[f64; 2]>,
+    /// Width in cells; default 1.5.
+    pub width: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetTerrainSlot {
+    /// Slot 1 to 4 (1 is the base that covers the map).
+    pub slot: usize,
+    /// A terrain texture's hash.
+    pub texture: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PaintTerrain {
+    /// Slot 1 to 4 to paint towards.
+    pub slot: usize,
+    /// The brush stroke in cells, [[x, y], …]; one point paints one dab.
+    pub points: Vec<[f64; 2]>,
+    /// Brush radius in cells; default 2.
+    pub radius: Option<f64>,
+    /// 0.05 to 1: how much one dab covers; default 0.35.
+    pub strength: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PaintLiquid {
+    /// "water" (default), "lava", "swamp" or "acid".
+    pub kind: Option<String>,
+    /// The brush stroke in cells, [[x, y], …].
+    pub points: Vec<[f64; 2]>,
+    /// Brush radius in cells; default 2.
+    pub radius: Option<f64>,
+    /// Remove liquid instead.
+    pub erase: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddNote {
+    /// Position in cells.
+    pub x: f64,
+    pub y: f64,
+    /// The note's key (default: the next number).
+    pub key: Option<String>,
+    pub title: Option<String>,
+    /// Text to read to the players.
+    pub read_aloud: Option<String>,
+    /// Notes only the GM sees.
+    pub gm_notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditNote {
+    /// The note's id.
+    pub id: String,
+    pub key: Option<String>,
+    pub title: Option<String>,
+    pub read_aloud: Option<String>,
+    pub gm_notes: Option<String>,
+    /// Move it to [x, y] (cells).
+    pub position: Option<[f64; 2]>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddPortal {
+    /// The entrance on the current level, [x, y, width, height] in cells.
+    pub entrance: [f64; 4],
+    /// Where it leads, [x, y, width, height] in cells; none: unlinked.
+    pub target: Option<[f64; 4]>,
+    /// The level the target is on (stairs); default the current level.
+    pub target_level: Option<String>,
+    /// Its name; default "Portal <n>".
+    pub label: Option<String>,
+    /// "enter" (default), "interact" or "gm".
+    pub trigger: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLight {
+    /// The light's id.
+    pub id: String,
+    /// Move it to [x, y] (cells).
+    pub position: Option<[f64; 2]>,
+    /// Bright radius in cells.
+    pub bright: Option<f64>,
+    /// Dim radius in cells.
+    pub dim: Option<f64>,
+    /// "#rrggbb".
+    pub color: Option<String>,
+    /// Switch it on or off.
+    pub on: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditDoor {
+    /// The door's id.
+    pub id: String,
+    /// "door", "window", "secret", "portcullis" or "gate".
+    pub kind: Option<String>,
+    /// Open (true) or close (false) it.
+    pub open: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteElements {
+    /// "walls", "doors", "lights", "notes", "paths", "fills" or "portals".
+    pub kind: String,
+    /// Their ids.
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SelectObjects {
+    /// The objects to select in the app (empty: select nothing).
+    pub ids: Vec<String>,
+}
