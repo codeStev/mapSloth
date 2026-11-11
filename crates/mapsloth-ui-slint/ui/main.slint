@@ -276,7 +276,7 @@ export component MainWindow inherits Window {
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
-    out property <string> tool-help: tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Save new prefabs from the selection in the tool panel.";
+    out property <string> tool-help: tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -385,7 +385,8 @@ export component MainWindow inherits Window {
     callback prefab-saved(string);
     callback prefab-picked(int);
     callback prefab-deleted();
-    callback prefab-rotation-changed(int);
+    // Turns new stamps by the given degrees (clockwise).
+    callback stamp-turned(float);
     callback portal-label-accepted(string);
     callback portal-trigger-changed(int);
     callback portal-choose-map();
@@ -921,13 +922,10 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 4px;
-                                    Text { text: "Turn"; color: #ddd; vertical-alignment: center; }
-                                    ComboBox {
-                                        min-width: 60px;
-                                        horizontal-stretch: 1;
-                                        model: ["0°", "90°", "180°", "270°"];
-                                        selected => { root.prefab-rotation-changed(self.current-index); keys.focus(); }
-                                    }
+                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Button { text: "↺"; clicked => { root.stamp-turned(-90); keys.focus(); } }
+                                    Button { text: "↻"; clicked => { root.stamp-turned(90); keys.focus(); } }
+                                    Button { text: "0°"; clicked => { root.stamp-turned(-root.stamp-turn); keys.focus(); } }
                                     Button { text: "Delete"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
                                 }
                             }
@@ -956,6 +954,17 @@ export component MainWindow inherits Window {
                             }
                         }
                         scroll-event(event) => {
+                            // Stamp tool: Shift + wheel turns by 90°, Alt + wheel freely.
+                            // (Shift + wheel often arrives as horizontal scrolling.)
+                            if (root.tool == Tool.stamp && (event.modifiers.shift || event.modifiers.alt)) {
+                                let d = event.delta-y != 0 ? event.delta-y : event.delta-x;
+                                if (event.modifiers.shift) {
+                                    root.stamp-turned(d > 0 ? 90 : -90);
+                                } else {
+                                    root.stamp-turned(d / 24px);
+                                }
+                                return accept;
+                            }
                             root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
                             accept
                         }
