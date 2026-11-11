@@ -67,6 +67,7 @@ impl SettingsStore for FileSettingsStore {
                 .and_then(Value::as_str)
                 .map_or(d.color.clone(), str::to_string),
             browse_open: flag("browseOpen", d.browse_open),
+            map_open: flag("mapOpen", d.map_open),
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
             tools: tools(v.get("tools")),
         }
@@ -88,6 +89,7 @@ impl SettingsStore for FileSettingsStore {
             "exportResolution": s.export_resolution,
             "color": s.color,
             "browseOpen": s.browse_open,
+            "mapOpen": s.map_open,
             "autosaveSeconds": s.autosave_seconds,
             "tools": s.tools,
         });

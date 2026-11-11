@@ -209,6 +209,8 @@ export component MainWindow inherits Window {
     in property <[FilterRow]> filter-rows;
     in property <string> filter-summary;
     in-out property <bool> browse-open: false;
+    // Whether the side panel's Map section (level, size, layers) is open.
+    in-out property <bool> map-open: true;
     callback filter-picked(string);
     callback filter-toggled(string);
     callback clear-filters();
@@ -1023,63 +1025,87 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
-                        HorizontalLayout {
-                            spacing: 4px;
-                            Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
-                            ComboBox {
-                                horizontal-stretch: 1;
-                                min-width: 80px;
-                                model: root.level-names;
-                                current-index: root.level-index;
-                                selected => { root.level-switched(self.current-index); keys.focus(); }
-                            }
-                            Button { text: "+"; clicked => { root.level-added(); } }
-                            Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
-                        }
-                        LineEdit {
-                            text <=> root.level-name;
-                            placeholder-text: "Level name (Enter to rename)";
-                            accepted(text) => { root.level-renamed(text); keys.focus(); }
-                        }
-                        HorizontalLayout {
-                            spacing: 4px;
-                            Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                            Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
-                        }
-                        HorizontalLayout {
-                            spacing: 4px;
-                            SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
-                            Text { text: "×"; color: #ddd; vertical-alignment: center; }
-                            SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
-                        }
-                        Text { text: "Layers"; color: white; font-weight: 700; }
-                        Text {
-                            text: "Click a layer to put new objects on it. The checkbox shows or hides it.";
-                            color: #8a8a8a;
-                            font-size: 11px;
-                            wrap: word-wrap;
-                        }
-                        for layer in root.layer-rows: Rectangle {
+                        // Level, map size and layers fold away to leave room for the assets.
+                        map-header := Rectangle {
                             height: 24px;
-                            border-radius: 3px;
-                            background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
-                            row-touch := TouchArea {
-                                enabled: layer.holds-objects;
-                                clicked => { root.layer-targeted(layer.id); keys.focus(); }
-                            }
+                            map-header-touch := TouchArea { clicked => { root.map-open = !root.map-open; } }
                             HorizontalLayout {
-                                padding-left: 2px;
-                                padding-right: 6px;
-                                spacing: 6px;
-                                CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
                                 Text {
-                                    text: layer.name;
-                                    color: !layer.visible ? #777 : layer.target ? white : #ddd;
-                                    font-weight: layer.target ? 700 : 400;
+                                    text: (root.map-open ? "▾ " : "▸ ") + "Map";
+                                    color: white;
+                                    font-weight: 700;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
-                                Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
+                                if !root.map-open: Text {
+                                    text: root.level-name;
+                                    color: #8a8a8a;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                        if root.map-open: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    min-width: 80px;
+                                    model: root.level-names;
+                                    current-index: root.level-index;
+                                    selected => { root.level-switched(self.current-index); keys.focus(); }
+                                }
+                                Button { text: "+"; clicked => { root.level-added(); } }
+                                Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                            }
+                            LineEdit {
+                                text <=> root.level-name;
+                                placeholder-text: "Level name (Enter to rename)";
+                                accepted(text) => { root.level-renamed(text); keys.focus(); }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
+                                Text { text: "×"; color: #ddd; vertical-alignment: center; }
+                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
+                            }
+                            Text { text: "Layers"; color: white; font-weight: 700; }
+                            Text {
+                                text: "Click a layer to put new objects on it. The checkbox shows or hides it.";
+                                color: #8a8a8a;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            for layer in root.layer-rows: Rectangle {
+                                height: 24px;
+                                border-radius: 3px;
+                                background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
+                                row-touch := TouchArea {
+                                    enabled: layer.holds-objects;
+                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 2px;
+                                    padding-right: 6px;
+                                    spacing: 6px;
+                                    CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
+                                    Text {
+                                        text: layer.name;
+                                        color: !layer.visible ? #777 : layer.target ? white : #ddd;
+                                        font-weight: layer.target ? 700 : 400;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
+                                }
                             }
                         }
                         Rectangle { height: 1px; background: #111; }
@@ -1136,8 +1162,12 @@ export component MainWindow inherits Window {
                             }
                             if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
                         }
+                        // The tree and the asset grid share the height; the grid keeps
+                        // at least two rows.
                         if root.browse-open: ListView {
-                            height: 220px;
+                            min-height: 96px;
+                            max-height: 260px;
+                            vertical-stretch: 1;
                             for item in root.filter-rows: FilterItem {
                                 item: item;
                                 pick(key) => { root.filter-picked(key); }
@@ -1263,7 +1293,8 @@ export component MainWindow inherits Window {
                         }
                         Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
                         asset-list := ListView {
-                            vertical-stretch: 1;
+                            min-height: 208px;
+                            vertical-stretch: 2;
                             for row in root.asset-rows: HorizontalLayout {
                                 height: 104px;
                                 AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
