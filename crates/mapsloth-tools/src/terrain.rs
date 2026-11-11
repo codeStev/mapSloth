@@ -148,6 +148,7 @@ impl Tool for TerrainTool {
                 caption: format!("Slot {}{}", i + 1, if i == 0 { " · base" } else { "" }),
                 empty: "Empty – drop a texture here".into(),
                 selected: i == self.slot,
+                color: None,
             })
             .collect();
         Panel {

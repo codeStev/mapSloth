@@ -200,6 +200,7 @@ impl Tool for PathTool {
                         caption: String::new(),
                         empty: "Empty – drop or click a texture".into(),
                         selected: false,
+                        color: None,
                     }],
                     empty: String::new(),
                     removable: false,

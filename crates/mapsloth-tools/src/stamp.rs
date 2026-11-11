@@ -378,6 +378,7 @@ impl Tool for StampTool {
                     caption: count(prefab.lights.len()),
                     empty: "Lights".into(),
                     selected: false,
+                    color: None,
                 });
             }
             widgets.extend([

@@ -9,6 +9,7 @@ use mapsloth_application::{
     walls::{self, WallSnap},
 };
 use mapsloth_domain::{
+    color::Color,
     geometry::Point,
     id::{LayerId, SceneId, WallId},
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
@@ -30,6 +31,7 @@ pub struct Harness {
     pub status: String,
     pub modifiers: Modifiers,
     pub picked_asset: Option<ContentHash>,
+    pub color: Option<Color>,
 }
 
 impl Harness {
@@ -63,6 +65,7 @@ impl Harness {
             status: String::new(),
             modifiers: Modifiers::default(),
             picked_asset: None,
+            color: None,
         }
     }
 
@@ -95,7 +98,7 @@ impl Harness {
             snap: self.snap,
             assets: &NoAssets,
             picked_asset: self.picked_asset.as_ref(),
-            color: None,
+            color: self.color,
             target_layer: Some(LayerId(1)),
             status: &mut self.status,
         }
@@ -110,7 +113,7 @@ impl Harness {
             snap: self.snap,
             assets: &NoAssets,
             picked_asset: self.picked_asset.as_ref(),
-            color: None,
+            color: self.color,
             target_layer: Some(LayerId(1)),
         }
     }

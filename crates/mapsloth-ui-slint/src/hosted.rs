@@ -9,6 +9,7 @@ use mapsloth_application::{
     snap::{SnapMode, SnapSettings},
 };
 use mapsloth_domain::{
+    color::Color,
     geometry::{Point, Rect},
     scene::ContentHash,
 };
@@ -325,6 +326,14 @@ pub fn is_brush(ui: &MainWindow, s: &State) -> bool {
         .is_some_and(|i| s.hosted.tools[i].is_brush())
 }
 
+/// A palette colour was picked: `true` if the active tool used it.
+pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> bool {
+    let Some(index) = s.hosted.index(&ui.get_tool()) else {
+        return false;
+    };
+    run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes
+}
+
 /// An asset was picked in the browser: `true` if the active tool works
 /// with it (else the host switches to placing it).
 pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
@@ -366,6 +375,13 @@ fn image(s: &State, picture: &Picture) -> slint::Image {
         cache.remove(0);
     }
     image
+}
+
+/// `color` for the window (transparent for none).
+fn dot(color: Option<Color>) -> slint::Color {
+    color.map_or_else(Default::default, |c| {
+        slint::Color::from_argb_u8(c.a, c.r, c.g, c.b)
+    })
 }
 
 /// The panel row for `w`, and whether all its thumbnails were ready.
@@ -467,6 +483,8 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
                             caption: item.caption.as_str().into(),
                             filled: true,
                             selected: item.selected,
+                            has_dot: item.color.is_some(),
+                            dot: dot(item.color),
                         }
                     }
                     None => PanelAsset {
@@ -475,6 +493,8 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
                         caption: item.caption.as_str().into(),
                         filled: false,
                         selected: item.selected,
+                        has_dot: item.color.is_some(),
+                        dot: dot(item.color),
                     },
                 })
                 .collect();
