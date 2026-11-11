@@ -1,6 +1,6 @@
 [package]
 name = "mapsloth-plugin-api"
-description = "Published plugin surface of MapSloth: Tool, Exporter, Importer (AssetSource to come)."
+description = "Published plugin surface of MapSloth: Tool, Service, Exporter, Importer (AssetSource to come)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

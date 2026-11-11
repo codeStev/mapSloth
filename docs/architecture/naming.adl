@@ -9,9 +9,11 @@ DEFINE COMPONENT AssetLibrary AS mapsloth_application::ports::AssetLibrary
 DEFINE COMPONENT Tool AS mapsloth_plugin_api::Tool
 DEFINE COMPONENT Exporter AS mapsloth_plugin_api::Exporter
 DEFINE COMPONENT Importer AS mapsloth_plugin_api::Importer
+DEFINE COMPONENT Service AS mapsloth_plugin_api::Service
 ASSERT(CLASSES that implement Command are named *Command)
 ASSERT(CLASSES that implement SceneRepository are named *SceneRepository)
 ASSERT(CLASSES that implement AssetLibrary are named *AssetLibrary)
 ASSERT(CLASSES that implement Tool are named *Tool)
 ASSERT(CLASSES that implement Exporter are named *Exporter)
 ASSERT(CLASSES that implement Importer are named *Importer)
+ASSERT(CLASSES that implement Service are named *Service)
