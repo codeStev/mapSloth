@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
-    generated::{PanelAsset, PanelItem, PanelWidget, ToolButton},
+    generated::{PanelAsset, PanelItem, PanelWidget, ToolButton, ToolLabel},
     with_state,
 };
 
@@ -671,7 +671,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
                 radius * v.camera.zoom,
                 &mut out[slot(*style)],
             ),
-            Shape::Image { .. } | Shape::Handles { .. } => {}
+            Shape::Image { .. } | Shape::Handles { .. } | Shape::Label { .. } => {}
             Shape::Guide { vertical, at } => {
                 let q = v.to_screen(Point::new(*at, *at));
                 let (w, h) = (v.view_size.x, v.view_size.y);
@@ -719,10 +719,31 @@ fn show_overlay(ui: &MainWindow, s: &State) {
                 }
                 _ => None,
             });
-            (overlay_paths(v, &shapes), picture, v.camera.zoom, handles)
+            let labels: Vec<ToolLabel> = shapes
+                .iter()
+                .filter_map(|shape| match shape {
+                    Shape::Label { at, text } => {
+                        let p = v.to_screen(*at);
+                        Some(ToolLabel {
+                            x: p.x as f32,
+                            y: p.y as f32,
+                            text: text.as_str().into(),
+                        })
+                    }
+                    _ => None,
+                })
+                .collect();
+            (
+                overlay_paths(v, &shapes),
+                picture,
+                v.camera.zoom,
+                handles,
+                labels,
+            )
         })
     });
-    let (paths, picture, zoom, handles) = drawn.unwrap_or_default();
+    let (paths, picture, zoom, handles, labels) = drawn.unwrap_or_default();
+    ui.set_tool_labels(ModelRc::new(VecModel::from(labels)));
     ui.set_handles_visible(handles.is_some());
     if let Some(h) = handles {
         ui.set_handles_x(h.min.x as f32);

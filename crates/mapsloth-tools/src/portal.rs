@@ -126,13 +126,21 @@ impl Tool for PortalTool {
 
     fn overlay(&self, view: &ToolView) -> Vec<Shape> {
         let mut shapes = Vec::new();
-        // The entrance shows on its own level only.
-        if let Some((rect, level)) = self.entrance
-            && level == view.scene.level.id
-        {
+        // The entrance shows on every level, so the target can be lined up
+        // with it after switching levels (stairs).
+        if let Some((rect, level)) = self.entrance {
             shapes.push(Shape::Rect {
                 rect,
                 style: Style::Highlight,
+            });
+            let text = if level == view.scene.level.id {
+                "New portal"
+            } else {
+                "New portal (on another level)"
+            };
+            shapes.push(Shape::Label {
+                at: rect.min,
+                text: text.into(),
             });
         }
         if let Some(rect) = self.rect {
@@ -147,6 +155,7 @@ impl Tool for PortalTool {
 
 #[cfg(test)]
 mod tests {
+    use mapsloth_application::levels;
     use mapsloth_domain::portal::Target;
 
     use super::*;
@@ -158,11 +167,27 @@ mod tests {
         let mut tool = PortalTool::default();
         h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
         assert!(h.scene().portals.is_empty());
-        assert_eq!(h.overlay(&tool).len(), 1, "the entrance");
+        assert_eq!(h.overlay(&tool).len(), 2, "the entrance and its label");
         h.drag_from(&mut tool, (10.0, 10.0), (12.0, 12.0));
         let portal = h.scene().portals.first().expect("a portal");
         assert!(matches!(portal.target, Target::Here(_)));
         assert_eq!(h.selection.portal(), Some(portal.id));
+    }
+
+    #[test]
+    fn the_entrance_shows_on_other_levels_to_line_up_stairs() {
+        let mut h = Harness::new();
+        let mut tool = PortalTool::default();
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        levels::add_level(&mut h.editor, &mut h.ids, "Upstairs").unwrap();
+        let other = h.scene().levels().last().unwrap().id;
+        levels::switch_level(&mut h.editor, other).unwrap();
+        let shapes = h.overlay(&tool);
+        assert!(shapes.contains(&Shape::Label {
+            at: Point::new(1.0, 1.0),
+            text: "New portal (on another level)".into(),
+        }));
+        assert!(shapes.iter().any(|s| matches!(s, Shape::Rect { .. })));
     }
 
     #[test]
