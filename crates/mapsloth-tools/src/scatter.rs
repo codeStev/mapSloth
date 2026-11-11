@@ -179,6 +179,12 @@ impl Tool for ScatterTool {
         vec![self.size.outline(view)]
     }
 
+    // The picked asset is what goes into the panel: stay in this tool.
+    fn asset_picked(&mut self, cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
+        cx.say("Picked – drop it on the Scatter list or use “Add picked asset”");
+        Handled::Yes
+    }
+
     fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
         let Some(entry) = self.selected.and_then(|i| self.mix.get_mut(i)) else {
             return Handled::No;
@@ -367,5 +373,12 @@ mod tests {
             },
         );
         assert!(tool.mix.is_empty());
+    }
+
+    #[test]
+    fn picking_an_asset_keeps_the_tool() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        assert_eq!(tool.asset_picked(&mut h.cx(), &asset('a')), Handled::Yes);
     }
 }

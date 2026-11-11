@@ -336,11 +336,22 @@ pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> boo
 
 /// An asset was picked in the browser: `true` if the active tool works
 /// with it (else the host switches to placing it).
+/// Tools whose panel takes assets dropped from the browser keep going too:
+/// the picked asset is what the user drags there.
 pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
     let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return false;
     };
-    run(ui, s, index, |tool, cx| tool.asset_picked(cx, asset)) == Handled::Yes
+    if run(ui, s, index, |tool, cx| tool.asset_picked(cx, asset)) == Handled::Yes {
+        return true;
+    }
+    view(ui, s, index, |tool, v| {
+        tool.panel(v)
+            .widgets
+            .iter()
+            .any(|w| matches!(w, Widget::Assets { drops, .. } if *drops != Drops::None))
+    })
+    .unwrap_or(false)
 }
 
 /// Options of every hosted tool, for the settings file.

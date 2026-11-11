@@ -140,6 +140,12 @@ impl Tool for TerrainTool {
         vec![self.size.outline(view)]
     }
 
+    // The picked asset is what goes into the panel: stay in this tool.
+    fn asset_picked(&mut self, cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
+        cx.say("Picked – drop it on a slot or use “Use picked asset for the slot”");
+        Handled::Yes
+    }
+
     fn panel(&self, view: &ToolView) -> Panel {
         let slots = view.scene.terrain.as_ref().map(|t| t.slots.clone());
         let items = (0..SLOTS)
@@ -286,5 +292,12 @@ mod tests {
         let mut restored = TerrainTool::default();
         restored.restore(&tool.settings());
         assert_eq!((restored.strength, restored.size.radius), (2, 5.0));
+    }
+
+    #[test]
+    fn picking_an_asset_keeps_the_tool() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        assert_eq!(tool.asset_picked(&mut h.cx(), &texture('a')), Handled::Yes);
     }
 }
