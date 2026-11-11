@@ -2781,6 +2781,7 @@ dependencies = [
  "mapsloth-import-dungeondraft",
  "mapsloth-plugin-api",
  "mapsloth-render",
+ "mapsloth-tools",
  "mapsloth-ui-slint",
  "uuid",
 ]

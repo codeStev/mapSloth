@@ -5,8 +5,8 @@
 use mapsloth_application::{notes, selection::Element};
 use mapsloth_domain::id::NoteId;
 use mapsloth_plugin_api::{
-    Click, ListRow, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolView,
-    Widget,
+    Click, Handled, ListRow, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
+    ToolKey, ToolView, Widget,
 };
 
 use crate::half_cell_point;
@@ -49,7 +49,7 @@ impl NoteTool {
         let Some(id) = cx.selection.note() else {
             return;
         };
-        if !self.typing {
+        if !self.typing || !cx.editor.in_transaction() {
             cx.editor.begin_transaction("edit note");
             self.typing = true;
         }
@@ -94,6 +94,22 @@ impl Tool for NoteTool {
             cx.editor.commit_transaction();
         }
         self.finish_typing(cx);
+    }
+
+    fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
+        let dragging =
+            matches!(&self.gesture, Some(Gesture::Grab { click, .. }) if click.dragged());
+        if key != ToolKey::Escape || !(dragging || self.typing) {
+            return Handled::No;
+        }
+        self.gesture = None;
+        self.typing = false;
+        let message = match cx.editor.rollback_transaction() {
+            Ok(()) => "Cancelled".to_string(),
+            Err(e) => format!("Could not cancel: {e}"),
+        };
+        cx.say(message);
+        Handled::Yes
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

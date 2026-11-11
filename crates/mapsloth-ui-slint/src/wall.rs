@@ -13,9 +13,11 @@ use mapsloth_domain::scene::DistanceUnit;
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
 use slint::{ModelRc, SharedString, VecModel};
 
+use mapsloth_plugin_api::ToolKey;
+
 use crate::{
-    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, light, path, portal,
-    with_state,
+    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
+    portal, with_state,
 };
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
@@ -361,6 +363,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         s.selection.set_wall(None);
     }));
     ui.on_confirm(action(ui, state, |ui, s| {
+        if hosted::key(ui, s, ToolKey::Enter) {
+            return;
+        }
         if s.portal_draft.is_some() {
             portal::finish(s);
         } else if !s.path_draft.is_empty() {

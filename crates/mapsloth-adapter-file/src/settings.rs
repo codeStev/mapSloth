@@ -76,7 +76,6 @@ impl SettingsStore for FileSettingsStore {
             scatter_density: int("scatterDensity", d.scatter_density),
             liquid_kind: int("liquidKind", d.liquid_kind),
             wall_preset: int("wallPreset", d.wall_preset),
-            door_kind: int("doorKind", d.door_kind),
             color: v
                 .get("color")
                 .and_then(Value::as_str)
@@ -106,7 +105,6 @@ impl SettingsStore for FileSettingsStore {
             "scatterDensity": s.scatter_density,
             "liquidKind": s.liquid_kind,
             "wallPreset": s.wall_preset,
-            "doorKind": s.door_kind,
             "color": s.color,
             "browseOpen": s.browse_open,
             "autosaveSeconds": s.autosave_seconds,

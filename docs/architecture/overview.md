@@ -6,8 +6,8 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  driving adapters                         driven adapters
  ┌──────────────────────────┐             ┌──────────────────────────────┐
  │ mapsloth-ui-slint (UI)   │             │ mapsloth-adapter-file        │  scenes, recovery, prefabs, settings
- │ future: plugin tools,    │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
- │ CLI, WASM host           │             │ mapsloth-import-dungeondraft │  Importer
+ │ mapsloth-tools (built-in │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
+ │ tools); future: CLI, WASM│             │ mapsloth-import-dungeondraft │  Importer
  └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter
               │ calls use cases           │   -uvtt, -image              │
               │                           │ mapsloth-render              │  Viewport (OpenGL)
@@ -48,7 +48,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 |---|---|
 | Domain model is separate from file DTOs; mapping lives in `mapsloth-adapter-file`. Unknown fields travel losslessly as `extra` in the DTOs and as `Opaque` in the domain. | [0005](../adr/0005-domain-model-separate-from-file-dtos.md), [0020](../adr/0020-file-format-libraries.md) |
 | Every scene mutation is an invertible `Command`. | [0006](../adr/0006-command-based-editing.md) |
-| Built-in features are implemented through plugin traits (done for exporters and importers; tools still live in the UI). | [0007](../adr/0007-plugin-traits-from-day-one.md) |
+| Built-in features are implemented through plugin traits: exporters, importers, and tools (`mapsloth-tools`, being moved there per ADR-0036). | [0007](../adr/0007-plugin-traits-from-day-one.md), [0036](../adr/0036-tool-interface.md) |
 | Map files reference assets by hash + pack id/version; no bundling. | [0008](../adr/0008-no-asset-bundling.md) |
 | Grid-unit floats everywhere; pixels only in `mapsloth-render` and exporters. | [0002](../adr/0002-hexagonal-architecture.md) |
 | Rendering sits behind the `Viewport` port: our own instanced OpenGL renderer, drawn as underlay of the Slint UI. | [0014](../adr/0014-own-gpu-renderer-in-native-toolkit.md), [0015](../adr/0015-ui-toolkit.md) |

@@ -14,8 +14,8 @@ use mapsloth_domain::{
     scene::{GridKind, Scene},
 };
 use mapsloth_plugin_api::{
-    Click, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolSettings,
-    ToolView, Widget,
+    Click, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolKey,
+    ToolSettings, ToolView, Widget,
 };
 
 use crate::unit;
@@ -171,6 +171,19 @@ impl Tool for DoorTool {
         if let Some(Gesture::End { .. }) = self.gesture.take() {
             cx.editor.commit_transaction();
         }
+    }
+
+    fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
+        if key != ToolKey::Escape || !matches!(self.gesture, Some(Gesture::End { .. })) {
+            return Handled::No;
+        }
+        self.gesture = None;
+        let message = match cx.editor.rollback_transaction() {
+            Ok(()) => "Cancelled".to_string(),
+            Err(e) => format!("Could not cancel: {e}"),
+        };
+        cx.say(message);
+        Handled::Yes
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

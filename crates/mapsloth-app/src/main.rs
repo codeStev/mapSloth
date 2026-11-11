@@ -99,6 +99,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
         prefabs: Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
+        tools: mapsloth_tools::built_in(),
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
         exporters: vec![
