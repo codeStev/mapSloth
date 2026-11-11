@@ -2,7 +2,7 @@
 //! Stored through the [`SettingsStore`] port; values out of range fall
 //! back to their defaults, so old or newer files never break startup.
 
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 /// The preferences. Menu choices are indexes into the UI's menus.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +37,8 @@ pub struct Settings {
     pub browse_open: bool,
     /// Seconds between autosaves (at least 5).
     pub autosave_seconds: u32,
+    /// Options of tools on the plugin API, by tool id, then option name.
+    pub tools: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for Settings {
@@ -57,6 +59,7 @@ impl Default for Settings {
             color: "#8a6a4b".into(),
             browse_open: false,
             autosave_seconds: 30,
+            tools: BTreeMap::new(),
         }
     }
 }

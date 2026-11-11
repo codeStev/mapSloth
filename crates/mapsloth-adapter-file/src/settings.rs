@@ -1,6 +1,6 @@
 //! User settings as a small JSON file (`settings.json`).
 
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 use mapsloth_application::settings::{OLD_BRUSH_SIZES, Settings, SettingsError, SettingsStore};
 use serde_json::{Map, Value, json};
@@ -20,6 +20,24 @@ impl FileSettingsStore {
 
 fn error(e: impl ToString) -> SettingsError {
     SettingsError(e.to_string())
+}
+
+/// Tool options: an object of objects of strings; anything else is dropped.
+fn tools(v: Option<&Value>) -> BTreeMap<String, BTreeMap<String, String>> {
+    let Some(Value::Object(tools)) = v else {
+        return BTreeMap::new();
+    };
+    tools
+        .iter()
+        .filter_map(|(id, options)| {
+            let options = options.as_object()?;
+            let options = options
+                .iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                .collect();
+            Some((id.clone(), options))
+        })
+        .collect()
 }
 
 impl SettingsStore for FileSettingsStore {
@@ -65,6 +83,7 @@ impl SettingsStore for FileSettingsStore {
                 .map_or(d.color.clone(), str::to_string),
             browse_open: flag("browseOpen", d.browse_open),
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
+            tools: tools(v.get("tools")),
         }
         .sanitized())
     }
@@ -91,6 +110,7 @@ impl SettingsStore for FileSettingsStore {
             "color": s.color,
             "browseOpen": s.browse_open,
             "autosaveSeconds": s.autosave_seconds,
+            "tools": s.tools,
         });
         if let Value::Object(map) = ours {
             out.extend(map);

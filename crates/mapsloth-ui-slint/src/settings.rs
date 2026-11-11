@@ -46,6 +46,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         color: s.color.map(Color::to_hex).unwrap_or_default(),
         browse_open: ui.get_browse_open(),
         autosave_seconds: s.autosave_seconds,
+        tools: Default::default(),
     }
     .sanitized()
 }
