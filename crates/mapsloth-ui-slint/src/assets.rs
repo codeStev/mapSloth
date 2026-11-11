@@ -37,11 +37,20 @@ pub const COLUMNS: usize = 3;
 
 /// The library plus caches. Each part has its own `RefCell`: Slint calls the
 /// grid model synchronously, so nothing here may be borrowed across UI calls.
+/// Base size and kind of an asset, cached.
+#[derive(Debug, Clone, Copy)]
+struct AssetInfo {
+    size: Point,
+    colorable: bool,
+    wall_mounted: bool,
+    tintable: bool,
+}
+
 pub struct Assets {
     pub library: RefCell<Box<dyn AssetLibrary>>,
     pub images: RefCell<ImageCache>,
-    /// Per asset: base size, colorable, wall-mounted.
-    sizes: RefCell<HashMap<ContentHash, (Point, bool, bool)>>,
+    /// What the editor needs to know per asset.
+    sizes: RefCell<HashMap<ContentHash, AssetInfo>>,
 }
 
 impl Assets {
@@ -80,21 +89,30 @@ impl Assets {
 }
 
 impl Assets {
-    fn info(&self, hash: &ContentHash) -> (Point, bool, bool) {
+    fn info(&self, hash: &ContentHash) -> AssetInfo {
         if let Some(info) = self.sizes.borrow().get(hash) {
             return *info;
         }
         let info = match self.library.borrow().asset(hash) {
-            Ok(Some(a)) if a.width > 0 && a.height > 0 => (
-                Point::new(
-                    a.width as f64 / ASSET_PIXELS_PER_CELL,
-                    a.height as f64 / ASSET_PIXELS_PER_CELL,
-                ),
-                a.colorable,
-                a.wall_mounted,
-            ),
-            Ok(Some(a)) => (PLACEHOLDER_SIZE, a.colorable, a.wall_mounted),
-            _ => (PLACEHOLDER_SIZE, false, false),
+            Ok(Some(a)) => AssetInfo {
+                size: if a.width > 0 && a.height > 0 {
+                    Point::new(
+                        a.width as f64 / ASSET_PIXELS_PER_CELL,
+                        a.height as f64 / ASSET_PIXELS_PER_CELL,
+                    )
+                } else {
+                    PLACEHOLDER_SIZE
+                },
+                colorable: a.colorable,
+                wall_mounted: a.wall_mounted,
+                tintable: a.tintable,
+            },
+            _ => AssetInfo {
+                size: PLACEHOLDER_SIZE,
+                colorable: false,
+                wall_mounted: false,
+                tintable: false,
+            },
         };
         self.sizes.borrow_mut().insert(hash.clone(), info);
         info
@@ -103,15 +121,19 @@ impl Assets {
 
 impl AssetLookup for Assets {
     fn base_size(&self, hash: &ContentHash) -> Point {
-        self.info(hash).0
+        self.info(hash).size
     }
 
     fn colorable(&self, hash: &ContentHash) -> bool {
-        self.info(hash).1
+        self.info(hash).colorable
     }
 
     fn wall_mounted(&self, hash: &ContentHash) -> bool {
-        self.info(hash).2
+        self.info(hash).wall_mounted
+    }
+
+    fn tintable(&self, hash: &ContentHash) -> bool {
+        self.info(hash).tintable
     }
 
     fn texture(&self, hash: &ContentHash) -> Option<std::sync::Arc<DecodedImage>> {

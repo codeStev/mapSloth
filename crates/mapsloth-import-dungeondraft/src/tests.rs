@@ -56,6 +56,7 @@ impl AssetLibrary for Library {
             height,
             colorable: false,
             wall_mounted: false,
+            tintable: false,
         }))
     }
     fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {

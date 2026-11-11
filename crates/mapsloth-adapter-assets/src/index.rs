@@ -333,6 +333,7 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
         rusqlite::Error::InvalidColumnName(format!("invalid content hash {hash:?} in the index"))
     })?;
     let tags: String = r.get(6)?;
+    let path: String = r.get(7)?;
     Ok(AssetSummary {
         hash,
         name: r.get(1)?,
@@ -342,6 +343,7 @@ fn summary(r: &rusqlite::Row) -> rusqlite::Result<AssetSummary> {
         height: r.get(5)?,
         colorable: tags.lines().any(|t| t.eq_ignore_ascii_case(COLORABLE_TAG)),
         wall_mounted: tags.lines().any(is_wall_mounted_tag),
+        tintable: is_tintable_path(&path),
     })
 }
 
@@ -362,11 +364,19 @@ fn is_wall_mounted_tag(tag: &str) -> bool {
     WALL_MOUNTED_WORDS.iter().any(|w| tag.contains(w))
 }
 
+/// Dungeondraft marks textures to be tinted by a `colorable` folder, e.g.
+/// `textures/patterns/colorable/Acid_A_Colorable.webp` (no tag).
+fn is_tintable_path(path: &str) -> bool {
+    path.to_lowercase()
+        .split('/')
+        .any(|part| part == "colorable")
+}
+
 /// Dungeondraft's tag for assets with a recolorable red mask.
 const COLORABLE_TAG: &str = "colorable";
 
 const SUMMARY_COLUMNS: &str =
-    "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height, MAX(l.tags)";
+    "l.hash, MIN(l.name), l.category, l.pack, a.width, a.height, MAX(l.tags), MIN(l.path)";
 
 /// Matching assets ordered by name, each hash once (under its
 /// alphabetically first name). Streams rows in name order from the name
@@ -375,7 +385,7 @@ const SUMMARY_COLUMNS: &str =
 pub fn search(conn: &Connection, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
     let (clause, values) = filter(query);
     let sql = format!(
-        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height, l.tags
+        "SELECT l.hash, l.name, l.category, l.pack, a.width, a.height, l.tags, l.path
          FROM locations l JOIN assets a ON a.hash = l.hash {clause} ORDER BY l.name, l.hash"
     );
     let mut stmt = conn.prepare(&sql).map_err(db)?;
@@ -582,6 +592,18 @@ pub fn facets(conn: &Connection, query: &AssetQuery) -> Result<AssetFacets, Asse
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colorable_folders_mark_textures_to_tint() {
+        assert!(is_tintable_path(
+            "textures/patterns/colorable/Acid_A_Colorable.webp"
+        ));
+        assert!(is_tintable_path("textures/terrain/Colorable/Moss.png"));
+        assert!(
+            !is_tintable_path("textures/objects/Colorable_Crate.png"),
+            "only folders count"
+        );
+    }
 
     #[test]
     fn wall_mounted_tags_are_recognized() {

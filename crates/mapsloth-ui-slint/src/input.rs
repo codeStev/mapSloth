@@ -287,10 +287,12 @@ impl State {
     }
 
     /// Appearance of a new object of `asset`: the current color if it's colorable.
+    /// The palette color applied to a new object of `asset`: its red mask
+    /// for colorable assets, a tint for grey textures meant to be tinted.
     pub fn new_appearance(&self, asset: &ContentHash) -> Appearance {
         Appearance {
             mask_color: self.color.filter(|_| self.assets.colorable(asset)),
-            ..Appearance::default()
+            tint: self.color.filter(|_| self.assets.tintable(asset)),
         }
     }
 }
