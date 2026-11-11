@@ -2,7 +2,7 @@
 
 use mapsloth_domain::{
     color::Color,
-    command::{AddFillCommand, CommandError, RemoveFillCommand},
+    command::{AddFillCommand, CommandError, RemoveFillCommand, SetFillCommand},
     fill::Fill,
     geometry::Point,
     id::{FillId, LayerId},
@@ -56,6 +56,22 @@ pub fn remove_fill(editor: &mut SceneEditor, id: FillId) -> Result<(), CommandEr
     editor.execute(&RemoveFillCommand { id })
 }
 
+/// Changes fill `id` with `change` (outline, texture, scale, tint; its
+/// layer stays). One undo step.
+pub fn edit_fill(
+    editor: &mut SceneEditor,
+    id: FillId,
+    change: impl FnOnce(&mut Fill),
+) -> Result<(), CommandError> {
+    let mut fill = editor
+        .scene()
+        .fill(id)
+        .cloned()
+        .ok_or(CommandError::UnknownFill(id))?;
+    change(&mut fill);
+    editor.execute(&SetFillCommand { fill })
+}
+
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::scene::ContentHash;
@@ -93,5 +109,23 @@ mod tests {
         assert_eq!(fill_at(doc.scene(), Point::new(1.0, 1.0)), Some(big));
         doc.editor_mut().undo().unwrap();
         assert_eq!(fill_at(doc.scene(), Point::new(1.0, 1.0)), Some(small));
+    }
+
+    #[test]
+    fn a_fill_is_edited_in_one_step() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let texture = ContentHash::parse(&format!("sha256-{}", "d".repeat(64))).unwrap();
+        let square = vec![
+            Point::new(0.0, 0.0),
+            Point::new(2.0, 0.0),
+            Point::new(2.0, 2.0),
+            Point::new(0.0, 2.0),
+        ];
+        let id = doc.add_fill(&mut ids, texture, square, 1.0, None).unwrap();
+        edit_fill(doc.editor_mut(), id, |f| f.scale = 0.5).unwrap();
+        assert_eq!(doc.scene().fill(id).unwrap().scale, 0.5);
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene().fill(id).unwrap().scale, 1.0);
     }
 }

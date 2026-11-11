@@ -261,6 +261,38 @@ impl Command for RemoveFillCommand {
     }
 }
 
+/// Replaces a floor fill (same id): outline, texture, scale or tint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetFillCommand {
+    /// The fill's new state.
+    pub fill: Fill,
+}
+
+impl Command for SetFillCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if self.fill.polygon.len() < 3 {
+            return Err(CommandError::DegenerateFill(self.fill.id));
+        }
+        let layer = scene
+            .layer(self.fill.layer)
+            .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
+        if layer.kind != LayerKind::Raster {
+            return Err(CommandError::LayerHoldsNoFills(layer.id));
+        }
+        let fill = scene
+            .fills
+            .iter_mut()
+            .find(|f| f.id == self.fill.id)
+            .ok_or(CommandError::UnknownFill(self.fill.id))?;
+        let previous = std::mem::replace(fill, self.fill.clone());
+        Ok(Box::new(SetFillCommand { fill: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "edit fill"
+    }
+}
+
 /// Adds a wall, after the others or at a given position.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddWallCommand {
@@ -1615,6 +1647,31 @@ mod tests {
             CommandError::DegenerateFill(FillId(2))
         );
         assert!(s.fills.is_empty());
+    }
+
+    #[test]
+    fn set_fill_replaces_and_restores() {
+        let mut s = scene();
+        AddFillCommand {
+            fill: floor_fill(1, FLOOR),
+            at: None,
+        }
+        .apply(&mut s)
+        .unwrap();
+        let before = s.clone();
+        let mut changed = floor_fill(1, FLOOR);
+        changed.scale = 2.0;
+        let undo = SetFillCommand { fill: changed }.apply(&mut s).unwrap();
+        assert_eq!(s.fills[0].scale, 2.0);
+        undo.apply(&mut s).unwrap();
+        assert_eq!(s, before);
+        let moved = SetFillCommand {
+            fill: floor_fill(1, OBJECTS),
+        };
+        assert_eq!(
+            moved.apply(&mut s).unwrap_err(),
+            CommandError::LayerHoldsNoFills(OBJECTS)
+        );
     }
 
     #[test]
