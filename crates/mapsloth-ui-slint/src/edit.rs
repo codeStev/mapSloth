@@ -132,26 +132,26 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.selection.clear();
         }
         if !matches!(tool, Tool::Select | Tool::Wall) {
-            s.selected_wall = None;
+            s.selection.set_wall(None);
         }
         if !matches!(tool, Tool::Select | Tool::Door) {
-            s.selected_door = None;
+            s.selection.set_door(None);
         }
         // Stamp saves a selected light into a new prefab.
         if !matches!(tool, Tool::Select | Tool::Light | Tool::Stamp) {
-            s.selected_light = None;
+            s.selection.set_light(None);
         }
         if !matches!(tool, Tool::Select | Tool::Note) {
-            s.selected_note = None;
+            s.selection.set_note(None);
         }
         if !matches!(tool, Tool::Select | Tool::Portal) {
-            s.selected_portal = None;
+            s.selection.set_portal(None);
         }
         if !matches!(tool, Tool::Select | Tool::Path) {
-            s.selected_path = None;
+            s.selection.set_path(None);
         }
         if tool != Tool::Select {
-            s.selected_fill = None;
+            s.selection.set_fill(None);
         }
     }));
 
@@ -214,13 +214,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.status = "Select tool".into();
         } else {
             s.selection.clear();
-            s.selected_fill = None;
-            s.selected_wall = None;
-            s.selected_door = None;
-            s.selected_light = None;
-            s.selected_note = None;
-            s.selected_path = None;
-            s.selected_portal = None;
+            s.selection.set_fill(None);
+            s.selection.set_wall(None);
+            s.selection.set_door(None);
+            s.selection.set_light(None);
+            s.selection.set_note(None);
+            s.selection.set_path(None);
+            s.selection.set_portal(None);
             s.status = s.selection_status();
         }
         s.gesture = Gesture::None;

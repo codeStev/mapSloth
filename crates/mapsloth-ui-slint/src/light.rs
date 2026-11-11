@@ -36,7 +36,7 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     } = s;
     s.status = match lights::place_light(document.editor_mut(), services.ids.as_mut(), at, None) {
         Ok(id) => {
-            s.selected_light = Some(id);
+            s.selection.set_light(Some(id));
             "Light added – [ and ] resize it, O switches it, the palette recolors it".into()
         }
         Err(e) => format!("Could not add the light: {e}"),
@@ -59,16 +59,16 @@ pub fn drag_to(s: &mut State, id: LightId, to: Point) {
 
 /// Forgets a selected light that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_light
+    if let Some(id) = s.selection.light()
         && s.document.scene().light(id).is_none()
     {
-        s.selected_light = None;
+        s.selection.set_light(None);
     }
 }
 
 /// Removes the selected light. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_light.take() else {
+    let Some(id) = s.selection.take_light() else {
         return false;
     };
     s.status = match lights::remove_light(s.document.editor_mut(), id) {
@@ -80,7 +80,7 @@ pub fn delete_selected(s: &mut State) -> bool {
 
 /// Switches the selected light on or off. Returns `false` if none is selected.
 pub fn toggle_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_light else {
+    let Some(id) = s.selection.light() else {
         return false;
     };
     s.status = match lights::edit_light(s.document.editor_mut(), id, |l| l.on = !l.on) {
@@ -92,7 +92,7 @@ pub fn toggle_selected(s: &mut State) -> bool {
 
 /// Recolors the selected light. Returns `false` if none is selected.
 pub fn recolor_selected(s: &mut State, color: Option<Color>) -> bool {
-    let (Some(id), Some(color)) = (s.selected_light, color) else {
+    let (Some(id), Some(color)) = (s.selection.light(), color) else {
         return false;
     };
     s.status = match lights::edit_light(s.document.editor_mut(), id, |l| l.color = color) {
@@ -105,7 +105,8 @@ pub fn recolor_selected(s: &mut State, color: Option<Color>) -> bool {
 /// Outline of the selected light's dim radius (two arcs), if any.
 pub fn highlight(s: &State) -> Option<String> {
     let light = s
-        .selected_light
+        .selection
+        .light()
         .and_then(|id| s.document.scene().light(id))?;
     let camera = s.camera?;
     let c = camera.world_to_screen(light.position, s.map_size);
@@ -134,7 +135,7 @@ fn length(cells: f64, cell_size: f64) -> String {
 /// its radii changed, leaving what is being typed alone otherwise.
 pub fn show(ui: &MainWindow, s: &State) {
     let scene = s.document.scene();
-    let light = s.selected_light.and_then(|id| scene.light(id));
+    let light = s.selection.light().and_then(|id| scene.light(id));
     ui.set_light_selected(light.is_some());
     let unit = match &scene.grid.unit {
         DistanceUnit::Feet => "ft".to_string(),
@@ -166,7 +167,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         ui,
         state,
         |_, s, (bright, dim): (SharedString, SharedString)| {
-            let Some(id) = s.selected_light else {
+            let Some(id) = s.selection.light() else {
                 return;
             };
             let cell = s.document.scene().grid.cell_size.max(f64::EPSILON);
@@ -210,7 +211,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     }));
     ui.on_resize_light(with_state(ui, state, |_, s, factor: f32| {
-        let Some(id) = s.selected_light else {
+        let Some(id) = s.selection.light() else {
             return;
         };
         s.status = match lights::scale_light(s.document.editor_mut(), id, factor as f64) {
