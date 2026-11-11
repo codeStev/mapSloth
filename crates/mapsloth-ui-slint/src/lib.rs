@@ -133,12 +133,8 @@ struct State {
     hosted: hosted::Hosted,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
-    /// Points of the polygon being drawn with the Fill tool.
-    fill_draft: Vec<Point>,
     /// Points of the wall being drawn with the Wall tool.
     wall_draft: Vec<WallSnap>,
-    /// Points of the path being drawn with the Path tool.
-    path_draft: Vec<Point>,
     /// The entrance of the portal being drawn with the Portal tool.
     /// A drawn portal entrance and the level it is on, awaiting its target.
     portal_draft: Option<(Rect, LevelId)>,
@@ -154,8 +150,6 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// The Path tool's texture (the picked asset while empty).
-    path_texture: Option<ContentHash>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
@@ -195,14 +189,12 @@ impl State {
     fn set_document(&mut self, document: Document) {
         self.document = document;
         self.selection.clear();
-        self.fill_draft.clear();
         self.selection.set_fill(None);
         self.wall_draft.clear();
         self.selection.set_wall(None);
         self.selection.set_door(None);
         self.selection.set_light(None);
         self.selection.set_note(None);
-        self.path_draft.clear();
         self.selection.set_path(None);
         self.portal_draft = None;
         self.selection.set_portal(None);
@@ -297,10 +289,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::new(tools),
         selected_asset: None,
-        fill_draft: Vec::new(),
         wall_draft: Vec::new(),
         vision_from: None,
-        path_draft: Vec::new(),
         portal_draft: None,
         stamps: stamp::Stamps::default(),
         shown_portal: Cell::new(None),
@@ -308,7 +298,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        path_texture: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
         color: Color::from_hex(DEFAULT_COLOR),
@@ -330,14 +319,12 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     edit::connect(&ui, &state);
     browse::connect(&ui, &state);
     export::connect(&ui, &state);
-    fill::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
     stamp::connect(&ui, &state);
-    path::connect(&ui, &state);
     hosted::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
@@ -376,7 +363,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     show_handles(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    path::show(ui, state);
     ui.set_wall_selected(state.selection.wall().is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
         GridKind::Square => 0,

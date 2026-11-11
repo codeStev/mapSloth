@@ -27,7 +27,10 @@ const SNAP_REACH: f64 = 10.0;
 /// Ids of the tools on the plugin API by toolbar entry.
 fn id_of(kind: ToolKind) -> Option<&'static str> {
     match kind {
+        ToolKind::Place => Some("mapsloth.place"),
         ToolKind::Pan => Some("mapsloth.pan"),
+        ToolKind::Fill => Some("mapsloth.fill"),
+        ToolKind::Path => Some("mapsloth.path"),
         ToolKind::Door => Some("mapsloth.door"),
         ToolKind::Light => Some("mapsloth.light"),
         ToolKind::Note => Some("mapsloth.note"),
@@ -243,8 +246,25 @@ pub fn switched(ui: &MainWindow, s: &mut State) {
         run(ui, s, i, |tool, cx| tool.activate(cx));
     }
     s.hosted.active = new;
-    let hint = new.map_or("", |i| s.hosted.tools[i].hint());
+    let (hint, title) = new.map_or((String::new(), String::new()), |i| {
+        let tool = &s.hosted.tools[i];
+        let title = match tool.shortcut() {
+            Some(key) => format!("{} ({})", tool.name(), key.to_uppercase()),
+            None => tool.name().to_string(),
+        };
+        (tool.hint().to_string(), title)
+    });
     ui.set_plugin_hint(hint.into());
+    ui.set_plugin_title(title.into());
+}
+
+/// An asset was picked in the browser: `true` if the active tool works
+/// with it (else the host switches to placing it).
+pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
+    let Some(index) = s.hosted.index(ui.get_tool()) else {
+        return false;
+    };
+    run(ui, s, index, |tool, cx| tool.asset_picked(cx, asset)) == Handled::Yes
 }
 
 /// Options of every hosted tool, for the settings file.

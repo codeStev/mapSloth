@@ -189,15 +189,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         } else if s.portal_draft.is_some() {
             s.portal_draft = None;
             s.status = "Portal cancelled".into();
-        } else if !s.path_draft.is_empty() {
-            s.path_draft.clear();
-            s.status = "Path cancelled".into();
         } else if !s.wall_draft.is_empty() {
             s.wall_draft.clear();
             s.status = "Wall cancelled".into();
-        } else if !s.fill_draft.is_empty() {
-            s.fill_draft.clear();
-            s.status = "Polygon cancelled".into();
         } else if ui.get_tool() == Tool::Stamp && stamp::deselect(s) {
             s.status = "No prefab picked – Esc again leaves the Stamp tool".into();
         } else if matches!(

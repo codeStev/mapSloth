@@ -8,8 +8,7 @@ use std::{
 
 use mapsloth_domain::{
     color::{Appearance, Color},
-    command::{AddFillCommand, CommandError, PlaceObjectCommand},
-    fill::Fill,
+    command::{CommandError, PlaceObjectCommand},
     geometry::{Point, Transform},
     id::{FillId, LayerId, ObjectId, SceneId},
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
@@ -17,6 +16,7 @@ use mapsloth_domain::{
 
 use crate::{
     editor::SceneEditor,
+    fills,
     ports::{IdGenerator, RepositoryError, SceneRepository},
 };
 
@@ -244,25 +244,7 @@ impl Document {
         scale: f64,
         tint: Option<Color>,
     ) -> Result<FillId, CommandError> {
-        let layer = self
-            .scene()
-            .layers
-            .iter()
-            .find(|l| l.kind == LayerKind::Raster)
-            .map(|l| l.id)
-            .ok_or(CommandError::UnknownLayer(LayerId(0)))?;
-        let id = FillId(ids.next_id());
-        let fill = Fill {
-            id,
-            layer,
-            polygon,
-            texture,
-            scale,
-            tint,
-            opaque: Default::default(),
-        };
-        self.editor.execute(&AddFillCommand { fill, at: None })?;
-        Ok(id)
+        fills::add_fill(&mut self.editor, ids, texture, polygon, scale, tint)
     }
 }
 

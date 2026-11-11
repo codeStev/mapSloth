@@ -15,7 +15,8 @@ use mapsloth_domain::{
     wall::Blocking,
 };
 use mapsloth_plugin_api::{
-    Button, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolView,
+    Button, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
+    ToolView,
 };
 
 /// The state a host keeps around a tool.
@@ -39,7 +40,10 @@ impl Harness {
             "test",
             Grid::default(),
             Point::new(20.0, 20.0),
-            vec![Layer::new(LayerId(1), "Objects", LayerKind::Objects)],
+            vec![
+                Layer::new(LayerId(2), "Floor", LayerKind::Raster),
+                Layer::new(LayerId(1), "Objects", LayerKind::Objects),
+            ],
         );
         let view_size = Point::new(640.0, 640.0);
         Self {
@@ -151,6 +155,10 @@ impl Harness {
 
     pub fn panel(&self, tool: &dyn Tool) -> Panel {
         tool.panel(&self.view())
+    }
+
+    pub fn overlay(&self, tool: &dyn Tool) -> Vec<Shape> {
+        tool.overlay(&self.view())
     }
 
     pub fn panel_event(&mut self, tool: &mut dyn Tool, event: PanelEvent) {

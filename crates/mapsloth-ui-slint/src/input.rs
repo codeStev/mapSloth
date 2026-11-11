@@ -43,11 +43,6 @@ pub enum Gesture {
         last: Point,
         active: bool,
     },
-    /// Left press in the Place tool; places on release unless dragged.
-    Place {
-        start: Point,
-        dragged: bool,
-    },
     /// Left press on an object in the Select tool; moves the selection once dragged.
     Grab {
         start: Point,
@@ -66,11 +61,6 @@ pub enum Gesture {
     PortalDrag {
         start: Point,
         active: bool,
-    },
-    /// Left press in the Path tool; adds a point on release unless dragged.
-    PathClick {
-        start: Point,
-        dragged: bool,
     },
     /// Left press in the Stamp tool; stamps on release unless dragged.
     StampClick {
@@ -105,11 +95,6 @@ pub enum Gesture {
     WallVertex {
         wall: WallId,
         at: Point,
-    },
-    /// Left press in the Fill tool: a rectangle once dragged, else a polygon point.
-    FillRect {
-        start: Point,
-        active: bool,
     },
     /// Left press on empty space in the Select tool; a selection box once dragged.
     Box {
@@ -209,8 +194,7 @@ impl State {
         }
     }
 
-    /// Where a new `asset` goes when dropped at `world`: centered there,
-    /// then snapped.
+    /// Where a new `asset` goes when dropped at `world`; shows the guides.
     fn drop_position(
         &mut self,
         ui: &MainWindow,
@@ -219,20 +203,19 @@ impl State {
         exclude: &[ObjectId],
         keys: Keys,
     ) -> Transform {
-        let size = self.assets.base_size(asset);
-        if let Some((position, rotation)) = self.hang(ui, asset, world, size, keys) {
-            self.show_guides(ui, &[]);
-            return Transform {
-                rotation,
-                ..Transform::at(position)
-            };
-        }
-        let rect = Rect::spanning(
-            Point::new(world.x - size.x / 2.0, world.y - size.y / 2.0),
-            Point::new(world.x + size.x / 2.0, world.y + size.y / 2.0),
+        let settings = self.snap_settings(ui, keys);
+        let reach = WALL_MOUNT_REACH / self.camera().zoom;
+        let (transform, guides) = snap::placement(
+            self.document.scene(),
+            self.assets.as_ref(),
+            asset,
+            world,
+            exclude,
+            settings,
+            reach,
         );
-        let delta = self.snap_box(ui, exclude, rect, keys);
-        Transform::at(Point::new(world.x + delta.x, world.y + delta.y))
+        self.show_guides(ui, &guides);
+        transform
     }
 
     /// Where a wall-mounted `asset` of `size` (scaled) near `center` hangs
@@ -334,10 +317,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
         return;
     }
     s.gesture = match (button, tool) {
-        (PointerEventButton::Left, Tool::Place) => Gesture::Place {
-            start: p,
-            dragged: false,
-        },
         (PointerEventButton::Left, Tool::Stamp) => Gesture::StampClick {
             start: p,
             dragged: false,
@@ -346,17 +325,9 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             active: false,
         },
-        (PointerEventButton::Left, Tool::Path) => Gesture::PathClick {
-            start: p,
-            dragged: false,
-        },
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
-        },
-        (PointerEventButton::Left, Tool::Fill) => Gesture::FillRect {
-            start: p,
-            active: false,
         },
         (PointerEventButton::Left, Tool::Select) => {
             if let Some(gesture) = handle_at(s, p) {
@@ -515,7 +486,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 s.camera().pan_by(dx, dy);
             }
         }
-        Gesture::Place { start, dragged } => *dragged |= beyond_slop(*start, p),
         Gesture::Grab {
             start,
             origin,
@@ -530,9 +500,7 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 move_grabbed(ui, s, *start, *origin, p, keys);
             }
         }
-        Gesture::PathClick { start, dragged } | Gesture::StampClick { start, dragged } => {
-            *dragged |= beyond_slop(*start, p)
-        }
+        Gesture::StampClick { start, dragged } => *dragged |= beyond_slop(*start, p),
         Gesture::PortalDrag { start, active } => {
             *active |= beyond_slop(*start, p);
             if *active {
@@ -576,12 +544,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                     Ok(()) => *at = to,
                     Err(e) => s.status = format!("Could not move the wall point: {e}"),
                 }
-            }
-        }
-        Gesture::FillRect { start, active } => {
-            *active |= beyond_slop(*start, p);
-            if *active {
-                fill::show_rect(ui, s, *start, p, keys.ctrl);
             }
         }
         Gesture::Box { start, active, .. } => {
@@ -710,29 +672,6 @@ fn move_grabbed(ui: &MainWindow, s: &mut State, start: Point, origin: Rect, p: P
 fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
     s.show_guides(ui, &[]);
     match std::mem::replace(&mut s.gesture, Gesture::None) {
-        Gesture::Place { dragged: false, .. } => {
-            let Some(asset) = s.selected_asset.clone() else {
-                s.status = "Pick an asset in the Assets panel first".into();
-                return;
-            };
-            let world = s.screen_to_world(p);
-            let transform = s.drop_position(ui, &asset, world, &[], keys);
-            s.show_guides(ui, &[]);
-            let appearance = s.new_appearance(&asset);
-            let State {
-                services, document, ..
-            } = s;
-            let position = transform.position;
-            s.status = match document.place_object_with(
-                services.ids.as_mut(),
-                asset,
-                transform,
-                appearance,
-            ) {
-                Ok(_) => format!("Placed at x {:.1}, y {:.1}", position.x, position.y),
-                Err(e) => format!("Could not place object: {e}"),
-            };
-        }
         Gesture::Grab { moving: true, .. } => {
             s.document.editor_mut().commit_transaction();
             s.status = format!("Moved – {}", s.selection_status());
@@ -750,17 +689,8 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Scale { .. } | Gesture::Rotate { .. } => {
             s.document.editor_mut().commit_transaction();
         }
-        Gesture::FillRect {
-            start,
-            active: true,
-        } => {
-            ui.set_box_visible(false);
-            fill::create_rect(ui, s, start, p, keys.ctrl);
-        }
-        Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Release, p, keys.shift, keys.ctrl),
-        Gesture::PathClick { dragged: false, .. } => path::click(ui, s, p, keys.ctrl),
         Gesture::StampClick { dragged: false, .. } => {
             let world = s.screen_to_world(p);
             stamp::place(ui, s, world, keys.ctrl);

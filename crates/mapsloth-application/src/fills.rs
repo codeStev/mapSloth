@@ -1,13 +1,46 @@
-//! Use case: finding and removing floor fills (Fill tool and Select tool).
+//! Use case: adding, finding and removing floor fills (Fill tool and Select tool).
 
 use mapsloth_domain::{
-    command::{CommandError, RemoveFillCommand},
+    color::Color,
+    command::{AddFillCommand, CommandError, RemoveFillCommand},
+    fill::Fill,
     geometry::Point,
-    id::FillId,
-    scene::Scene,
+    id::{FillId, LayerId},
+    scene::{ContentHash, LayerKind, Scene},
 };
 
-use crate::editor::SceneEditor;
+use crate::{editor::SceneEditor, ports::IdGenerator};
+
+/// Covers `polygon` with `texture` (repeated at `scale`, `tint`ed) on the
+/// bottom raster layer, on top of the existing fills. One undo step.
+pub fn add_fill(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    texture: ContentHash,
+    polygon: Vec<Point>,
+    scale: f64,
+    tint: Option<Color>,
+) -> Result<FillId, CommandError> {
+    let layer = editor
+        .scene()
+        .layers
+        .iter()
+        .find(|l| l.kind == LayerKind::Raster)
+        .map(|l| l.id)
+        .ok_or(CommandError::UnknownLayer(LayerId(0)))?;
+    let id = FillId(ids.next_id());
+    let fill = Fill {
+        id,
+        layer,
+        polygon,
+        texture,
+        scale,
+        tint,
+        opaque: Default::default(),
+    };
+    editor.execute(&AddFillCommand { fill, at: None })?;
+    Ok(id)
+}
 
 /// The topmost visible fill containing world position `p`.
 pub fn fill_at(scene: &Scene, p: Point) -> Option<FillId> {

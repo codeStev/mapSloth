@@ -226,35 +226,18 @@ export component MainWindow inherits Window {
     // The left panel with the current tool's options.
     in-out property <bool> tool-panel-open: true;
     in-out property <string> dragged-hash;
-    // The Path tool's texture slot and where it is (for dropping assets on it).
-    in property <string> path-texture-name;
-    in property <image> path-texture-image;
-    callback path-texture-dropped(string);
-    callback path-use-picked();
-    in-out property <length> path-slot-x;
-    in-out property <length> path-slot-y;
-    in-out property <length> path-slot-width;
-    in-out property <bool> drop-path;
-    function over-path-slot(x: length, y: length) -> bool {
-        return root.tool == Tool.path && root.tool-panel-open && x >= root.path-slot-x && x <= root.path-slot-x + root.path-slot-width && y >= root.path-slot-y && y <= root.path-slot-y + 56px;
-    }
-    // An asset dragged from the browser: onto the map, or onto a terrain slot.
+    // An asset dragged from the browser: onto the map or a tool panel widget.
     function asset-dragged(hash: string, x: length, y: length, ctrl: bool) {
         root.dragged-hash = hash;
-        root.drop-path = root.over-path-slot(x, y);
         root.drag-asset(hash, x, y, ctrl);
     }
     function asset-dropped() {
-        if (root.drop-path) {
-            root.path-texture-dropped(root.dragged-hash);
-        }
-        root.drop-path = false;
         root.drop-asset();
     }
-    out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
+    out property <string> tool-title: plugin-title != "" ? plugin-title : tool == Tool.select ? "Select (1)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
-    out property <bool> tool-has-options: tool == Tool.fill || tool == Tool.wall || tool == Tool.terrain || tool == Tool.scatter || tool == Tool.liquid || tool == Tool.path || tool == Tool.stamp || (tool-widgets.length > 0 && !tool-widgets-inspect);
+    out property <bool> tool-has-options: tool == Tool.wall || tool == Tool.stamp || (tool-widgets.length > 0 && !tool-widgets-inspect);
     out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && (wall-selected || tool-widgets.length > 0));
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
@@ -275,6 +258,8 @@ export component MainWindow inherits Window {
     callback tool-key(string) -> bool;
     // How the active tool works, if it's on the plugin API.
     in property <string> plugin-hint;
+    // Its name and key for the tool panel's title.
+    in property <string> plugin-title;
     // Overlay of the active tool (path commands in map-area coordinates).
     in property <string> tool-draft;
     in property <string> tool-dots;
@@ -286,7 +271,7 @@ export component MainWindow inherits Window {
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
-    out property <string> tool-help: plugin-hint != "" ? plugin-hint : tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.place ? "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls." : tool == Tool.pan ? "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map." : tool == Tool.fill ? "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.door ? "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)." : tool == Tool.light ? "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it." : tool == Tool.note ? "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it." : tool == Tool.terrain ? "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size." : tool == Tool.scatter ? "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size." : tool == Tool.liquid ? "Drag to paint the liquid; Shift erases. [ and ] change the brush size." : tool == Tool.path ? "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
+    out property <string> tool-help: plugin-hint != "" ? plugin-hint : tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -325,7 +310,6 @@ export component MainWindow inherits Window {
     in property <[NoteMarker]> note-markers;
     // Darken what can't be seen from the cursor (walls block sight).
     in-out property <bool> vision-preview: false;
-    callback fill-map();
     // Enter: finish what is being drawn.
     callback confirm();
 
@@ -372,8 +356,6 @@ export component MainWindow inherits Window {
     callback portal-link(int);
     callback portal-follow();
     callback portal-unlink();
-    // Path tool width (index into the menu).
-    in-out property <int> path-width: 2;
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
     // Levels: names (bottom first), the current one, and editing them.
@@ -611,7 +593,6 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: #111; }
 
-                            if root.tool == Tool.fill: Button { text: "Fill map with the picked asset"; enabled: root.selected-asset != ""; clicked => { root.fill-map(); keys.focus(); } }
 
                             if root.tool == Tool.wall || (root.tool == Tool.select && root.wall-selected): VerticalLayout {
                                 spacing: 4px;
@@ -724,40 +705,6 @@ export component MainWindow inherits Window {
                                         }
                                         if w.assets.length == 0: Hint { text: w.placeholder; }
                                     }
-                                }
-                            }
-
-                            if root.tool == Tool.path: VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: "Texture"; }
-                                path-slot := Rectangle {
-                                    init => { root.path-slot-x = self.absolute-position.x; root.path-slot-y = self.absolute-position.y; root.path-slot-width = self.width; }
-                                    changed absolute-position => { root.path-slot-x = self.absolute-position.x; root.path-slot-y = self.absolute-position.y; }
-                                    changed width => { root.path-slot-width = self.width; }
-                                    height: 56px;
-                                    border-radius: 4px;
-                                    background: #232427;
-                                    border-color: root.drop-path ? #ffd040 : #3a3c40;
-                                    border-width: 2px;
-                                    HorizontalLayout {
-                                        padding: 4px;
-                                        spacing: 6px;
-                                        Rectangle {
-                                            width: 48px;
-                                            background: #111;
-                                            border-radius: 3px;
-                                            Image { source: root.path-texture-image; width: parent.width; height: parent.height; image-fit: cover; }
-                                        }
-                                        Text { text: root.path-texture-name; color: white; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
-                                    }
-                                }
-                                Hint { text: "Click an asset while the Path tool is on, or drop one here."; }
-                                Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.path-use-picked(); keys.focus(); } }
-                                Caption { text: "Width"; }
-                                ComboBox {
-                                    model: ["0.5 cells", "1 cell", "1.5 cells", "2 cells", "3 cells", "4 cells"];
-                                    current-index <=> root.path-width;
-                                    selected => { keys.focus(); }
                                 }
                             }
 

@@ -532,6 +532,13 @@ pub trait Tool {
     /// The user changed a control of the panel.
     fn panel_event(&mut self, _cx: &mut ToolContext, _event: &PanelEvent) {}
 
+    /// An asset was picked in the asset browser while the tool is active.
+    /// [`Handled::Yes`]: the tool works with it and stays active;
+    /// [`Handled::No`]: the host switches to placing it.
+    fn asset_picked(&mut self, _cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
+        Handled::No
+    }
+
     /// Options to keep for the next session (e.g. menu choices).
     fn settings(&self) -> ToolSettings {
         ToolSettings::new()
