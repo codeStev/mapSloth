@@ -1,13 +1,17 @@
 //! The Wall tool and wall editing: draw walls point by point (snapping to
 //! other walls), select a wall, drag its points, change what it blocks.
 
+use std::cell::Ref;
+
 use mapsloth_application::{
     snap::SnapMode,
+    wall_check::{self, Overlap},
     walls::{self, WallSnap},
 };
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
+use slint::SharedString;
 
-use crate::{MainWindow, Shared, State, action, door, fill, light, path, portal, with_state};
+use crate::{MainWindow, Shared, State, Tool, action, door, fill, light, path, portal, with_state};
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -155,7 +159,58 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
     ui.set_highlight_path(highlight.into());
 }
 
+/// Walls lying on other walls on the current level, recomputed only when
+/// the document changed.
+fn overlaps(s: &State) -> Ref<'_, Vec<Overlap>> {
+    let key = (
+        s.document.generation(),
+        s.document.editor().revision(),
+        s.document.scene().level.id,
+    );
+    if s.overlaps.borrow().0 != Some(key) {
+        *s.overlaps.borrow_mut() = (Some(key), wall_check::overlaps(s.document.scene()));
+    }
+    Ref::map(s.overlaps.borrow(), |(_, found)| found)
+}
+
+/// Marks overlapping walls in red and sums them up (Wall tool only).
+pub fn show_overlaps(ui: &MainWindow, s: &State) {
+    if ui.get_tool() != Tool::Wall {
+        ui.set_overlap_path(SharedString::new());
+        return;
+    }
+    let found = overlaps(s);
+    let path: String = found
+        .iter()
+        .map(|o| fill::path(s, &[o.from, o.to], false))
+        .collect();
+    let doors = found.iter().filter(|o| o.blocks_door).count();
+    ui.set_overlap_path(path.into());
+    ui.set_overlap_count(found.len() as i32);
+    ui.set_overlap_summary(
+        match (found.len(), doors) {
+            (0, _) => "No overlapping walls".to_string(),
+            (n, 0) => format!("{n} overlapping walls"),
+            (n, d) => format!("{n} overlapping walls ({d} over doors)"),
+        }
+        .into(),
+    );
+}
+
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_fix_overlaps(action(ui, state, |_, s| {
+        let State {
+            services, document, ..
+        } = s;
+        s.status = match wall_check::fix_overlaps(document.editor_mut(), services.ids.as_mut()) {
+            Ok(0) => "Nothing to fix (overlaps where both walls have doors need a hand)".into(),
+            Ok(n) => format!(
+                "Removed {n} overlapping wall pieces – doors let light and tokens through again"
+            ),
+            Err(e) => format!("Could not fix the walls: {e}"),
+        };
+        s.selected_wall = None;
+    }));
     ui.on_confirm(action(ui, state, |ui, s| {
         if s.portal_draft.is_some() {
             portal::finish(s);

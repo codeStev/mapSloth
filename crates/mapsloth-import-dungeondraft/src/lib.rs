@@ -11,8 +11,10 @@ mod godot;
 use std::path::Path;
 
 use mapsloth_application::{
+    bake::level_view,
     document::new_scene,
     ports::{ASSET_PIXELS_PER_CELL, AssetLibrary, IdGenerator},
+    wall_check,
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
@@ -218,6 +220,21 @@ pub fn convert(
     }
     scene.other_levels = converted.collect();
     scene.level_index = 0;
+
+    // Dungeondraft maps often stack walls; one over a door keeps it shut.
+    let (mut stacked, mut over_doors) = (0, 0);
+    for info in scene.levels() {
+        if let Some(view) = level_view(&scene, info.id) {
+            let found = wall_check::overlaps(&view);
+            stacked += found.len();
+            over_doors += found.iter().filter(|o| o.blocks_door).count();
+        }
+    }
+    if stacked > 0 {
+        warnings.push(format!(
+            "{stacked} walls lie on top of other walls ({over_doors} across doors, which then stay blocked) – Wall tool: Fix overlaps"
+        ));
+    }
 
     for (count, what) in
         skipped

@@ -22,4 +22,5 @@ pub mod selection;
 pub mod settings;
 pub mod snap;
 pub mod terrain;
+pub mod wall_check;
 pub mod walls;
