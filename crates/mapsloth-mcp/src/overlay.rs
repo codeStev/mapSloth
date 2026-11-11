@@ -12,11 +12,15 @@ const WALL: [u8; 3] = [230, 40, 40];
 const DOOR: [u8; 3] = [255, 210, 0];
 const NOTE: [u8; 3] = [255, 170, 30];
 const PORTAL: [u8; 3] = [40, 220, 230];
+/// How much the overlay covers the map under it.
+const OPACITY: f64 = 0.6;
 
-/// A map-sized image to draw on at `ppc` pixels per cell.
+/// A map-sized image to draw on at `ppc` pixels per cell: shapes go into
+/// a mask first, which is blended over the image once at the end.
 struct Canvas<'a> {
     image: &'a mut DecodedImage,
     ppc: f64,
+    mask: Vec<Option<[u8; 3]>>,
 }
 
 impl Canvas<'_> {
@@ -30,8 +34,7 @@ impl Canvas<'_> {
             let mut px = x0;
             while px <= x1.min(w - 1.0) {
                 if (px - x).hypot(py - y) <= r {
-                    let i = ((py as u32 * self.image.width + px as u32) * 4) as usize;
-                    self.image.rgba[i..i + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+                    self.mask[(py as u32 * self.image.width + px as u32) as usize] = Some(rgb);
                 }
                 px += 1.0;
             }
@@ -62,6 +65,19 @@ impl Canvas<'_> {
         }
     }
 
+    /// Blends the mask over the image (translucent, so the art under walls
+    /// and doors stays visible).
+    fn blend(self) {
+        for (pixel, rgb) in self.image.rgba.chunks_exact_mut(4).zip(self.mask) {
+            let Some(rgb) = rgb else { continue };
+            for (channel, value) in pixel.iter_mut().zip(rgb) {
+                *channel = (f64::from(*channel) * (1.0 - OPACITY) + f64::from(value) * OPACITY)
+                    .round() as u8;
+            }
+            pixel[3] = 255;
+        }
+    }
+
     fn circle(&mut self, c: Point, radius: f64, width: f64, rgb: [u8; 3]) {
         let steps = (radius * self.ppc).ceil().max(8.0) as usize * 2;
         let at = |i: usize| {
@@ -79,7 +95,12 @@ impl Canvas<'_> {
 pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
     let ppc = f64::from(ppc);
     let width = (ppc / 10.0).clamp(1.0, 4.0);
-    let mut canvas = Canvas { image, ppc };
+    let pixels = (image.width * image.height) as usize;
+    let mut canvas = Canvas {
+        image,
+        ppc,
+        mask: vec![None; pixels],
+    };
     for portal in scene.level_portals() {
         canvas.rect(portal.anchor.rect, width, PORTAL);
         if let Target::Here(a) = &portal.target
@@ -116,6 +137,7 @@ pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
             NOTE,
         );
     }
+    canvas.blend();
 }
 
 #[cfg(test)]
@@ -150,7 +172,8 @@ mod tests {
         };
         draw(document.scene(), &mut image, 10);
         let at = |x: u32, y: u32| &image.rgba[((y * 100 + x) * 4) as usize..][..3];
-        assert_eq!(at(30, 10), WALL);
+        let expected = WALL.map(|c| (f64::from(c) * OPACITY).round() as u8);
+        assert_eq!(at(30, 10), expected, "blended over black");
         assert_eq!(at(30, 30), [0, 0, 0], "away from the wall");
     }
 }
