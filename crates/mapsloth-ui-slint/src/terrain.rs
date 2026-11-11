@@ -1,14 +1,20 @@
 //! The Terrain tool: paint terrain slots with a soft brush and assign the
 //! picked asset to a slot.
 
+use mapsloth_application::images::ImageState;
 use mapsloth_application::{
     settings::{MAX_BRUSH, MIN_BRUSH},
     terrain::{self, Brush},
 };
-use mapsloth_domain::{geometry::Point, terrain::SLOTS};
-use slint::{ModelRc, SharedString, VecModel};
+use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
+use slint::{Image, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, Tool, action};
+use crate::{
+    MainWindow, Shared, State, Tool, action,
+    assets::{THUMBNAIL_SIDE, slint_image},
+    generated::TerrainSlotRow,
+    with_state,
+};
 
 /// Brush strengths in the strength menu.
 const STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
@@ -91,36 +97,69 @@ fn dab(ui: &MainWindow, s: &mut State, at: Point, shift: bool) {
     }
 }
 
-/// Pushes the slot names for the slot menu.
+/// Pushes the slot tiles (name and thumbnail) for the tool panel; again
+/// when the slots change or thumbnails that were still decoding arrive.
 pub fn show(ui: &MainWindow, s: &State) {
     let slots = s.document.scene().terrain.as_ref().map(|t| t.slots.clone());
-    // Only when the slots changed: this runs on every refresh.
-    if s.shown_slots.borrow().as_ref() == Some(&slots) {
+    // Only when something changed: this runs on every refresh.
+    if s.shown_slots.borrow().as_ref() == Some(&(slots.clone(), true)) {
         return;
     }
-    *s.shown_slots.borrow_mut() = Some(slots.clone());
-    let names: Vec<SharedString> = (0..SLOTS)
+    let mut all_ready = true;
+    let rows: Vec<TerrainSlotRow> = (0..SLOTS)
         .map(|i| {
-            let name = slots
-                .as_ref()
-                .and_then(|slots| slots[i].clone())
-                .map(|hash| {
-                    s.assets
-                        .library
-                        .borrow()
-                        .asset(&hash)
-                        .ok()
-                        .flatten()
-                        .map_or_else(|| "missing asset".to_string(), |a| a.name)
-                })
-                .unwrap_or_else(|| "empty".into());
-            format!("Slot {}: {name}", i + 1).into()
+            let hash = slots.as_ref().and_then(|slots| slots[i].clone());
+            let Some(hash) = hash else {
+                return TerrainSlotRow {
+                    name: "Empty – drop a texture here".into(),
+                    image: Image::default(),
+                    filled: false,
+                };
+            };
+            let name = s
+                .assets
+                .library
+                .borrow()
+                .asset(&hash)
+                .ok()
+                .flatten()
+                .map_or_else(|| "Missing asset".to_string(), |a| a.name);
+            let image = match s.assets.images.borrow_mut().get(&hash, THUMBNAIL_SIDE) {
+                ImageState::Ready(decoded) => slint_image(&decoded),
+                ImageState::Pending => {
+                    all_ready = false;
+                    Image::default()
+                }
+                ImageState::Failed(_) => Image::default(),
+            };
+            TerrainSlotRow {
+                name: name.into(),
+                image,
+                filled: true,
+            }
         })
         .collect();
-    ui.set_terrain_slot_names(ModelRc::new(VecModel::from(names)));
+    *s.shown_slots.borrow_mut() = Some((slots, all_ready));
+    ui.set_terrain_slots(ModelRc::new(VecModel::from(rows)));
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    let assign = with_state(ui, state, |ui, s, (slot, hash): (i32, SharedString)| {
+        let (Ok(slot), Some(asset)) = (usize::try_from(slot), ContentHash::parse(&hash)) else {
+            return;
+        };
+        s.status = match terrain::set_slot(s.document.editor_mut(), slot, Some(asset)) {
+            Ok(()) => {
+                ui.set_terrain_slot(slot as i32);
+                format!(
+                    "Slot {} uses the dropped asset – drag on the map to paint it",
+                    slot + 1
+                )
+            }
+            Err(e) => format!("Could not set the terrain texture: {e}"),
+        };
+    });
+    ui.on_terrain_slot_assigned(move |slot, hash| assign((slot, hash)));
     ui.on_terrain_use_asset(action(ui, state, |ui, s| {
         let Some(asset) = s.selected_asset.clone() else {
             s.status = "Pick a terrain texture in the Assets panel first".into();

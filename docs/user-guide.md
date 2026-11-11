@@ -18,7 +18,7 @@
 | 6 | Door | Click a wall to put a door into it; drag the dots at a selected door's ends to resize it (also in the Select tool; Ctrl: no snapping); click a door to open or close it (try it with the light or vision preview). The menu sets the kind (door, window, secret door, portcullis, gate). |
 | 7 | Light | Click to place a light. The tool panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level (×½, ×0.8, ×1.25, ×2; one undo step). |
 | 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
-| 9 | Terrain | Drag to paint the chosen terrain slot (Shift: back to slot 1). **Use picked asset** puts the asset picked in the Assets panel into the slot. |
+| 9 | Terrain | Drag to paint the slot chosen in the tool panel (Shift: slot 1, the base). The panel shows the four slots with previews: click one to paint with it, drop a texture from the Assets panel onto a slot to put it there. |
 | 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
