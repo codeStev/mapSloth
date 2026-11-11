@@ -31,6 +31,7 @@ fn id_of(kind: ToolKind) -> Option<&'static str> {
         ToolKind::Place => Some("mapsloth.place"),
         ToolKind::Pan => Some("mapsloth.pan"),
         ToolKind::Fill => Some("mapsloth.fill"),
+        ToolKind::Wall => Some("mapsloth.wall"),
         ToolKind::Path => Some("mapsloth.path"),
         ToolKind::Portal => Some("mapsloth.portal"),
         ToolKind::Stamp => Some("mapsloth.stamp"),

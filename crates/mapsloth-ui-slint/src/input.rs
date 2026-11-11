@@ -49,11 +49,6 @@ pub enum Gesture {
         was_selected: bool,
         moving: bool,
     },
-    /// Left press in the Wall tool; adds a point on release unless dragged.
-    WallClick {
-        start: Point,
-        dragged: bool,
-    },
     /// Dragging a point of the selected path.
     PathPoint {
         id: PathId,
@@ -304,10 +299,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
         return;
     }
     s.gesture = match (button, tool) {
-        (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
-            start: p,
-            dragged: false,
-        },
         (PointerEventButton::Left, Tool::Select) => {
             if let Some(gesture) = handle_at(s, p) {
                 s.gesture = gesture;
@@ -395,11 +386,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selection.set_path(None);
                 s.selection.set_portal(None);
                 s.selection.set_wall(Some(id));
-                if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
-                    && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
-                {
-                    ui.set_wall_preset(i as i32);
-                }
                 s.status = "Wall selected – drag its points, Delete removes it".into();
                 s.gesture = Gesture::None;
                 return;
@@ -500,7 +486,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 light::drag_to(s, *id, to);
             }
         }
-        Gesture::WallClick { start, dragged } => *dragged |= beyond_slop(*start, p),
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Drag, p, keys.shift, keys.ctrl),
         Gesture::DoorEnd { door, end } => {
             let to = s.wall_snap(ui, p, keys.ctrl, &[]).point();
@@ -661,7 +646,6 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::Scale { .. } | Gesture::Rotate { .. } => {
             s.document.editor_mut().commit_transaction();
         }
-        Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Release, p, keys.shift, keys.ctrl),
         Gesture::PathPoint { .. } => {
             s.document.editor_mut().commit_transaction();

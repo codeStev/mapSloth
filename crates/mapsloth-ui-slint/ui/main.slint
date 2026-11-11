@@ -235,11 +235,11 @@ export component MainWindow inherits Window {
     function asset-dropped() {
         root.drop-asset();
     }
-    out property <string> tool-title: plugin-title != "" ? plugin-title : tool == Tool.select ? "Select (1)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
+    out property <string> tool-title: plugin-title != "" ? plugin-title : tool == Tool.select ? "Select (1)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
-    out property <bool> tool-has-options: tool == Tool.wall || (tool-widgets.length > 0 && !tool-widgets-inspect);
-    out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && (wall-selected || tool-widgets.length > 0));
+    out property <bool> tool-has-options: tool-widgets.length > 0 && !tool-widgets-inspect;
+    out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && tool-widgets.length > 0);
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -287,7 +287,7 @@ export component MainWindow inherits Window {
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
-    out property <string> tool-help: plugin-hint != "" ? plugin-hint : tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.wall ? "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
+    out property <string> tool-help: plugin-hint != "" ? plugin-hint : tool == Tool.select ? "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: no snapping). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: no snapping). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything." : tool == Tool.portal ? "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping." : "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel.";
     out property <length> map-width: map.width;
     out property <length> map-height: map.height;
 
@@ -309,10 +309,6 @@ export component MainWindow inherits Window {
     callback next-wall-issue();
     in property <int> overlap-count;
     callback fix-overlaps();
-    // Wall tool: blocking preset (index into the menu) for new and the selected wall.
-    in-out property <int> wall-preset: 0;
-    in property <bool> wall-selected;
-    callback wall-preset-changed(int);
     // O: open or close the selected door, or switch the selected light.
     callback toggle-selected();
     // [ and ]: shrink or grow the selected light.
@@ -583,16 +579,6 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: #111; }
 
-
-                            if root.tool == Tool.wall || (root.tool == Tool.select && root.wall-selected): VerticalLayout {
-                                spacing: 4px;
-                                Caption { text: root.wall-selected ? "Selected wall blocks" : "New walls block"; }
-                                ComboBox {
-                                    model: ["Wall", "Terrain wall", "Invisible wall", "Ethereal wall"];
-                                    current-index <=> root.wall-preset;
-                                    selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
-                                }
-                            }
 
                             for w[wi] in root.tool-widgets: VerticalLayout {
                                 spacing: 4px;

@@ -186,9 +186,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
-        } else if !s.wall_draft.is_empty() {
-            s.wall_draft.clear();
-            s.status = "Wall cancelled".into();
         } else if matches!(
             ui.get_tool(),
             Tool::Place

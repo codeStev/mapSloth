@@ -17,6 +17,7 @@ mod stamp;
 mod terrain;
 #[cfg(test)]
 mod testing;
+mod wall;
 
 pub use door::DoorTool;
 pub use fill::FillTool;
@@ -30,6 +31,7 @@ pub use portal::PortalTool;
 pub use scatter::ScatterTool;
 pub use stamp::StampTool;
 pub use terrain::TerrainTool;
+pub use wall::WallTool;
 
 use std::sync::Arc;
 
@@ -50,6 +52,7 @@ pub fn built_in(prefabs: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> 
         Box::new(PlaceTool::default()),
         Box::new(PanTool::default()),
         Box::new(FillTool::default()),
+        Box::new(WallTool::default()),
         Box::new(DoorTool::default()),
         Box::new(LightTool::default()),
         Box::new(NoteTool::default()),
