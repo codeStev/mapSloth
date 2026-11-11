@@ -43,6 +43,9 @@ export struct PanelWidget {
 // A Wall check badge at a narrow door (center in map-area coordinates).
 export struct IssueBadge { x: length, y: length, label: string, current: bool }
 
+// A text of the active tool's overlay (map-area coordinates of its top-left).
+export struct ToolLabel { x: length, y: length, text: string }
+
 export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
 
 // One row of the Layers section (top layer first).
@@ -306,6 +309,7 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    in property <[ToolLabel]> tool-labels;
     in property <string> tool-selection;
     in property <string> tool-guides;
     // A see-through image of the overlay: size and the point placed at
@@ -965,6 +969,13 @@ export component MainWindow inherits Window {
                             color: #b8ecff;
                             font-size: 10px;
                         }
+                    }
+                    for l in root.tool-labels: Text {
+                        x: l.x + 3px;
+                        y: l.y + 2px;
+                        text: l.text;
+                        color: #ffe9a8;
+                        font-size: 10px;
                     }
                     if root.portal-links != "": Path {
                         x: 0; y: 0;

@@ -329,6 +329,13 @@ pub enum Shape {
         /// How it looks.
         style: Style,
     },
+    /// A short text whose top-left corner is at `at` (e.g. naming an area).
+    Label {
+        /// Top-left corner in grid units.
+        at: Point,
+        /// The text.
+        text: String,
+    },
     /// The selection's transform handles around `rect`: corner handles to
     /// scale and a round handle above it to rotate.
     Handles {
