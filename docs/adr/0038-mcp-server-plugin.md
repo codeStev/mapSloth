@@ -1,6 +1,6 @@
 # 0038. MCP server as a service plugin
 
-- Status: Accepted (options chosen by the project owner on 2026-11-11: HTTP in the app, a plugin on the plugin API, tools to inspect, search assets, edit and take screenshots)
+- Status: Accepted (options chosen by the project owner on 2026-11-11: HTTP in the app, a plugin on the plugin API, tools to inspect, search assets, edit and take screenshots), amended by [0041](0041-file-actions-for-service-plugins.md) (file actions)
 - Date: 2026-11-11
 - Amends: [0020](0020-file-format-libraries.md) (serde outside the file format), [0007](0007-plugin-traits-from-day-one.md) (a fifth plugin trait)
 
