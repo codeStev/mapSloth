@@ -182,7 +182,7 @@ fn save(s: &mut State, name: &str) {
     let name = name.trim();
     let name = if name.is_empty() { "Prefab" } else { name };
     // Only a light the user selected comes along, never ones lying nearby.
-    let lights: Vec<LightId> = s.selected_light.into_iter().collect();
+    let lights: Vec<LightId> = s.selection.light().into_iter().collect();
     let Some(prefab) = prefabs::capture(
         s.document.scene(),
         &s.selection,

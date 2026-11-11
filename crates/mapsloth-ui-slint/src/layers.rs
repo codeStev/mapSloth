@@ -169,13 +169,13 @@ fn add_scatter_asset(s: &mut State, hash: ContentHash) {
 /// After switching levels: what was selected lives on the old level.
 fn forget_selection(s: &mut State) {
     s.selection.clear();
-    s.selected_fill = None;
-    s.selected_wall = None;
-    s.selected_door = None;
-    s.selected_light = None;
-    s.selected_note = None;
-    s.selected_path = None;
-    s.selected_portal = None;
+    s.selection.set_fill(None);
+    s.selection.set_wall(None);
+    s.selection.set_door(None);
+    s.selection.set_light(None);
+    s.selection.set_note(None);
+    s.selection.set_path(None);
+    s.selection.set_portal(None);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {

@@ -78,7 +78,7 @@ pub fn finish(ui: &MainWindow, s: &mut State) {
         texture,
     ) {
         Ok(id) => {
-            s.selected_path = Some(id);
+            s.selection.set_path(Some(id));
             "Path added".into()
         }
         Err(e) => format!("Could not add the path: {e}"),
@@ -87,7 +87,7 @@ pub fn finish(ui: &MainWindow, s: &mut State) {
 
 /// The point of the selected path under `screen`, for dragging.
 pub fn point_under(s: &mut State, screen: Point) -> Option<(PathId, usize)> {
-    let id = s.selected_path?;
+    let id = s.selection.path()?;
     let world = s.screen_to_world(screen);
     let reach = REACH / s.camera().zoom;
     paths::point_at(s.document.scene(), id, world, reach).map(|i| (id, i))
@@ -115,16 +115,16 @@ pub fn drag_point(
 
 /// Forgets a selected path that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_path
+    if let Some(id) = s.selection.path()
         && s.document.scene().path(id).is_none()
     {
-        s.selected_path = None;
+        s.selection.set_path(None);
     }
 }
 
 /// Removes the selected path. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_path.take() else {
+    let Some(id) = s.selection.take_path() else {
         return false;
     };
     s.status = match paths::remove_path(s.document.editor_mut(), id) {
@@ -136,7 +136,10 @@ pub fn delete_selected(s: &mut State) -> bool {
 
 /// The selected path's control points as a line, if any.
 pub fn highlight(s: &State) -> Option<String> {
-    let path = s.selected_path.and_then(|id| s.document.scene().path(id))?;
+    let path = s
+        .selection
+        .path()
+        .and_then(|id| s.document.scene().path(id))?;
     Some(fill::path(s, &path.points, path.closed))
 }
 

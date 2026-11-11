@@ -23,7 +23,7 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     } = s;
     s.status = match notes::place_note(document.editor_mut(), services.ids.as_mut(), at) {
         Ok(id) => {
-            s.selected_note = Some(id);
+            s.selection.set_note(Some(id));
             "Note added – fill in its title and texts on the right".into()
         }
         Err(e) => format!("Could not add the note: {e}"),
@@ -47,16 +47,16 @@ pub fn drag_to(s: &mut State, id: NoteId, to: Point) {
 
 /// Forgets a selected note that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_note
+    if let Some(id) = s.selection.note()
         && s.document.scene().note(id).is_none()
     {
-        s.selected_note = None;
+        s.selection.set_note(None);
     }
 }
 
 /// Removes the selected note. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_note.take() else {
+    let Some(id) = s.selection.take_note() else {
         return false;
     };
     finish_typing(s);
@@ -83,7 +83,7 @@ pub fn show(ui: &MainWindow, s: &State) {
                 x: p.x as f32,
                 y: p.y as f32,
                 key: n.key.as_str().into(),
-                selected: s.selected_note == Some(n.id),
+                selected: s.selection.note() == Some(n.id),
             }
         })
         .collect();
@@ -95,14 +95,17 @@ pub fn show(ui: &MainWindow, s: &State) {
         .map(|n| NoteRow {
             key: n.key.as_str().into(),
             title: n.title.as_str().into(),
-            selected: s.selected_note == Some(n.id),
+            selected: s.selection.note() == Some(n.id),
         })
         .collect();
     ui.set_note_rows(ModelRc::new(VecModel::from(rows)));
 
-    let note = s.selected_note.and_then(|id| s.document.scene().note(id));
+    let note = s
+        .selection
+        .note()
+        .and_then(|id| s.document.scene().note(id));
     ui.set_note_selected(note.is_some());
-    let shown = (s.selected_note, s.document.editor().revision());
+    let shown = (s.selection.note(), s.document.editor().revision());
     let changed =
         s.shown_note.get().0 != shown.0 || (!s.note_typing && s.shown_note.get() != shown);
     if changed {
@@ -130,10 +133,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             return;
         };
         s.selection.clear();
-        s.selected_wall = None;
-        s.selected_door = None;
-        s.selected_light = None;
-        s.selected_note = Some(id);
+        s.selection.set_wall(None);
+        s.selection.set_door(None);
+        s.selection.set_light(None);
+        s.selection.set_note(Some(id));
         if let Some(camera) = s.camera.as_mut() {
             camera.center = at;
         }
@@ -142,7 +145,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         ui,
         state,
         |_, s, (field, text): (SharedString, SharedString)| {
-            let Some(id) = s.selected_note else {
+            let Some(id) = s.selection.note() else {
                 return;
             };
             if !s.note_typing {

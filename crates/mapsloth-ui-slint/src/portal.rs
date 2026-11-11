@@ -91,7 +91,7 @@ fn create(s: &mut State, entrance: Rect, from: LevelId, to: Option<Rect>) {
         to,
     ) {
         Ok(id) => {
-            s.selected_portal = Some(id);
+            s.selection.set_portal(Some(id));
             "Portal added – name it and link it in the panel".into()
         }
         Err(e) => format!("Could not add the portal: {e}"),
@@ -100,16 +100,16 @@ fn create(s: &mut State, entrance: Rect, from: LevelId, to: Option<Rect>) {
 
 /// Forgets a selected portal that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_portal
+    if let Some(id) = s.selection.portal()
         && s.document.scene().portal(id).is_none()
     {
-        s.selected_portal = None;
+        s.selection.set_portal(None);
     }
 }
 
 /// Removes the selected portal. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_portal.take() else {
+    let Some(id) = s.selection.take_portal() else {
         return false;
     };
     s.status = match portals::remove_portal(s.document.editor_mut(), id) {
@@ -164,7 +164,7 @@ pub fn show(ui: &MainWindow, s: &State) {
     let scene = s.document.scene();
     let level = scene.level.id;
     for p in scene.level_portals() {
-        let selected = s.selected_portal == Some(p.id);
+        let selected = s.selection.portal() == Some(p.id);
         let start_here = on_level(&p.levels, level);
         if start_here {
             marker(p.anchor.rect, &p.label, selected);
@@ -195,7 +195,8 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_portal_links(links.into());
 
     let portal = s
-        .selected_portal
+        .selection
+        .portal()
         .and_then(|id| s.document.scene().portal(id));
     ui.set_portal_selected(portal.is_some());
     if let Some(p) = portal {
@@ -259,7 +260,7 @@ fn choose_map(s: &mut State) {
 }
 
 fn link(s: &mut State, index: i32) {
-    let (Some(id), Some(choice)) = (s.selected_portal, s.link_choice.take()) else {
+    let (Some(id), Some(choice)) = (s.selection.portal(), s.link_choice.take()) else {
         return;
     };
     let Some((anchor, _)) = usize::try_from(index)
@@ -290,12 +291,13 @@ fn show_area(s: &mut State, rect: Rect, portal: Option<PortalId>) {
         ),
         zoom,
     });
-    s.selected_portal = portal;
+    s.selection.set_portal(portal);
 }
 
 fn follow(s: &mut State) {
     let Some(portal) = s
-        .selected_portal
+        .selection
+        .portal()
         .and_then(|id| s.document.scene().portal(id))
         .cloned()
     else {
@@ -366,7 +368,7 @@ fn follow(s: &mut State) {
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_portal_label_accepted(with_state(ui, state, |_, s, text: SharedString| {
-        if let Some(id) = s.selected_portal {
+        if let Some(id) = s.selection.portal() {
             let label = text.to_string();
             if let Err(e) = portals::edit_portal(s.document.editor_mut(), id, |p| p.label = label) {
                 s.status = format!("Could not rename the portal: {e}");
@@ -375,7 +377,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
     ui.on_portal_trigger_changed(with_state(ui, state, |_, s, index: i32| {
         let (Some(id), Some(trigger)) = (
-            s.selected_portal,
+            s.selection.portal(),
             usize::try_from(index)
                 .ok()
                 .and_then(|i| TRIGGERS.get(i).copied()),
@@ -390,7 +392,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_portal_link(with_state(ui, state, |_, s, index: i32| link(s, index)));
     ui.on_portal_follow(action(ui, state, |_, s| follow(s)));
     ui.on_portal_unlink(action(ui, state, |_, s| {
-        if let Some(id) = s.selected_portal
+        if let Some(id) = s.selection.portal()
             && let Err(e) =
                 portals::edit_portal(s.document.editor_mut(), id, |p| p.target = Target::None)
         {

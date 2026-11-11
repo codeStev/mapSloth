@@ -42,7 +42,7 @@ pub fn create(s: &mut State, polygon: Vec<Point>) {
     } = s;
     s.status = match document.add_fill(services.ids.as_mut(), texture, polygon, 1.0, tint) {
         Ok(id) => {
-            s.selected_fill = Some(id);
+            s.selection.set_fill(Some(id));
             "Fill added – Delete removes it".into()
         }
         Err(e) => format!("Could not add the fill: {e}"),
@@ -132,16 +132,16 @@ pub fn path(s: &State, points: &[Point], closed: bool) -> String {
 
 /// Forgets a selected fill that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_fill
+    if let Some(id) = s.selection.fill()
         && s.document.scene().fill(id).is_none()
     {
-        s.selected_fill = None;
+        s.selection.set_fill(None);
     }
 }
 
 /// Removes the selected fill. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_fill.take() else {
+    let Some(id) = s.selection.take_fill() else {
         return false;
     };
     s.status = match fills::remove_fill(s.document.editor_mut(), id) {

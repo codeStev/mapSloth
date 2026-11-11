@@ -108,7 +108,7 @@ pub fn finish(ui: &MainWindow, s: &mut State) {
         blocks,
     ) {
         Ok(id) => {
-            s.selected_wall = Some(id);
+            s.selection.set_wall(Some(id));
             "Wall added – keep clicking for the next one".into()
         }
         Err(e) => format!("Could not add the wall: {e}"),
@@ -117,16 +117,16 @@ pub fn finish(ui: &MainWindow, s: &mut State) {
 
 /// Forgets a selected wall that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_wall
+    if let Some(id) = s.selection.wall()
         && s.document.scene().wall(id).is_none()
     {
-        s.selected_wall = None;
+        s.selection.set_wall(None);
     }
 }
 
 /// Removes the selected wall. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_wall.take() else {
+    let Some(id) = s.selection.take_wall() else {
         return false;
     };
     s.status = match walls::remove_wall(s.document.editor_mut(), id) {
@@ -215,9 +215,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
         light
     } else if let Some(door) = door::highlight(s) {
         door
-    } else if let Some(wall) = s.selected_wall.and_then(|id| scene.wall(id)) {
+    } else if let Some(wall) = s.selection.wall().and_then(|id| scene.wall(id)) {
         fill::path(s, &wall.points, false)
-    } else if let Some(f) = s.selected_fill.and_then(|id| scene.fill(id)) {
+    } else if let Some(f) = s.selection.fill().and_then(|id| scene.fill(id)) {
         fill::path(s, &f.polygon, true)
     } else {
         String::new()
@@ -358,7 +358,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             ),
             Err(e) => format!("Could not fix the walls: {e}"),
         };
-        s.selected_wall = None;
+        s.selection.set_wall(None);
     }));
     ui.on_confirm(action(ui, state, |ui, s| {
         if s.portal_draft.is_some() {
@@ -378,7 +378,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         else {
             return;
         };
-        if let Some(id) = s.selected_wall {
+        if let Some(id) = s.selection.wall() {
             s.status = match walls::set_blocking(s.document.editor_mut(), id, blocks) {
                 Ok(()) => "Wall changed".into(),
                 Err(e) => format!("Could not change the wall: {e}"),

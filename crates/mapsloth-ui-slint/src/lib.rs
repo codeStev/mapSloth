@@ -53,7 +53,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
-    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, PathId, PortalId, WallId},
+    id::{LayerId, LevelId, LightId, NoteId, PortalId},
     light::Light,
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
@@ -138,33 +138,19 @@ struct State {
     selected_asset: Option<ContentHash>,
     /// Points of the polygon being drawn with the Fill tool.
     fill_draft: Vec<Point>,
-    /// The floor fill selected with the Select tool.
-    selected_fill: Option<FillId>,
     /// Points of the wall being drawn with the Wall tool.
     wall_draft: Vec<WallSnap>,
-    /// The wall selected with the Select tool.
-    selected_wall: Option<WallId>,
-    /// The door selected with the Select tool.
-    selected_door: Option<DoorId>,
-    /// The light selected with the Select tool.
-    selected_light: Option<LightId>,
     /// Points of the path being drawn with the Path tool.
     path_draft: Vec<Point>,
-    /// The path selected with the Select tool.
-    selected_path: Option<PathId>,
     /// The entrance of the portal being drawn with the Portal tool.
     /// A drawn portal entrance and the level it is on, awaiting its target.
     portal_draft: Option<(Rect, LevelId)>,
     /// The Stamp tool's prefabs and the one picked.
     stamps: stamp::Stamps,
-    /// The portal selected with the Select tool.
-    selected_portal: Option<PortalId>,
     /// The portal whose label the panel shows.
     shown_portal: Cell<Option<PortalId>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
-    /// The keyed note selected with the Select tool (shown in the editor).
-    selected_note: Option<NoteId>,
     /// Typing in the note editor (an open "edit note" transaction).
     note_typing: bool,
     /// Note and scene revision the editor fields were last filled from.
@@ -230,16 +216,16 @@ impl State {
         self.document = document;
         self.selection.clear();
         self.fill_draft.clear();
-        self.selected_fill = None;
+        self.selection.set_fill(None);
         self.wall_draft.clear();
-        self.selected_wall = None;
-        self.selected_door = None;
-        self.selected_light = None;
-        self.selected_note = None;
+        self.selection.set_wall(None);
+        self.selection.set_door(None);
+        self.selection.set_light(None);
+        self.selection.set_note(None);
         self.path_draft.clear();
-        self.selected_path = None;
+        self.selection.set_path(None);
         self.portal_draft = None;
-        self.selected_portal = None;
+        self.selection.set_portal(None);
         self.link_choice = None;
         self.note_typing = false;
         self.camera = None;
@@ -332,18 +318,11 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         gesture: input::Gesture::None,
         selected_asset: None,
         fill_draft: Vec::new(),
-        selected_fill: None,
         wall_draft: Vec::new(),
-        selected_wall: None,
-        selected_door: None,
-        selected_light: None,
         vision_from: None,
-        selected_note: None,
         path_draft: Vec::new(),
-        selected_path: None,
         portal_draft: None,
         stamps: stamp::Stamps::default(),
-        selected_portal: None,
         shown_portal: Cell::new(None),
         link_choice: None,
         note_typing: false,
@@ -429,8 +408,8 @@ fn refresh(ui: &MainWindow, state: &State) {
     terrain::show_brush(ui, state);
     layers::show_scatter(ui, state);
     path::show(ui, state);
-    ui.set_wall_selected(state.selected_wall.is_some());
-    ui.set_door_selected(state.selected_door.is_some());
+    ui.set_wall_selected(state.selection.wall().is_some());
+    ui.set_door_selected(state.selection.door().is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,

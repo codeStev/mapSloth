@@ -37,7 +37,7 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     let reach = WALL_REACH / s.camera().zoom;
     let hit = doors::door_at(s.document.scene(), world, reach);
     if let Some(id) = hit {
-        s.selected_door = Some(id);
+        s.selection.set_door(Some(id));
         s.status =
             match doors::edit_door(s.document.editor_mut(), id, |d| d.state = d.state.toggled()) {
                 Ok(()) => match s.document.scene().door(id).map(|d| d.state) {
@@ -82,7 +82,7 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     );
     s.status = match placed {
         Ok(Some(id)) => {
-            s.selected_door = Some(id);
+            s.selection.set_door(Some(id));
             "Door added – click it to open or close it".into()
         }
         Ok(None) => "Click on a wall to put a door into it".into(),
@@ -92,16 +92,16 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
 
 /// Forgets a selected door that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selected_door
+    if let Some(id) = s.selection.door()
         && s.document.scene().door(id).is_none()
     {
-        s.selected_door = None;
+        s.selection.set_door(None);
     }
 }
 
 /// Removes the selected door. Returns `false` if none is selected.
 pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selected_door.take() else {
+    let Some(id) = s.selection.take_door() else {
         return false;
     };
     s.status = match doors::remove_door(s.document.editor_mut(), id) {
@@ -127,7 +127,7 @@ pub fn end_under(s: &State, p: Point) -> Option<(DoorId, usize)> {
 /// The selected door and its two ends in world units.
 pub fn selected_ends(s: &State) -> Option<(DoorId, [Point; 2])> {
     let scene = s.document.scene();
-    let door = s.selected_door.and_then(|id| scene.door(id))?;
+    let door = s.selection.door().and_then(|id| scene.door(id))?;
     let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
     Some((door.id, [a, b]))
 }
@@ -154,7 +154,7 @@ pub fn width_status(s: &State, id: DoorId) -> String {
 /// Outline of the selected door, if any.
 pub fn highlight(s: &State) -> Option<String> {
     let scene = s.document.scene();
-    let door = s.selected_door.and_then(|id| scene.door(id))?;
+    let door = s.selection.door().and_then(|id| scene.door(id))?;
     let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
     Some(fill::path(s, &[a, b], false))
 }
@@ -164,7 +164,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         if light::toggle_selected(s) {
             return;
         }
-        let Some(id) = s.selected_door else {
+        let Some(id) = s.selection.door() else {
             return;
         };
         s.status =
@@ -175,7 +175,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
     ui.on_door_kind_changed(with_state(ui, state, |_, s, index: i32| {
         let (Some(id), Some(kind)) = (
-            s.selected_door,
+            s.selection.door(),
             usize::try_from(index)
                 .ok()
                 .and_then(|i| KINDS.get(i).copied()),

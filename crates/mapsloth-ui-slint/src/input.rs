@@ -413,7 +413,7 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             }
             let world = s.screen_to_world(p);
             let reach = wall::WALL_REACH / s.camera().zoom;
-            if let Some(id) = s.selected_wall
+            if let Some(id) = s.selection.wall()
                 && let Some(index) = walls::vertex_at(s.document.scene(), id, world, reach)
                 && let Some(at) = s.document.scene().wall(id).map(|w| w.points[index])
             {
@@ -429,11 +429,11 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             let note_reach = note::NOTE_REACH / s.camera().zoom;
             if let Some(id) = notes::note_at(s.document.scene(), world, note_reach) {
                 s.selection.clear();
-                s.selected_fill = None;
-                s.selected_wall = None;
-                s.selected_door = None;
-                s.selected_light = None;
-                s.selected_note = Some(id);
+                s.selection.set_fill(None);
+                s.selection.set_wall(None);
+                s.selection.set_door(None);
+                s.selection.set_light(None);
+                s.selection.set_note(Some(id));
                 s.status = "Note selected – edit it on the right, drag it, Delete removes".into();
                 s.gesture = Gesture::NoteDrag {
                     id,
@@ -444,13 +444,13 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             }
             if let Some(id) = portals::portal_at(s.document.scene(), world) {
                 s.selection.clear();
-                s.selected_fill = None;
-                s.selected_wall = None;
-                s.selected_door = None;
-                s.selected_light = None;
-                s.selected_note = None;
-                s.selected_path = None;
-                s.selected_portal = Some(id);
+                s.selection.set_fill(None);
+                s.selection.set_wall(None);
+                s.selection.set_door(None);
+                s.selection.set_light(None);
+                s.selection.set_note(None);
+                s.selection.set_path(None);
+                s.selection.set_portal(Some(id));
                 s.status = "Portal selected – edit and link it in the panel, Delete removes".into();
                 s.gesture = Gesture::None;
                 return;
@@ -458,10 +458,10 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             let light_reach = light::LIGHT_REACH / s.camera().zoom;
             if let Some(id) = lights::light_at(s.document.scene(), world, light_reach) {
                 s.selection.clear();
-                s.selected_fill = None;
-                s.selected_wall = None;
-                s.selected_door = None;
-                s.selected_light = Some(id);
+                s.selection.set_fill(None);
+                s.selection.set_wall(None);
+                s.selection.set_door(None);
+                s.selection.set_light(Some(id));
                 s.status =
                     "Light selected – drag it, [ ] resize, O switches, Delete removes".into();
                 s.gesture = Gesture::LightDrag {
@@ -473,13 +473,13 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             }
             if let Some(id) = doors::door_at(s.document.scene(), world, reach) {
                 s.selection.clear();
-                s.selected_fill = None;
-                s.selected_wall = None;
-                s.selected_light = None;
-                s.selected_note = None;
-                s.selected_path = None;
-                s.selected_portal = None;
-                s.selected_door = Some(id);
+                s.selection.set_fill(None);
+                s.selection.set_wall(None);
+                s.selection.set_light(None);
+                s.selection.set_note(None);
+                s.selection.set_path(None);
+                s.selection.set_portal(None);
+                s.selection.set_door(Some(id));
                 if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
                     && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
                 {
@@ -491,13 +491,13 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             }
             if let Some(id) = walls::wall_at(s.document.scene(), world, reach) {
                 s.selection.clear();
-                s.selected_fill = None;
-                s.selected_door = None;
-                s.selected_light = None;
-                s.selected_note = None;
-                s.selected_path = None;
-                s.selected_portal = None;
-                s.selected_wall = Some(id);
+                s.selection.set_fill(None);
+                s.selection.set_door(None);
+                s.selection.set_light(None);
+                s.selection.set_note(None);
+                s.selection.set_path(None);
+                s.selection.set_portal(None);
+                s.selection.set_wall(Some(id));
                 if let Some(blocks) = s.document.scene().wall(id).map(|w| w.blocks)
                     && let Some(i) = wall::PRESETS.iter().position(|b| *b == blocks)
                 {
@@ -514,13 +514,13 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                     Gesture::None
                 }
                 Some(id) => {
-                    s.selected_fill = None;
-                    s.selected_wall = None;
-                    s.selected_door = None;
-                    s.selected_light = None;
-                    s.selected_note = None;
-                    s.selected_path = None;
-                    s.selected_portal = None;
+                    s.selection.set_fill(None);
+                    s.selection.set_wall(None);
+                    s.selection.set_door(None);
+                    s.selection.set_light(None);
+                    s.selection.set_note(None);
+                    s.selection.set_path(None);
+                    s.selection.set_portal(None);
                     let was_selected = s.selection.contains(id);
                     if !was_selected {
                         s.selection.set([id]);
@@ -875,13 +875,13 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             active: true,
         } => {
             ui.set_box_visible(false);
-            s.selected_fill = None;
-            s.selected_wall = None;
-            s.selected_door = None;
-            s.selected_light = None;
-            s.selected_note = None;
-            s.selected_path = None;
-            s.selected_portal = None;
+            s.selection.set_fill(None);
+            s.selection.set_wall(None);
+            s.selection.set_door(None);
+            s.selection.set_light(None);
+            s.selection.set_note(None);
+            s.selection.set_path(None);
+            s.selection.set_portal(None);
             let rect = Rect::spanning(s.screen_to_world(start), s.screen_to_world(p));
             let hits = selection::objects_in(s.document.scene(), rect);
             if additive {
@@ -898,22 +898,25 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         } => {
             // A click on empty space selects the floor fill there, if any.
             s.selection.clear();
-            s.selected_wall = None;
-            s.selected_door = None;
-            s.selected_light = None;
-            s.selected_note = None;
-            s.selected_path = None;
-            s.selected_portal = None;
+            s.selection.set_wall(None);
+            s.selection.set_door(None);
+            s.selection.set_light(None);
+            s.selection.set_note(None);
+            s.selection.set_path(None);
+            s.selection.set_portal(None);
             let world = s.screen_to_world(p);
-            s.selected_path = paths::path_at(s.document.scene(), world, 0.0);
-            s.selected_fill = s
-                .selected_path
-                .is_none()
-                .then(|| fills::fill_at(s.document.scene(), world))
-                .flatten();
-            s.status = if s.selected_path.is_some() {
+            s.selection
+                .set_path(paths::path_at(s.document.scene(), world, 0.0));
+            s.selection.set_fill(
+                s.selection
+                    .path()
+                    .is_none()
+                    .then(|| fills::fill_at(s.document.scene(), world))
+                    .flatten(),
+            );
+            s.status = if s.selection.path().is_some() {
                 "Path selected – drag its points, Delete removes it".into()
-            } else if s.selected_fill.is_some() {
+            } else if s.selection.fill().is_some() {
                 "Fill selected – Delete removes it".into()
             } else {
                 s.selection_status()

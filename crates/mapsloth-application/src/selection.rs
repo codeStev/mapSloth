@@ -1,5 +1,5 @@
-//! Use case: selecting objects and editing the selection (Select tool).
-//! Every edit is one undo step.
+//! Use case: selecting objects and map elements, and editing the selected
+//! objects (Select tool). Every edit is one undo step.
 
 use std::{cmp::Reverse, collections::HashSet};
 
@@ -10,20 +10,105 @@ use mapsloth_domain::{
         TransformObjectCommand,
     },
     geometry::{Point, Rect, Transform, rotate},
-    id::ObjectId,
+    id::{DoorId, FillId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
     scene::Scene,
 };
 
 use crate::{editor::SceneEditor, ports::AssetLookup};
 
-/// The selected objects, in selection order.
+/// A selected map element other than an object. At most one is selected
+/// at a time; it can be selected together with objects (Shift).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Element {
+    /// A wall.
+    Wall(WallId),
+    /// A door or window.
+    Door(DoorId),
+    /// A light.
+    Light(LightId),
+    /// A keyed note.
+    Note(NoteId),
+    /// A path.
+    Path(PathId),
+    /// A floor fill.
+    Fill(FillId),
+    /// A portal.
+    Portal(PortalId),
+}
+
+/// The selected objects, in selection order, and the selected element.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Selection {
     ids: Vec<ObjectId>,
+    element: Option<Element>,
     revision: u64,
 }
 
+/// Per element kind: `kind()` (the selected one of that kind), `set_kind`
+/// (selects it, or with `None` deselects that kind only) and `take_kind`.
+macro_rules! element_accessors {
+    ($($variant:ident, $id:ty, $get:ident, $set:ident, $take:ident;)*) => {
+        impl Selection {
+            $(
+                #[doc = concat!("The selected ", stringify!($get), ", if one is selected.")]
+                pub fn $get(&self) -> Option<$id> {
+                    match self.element {
+                        Some(Element::$variant(id)) => Some(id),
+                        _ => None,
+                    }
+                }
+
+                #[doc = concat!("Selects ", stringify!($get), " `id`; `None` deselects the ", stringify!($get), " (if one is selected).")]
+                pub fn $set(&mut self, id: Option<$id>) {
+                    match id {
+                        Some(id) => self.select_element(Element::$variant(id)),
+                        None if self.$get().is_some() => self.clear_element(),
+                        None => {}
+                    }
+                }
+
+                #[doc = concat!("Deselects and returns the selected ", stringify!($get), ".")]
+                pub fn $take(&mut self) -> Option<$id> {
+                    let id = self.$get();
+                    self.$set(None);
+                    id
+                }
+            )*
+        }
+    };
+}
+
+element_accessors! {
+    Wall, WallId, wall, set_wall, take_wall;
+    Door, DoorId, door, set_door, take_door;
+    Light, LightId, light, set_light, take_light;
+    Note, NoteId, note, set_note, take_note;
+    Path, PathId, path, set_path, take_path;
+    Fill, FillId, fill, set_fill, take_fill;
+    Portal, PortalId, portal, set_portal, take_portal;
+}
+
 impl Selection {
+    /// The selected element, if any.
+    pub fn element(&self) -> Option<Element> {
+        self.element
+    }
+
+    /// Selects `element` instead of the selected element (objects stay).
+    pub fn select_element(&mut self, element: Element) {
+        if self.element != Some(element) {
+            self.element = Some(element);
+            self.revision += 1;
+        }
+    }
+
+    /// Deselects the selected element (objects stay).
+    pub fn clear_element(&mut self) {
+        if self.element.take().is_some() {
+            self.revision += 1;
+        }
+    }
+
     /// Selected ids in selection order.
     pub fn ids(&self) -> &[ObjectId] {
         &self.ids
@@ -378,6 +463,37 @@ mod tests {
             editor.execute(&PlaceObjectCommand::on_top(object)).unwrap();
         }
         editor
+    }
+
+    #[test]
+    fn one_element_at_a_time_next_to_the_objects() {
+        let mut s = selected(&[1, 2]);
+        s.set_light(Some(LightId(7)));
+        assert_eq!(s.light(), Some(LightId(7)));
+        s.set_door(Some(DoorId(3)));
+        assert_eq!((s.light(), s.door()), (None, Some(DoorId(3))));
+        assert_eq!(s.ids(), &[ObjectId(1), ObjectId(2)]);
+    }
+
+    #[test]
+    fn deselecting_a_kind_keeps_another_kinds_element() {
+        let mut s = Selection::default();
+        s.set_path(Some(PathId(4)));
+        s.set_fill(None);
+        assert_eq!(s.path(), Some(PathId(4)));
+        assert_eq!(s.take_path(), Some(PathId(4)));
+        assert_eq!(s.element(), None);
+    }
+
+    #[test]
+    fn element_changes_bump_the_revision() {
+        let mut s = Selection::default();
+        let before = s.revision();
+        s.set_note(Some(NoteId(1)));
+        s.set_note(Some(NoteId(1)));
+        assert_eq!(s.revision(), before + 1);
+        s.clear_element();
+        assert_eq!(s.revision(), before + 2);
     }
 
     fn selected(ids: &[u128]) -> Selection {
