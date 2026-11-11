@@ -45,6 +45,26 @@ pub struct Assets {
 }
 
 impl Assets {
+    /// The asset's name for panels ("Missing asset" if the library lacks it).
+    pub fn name(&self, hash: &ContentHash) -> String {
+        self.library
+            .borrow()
+            .asset(hash)
+            .ok()
+            .flatten()
+            .map_or_else(|| "Missing asset".to_string(), |a| a.name)
+    }
+
+    /// The asset's thumbnail for panels, and whether it is final (`false`
+    /// while it is still decoding: ask again after `images-ready`).
+    pub fn thumbnail(&self, hash: &ContentHash) -> (Image, bool) {
+        match self.images.borrow_mut().get(hash, THUMBNAIL_SIDE) {
+            ImageState::Ready(decoded) => (slint_image(&decoded), true),
+            ImageState::Pending => (Image::default(), false),
+            ImageState::Failed(_) => (Image::default(), true),
+        }
+    }
+
     pub fn new(library: Box<dyn AssetLibrary>, images: ImageCache) -> Self {
         Self {
             library: RefCell::new(library),

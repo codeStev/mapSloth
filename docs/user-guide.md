@@ -19,7 +19,7 @@
 | 7 | Light | Click to place a light. The tool panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level with a slider (×¼ to ×4 from where they were when you started dragging; one undo step). |
 | 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
 | 9 | Terrain | Drag to paint the slot chosen in the tool panel (Shift: slot 1, the base). The panel shows the four slots with previews: click one to paint with it, drop a texture from the Assets panel onto a slot to put it there. |
-| 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
+| 0 | Scatter | Drag to scatter copies with random rotation, size and mirroring. The tool panel holds a list of assets to mix (drop assets from the Assets panel onto it, or **Add picked asset**; × removes one); each copy is a random one of them. With an empty list, the picked asset is scattered. |
 | L | Liquid | Drag to paint water, lava, swamp or acid (Shift: erase). |
 | P | Path | Click points of a road or trail (click the last point again or press Enter to finish) with the picked asset as texture; the menu sets the width. In the Select tool, click a path to select it and drag its points. |
 | T | Portal | Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map in the side panel. |

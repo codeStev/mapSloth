@@ -48,20 +48,26 @@ pub struct Scatter {
     pub scale_jitter: f64,
 }
 
-/// Places copies of `asset` under the brush until it reaches its density,
-/// keeping copies apart (by about their size). Returns how many it placed.
-/// Within a transaction, a drag is one undo step.
+/// Places copies of the assets in `mix` (each with its appearance; one
+/// picked at random per copy) under the brush until it reaches its density,
+/// keeping copies apart (by about their size). Copies of any asset in the
+/// mix count towards the density. Returns how many it placed. Within a
+/// transaction, a drag is one undo step.
 pub fn scatter(
     document: &mut Document,
     ids: &mut dyn IdGenerator,
     assets: &dyn AssetLookup,
-    asset: &ContentHash,
-    appearance: Appearance,
+    mix: &[(ContentHash, Appearance)],
     brush: Scatter,
     rng: &mut Rng,
 ) -> Result<usize, CommandError> {
-    let size = assets.base_size(asset);
-    let spacing = size.x.max(size.y).max(0.1) * 0.6;
+    if mix.is_empty() {
+        return Ok(0);
+    }
+    let spacing = |asset: &ContentHash| {
+        let size = assets.base_size(asset);
+        size.x.max(size.y).max(0.1) * 0.6
+    };
     let area = std::f64::consts::PI * brush.radius * brush.radius;
     let wanted = (brush.density * area).round() as usize;
     let near = |document: &Document, p: Point, d: f64| {
@@ -69,7 +75,7 @@ pub fn scatter(
             .scene()
             .objects
             .iter()
-            .filter(|o| o.asset == *asset)
+            .filter(|o| mix.iter().any(|(a, _)| *a == o.asset))
             .filter(|o| (o.transform.position.x - p.x).hypot(o.transform.position.y - p.y) < d)
             .count()
     };
@@ -80,12 +86,14 @@ pub fn scatter(
         if present + placed >= wanted {
             break;
         }
+        let pick = ((rng.unit() * mix.len() as f64) as usize).min(mix.len() - 1);
+        let (asset, appearance) = &mix[pick];
         let (angle, distance) = (rng.unit() * TAU, brush.radius * rng.unit().sqrt());
         let p = Point::new(
             brush.center.x + angle.cos() * distance,
             brush.center.y + angle.sin() * distance,
         );
-        if near(document, p, spacing) > 0 {
+        if near(document, p, spacing(asset)) > 0 {
             continue;
         }
         let factor = 1.0 + (rng.unit() * 2.0 - 1.0) * brush.scale_jitter;
@@ -95,7 +103,7 @@ pub fn scatter(
             scale: Point::new(factor, factor),
             mirror: rng.unit() < 0.5,
         };
-        document.place_object_with(ids, asset.clone(), transform, appearance)?;
+        document.place_object_with(ids, asset.clone(), transform, *appearance)?;
         placed += 1;
     }
     Ok(placed)
@@ -139,8 +147,7 @@ mod tests {
             &mut doc,
             &mut ids,
             &NoAssets,
-            &asset(),
-            Appearance::default(),
+            &[(asset(), Appearance::default())],
             brush,
             &mut rng,
         )
@@ -149,8 +156,7 @@ mod tests {
             &mut doc,
             &mut ids,
             &NoAssets,
-            &asset(),
-            Appearance::default(),
+            &[(asset(), Appearance::default())],
             brush,
             &mut rng,
         )
@@ -170,5 +176,31 @@ mod tests {
         }
         doc.editor_mut().undo().unwrap();
         assert!(doc.scene().objects.is_empty(), "one undo step");
+    }
+
+    #[test]
+    fn a_mix_scatters_all_of_its_assets() {
+        let other = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let brush = Scatter {
+            center: Point::new(15.0, 15.0),
+            radius: 8.0,
+            density: 0.3,
+            scale_jitter: 0.0,
+        };
+        let mix = [
+            (asset(), Appearance::default()),
+            (other.clone(), Appearance::default()),
+        ];
+        let placed = scatter(&mut doc, &mut ids, &NoAssets, &mix, brush, &mut Rng::new(3)).unwrap();
+        let objects = &doc.scene().objects;
+        assert_eq!(objects.len(), placed);
+        assert!(objects.iter().any(|o| o.asset == asset()));
+        assert!(
+            objects.iter().any(|o| o.asset == other),
+            "both assets come up"
+        );
+        assert!(scatter(&mut doc, &mut ids, &NoAssets, &[], brush, &mut Rng::new(3)).unwrap() == 0);
     }
 }

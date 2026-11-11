@@ -1,7 +1,6 @@
 //! The Terrain tool: paint terrain slots with a soft brush and assign the
 //! picked asset to a slot.
 
-use mapsloth_application::images::ImageState;
 use mapsloth_application::{
     settings::{MAX_BRUSH, MIN_BRUSH},
     terrain::{self, Brush},
@@ -9,12 +8,7 @@ use mapsloth_application::{
 use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
 use slint::{Image, ModelRc, SharedString, VecModel};
 
-use crate::{
-    MainWindow, Shared, State, Tool, action,
-    assets::{THUMBNAIL_SIDE, slint_image},
-    generated::TerrainSlotRow,
-    with_state,
-};
+use crate::{MainWindow, Shared, State, Tool, action, generated::TerrainSlotRow, with_state};
 
 /// Brush strengths in the strength menu.
 const STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
@@ -113,22 +107,9 @@ pub fn show(ui: &MainWindow, s: &State) {
                     filled: false,
                 };
             };
-            let name = s
-                .assets
-                .library
-                .borrow()
-                .asset(&hash)
-                .ok()
-                .flatten()
-                .map_or_else(|| "Missing asset".to_string(), |a| a.name);
-            let image = match s.assets.images.borrow_mut().get(&hash, THUMBNAIL_SIDE) {
-                ImageState::Ready(decoded) => slint_image(&decoded),
-                ImageState::Pending => {
-                    all_ready = false;
-                    Image::default()
-                }
-                ImageState::Failed(_) => Image::default(),
-            };
+            let name = s.assets.name(&hash);
+            let (image, ready) = s.assets.thumbnail(&hash);
+            all_ready &= ready;
             TerrainSlotRow {
                 name: name.into(),
                 image,
