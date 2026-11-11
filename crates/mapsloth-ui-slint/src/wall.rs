@@ -17,7 +17,7 @@ use mapsloth_plugin_api::ToolKey;
 
 use crate::{
     MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
-    portal, with_state,
+    with_state,
 };
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
@@ -355,9 +355,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         if hosted::key(ui, s, ToolKey::Enter) {
             return;
         }
-        if s.portal_draft.is_some() {
-            portal::finish(s);
-        } else if !s.wall_draft.is_empty() {
+        if !s.wall_draft.is_empty() {
             finish(ui, s);
         }
     }));

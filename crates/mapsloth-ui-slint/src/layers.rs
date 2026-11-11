@@ -103,7 +103,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         let id = s.document.scene().level.id;
         let name = s.document.scene().level.name.clone();
         forget_selection(s);
-        s.portal_draft = None;
         s.status = match levels::remove_level(s.document.editor_mut(), id) {
             Ok(()) => format!("Removed {name}"),
             Err(e) => format!("Could not remove the level: {e}"),

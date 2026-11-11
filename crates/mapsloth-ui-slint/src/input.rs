@@ -18,8 +18,7 @@ use mapsloth_plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, hosted, light, note, path, portal, stamp, wall,
-    with_state,
+    MainWindow, Shared, State, Tool, door, hosted, light, note, path, stamp, wall, with_state,
 };
 
 /// A press that moves more than this many logical pixels is a drag.
@@ -56,11 +55,6 @@ pub enum Gesture {
     WallClick {
         start: Point,
         dragged: bool,
-    },
-    /// Left press in the Portal tool: an area once dragged.
-    PortalDrag {
-        start: Point,
-        active: bool,
     },
     /// Left press in the Stamp tool; stamps on release unless dragged.
     StampClick {
@@ -321,10 +315,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
             start: p,
             dragged: false,
         },
-        (PointerEventButton::Left, Tool::Portal) => Gesture::PortalDrag {
-            start: p,
-            active: false,
-        },
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
@@ -501,12 +491,6 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
             }
         }
         Gesture::StampClick { start, dragged } => *dragged |= beyond_slop(*start, p),
-        Gesture::PortalDrag { start, active } => {
-            *active |= beyond_slop(*start, p);
-            if *active {
-                fill::show_rect(ui, s, *start, p, keys.ctrl);
-            }
-        }
         Gesture::PathPoint { id, index } => path::drag_point(ui, s, *id, *index, p, keys.ctrl),
         Gesture::NoteDrag { id, start, moving } => {
             if !*moving && beyond_slop(*start, p) {
@@ -694,13 +678,6 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         Gesture::StampClick { dragged: false, .. } => {
             let world = s.screen_to_world(p);
             stamp::place(ui, s, world, keys.ctrl);
-        }
-        Gesture::PortalDrag {
-            start,
-            active: true,
-        } => {
-            ui.set_box_visible(false);
-            portal::dragged(ui, s, start, p, keys.ctrl);
         }
         Gesture::PathPoint { .. } => {
             s.document.editor_mut().commit_transaction();

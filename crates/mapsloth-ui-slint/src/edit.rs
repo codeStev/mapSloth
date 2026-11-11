@@ -186,9 +186,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
-        } else if s.portal_draft.is_some() {
-            s.portal_draft = None;
-            s.status = "Portal cancelled".into();
         } else if !s.wall_draft.is_empty() {
             s.wall_draft.clear();
             s.status = "Wall cancelled".into();

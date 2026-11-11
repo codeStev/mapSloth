@@ -3,41 +3,10 @@
 
 use std::fmt::Write;
 
-use mapsloth_application::{fills, snap};
-use mapsloth_domain::geometry::{Point, Rect};
+use mapsloth_application::fills;
+use mapsloth_domain::geometry::Point;
 
-use crate::{MainWindow, State};
-
-impl State {
-    /// A world point snapped like scale handles (Ctrl: free).
-    fn fill_point(&mut self, ui: &MainWindow, world: Point, ctrl: bool) -> Point {
-        if ctrl {
-            return world;
-        }
-        let mode = usize::try_from(ui.get_snap_mode())
-            .ok()
-            .and_then(|i| snap::SnapMode::ALL.get(i).copied())
-            .unwrap_or_default();
-        snap::snap_point_on(self.document.scene().grid.kind, world, mode)
-    }
-}
-
-/// Shows the rectangle being dragged (screen coordinates), snapped.
-pub fn show_rect(ui: &MainWindow, s: &mut State, a: Point, b: Point, ctrl: bool) {
-    let (a, b) = (s.screen_to_world(a), s.screen_to_world(b));
-    let (a, b) = (s.fill_point(ui, a, ctrl), s.fill_point(ui, b, ctrl));
-    let size = s.map_size;
-    let camera = *s.camera();
-    let rect = Rect::spanning(
-        camera.world_to_screen(a, size),
-        camera.world_to_screen(b, size),
-    );
-    ui.set_box_x(rect.min.x as f32);
-    ui.set_box_y(rect.min.y as f32);
-    ui.set_box_width((rect.max.x - rect.min.x) as f32);
-    ui.set_box_height((rect.max.y - rect.min.y) as f32);
-    ui.set_box_visible(true);
-}
+use crate::State;
 
 /// SVG-like path commands for `points` in screen coordinates.
 pub fn path(s: &State, points: &[Point], closed: bool) -> String {

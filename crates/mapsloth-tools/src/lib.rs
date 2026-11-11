@@ -11,6 +11,7 @@ mod note;
 mod pan;
 mod path;
 mod place;
+mod portal;
 mod scatter;
 mod terrain;
 #[cfg(test)]
@@ -24,6 +25,7 @@ pub use note::NoteTool;
 pub use pan::PanTool;
 pub use path::PathTool;
 pub use place::PlaceTool;
+pub use portal::PortalTool;
 pub use scatter::ScatterTool;
 pub use terrain::TerrainTool;
 
@@ -47,6 +49,7 @@ pub fn built_in() -> Vec<Box<dyn Tool>> {
         Box::new(ScatterTool::default()),
         Box::new(LiquidTool::default()),
         Box::new(PathTool::default()),
+        Box::new(PortalTool::default()),
     ]
 }
 
