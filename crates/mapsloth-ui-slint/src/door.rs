@@ -1,94 +1,10 @@
-//! The Door tool and door editing: click a wall to put a door (or window)
-//! into it, select doors, toggle them open, change their kind.
+//! Doors in the Select tool: select them, resize them by their ends,
+//! toggle them open (the Door tool is in `mapsloth-tools`).
 
-use mapsloth_application::{doors, snap::SnapMode};
-use mapsloth_domain::{
-    door::{DoorKind, DoorState},
-    geometry::Point,
-    id::DoorId,
-    scene::{DistanceUnit, GridKind},
-};
+use mapsloth_application::doors;
+use mapsloth_domain::{geometry::Point, id::DoorId, scene::DistanceUnit};
 
-use crate::{MainWindow, Shared, State, action, fill, light, wall::WALL_REACH, with_state};
-
-/// Door kinds in the order of the toolbar menu.
-pub const KINDS: [DoorKind; 5] = [
-    DoorKind::Door,
-    DoorKind::Window,
-    DoorKind::Secret,
-    DoorKind::Portcullis,
-    DoorKind::Gate,
-];
-
-fn kind(ui: &MainWindow) -> DoorKind {
-    usize::try_from(ui.get_door_kind())
-        .ok()
-        .and_then(|i| KINDS.get(i).copied())
-        .unwrap_or_default()
-}
-
-/// A click in the Door tool: a door centered there on the nearest wall.
-/// With grid snapping the center goes to the middle of a cell edge, so a
-/// one-cell door fills it exactly.
-pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
-    let world = s.screen_to_world(screen);
-    // Clicking a door opens or closes it (to try the light and vision
-    // previews); clicking a wall elsewhere adds one.
-    let reach = WALL_REACH / s.camera().zoom;
-    let hit = doors::door_at(s.document.scene(), world, reach);
-    if let Some(id) = hit {
-        s.selection.set_door(Some(id));
-        s.status =
-            match doors::edit_door(s.document.editor_mut(), id, |d| d.state = d.state.toggled()) {
-                Ok(()) => match s.document.scene().door(id).map(|d| d.state) {
-                    Some(DoorState::Open) => "Door opened – click again to close it".into(),
-                    _ => "Door closed – click again to open it".into(),
-                },
-                Err(e) => format!("Could not change the door: {e}"),
-            };
-        return;
-    }
-    // Doors snap to the middle of square cell edges; on other grids they
-    // go where the click is.
-    let square = s.document.scene().grid.kind == GridKind::Square;
-    let mode = if ctrl || !square {
-        SnapMode::Off
-    } else {
-        usize::try_from(ui.get_snap_mode())
-            .ok()
-            .and_then(|i| SnapMode::ALL.get(i).copied())
-            .unwrap_or_default()
-    };
-    let center = match mode {
-        SnapMode::Off => world,
-        SnapMode::Cells => Point::new(world.x.floor() + 0.5, world.y.floor() + 0.5),
-        SnapMode::HalfCells | SnapMode::Centers => {
-            Point::new((world.x * 2.0).round() / 2.0, (world.y * 2.0).round() / 2.0)
-        }
-    };
-    // The snapped center may sit half a cell off the wall; reach that far.
-    let reach = WALL_REACH / s.camera().zoom + if mode == SnapMode::Off { 0.0 } else { 0.75 };
-    let State {
-        services, document, ..
-    } = s;
-    let placed = doors::place_door(
-        document.editor_mut(),
-        services.ids.as_mut(),
-        // Project from the click itself, then move the center to the snapped spot.
-        if mode == SnapMode::Off { world } else { center },
-        reach,
-        doors::DOOR_WIDTH,
-        kind(ui),
-    );
-    s.status = match placed {
-        Ok(Some(id)) => {
-            s.selection.set_door(Some(id));
-            "Door added – click it to open or close it".into()
-        }
-        Ok(None) => "Click on a wall to put a door into it".into(),
-        Err(e) => format!("Could not add the door: {e}"),
-    };
-}
+use crate::{MainWindow, Shared, State, action, fill, light, wall::WALL_REACH};
 
 /// Forgets a selected door that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
@@ -172,19 +88,5 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 Ok(()) => "Door opened/closed".into(),
                 Err(e) => format!("Could not change the door: {e}"),
             };
-    }));
-    ui.on_door_kind_changed(with_state(ui, state, |_, s, index: i32| {
-        let (Some(id), Some(kind)) = (
-            s.selection.door(),
-            usize::try_from(index)
-                .ok()
-                .and_then(|i| KINDS.get(i).copied()),
-        ) else {
-            return;
-        };
-        s.status = match doors::edit_door(s.document.editor_mut(), id, |d| d.kind = kind) {
-            Ok(()) => "Door changed".into(),
-            Err(e) => format!("Could not change the door: {e}"),
-        };
     }));
 }

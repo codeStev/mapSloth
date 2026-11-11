@@ -29,8 +29,6 @@ pub struct Settings {
     pub liquid_kind: u32,
     /// Wall blocking preset (index).
     pub wall_preset: u32,
-    /// Door kind (index).
-    pub door_kind: u32,
     /// Mask color for new colorable objects (`#rrggbb`), empty = original.
     pub color: String,
     /// Whether the asset browser's Browse tree is open.
@@ -55,7 +53,6 @@ impl Default for Settings {
             scatter_density: 1,
             liquid_kind: 0,
             wall_preset: 0,
-            door_kind: 0,
             color: "#8a6a4b".into(),
             browse_open: false,
             autosave_seconds: 30,
@@ -91,7 +88,6 @@ impl Settings {
         clamp(&mut self.scatter_density, 2, d.scatter_density);
         clamp(&mut self.liquid_kind, 3, d.liquid_kind);
         clamp(&mut self.wall_preset, 3, d.wall_preset);
-        clamp(&mut self.door_kind, 4, d.door_kind);
         self.autosave_seconds = self.autosave_seconds.clamp(5, 3600);
         self
     }

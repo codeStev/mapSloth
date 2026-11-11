@@ -14,11 +14,12 @@ use mapsloth_domain::{
     id::{DoorId, LightId, NoteId, ObjectId, PathId, WallId},
     scene::ContentHash,
 };
+use mapsloth_plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{
-    MainWindow, Shared, State, Tool, door, fill, layers, light, liquid, note, path, portal, stamp,
-    terrain, wall, with_state,
+    MainWindow, Shared, State, Tool, door, fill, hosted, layers, light, liquid, note, path, portal,
+    stamp, terrain, wall, with_state,
 };
 
 /// A press that moves more than this many logical pixels is a drag.
@@ -92,32 +93,19 @@ pub enum Gesture {
         last: Point,
         shift: bool,
     },
-    /// Left press in the Note tool; adds a note on release unless dragged.
-    NoteClick {
-        start: Point,
-        dragged: bool,
-    },
+    /// Left button down in a tool on the plugin API (`hosted.rs`).
+    Hosted,
     /// Dragging a note marker (inside a transaction once moved).
     NoteDrag {
         id: NoteId,
         start: Point,
         moving: bool,
     },
-    /// Left press in the Light tool; places a light on release unless dragged.
-    LightClick {
-        start: Point,
-        dragged: bool,
-    },
     /// Dragging a light (inside a transaction once moved).
     LightDrag {
         id: LightId,
         start: Point,
         moving: bool,
-    },
-    /// Left press in the Door tool; puts a door into a wall on release.
-    DoorClick {
-        start: Point,
-        dragged: bool,
     },
     /// Dragging one end (0 or 1) of the selected door along its wall.
     DoorEnd {
@@ -341,10 +329,15 @@ fn handle_at(s: &mut State, p: Point) -> Option<Gesture> {
 }
 
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, keys: Keys) {
-    note::finish_typing(s);
     let tool = ui.get_tool();
+    if button == PointerEventButton::Left && hosted::is_active(ui, s) {
+        hosted::pointer(ui, s, PointerPhase::Press, p, keys.shift, keys.ctrl);
+        s.gesture = Gesture::Hosted;
+        return;
+    }
+    hosted::settle(ui, s);
     if button == PointerEventButton::Left
-        && matches!(tool, Tool::Select | Tool::Door)
+        && tool == Tool::Select
         && let Some((door, end)) = door::end_under(s, p)
     {
         s.document.editor_mut().begin_transaction("resize door");
@@ -386,18 +379,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 shift: keys.shift,
             }
         }
-        (PointerEventButton::Left, Tool::Note) => Gesture::NoteClick {
-            start: p,
-            dragged: false,
-        },
-        (PointerEventButton::Left, Tool::Light) => Gesture::LightClick {
-            start: p,
-            dragged: false,
-        },
-        (PointerEventButton::Left, Tool::Door) => Gesture::DoorClick {
-            start: p,
-            dragged: false,
-        },
         (PointerEventButton::Left, Tool::Wall) => Gesture::WallClick {
             start: p,
             dragged: false,
@@ -480,11 +461,6 @@ fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, k
                 s.selection.set_path(None);
                 s.selection.set_portal(None);
                 s.selection.set_door(Some(id));
-                if let Some(kind) = s.document.scene().door(id).map(|d| d.kind)
-                    && let Some(i) = door::KINDS.iter().position(|k| *k == kind)
-                {
-                    ui.set_door_kind(i as i32);
-                }
                 s.status = "Door selected – O opens/closes, Delete removes".into();
                 s.gesture = Gesture::None;
                 return;
@@ -630,10 +606,8 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
                 light::drag_to(s, *id, to);
             }
         }
-        Gesture::WallClick { start, dragged }
-        | Gesture::DoorClick { start, dragged }
-        | Gesture::LightClick { start, dragged }
-        | Gesture::NoteClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::WallClick { start, dragged } => *dragged |= beyond_slop(*start, p),
+        Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Drag, p, keys.shift, keys.ctrl),
         Gesture::DoorEnd { door, end } => {
             let to = s.wall_snap(ui, p, keys.ctrl, &[]).point();
             if let Err(e) = doors::move_door_end(s.document.editor_mut(), *door, *end, to) {
@@ -831,9 +805,7 @@ fn release(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         }
         Gesture::FillRect { active: false, .. } => fill::click(ui, s, p, keys.ctrl),
         Gesture::WallClick { dragged: false, .. } => wall::click(ui, s, p, keys.ctrl),
-        Gesture::DoorClick { dragged: false, .. } => door::click(ui, s, p, keys.ctrl),
-        Gesture::LightClick { dragged: false, .. } => light::click(ui, s, p, keys.ctrl),
-        Gesture::NoteClick { dragged: false, .. } => note::click(ui, s, p, keys.ctrl),
+        Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Release, p, keys.shift, keys.ctrl),
         Gesture::Paint { .. } => terrain::end_stroke(s),
         Gesture::Scatter { .. } => s.document.editor_mut().commit_transaction(),
         Gesture::Liquid(_) => liquid::end(s),
@@ -1036,6 +1008,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         state,
         |ui, s, (x, y, shift, ctrl): (f32, f32, bool, bool)| {
             let p = Point::new(x as f64, y as f64);
+            if matches!(s.gesture, Gesture::None) {
+                hosted::pointer(ui, s, PointerPhase::Hover, p, shift, ctrl);
+            }
             drag(ui, s, p, Keys { shift, ctrl });
             s.hover = Some((p, ctrl));
             let world = s.screen_to_world(p);

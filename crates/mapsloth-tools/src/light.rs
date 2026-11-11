@@ -4,7 +4,8 @@
 use mapsloth_application::{lights, selection::Element};
 use mapsloth_domain::{id::LightId, light::Light};
 use mapsloth_plugin_api::{
-    Click, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolView, Widget,
+    Click, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolKey,
+    ToolView, Widget,
 };
 
 use crate::{half_cell_point, unit};
@@ -121,6 +122,23 @@ impl Tool for LightTool {
             cx.editor.commit_transaction();
         }
         self.finish_scaling(cx);
+    }
+
+    fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
+        let dragging =
+            matches!(&self.gesture, Some(Gesture::Grab { click, .. }) if click.dragged());
+        if key != ToolKey::Escape || !(dragging || self.scale_base.is_some()) {
+            return Handled::No;
+        }
+        self.gesture = None;
+        self.scale_base = None;
+        self.scale = 0.0;
+        let message = match cx.editor.rollback_transaction() {
+            Ok(()) => "Cancelled".to_string(),
+            Err(e) => format!("Could not cancel: {e}"),
+        };
+        cx.say(message);
+        Handled::Yes
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
@@ -272,6 +290,24 @@ mod tests {
         assert_eq!(at, Point::new(6.0, 7.0));
         assert!(h.editor.undo().unwrap());
         assert_eq!(only_light(h.scene()).unwrap().1, Point::new(3.0, 3.0));
+    }
+
+    #[test]
+    fn escape_while_dragging_puts_the_light_back() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        h.click(&mut tool, 3.0, 3.0);
+        let (a, b) = (h.at(3.0, 3.0), h.at(8.0, 8.0));
+        h.press(&mut tool, a);
+        h.drag(&mut tool, b);
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Escape), Handled::Yes);
+        h.release(&mut tool, b);
+        assert_eq!(only_light(h.scene()).unwrap().1, Point::new(3.0, 3.0));
+        assert_eq!(
+            tool.key(&mut h.cx(), ToolKey::Escape),
+            Handled::No,
+            "nothing to cancel"
+        );
     }
 
     #[test]

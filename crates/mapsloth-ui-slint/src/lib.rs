@@ -11,6 +11,7 @@ mod edit;
 mod export;
 mod files;
 mod fill;
+mod hosted;
 mod import;
 mod input;
 mod layers;
@@ -53,12 +54,11 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
-    id::{LayerId, LevelId, LightId, NoteId, PortalId},
-    light::Light,
+    id::{LayerId, LevelId, PortalId},
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
-use mapsloth_plugin_api::{Exporter, Importer};
+use mapsloth_plugin_api::{Exporter, Importer, Tool as PluginTool};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -102,6 +102,8 @@ pub struct Services {
     pub importers: Vec<Arc<dyn Importer>>,
     /// Keeps prefabs for the Stamp tool.
     pub prefabs: Box<dyn PrefabStore>,
+    /// Tools on the plugin API (ADR-0036).
+    pub tools: Vec<Box<dyn PluginTool>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -134,6 +136,8 @@ struct State {
     /// Map area size in logical pixels.
     map_size: Point,
     gesture: input::Gesture,
+    /// The tools on the plugin API.
+    hosted: hosted::Hosted,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
     /// Points of the polygon being drawn with the Fill tool.
@@ -151,20 +155,12 @@ struct State {
     shown_portal: Cell<Option<PortalId>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
-    /// Typing in the note editor (an open "edit note" transaction).
-    note_typing: bool,
-    /// Note and scene revision the editor fields were last filled from.
-    shown_note: Cell<(Option<NoteId>, u64)>,
     /// Scene state and target layer the layer rows were last built from.
     shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
     /// Map size last pushed to the Map size row (so typing isn't overwritten).
     shown_size: Cell<Option<(u64, Point)>>,
-    /// Light radii last pushed to the tool panel.
-    shown_light: Cell<Option<(LightId, f64, f64, f64)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// The lights as they were when the scale-all slider started moving.
-    light_scale_base: Option<Vec<Light>>,
     /// Assets the Scatter tool mixes (empty: the picked asset).
     scatter_assets: Vec<ContentHash>,
     /// The Path tool's texture (the picked asset while empty).
@@ -227,7 +223,6 @@ impl State {
         self.portal_draft = None;
         self.selection.set_portal(None);
         self.link_choice = None;
-        self.note_typing = false;
         self.camera = None;
         self.gesture = input::Gesture::None;
     }
@@ -263,6 +258,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         settings,
         importers,
         prefabs,
+        tools,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -316,6 +312,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         camera: None,
         map_size: Point::new(1.0, 1.0),
         gesture: input::Gesture::None,
+        hosted: hosted::Hosted::new(tools),
         selected_asset: None,
         fill_draft: Vec::new(),
         wall_draft: Vec::new(),
@@ -325,14 +322,10 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         stamps: stamp::Stamps::default(),
         shown_portal: Cell::new(None),
         link_choice: None,
-        note_typing: false,
-        shown_note: Cell::new((None, 0)),
         shown_slots: RefCell::new(None),
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
-        shown_light: Cell::new(None),
         hover: None,
-        light_scale_base: None,
         scatter_assets: Vec::new(),
         path_texture: None,
         shown_scatter: RefCell::new(None),
@@ -362,12 +355,12 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
-    note::connect(&ui, &state);
     terrain::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
     stamp::connect(&ui, &state);
     path::connect(&ui, &state);
+    hosted::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -409,7 +402,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     layers::show_scatter(ui, state);
     path::show(ui, state);
     ui.set_wall_selected(state.selection.wall().is_some());
-    ui.set_door_selected(state.selection.door().is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,
@@ -422,7 +414,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     stamp::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
-    light::show(ui, state);
+    hosted::show(ui, state);
     ui.set_darkness_index(edit::darkness_index(state.document.scene().darkness));
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();

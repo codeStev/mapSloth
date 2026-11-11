@@ -9,9 +9,10 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, portal,
-    stamp, wall, with_state,
+    MainWindow, Shared, State, Tool, action, door, fill, hosted, input::Gesture, light, note, path,
+    portal, stamp, wall, with_state,
 };
+use mapsloth_plugin_api::ToolKey;
 
 /// Runs a selection edit and reports the outcome in the status bar.
 fn edit_selection(
@@ -44,8 +45,8 @@ fn after_history_step(s: &mut State) {
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     for redo in [false, true] {
-        let step = action(ui, state, move |_, s| {
-            note::finish_typing(s);
+        let step = action(ui, state, move |ui, s| {
+            hosted::settle(ui, s);
             let editor = s.document.editor_mut();
             let label = if redo {
                 editor.redo_label()
@@ -123,6 +124,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 
     ui.on_tool_changed(action(ui, state, |ui, s| {
+        hosted::switched(ui, s);
         s.status = ui.get_tool_help().to_string();
         // A new tool starts fresh: what was selected only stays where the
         // tool works on it (objects for Select and Stamp, a wall for the
@@ -166,6 +168,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_cancel(action(ui, state, |ui, s| {
         ui.set_guide_v_visible(false);
         ui.set_guide_h_visible(false);
+        if hosted::key(ui, s, ToolKey::Escape) {
+            return;
+        }
         if s.document.editor().in_transaction() {
             if let Err(e) = s.document.editor_mut().rollback_transaction() {
                 s.status = format!("Could not cancel: {e}");
