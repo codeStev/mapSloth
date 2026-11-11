@@ -54,6 +54,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
     id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, PathId, PortalId, WallId},
+    light::Light,
     scene::{ContentHash, GridKind},
     terrain::SLOTS,
 };
@@ -176,6 +177,8 @@ struct State {
     shown_light: Cell<Option<(LightId, f64, f64, f64)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
+    /// The lights as they were when the scale-all slider started moving.
+    light_scale_base: Option<Vec<Light>>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
@@ -344,6 +347,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_size: Cell::new(None),
         shown_light: Cell::new(None),
         hover: None,
+        light_scale_base: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
         rng: Rng::new(seed),
