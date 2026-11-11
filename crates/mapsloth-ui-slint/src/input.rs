@@ -1036,7 +1036,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             drag(ui, s, p, Keys { shift, ctrl });
             s.hover = Some((p, ctrl));
             let world = s.screen_to_world(p);
-            s.vision_from = Some(world);
+            // The vision preview looks from the cursor, but not while
+            // brushing: the brush isn't a token.
+            if !matches!(ui.get_tool(), Tool::Terrain | Tool::Scatter | Tool::Liquid) {
+                s.vision_from = Some(world);
+            }
             ui.set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());
         },
     );
