@@ -422,7 +422,7 @@ impl MapSlothMcp {
     }
 }
 
-#[tool_router]
+#[tool_router(vis = "pub(crate)")]
 impl MapSlothMcp {
     #[tool(
         description = "The open map: name, size in cells, grid, levels, layers, how many objects/walls/doors/lights/notes the current level has, the selection, and what undo/redo would do."
@@ -1451,19 +1451,24 @@ fn crop(image: &DecodedImage, area: [f64; 4], ppc: u32) -> DecodedImage {
 #[tool_handler]
 impl ServerHandler for MapSlothMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("mapsloth", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
+        server_info()
+    }
+}
+
+/// Who the server is and how to use it (shared with the stdio bridge).
+pub fn server_info() -> ServerConfig {
+    ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        .with_server_info(Implementation::new("mapsloth", env!("CARGO_PKG_VERSION")))
+        .with_instructions(
             "MapSloth battlemap editor. Coordinates are grid cells (x right, y down, origin top-left). \
              Start with get_map; find assets with search_assets and place them by hash. Every edit \
              is one undo step in the app and shows live; the user may edit at the same time, so \
              read the map again before relying on earlier answers. Use screenshot to look at the result.",
         )
-    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::{path::Path, sync::mpsc, thread};
 
     use mapsloth_application::{
@@ -1543,6 +1548,11 @@ mod tests {
 
     /// Tools on a new map owned by a stand-in for the app's main thread.
     fn tools() -> MapSlothMcp {
+        MapSlothMcp::new(fake_host())
+    }
+
+    /// A host for a new map owned by a stand-in for the app's main thread.
+    pub(crate) fn fake_host() -> Host {
         let (tx, rx) = mpsc::channel::<HostJob>();
         thread::spawn(move || {
             let mut ids = SequentialIdGenerator::default();
@@ -1565,7 +1575,7 @@ mod tests {
                 job(&mut cx);
             }
         });
-        MapSlothMcp::new(Host::new(move |job| tx.send(job).is_ok()))
+        Host::new(move |job| tx.send(job).is_ok())
     }
 
     fn json_of(result: &CallToolResult) -> Value {
