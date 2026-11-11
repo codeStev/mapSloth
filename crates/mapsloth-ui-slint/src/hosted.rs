@@ -245,10 +245,14 @@ pub fn key(ui: &MainWindow, s: &mut State, key: ToolKey) -> bool {
     run(ui, s, index, |tool, cx| tool.key(cx, key)) == Handled::Yes
 }
 
-/// Lets the active tool and the one editing the selection finish what is
-/// open (typing, drags), e.g. before undo or a press of another tool.
+/// Lets the active tool and the one editing the selection finish an open
+/// edit (typing in a panel, a drag) before undo or panning. Drafts that
+/// haven't changed the map yet (a portal entrance, wall points) stay.
 pub fn settle(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
+    if !s.document.editor().in_transaction() {
+        return;
+    }
     let targets = [
         s.hosted.index(&ui.get_tool()),
         panel_tool(ui, s).map(|(i, _)| i),
