@@ -2,6 +2,10 @@
 //!
 //! Usage: `mapsloth-app [map.slothmap]`
 
+// Release builds on Windows open no console window next to the app
+// (errors still show in dialogs).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use std::{
     path::{Path, PathBuf},
     process::ExitCode,
@@ -18,7 +22,7 @@ use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
 use mapsloth_render::GlViewport;
-use mapsloth_ui_slint::{OpenLibrary, Services, run};
+use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
 use uuid::Uuid;
 
 /// Random UUIDv4 ids for everything created in the app.
@@ -120,6 +124,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("mapsloth: {e}");
+            startup_error(&e);
             ExitCode::FAILURE
         }
     }
