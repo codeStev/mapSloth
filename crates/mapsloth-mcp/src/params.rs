@@ -220,4 +220,6 @@ pub struct AssetOverview {
     pub query: Option<String>,
     /// Only count this category.
     pub category: Option<String>,
+    /// List this tag set's tags (by name, as the overview lists the sets).
+    pub tag_set: Option<String>,
 }
