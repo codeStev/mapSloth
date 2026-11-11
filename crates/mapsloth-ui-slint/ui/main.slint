@@ -629,8 +629,11 @@ export component MainWindow inherits Window {
                 if root.tool-panel-shown && root.tool-panel-open: Rectangle {
                     width: 250px;
                     background: #2b2d30;
-                    ScrollView {
+                    panel-scroll := ScrollView {
+                        // As wide as the panel: rows shrink (names elide)
+                        // instead of pushing buttons out of view.
                         VerticalLayout {
+                            width: panel-scroll.visible-width;
                             padding: 8px;
                             spacing: 6px;
                             alignment: start;
@@ -728,7 +731,7 @@ export component MainWindow inherits Window {
                                             VerticalLayout {
                                                 alignment: center;
                                                 Text { text: "Slot " + (i + 1) + (i == 0 ? " · base" : ""); color: #9a9a9a; font-size: 10px; }
-                                                Text { text: slot.name; color: slot.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; }
+                                                Text { text: slot.name; color: slot.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; min-width: 0px; }
                                             }
                                         }
                                     }
@@ -776,7 +779,7 @@ export component MainWindow inherits Window {
                                                 border-radius: 3px;
                                                 Image { source: row.image; width: parent.width; height: parent.height; image-fit: contain; }
                                             }
-                                            Text { text: row.name; color: white; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                            Text { text: row.name; color: white; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
                                             Button { text: "×"; clicked => { root.scatter-asset-removed(i); keys.focus(); } }
                                         }
                                         if root.scatter-rows.length == 0: Hint { text: "Drop assets here – until then the picked asset is scattered."; }
@@ -823,7 +826,7 @@ export component MainWindow inherits Window {
                                             border-radius: 3px;
                                             Image { source: root.path-texture-image; width: parent.width; height: parent.height; image-fit: cover; }
                                         }
-                                        Text { text: root.path-texture-name; color: white; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Text { text: root.path-texture-name; color: white; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
                                     }
                                 }
                                 Hint { text: "Click an asset while the Path tool is on, or drop one here."; }
@@ -848,7 +851,7 @@ export component MainWindow inherits Window {
                                         padding-left: 6px;
                                         spacing: 6px;
                                         Text { text: row.key; color: #ffd27a; font-weight: 700; vertical-alignment: center; width: 32px; }
-                                        Text { text: row.title; color: row.selected ? white : #ddd; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                        Text { text: row.title; color: row.selected ? white : #ddd; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
                                     }
                                 }
                                 if root.note-rows.length == 0: Hint { text: "No notes on this level yet."; }
@@ -937,12 +940,12 @@ export component MainWindow inherits Window {
                                         Image { source: part.image; width: parent.width; height: parent.height; image-fit: contain; }
                                         if part.light: Text { text: "☀"; color: #ffd27a; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
                                     }
-                                    Text { text: part.name + (part.count > 1 ? " ×" + part.count : ""); color: #ddd; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: part.name + (part.count > 1 ? " ×" + part.count : ""); color: #ddd; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
                                     Button { text: "×"; clicked => { root.prefab-part-removed(i); keys.focus(); } }
                                 }
                                 HorizontalLayout {
                                     spacing: 4px;
-                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
+                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
                                     Button { text: "↺"; clicked => { root.stamp-turned(-90); keys.focus(); } }
                                     Button { text: "↻"; clicked => { root.stamp-turned(90); keys.focus(); } }
                                     Button { text: "0°"; clicked => { root.stamp-turned(-root.stamp-turn); keys.focus(); } }
