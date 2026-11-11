@@ -3,15 +3,20 @@
 
 use std::cell::Ref;
 
+use mapsloth_application::camera::Camera;
 use mapsloth_application::{
     snap::SnapMode,
     wall_check::{self, Overlap},
     walls::{self, WallSnap},
 };
+use mapsloth_domain::scene::DistanceUnit;
 use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
-use slint::SharedString;
+use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, door, fill, light, path, portal, with_state};
+use crate::{
+    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, light, path, portal,
+    with_state,
+};
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -265,9 +270,77 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
         n => parts.push(format!("{n} doors narrower than a cell")),
     }
     ui.set_overlap_summary(parts.join(" · ").into());
+
+    // Badges with the width at narrow doors; the one "Next" showed is lit.
+    let scene = s.document.scene();
+    let unit = match &scene.grid.unit {
+        DistanceUnit::Feet => "ft".to_string(),
+        DistanceUnit::Meters => "m".to_string(),
+        DistanceUnit::Other(u) => u.clone(),
+    };
+    let badges: Vec<IssueBadge> = s
+        .camera
+        .map(|camera| {
+            narrow
+                .iter()
+                .map(|d| {
+                    let mid = Point::new((d.from.x + d.to.x) / 2.0, (d.from.y + d.to.y) / 2.0);
+                    let q = camera.world_to_screen(mid, s.map_size);
+                    let length = (d.width * scene.grid.cell_size * 10.0).round() / 10.0;
+                    IssueBadge {
+                        x: q.x as f32,
+                        y: q.y as f32,
+                        label: format!("{length} {unit}").into(),
+                        current: s.wall_issue == Some(mid),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ui.set_issue_badges(ModelRc::new(VecModel::from(badges)));
+}
+
+/// Centers the view on the next Wall check issue after the one shown last
+/// (overlaps first, then narrow doors), going round.
+fn next_issue(s: &mut State) {
+    let spots: Vec<(Point, String)> = {
+        let found = overlaps(s);
+        let narrow = wall_check::narrow_doors(s.document.scene());
+        let mid = |a: Point, b: Point| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        found
+            .iter()
+            .map(|o| {
+                let what = if o.blocks_door {
+                    "Wall over a door"
+                } else {
+                    "Overlapping wall"
+                };
+                (mid(o.from, o.to), what.to_string())
+            })
+            .chain(
+                narrow
+                    .iter()
+                    .map(|d| (mid(d.from, d.to), format!("Door {:.2} cells wide", d.width))),
+            )
+            .collect()
+    };
+    if spots.is_empty() {
+        s.status = "No wall issues".into();
+        return;
+    }
+    let index = s
+        .wall_issue
+        .and_then(|p| spots.iter().position(|(q, _)| *q == p))
+        .map_or(0, |i| (i + 1) % spots.len());
+    let (at, what) = &spots[index];
+    let zoom = s.camera.map_or(48.0, |c| c.zoom.max(48.0));
+    s.camera = Some(Camera { center: *at, zoom });
+    s.wall_issue = Some(*at);
+    s.status = format!("Issue {} of {}: {what}", index + 1, spots.len());
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.on_next_wall_issue(action(ui, state, |_, s| next_issue(s)));
     ui.on_fix_overlaps(action(ui, state, |_, s| {
         let State {
             services, document, ..

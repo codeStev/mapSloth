@@ -5,6 +5,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, SpinBox, TextEdit } fro
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
+// A Wall check badge at a narrow door (center in map-area coordinates).
+export struct IssueBadge { x: length, y: length, label: string, current: bool }
+
 export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
 
 // One row of the Layers section (top layer first).
@@ -190,6 +193,8 @@ export component MainWindow inherits Window {
     // Doors narrower than a cell (orange) and whether there is anything to report.
     in property <string> narrow-path;
     in property <bool> wall-issues;
+    in property <[IssueBadge]> issue-badges;
+    callback next-wall-issue();
     in property <int> overlap-count;
     callback fix-overlaps();
     // Wall tool: blocking preset (index into the menu) for new and the selected wall.
@@ -522,6 +527,10 @@ export component MainWindow inherits Window {
                             color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
                             vertical-alignment: center;
                         }
+                        if root.wall-check && root.wall-issues: Button {
+                            text: "▶ Next";
+                            clicked => { root.next-wall-issue(); keys.focus(); }
+                        }
                         if root.wall-check && root.overlap-count > 0: Button {
                             text: "Fix overlaps";
                             clicked => { root.fix-overlaps(); keys.focus(); }
@@ -622,6 +631,26 @@ export component MainWindow inherits Window {
                         commands: root.draft-path;
                         stroke: #40d0ff;
                         stroke-width: 2px;
+                    }
+                    if root.wall-check: Rectangle {
+                        for b in root.issue-badges: Rectangle {
+                            x: b.x - self.width / 2;
+                            y: b.y - 26px;
+                            width: badge-text.preferred-width + 10px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: b.current ? #ffa020 : #c06a08e0;
+                            border-color: b.current ? white : #ffd090;
+                            border-width: b.current ? 2px : 1px;
+                            badge-text := Text {
+                                text: b.label;
+                                color: white;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
                     }
                     for m in root.portal-markers: Rectangle {
                         x: m.x;
