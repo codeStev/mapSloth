@@ -5,6 +5,7 @@
 //! The server runs a tokio runtime on a thread of its own; every tool hands
 //! its work to the app's main thread through [`Host`].
 
+mod bridge;
 mod overlay;
 mod params;
 mod png;
@@ -14,14 +15,16 @@ use std::{
     net::{Ipv4Addr, SocketAddr},
     sync::{Arc, mpsc},
     thread::JoinHandle,
+    time::Duration,
 };
 
 use mapsloth_plugin_api::{Host, Service, ToolSettings};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
-use tokio::{net::TcpListener, runtime, sync::oneshot};
+use tokio::{net::TcpListener, runtime, sync::oneshot, time};
 
+pub use bridge::run_stdio_bridge;
 pub use tools::MapSlothMcp;
 
 /// The port used unless the settings say otherwise.
@@ -49,26 +52,48 @@ impl Default for McpService {
 }
 
 impl McpService {
+    /// A server on `port` instead of the default one.
+    pub fn with_port(port: u16) -> Self {
+        Self {
+            port,
+            running: None,
+        }
+    }
+
     /// The address clients connect to.
     pub fn url(&self) -> String {
         format!("http://127.0.0.1:{}/mcp", self.port)
     }
 }
 
-/// Serves `host`'s map on `listener` until `stop` fires.
+/// How long connected clients get to finish once the server stops.
+const GRACE: Duration = Duration::from_millis(500);
+
+/// Serves `host`'s map on `listener` until `stop` fires (then at most
+/// [`GRACE`] longer).
 async fn serve(host: Host, listener: TcpListener, stop: oneshot::Receiver<()>) {
+    // Only localhost hosts are accepted (against DNS rebinding).
+    let config = StreamableHttpServerConfig::default();
+    let sessions = config.cancellation_token.clone();
     let service = StreamableHttpService::new(
         move || Ok(MapSlothMcp::new(host.clone())),
         Arc::new(LocalSessionManager::default()),
-        // Only localhost hosts are accepted (against DNS rebinding).
-        StreamableHttpServerConfig::default(),
+        config,
     );
     let router = axum::Router::new().nest_service("/mcp", service);
-    let _ = axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            let _ = stop.await;
-        })
-        .await;
+    let stopping = sessions.clone();
+    let server = axum::serve(listener, router).with_graceful_shutdown(async move {
+        let _ = stop.await;
+        // Connected clients' streams end too.
+        sessions.cancel();
+    });
+    tokio::select! {
+        _ = server => {}
+        () = async {
+            stopping.cancelled().await;
+            time::sleep(GRACE).await;
+        } => {}
+    }
 }
 
 impl Service for McpService {
@@ -113,6 +138,8 @@ impl Service for McpService {
                         }
                     }
                 });
+                // Never wait on a call still queued for the main thread.
+                runtime.shutdown_timeout(GRACE);
             })
             .map_err(|e| e.to_string())?;
         match bound_rx.recv() {

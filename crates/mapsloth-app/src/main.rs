@@ -1,6 +1,7 @@
 //! MapSloth application binary: composition root wiring adapters to ports.
 //!
-//! Usage: `mapsloth-app [map.slothmap]`
+//! Usage: `mapsloth-app [map.slothmap]`, or `mapsloth-app --mcp-stdio` to
+//! bridge an MCP client on stdin/stdout to the running app (ADR-0040).
 
 // Release builds on Windows open no console window next to the app
 // (errors still show in dialogs).
@@ -16,12 +17,16 @@ use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::{
     FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
 };
-use mapsloth_application::ports::{AssetImages, AssetLibrary, IdGenerator};
+use mapsloth_application::{
+    ports::{AssetImages, AssetLibrary, IdGenerator},
+    settings::SettingsStore,
+};
 use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
-use mapsloth_mcp::McpService;
+use mapsloth_mcp::{McpService, run_stdio_bridge};
+use mapsloth_plugin_api::Service;
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
 use uuid::Uuid;
@@ -110,7 +115,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         ),
         services: vec![Box::new(McpService::default())],
         importers: vec![Arc::new(DungeondraftImporter)],
-        settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
+        settings: Box::new(settings_store()),
         exporters: vec![
             Arc::new(UvttExporter),
             Arc::new(FoundryExporter),
@@ -119,7 +124,36 @@ fn services(dir: &Path) -> Result<Services, String> {
     })
 }
 
+fn settings_store() -> FileSettingsStore {
+    FileSettingsStore::new(config_dir().join("settings.json"))
+}
+
+/// Bridges stdio to the app's MCP server, on the port from the settings.
+fn mcp_stdio() -> ExitCode {
+    let mut server = McpService::default();
+    if let Some(options) = settings_store()
+        .load()
+        .ok()
+        .and_then(|s| s.services.get(server.id()).cloned())
+    {
+        server.restore(&options);
+    }
+    match run_stdio_bridge(server.url()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("mapsloth: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--mcp-stdio")
+    {
+        return mcp_stdio();
+    }
     let open = std::env::args_os().nth(1).map(PathBuf::from);
     let result = services(&library_dir()).and_then(|services| run(services, open));
     match result {
