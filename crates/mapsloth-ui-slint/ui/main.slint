@@ -945,12 +945,12 @@ export component MainWindow inherits Window {
                                 }
                                 HorizontalLayout {
                                     spacing: 4px;
-                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
                                     Button { text: "↺"; clicked => { root.stamp-turned(-90); keys.focus(); } }
                                     Button { text: "↻"; clicked => { root.stamp-turned(90); keys.focus(); } }
                                     Button { text: "0°"; clicked => { root.stamp-turned(-root.stamp-turn); keys.focus(); } }
-                                    Button { text: "Delete"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
                                 }
+                                Button { text: "Delete prefab"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
                             }
                         }
                     }

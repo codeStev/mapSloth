@@ -112,6 +112,8 @@ fn pick(s: &mut State, index: usize) {
             let text = format!("Click to stamp “{}”", prefab.name);
             s.stamps.preview = preview(s, &prefab);
             s.stamps.picked = Some((index, prefab));
+            // Every pick starts unturned.
+            s.stamps.rotation = 0.0;
             text
         }
         Err(e) => format!("Could not open the prefab: {e}"),
@@ -207,6 +209,13 @@ fn save(s: &mut State, name: &str) {
     }
 }
 
+/// Drops the picked prefab (Esc). Returns `false` if none was picked.
+pub fn deselect(s: &mut State) -> bool {
+    s.stamps.preview = None;
+    s.stamps.rotation = 0.0;
+    s.stamps.picked.take().is_some()
+}
+
 /// A click with the Stamp tool at `world`: places the picked prefab there,
 /// snapped unless Ctrl is held.
 pub fn place(ui: &MainWindow, s: &mut State, world: Point, ctrl: bool) {
@@ -245,6 +254,7 @@ pub fn show(ui: &MainWindow, s: &State) {
 
     // The picked prefab: in the panel, and following the cursor on the map
     // where (and how turned) a click would stamp it.
+    ui.set_prefab_parts(ModelRc::new(VecModel::from(part_rows(s))));
     let preview = s.stamps.preview.as_ref();
     ui.set_stamp_has_image(preview.is_some());
     let Some(p) = preview else {
@@ -257,7 +267,6 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_stamp_origin_x(p.origin.x as f32);
     ui.set_stamp_origin_y(p.origin.y as f32);
     ui.set_stamp_turn(s.stamps.rotation as f32);
-    ui.set_prefab_parts(ModelRc::new(VecModel::from(part_rows(s))));
     let on_map = s
         .hover
         .zip(s.camera)
