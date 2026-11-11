@@ -5,6 +5,9 @@ import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, Spi
 export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, scatter, liquid, path, portal, stamp }
 
 // A portal area on the map (map-area coordinates).
+// One terrain slot in the tool panel.
+export struct TerrainSlotRow { name: string, image: image, filled: bool }
+
 // A Wall check badge at a narrow door (center in map-area coordinates).
 export struct IssueBadge { x: length, y: length, label: string, current: bool }
 
@@ -192,6 +195,35 @@ export component MainWindow inherits Window {
     out property <length> map-x: map.x;
     // The left panel with the current tool's options.
     in-out property <bool> tool-panel-open: true;
+    // Terrain slots in the tool panel and where they are (for dropping assets on them).
+    in property <[TerrainSlotRow]> terrain-slots;
+    callback terrain-slot-assigned(int, string);
+    in-out property <length> slots-x;
+    in-out property <length> slots-y;
+    in-out property <length> slots-width;
+    in-out property <string> dragged-hash;
+    in-out property <int> drop-slot: -1;
+    // The terrain slot at window position (x, y), or -1.
+    function slot-at(x: length, y: length) -> int {
+        if (root.tool != Tool.terrain || !root.tool-panel-open || x < root.slots-x || x > root.slots-x + root.slots-width || y < root.slots-y) {
+            return -1;
+        }
+        let index = floor((y - root.slots-y) / 60px);
+        return index < root.terrain-slots.length ? index : -1;
+    }
+    // An asset dragged from the browser: onto the map, or onto a terrain slot.
+    function asset-dragged(hash: string, x: length, y: length, ctrl: bool) {
+        root.dragged-hash = hash;
+        root.drop-slot = root.slot-at(x, y);
+        root.drag-asset(hash, x, y, ctrl);
+    }
+    function asset-dropped() {
+        if (root.drop-slot >= 0) {
+            root.terrain-slot-assigned(root.drop-slot, root.dragged-hash);
+        }
+        root.drop-slot = -1;
+        root.drop-asset();
+    }
     out property <string> tool-title: tool == Tool.select ? "Select (1)" : tool == Tool.place ? "Place (2)" : tool == Tool.pan ? "Pan (3)" : tool == Tool.fill ? "Fill (4)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.door ? "Door (6)" : tool == Tool.light ? "Light (7)" : tool == Tool.note ? "Note (8)" : tool == Tool.terrain ? "Terrain (9)" : tool == Tool.scatter ? "Scatter (0)" : tool == Tool.liquid ? "Liquid (L)" : tool == Tool.path ? "Path (P)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
@@ -265,7 +297,6 @@ export component MainWindow inherits Window {
     callback confirm();
 
     // Terrain tool: slot names, chosen slot, brush, assigning the picked asset.
-    in property <[string]> terrain-slot-names;
     in-out property <int> terrain-slot: 0;
     // Brush radius in cells (Terrain, Scatter, Liquid) and its preview circle.
     in-out property <float> brush-radius: 2;
@@ -599,13 +630,40 @@ export component MainWindow inherits Window {
 
                             if root.tool == Tool.terrain: VerticalLayout {
                                 spacing: 4px;
-                                Caption { text: "Slot to paint (Shift: slot 1)"; }
-                                ComboBox {
-                                    model: root.terrain-slot-names;
-                                    current-index <=> root.terrain-slot;
-                                    selected => { keys.focus(); }
+                                Caption { text: "Slots: click to paint with one (Shift: slot 1)"; }
+                                Hint { text: "Drop a texture from the assets onto a slot to put it there."; }
+                                slots-area := VerticalLayout {
+                                    spacing: 4px;
+                                    init => { root.slots-x = self.absolute-position.x; root.slots-y = self.absolute-position.y; root.slots-width = self.width; }
+                                    changed absolute-position => { root.slots-x = self.absolute-position.x; root.slots-y = self.absolute-position.y; }
+                                    changed width => { root.slots-width = self.width; }
+                                    for slot[i] in root.terrain-slots: Rectangle {
+                                        height: 56px;
+                                        border-radius: 4px;
+                                        background: i == root.terrain-slot ? #4a3f8c : slot-touch.has-hover ? #3a3c40 : #232427;
+                                        border-color: i == root.drop-slot ? #ffd040 : transparent;
+                                        border-width: 2px;
+                                        slot-touch := TouchArea {
+                                            clicked => { root.terrain-slot = i; keys.focus(); }
+                                        }
+                                        HorizontalLayout {
+                                            padding: 4px;
+                                            spacing: 6px;
+                                            Rectangle {
+                                                width: 48px;
+                                                background: #111;
+                                                border-radius: 3px;
+                                                Image { source: slot.image; width: parent.width; height: parent.height; image-fit: cover; }
+                                            }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Text { text: "Slot " + (i + 1) + (i == 0 ? " · base" : ""); color: #9a9a9a; font-size: 10px; }
+                                                Text { text: slot.name; color: slot.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; }
+                                            }
+                                        }
+                                    }
                                 }
-                                Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); keys.focus(); } }
+                                Button { text: "Use picked asset for the slot"; enabled: root.selected-asset != ""; clicked => { root.terrain-use-asset(); keys.focus(); } }
                                 Caption { text: "Strength"; }
                                 ComboBox {
                                     model: ["Soft", "Medium", "Strong"];
@@ -1072,9 +1130,9 @@ export component MainWindow inherits Window {
                             vertical-stretch: 1;
                             for row in root.asset-rows: HorizontalLayout {
                                 height: 104px;
-                                AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
-                                AssetTile { cell: row.b; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
-                                AssetTile { cell: row.c; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.drag-asset(hash, x, y, ctrl); } drop => { root.drop-asset(); } }
+                                AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
+                                AssetTile { cell: row.b; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
+                                AssetTile { cell: row.c; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
                             }
                         }
                     }

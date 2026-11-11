@@ -117,6 +117,9 @@ struct Ports {
     prefabs: Box<dyn PrefabStore>,
 }
 
+/// The textures of the terrain slots (`None` = no terrain yet).
+type TerrainSlots = Option<[Option<ContentHash>; SLOTS]>;
+
 /// Overlapping walls and the (generation, revision, level) they were found for.
 type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
 
@@ -179,8 +182,9 @@ struct State {
     overlaps: RefCell<OverlapCache>,
     /// Randomness for the Scatter tool.
     rng: Rng,
-    /// Terrain slots the slot menu was last filled from.
-    shown_slots: RefCell<Option<Option<[Option<ContentHash>; SLOTS]>>>,
+    /// Terrain slots the slot tiles were last filled from, and whether all
+    /// their thumbnails were decoded.
+    shown_slots: RefCell<Option<(TerrainSlots, bool)>>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
     /// Mask color for new colorable objects; `None` keeps the original.

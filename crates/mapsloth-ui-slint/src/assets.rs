@@ -31,7 +31,7 @@ use crate::{
 /// Longest side of map textures, matching the renderer's texture slots.
 pub const TEXTURE_SIDE: u32 = 512;
 /// Longest side of browser thumbnails.
-const THUMBNAIL_SIDE: u32 = 96;
+pub const THUMBNAIL_SIDE: u32 = 96;
 /// Assets per row of the browser grid.
 pub const COLUMNS: usize = 3;
 
@@ -102,7 +102,7 @@ impl AssetLookup for Assets {
     }
 }
 
-fn slint_image(image: &DecodedImage) -> Image {
+pub fn slint_image(image: &DecodedImage) -> Image {
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
         &image.rgba,
         image.width,
