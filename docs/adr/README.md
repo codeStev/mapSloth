@@ -48,3 +48,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Proposed |
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
 | [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
+| [0037](0037-release-packaging.md) | Release packages and publishing | Proposed |

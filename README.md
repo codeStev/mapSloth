@@ -4,7 +4,14 @@ A native battlemap editor for tabletop RPGs, built to stay fast with huge asset 
 
 Status: pre-release (working towards v0.1). Linux and Windows are the target platforms.
 
-## Run it
+## Install
+Releases are on the [GitHub releases page](https://github.com/codeStev/mapSloth/releases):
+- **Linux:** download `MapSloth-<version>-x86_64.AppImage`, make it executable (`chmod +x`) and run it. Needs OpenGL 3.3 and fontconfig, which desktops have.
+- **Windows:** unzip `MapSloth-<version>-windows-x86_64.zip` and run `MapSloth.exe`.
+
+`SHA256SUMS` lists the files' checksums.
+
+## Run it (from source)
 Requirements: a recent stable Rust toolchain and OpenGL 3.3 (or OpenGL ES 3.0) graphics. On Linux you also need the fontconfig and xkbcommon development packages.
 
 ```sh

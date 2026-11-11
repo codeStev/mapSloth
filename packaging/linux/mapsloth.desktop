@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MapSloth
+GenericName=Battlemap Editor
+Comment=Draw battlemaps for tabletop RPGs and export them to Foundry VTT and Universal VTT
+Exec=mapsloth %f
+Icon=mapsloth
+Terminal=false
+Categories=Graphics;2DGraphics;Game;

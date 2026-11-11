@@ -1,0 +1,99 @@
+name: release
+
+# Pushing a tag vX.Y.Z (on main, after merging release/X.Y.Z, ADR-0012)
+# builds the Linux AppImage and the Windows zip and publishes them as a
+# GitHub release. Started by hand it only builds them (as workflow
+# artifacts) without publishing — to try the packages before tagging.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        name: Workspace version (must match the tag)
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the workspace version $version"
+            exit 1
+          fi
+
+  linux:
+    name: AppImage (Linux)
+    needs: version
+    # The oldest supported glibc: AppImages run on this release and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: System libraries for Slint
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: packaging/linux/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/dist/MapSloth-${{ needs.version.outputs.version }}-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: zip (Windows)
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p mapsloth-app
+      - name: Package
+        shell: pwsh
+        run: |
+          $name = "MapSloth-${{ needs.version.outputs.version }}-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path "target/dist/$name" | Out-Null
+          Copy-Item target/release/mapsloth-app.exe "target/dist/$name/MapSloth.exe"
+          Copy-Item README.md, docs/user-guide.md "target/dist/$name/"
+          Compress-Archive -Path "target/dist/$name" -DestinationPath "target/dist/$name.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/dist/MapSloth-${{ needs.version.outputs.version }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    name: GitHub release
+    if: github.ref_type == 'tag'
+    needs: [version, linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # 0.x versions are pre-releases.
+          flags=()
+          [[ "$VERSION" == 0.* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "MapSloth $VERSION" --generate-notes --verify-tag "${flags[@]}"
