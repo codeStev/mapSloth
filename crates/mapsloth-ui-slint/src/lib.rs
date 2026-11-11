@@ -171,6 +171,8 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// Light radii last pushed to the Lights panel.
     shown_light: Cell<Option<(LightId, f64, f64, f64)>>,
+    /// The cursor over the map (screen point, Ctrl held), for draft feedback.
+    hover: Option<(Point, bool)>,
     /// Overlapping walls of the current level and the document state they are for.
     overlaps: RefCell<OverlapCache>,
     /// Randomness for the Scatter tool.
@@ -335,6 +337,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         shown_light: Cell::new(None),
+        hover: None,
         overlaps: RefCell::new((None, Vec::new())),
         rng: Rng::new(seed),
         color: Color::from_hex(DEFAULT_COLOR),

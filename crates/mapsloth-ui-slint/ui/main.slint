@@ -179,6 +179,9 @@ export component MainWindow inherits Window {
     // Fill tool: outline of the polygon being drawn and of the selected fill
     // (path commands in map-area coordinates).
     in property <string> draft-path;
+    // Dots on the points placed so far, and the line on to the cursor.
+    in property <string> draft-dots;
+    in property <string> draft-next;
     in property <string> highlight-path;
     // Wall tool: walls lying on other walls (red), their count, fixing them.
     in property <string> overlap-path;
@@ -574,6 +577,28 @@ export component MainWindow inherits Window {
                         commands: root.highlight-path;
                         stroke: #ffd040;
                         stroke-width: 2px;
+                    }
+                    if root.draft-next != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-next;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
+                        opacity: 0.6;
+                    }
+                    if root.draft-dots != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-dots;
+                        fill: #40d0ff;
+                        stroke: #0b2a36;
+                        stroke-width: 1px;
                     }
                     if root.draft-path != "": Path {
                         x: 0; y: 0;

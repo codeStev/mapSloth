@@ -131,17 +131,72 @@ pub fn delete_selected(s: &mut State) -> bool {
     true
 }
 
-/// Pushes the outlines of what is being drawn and what is selected.
-pub fn show_outlines(ui: &MainWindow, s: &State) {
-    let draft = if let Some(d) = path::draft(s) {
-        d
-    } else if s.wall_draft.is_empty() {
-        fill::path(s, &s.fill_draft, false)
-    } else {
-        let points: Vec<Point> = s.wall_draft.iter().map(|w| w.point()).collect();
-        fill::path(s, &points, false)
+/// Dots of `radius` logical pixels at `points` (path commands).
+fn dots(s: &State, points: &[Point], radius: f64) -> String {
+    let Some(camera) = s.camera else {
+        return String::new();
     };
-    ui.set_draft_path(draft.into());
+    points
+        .iter()
+        .map(|p| {
+            let q = camera.world_to_screen(*p, s.map_size);
+            let r = radius;
+            format!(
+                "M {:.1} {:.1} A {r} {r} 0 1 0 {:.1} {:.1} A {r} {r} 0 1 0 {:.1} {:.1} Z ",
+                q.x - r,
+                q.y,
+                q.x + r,
+                q.y,
+                q.x - r,
+                q.y
+            )
+        })
+        .collect()
+}
+
+/// Where the next wall point would go for the cursor (snapped like a click).
+fn next_wall_point(ui: &MainWindow, s: &State, screen: Point, ctrl: bool) -> Option<Point> {
+    let camera = s.camera?;
+    let world = camera.screen_to_world(screen, s.map_size);
+    let mode = if ctrl {
+        SnapMode::Off
+    } else {
+        usize::try_from(ui.get_snap_mode())
+            .ok()
+            .and_then(|i| SnapMode::ALL.get(i).copied())
+            .unwrap_or_default()
+    };
+    let reach = WALL_REACH / camera.zoom;
+    Some(walls::snap_wall_point(s.document.scene(), world, reach, mode, &[]).point())
+}
+
+/// Pushes the outlines of what is being drawn and what is selected: the
+/// draft's points as dots and a line on to the cursor, so the first click
+/// already shows.
+pub fn show_outlines(ui: &MainWindow, s: &State) {
+    let (points, next): (Vec<Point>, Option<Point>) = if !s.path_draft.is_empty() {
+        let next = s
+            .hover
+            .and_then(|(p, _)| s.camera.map(|c| c.screen_to_world(p, s.map_size)));
+        (s.path_draft.clone(), next)
+    } else if !s.wall_draft.is_empty() {
+        let next = s
+            .hover
+            .and_then(|(p, ctrl)| next_wall_point(ui, s, p, ctrl));
+        (s.wall_draft.iter().map(|w| w.point()).collect(), next)
+    } else {
+        let next = s
+            .hover
+            .and_then(|(p, _)| s.camera.map(|c| c.screen_to_world(p, s.map_size)));
+        (s.fill_draft.clone(), next)
+    };
+    ui.set_draft_path(fill::path(s, &points, false).into());
+    ui.set_draft_dots(dots(s, &points, 4.0).into());
+    let rubber = match (points.last(), next) {
+        (Some(last), Some(next)) => fill::path(s, &[*last, next], false),
+        _ => String::new(),
+    };
+    ui.set_draft_next(rubber.into());
     let scene = s.document.scene();
     let highlight = if let Some(p) = path::highlight(s) {
         p
