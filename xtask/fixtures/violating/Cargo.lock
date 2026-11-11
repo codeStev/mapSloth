@@ -71,6 +71,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_mcp"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_app",
+]
+
+[[package]]
 name = "mapsloth_plugin_api"
 version = "0.0.0"
 dependencies = [

@@ -21,6 +21,7 @@ mod note;
 mod path;
 mod portal;
 mod render;
+mod services;
 mod settings;
 mod wall;
 
@@ -53,7 +54,7 @@ use mapsloth_domain::{
     id::{LayerId, LevelId, PortalId},
     scene::{ContentHash, GridKind},
 };
-use mapsloth_plugin_api::{Exporter, Importer, Tool as PluginTool};
+use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -97,6 +98,8 @@ pub struct Services {
     pub importers: Vec<Arc<dyn Importer>>,
     /// Tools on the plugin API (ADR-0036).
     pub tools: Vec<Box<dyn PluginTool>>,
+    /// Background plugins, e.g. the MCP server (ADR-0038).
+    pub services: Vec<Box<dyn Service>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -129,6 +132,8 @@ struct State {
     gesture: input::Gesture,
     /// The tools on the plugin API.
     hosted: hosted::Hosted,
+    /// Service plugins and whether they run.
+    service_list: Vec<services::Hosted>,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
     /// The portal whose label the panel shows.
@@ -229,6 +234,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         settings,
         importers,
         tools,
+        services: service_plugins,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -282,6 +288,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         map_left: None,
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::new(tools),
+        service_list: services::hosted(service_plugins),
         selected_asset: None,
         vision_from: None,
         shown_portal: Cell::new(None),
@@ -317,6 +324,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
     hosted::connect(&ui, &state);
+    services::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -331,7 +339,9 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());
     let _autosave = autosave::start(&ui, &state);
-    ui.run().map_err(|e| e.to_string())
+    let result = ui.run().map_err(|e| e.to_string());
+    services::stop_all(&mut state.borrow_mut());
+    result
 }
 
 /// Pushes document state into the UI and requests a redraw.

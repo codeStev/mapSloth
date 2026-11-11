@@ -74,6 +74,15 @@ The **Level** menu above the layers switches floors; **+** adds a level above th
 
 The resolution menu in row 2 sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
 
+## AI assistants (MCP)
+MapSloth can let an AI assistant such as Claude look at and edit the open map through the Model Context Protocol. Switch on **MCP server** in the second toolbar row; the status bar shows the address (`http://127.0.0.1:7350/mcp`). It only accepts connections from this computer and stays on across restarts until you switch it off. In Claude Code:
+
+```sh
+claude mcp add --transport http mapsloth http://127.0.0.1:7350/mcp
+```
+
+The assistant can read the map (levels, layers, objects, walls, doors, lights, notes), search your asset library, place, move, turn, scale, recolour and delete objects, draw walls, add doors and lights, undo and redo, and take a screenshot of the current level. Every change shows at once and is one undo step, so you can undo it like your own. Coordinates are grid cells from the map's top-left corner. The port can be changed in the settings file (`services` → `mapsloth.mcp` → `port`).
+
 ## Where files live
 | What | Linux | Windows |
 |---|---|---|
