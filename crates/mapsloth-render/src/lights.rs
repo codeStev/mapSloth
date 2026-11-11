@@ -1,11 +1,12 @@
 //! Light preview → triangles: each light's lit area (clipped by walls) as a
-//! fan with its radii, for a radial falloff in the fragment shader.
+//! fan with its radii. Like a VTT, the map is darkened and each light
+//! restores it: fully inside the bright radius, half up to the dim radius.
 
 use mapsloth_application::lights::{Sense, blockers, light_blockers, visibility};
 use mapsloth_domain::{geometry::Point, scene::Scene};
 
 /// Floats per light vertex: world position (2), light center (2), bright
-/// and dim radius (2), premultiplied RGBA (4).
+/// and dim radius (2), color (3) and intensity (1).
 pub const FLOATS_PER_LIGHT_VERTEX: usize = 10;
 
 /// Triangles for every light that is on.
@@ -23,12 +24,11 @@ pub fn light_vertices(scene: &Scene) -> Vec<f32> {
         let o = light.position;
         let outline = visibility(o, light.dim, &blockers);
         let c = light.color;
-        let i = light.intensity.clamp(0.0, 1.0) as f32;
         let rgba = [
-            c.r as f32 / 255.0 * i,
-            c.g as f32 / 255.0 * i,
-            c.b as f32 / 255.0 * i,
-            0.0,
+            c.r as f32 / 255.0,
+            c.g as f32 / 255.0,
+            c.b as f32 / 255.0,
+            light.intensity.clamp(0.0, 1.0) as f32,
         ];
         let n = outline.len();
         for k in 0..n {
@@ -49,6 +49,17 @@ pub fn light_vertices(scene: &Scene) -> Vec<f32> {
         }
     }
     out
+}
+
+/// Darkness the light preview shows: the map's own, or a night-like 0.55
+/// in daylight (where a VTT would hardly show lights), at most 0.85 so the
+/// map stays readable.
+pub fn preview_darkness(darkness: f64) -> f32 {
+    if darkness > 0.0 {
+        darkness.min(0.85) as f32
+    } else {
+        0.55
+    }
 }
 
 /// How far the vision preview looks, in grid units.
@@ -99,5 +110,12 @@ mod tests {
         assert_eq!(&on[2..6], &[5.0, 5.0, 4.0, 8.0], "center and radii");
         scene.lights[0].on = false;
         assert!(light_vertices(&scene).is_empty());
+    }
+
+    #[test]
+    fn the_preview_is_dark_enough_to_see_lights() {
+        assert_eq!(preview_darkness(0.0), 0.55, "daylight previews at night");
+        assert_eq!(preview_darkness(0.4), 0.4);
+        assert_eq!(preview_darkness(1.0), 0.85, "pitch dark stays readable");
     }
 }

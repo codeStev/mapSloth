@@ -5,7 +5,10 @@ use std::f64::consts::{PI, TAU};
 
 use mapsloth_domain::{
     color::Color,
-    command::{AddLightCommand, CommandError, RemoveLightCommand, SetLightCommand},
+    command::{
+        AddLightCommand, Command, CommandError, CompositeCommand, RemoveLightCommand,
+        SetLightCommand,
+    },
     door::{DoorKind, DoorState},
     geometry::Point,
     id::LightId,
@@ -66,6 +69,29 @@ pub fn scale_light(editor: &mut SceneEditor, id: LightId, factor: f64) -> Result
         l.bright *= factor;
         l.dim *= factor;
     })
+}
+
+/// Grows (factor > 1) or shrinks every light on the current level, as one
+/// undo step. Returns how many lights changed.
+pub fn scale_level_lights(editor: &mut SceneEditor, factor: f64) -> Result<usize, CommandError> {
+    let commands: Vec<Box<dyn Command>> = editor
+        .scene()
+        .level_lights()
+        .map(|l| {
+            let mut light = l.clone();
+            light.dim = (light.dim * factor).max(0.5);
+            light.bright = (light.bright * factor).clamp(0.0, light.dim);
+            Box::new(SetLightCommand { light }) as Box<dyn Command>
+        })
+        .collect();
+    let count = commands.len();
+    if count > 0 {
+        editor.execute(&CompositeCommand {
+            label: "scale lights",
+            commands,
+        })?;
+    }
+    Ok(count)
 }
 
 /// Removes light `id` (one undo step).
@@ -187,6 +213,34 @@ mod tests {
 
     fn far(p: Point, o: Point) -> f64 {
         (p.x - o.x).hypot(p.y - o.y)
+    }
+
+    #[test]
+    fn all_lights_of_the_level_scale_in_one_undo_step() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        for x in [1.0, 5.0] {
+            place_light(doc.editor_mut(), &mut ids, Point::new(x, 1.0), None).unwrap();
+        }
+        let before = doc.scene().clone();
+        assert_eq!(scale_level_lights(doc.editor_mut(), 0.5).unwrap(), 2);
+        assert!(
+            doc.scene()
+                .lights
+                .iter()
+                .all(|l| (l.bright, l.dim) == (2.0, 4.0))
+        );
+        scale_level_lights(doc.editor_mut(), 0.01).unwrap();
+        assert!(
+            doc.scene()
+                .lights
+                .iter()
+                .all(|l| l.dim == 0.5 && l.bright <= l.dim),
+            "never below half a cell"
+        );
+        doc.editor_mut().undo().unwrap();
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene(), &before);
     }
 
     #[test]
