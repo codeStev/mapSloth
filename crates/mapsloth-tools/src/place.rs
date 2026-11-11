@@ -1,0 +1,112 @@
+//! The Place tool: click to place the asset picked in the browser, snapped
+//! to the grid and to other objects; wall-mounted assets hang on walls.
+
+use mapsloth_application::{document::place_object, snap};
+use mapsloth_plugin_api::{Click, PointerEvent, PointerPhase, Tool, ToolContext};
+
+/// How far (logical pixels) beyond its back edge a wall-mounted asset
+/// looks for a wall to hang on.
+pub const WALL_MOUNT_REACH: f64 = 24.0;
+
+/// Places the picked asset.
+#[derive(Debug, Default)]
+pub struct PlaceTool {
+    click: Option<Click>,
+}
+
+impl Tool for PlaceTool {
+    fn id(&self) -> &str {
+        "mapsloth.place"
+    }
+
+    fn name(&self) -> &str {
+        "Place"
+    }
+
+    fn shortcut(&self) -> Option<char> {
+        Some('2')
+    }
+
+    fn hint(&self) -> &str {
+        "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: no snapping); wall-mounted assets hang on nearby walls."
+    }
+
+    fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
+        match event.phase {
+            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
+            PointerPhase::Drag => {
+                if let Some(click) = &mut self.click {
+                    click.moved(event.screen);
+                }
+            }
+            PointerPhase::Release => {
+                if self.click.take().is_some_and(|c| !c.dragged()) {
+                    place(cx, event);
+                }
+            }
+            PointerPhase::Hover => {}
+        }
+    }
+}
+
+/// Places the picked asset where `event` is.
+fn place(cx: &mut ToolContext, event: &PointerEvent) {
+    let Some(asset) = cx.picked_asset.cloned() else {
+        cx.say("Pick an asset in the Assets panel first");
+        return;
+    };
+    let Some(layer) = cx.target_layer else {
+        cx.say("The map has no layer for objects");
+        return;
+    };
+    let view = cx.view();
+    let (transform, _) = snap::placement(
+        view.scene,
+        view.assets,
+        &asset,
+        event.world,
+        &[],
+        view.snap(event.modifiers),
+        view.reach(WALL_MOUNT_REACH),
+    );
+    let appearance = view.appearance(&asset);
+    let at = transform.position;
+    let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
+    cx.say(match result {
+        Ok(_) => format!("Placed at x {:.1}, y {:.1}", at.x, at.y),
+        Err(e) => format!("Could not place object: {e}"),
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_domain::{geometry::Point, scene::ContentHash};
+
+    use super::*;
+    use crate::testing::Harness;
+
+    #[test]
+    fn a_click_places_the_picked_asset_snapped_in_one_step() {
+        let mut h = Harness::new();
+        let mut tool = PlaceTool::default();
+        h.click(&mut tool, 3.0, 3.0);
+        assert!(h.scene().objects.is_empty(), "nothing picked");
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        h.click(&mut tool, 3.3, 3.2);
+        let objects = &h.scene().objects;
+        assert_eq!(objects.len(), 1);
+        // A 1 × 1 placeholder fills a cell.
+        assert_eq!(objects[0].transform.position, Point::new(3.5, 3.5));
+        assert!(h.editor.undo().unwrap());
+        assert!(h.scene().objects.is_empty());
+    }
+
+    #[test]
+    fn a_drag_places_nothing() {
+        let mut h = Harness::new();
+        let mut tool = PlaceTool::default();
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        h.drag_from(&mut tool, (3.0, 3.0), (6.0, 3.0));
+        assert!(h.scene().objects.is_empty());
+    }
+}

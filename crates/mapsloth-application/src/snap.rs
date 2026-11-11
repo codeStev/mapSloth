@@ -4,12 +4,12 @@
 use std::collections::HashSet;
 
 use mapsloth_domain::{
-    geometry::{Point, Rect},
+    geometry::{Point, Rect, Transform},
     id::ObjectId,
-    scene::{GridKind, PlacedObject, Scene},
+    scene::{ContentHash, GridKind, PlacedObject, Scene},
 };
 
-use crate::{hex, ports::AssetLookup};
+use crate::{hex, ports::AssetLookup, walls};
 
 /// How positions snap to the grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,6 +40,41 @@ pub struct SnapSettings {
     /// Attraction distance for object snapping, in grid units (depends on
     /// zoom, so the caller converts a pixel distance).
     pub threshold: f64,
+}
+
+/// Where a new `asset` goes when put down at `at`: hung flush on a wall
+/// if it is wall-mounted, snapping is on and a wall is within `wall_reach`
+/// of its back edge; else centered at `at` and snapped (ignoring the
+/// objects in `exclude`). Returns the transform and the guides to show.
+pub fn placement(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    asset: &ContentHash,
+    at: Point,
+    exclude: &[ObjectId],
+    settings: SnapSettings,
+    wall_reach: f64,
+) -> (Transform, Vec<Guide>) {
+    let size = assets.base_size(asset);
+    let snapping = settings.mode != SnapMode::Off || settings.objects;
+    if snapping
+        && assets.wall_mounted(asset)
+        && let Some((position, rotation)) =
+            walls::hang_on_wall(scene, at, size, size.y / 2.0 + wall_reach)
+    {
+        let t = Transform {
+            rotation,
+            ..Transform::at(position)
+        };
+        return (t, Vec::new());
+    }
+    let rect = Rect::spanning(
+        Point::new(at.x - size.x / 2.0, at.y - size.y / 2.0),
+        Point::new(at.x + size.x / 2.0, at.y + size.y / 2.0),
+    );
+    let snapped = snap(scene, assets, exclude, rect, settings);
+    let position = Point::new(at.x + snapped.delta.x, at.y + snapped.delta.y);
+    (Transform::at(position), snapped.guides)
 }
 
 /// An alignment guide shown while object snapping is active.

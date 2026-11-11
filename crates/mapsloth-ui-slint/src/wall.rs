@@ -181,22 +181,11 @@ fn next_wall_point(ui: &MainWindow, s: &State, screen: Point, ctrl: bool) -> Opt
 /// draft's points as dots and a line on to the cursor, so the first click
 /// already shows.
 pub fn show_outlines(ui: &MainWindow, s: &State) {
-    let (points, next): (Vec<Point>, Option<Point>) = if !s.path_draft.is_empty() {
-        let next = s
-            .hover
-            .and_then(|(p, _)| s.camera.map(|c| c.screen_to_world(p, s.map_size)));
-        (s.path_draft.clone(), next)
-    } else if !s.wall_draft.is_empty() {
-        let next = s
-            .hover
-            .and_then(|(p, ctrl)| next_wall_point(ui, s, p, ctrl));
-        (s.wall_draft.iter().map(|w| w.point()).collect(), next)
-    } else {
-        let next = s
-            .hover
-            .and_then(|(p, _)| s.camera.map(|c| c.screen_to_world(p, s.map_size)));
-        (s.fill_draft.clone(), next)
-    };
+    let next = s
+        .hover
+        .filter(|_| !s.wall_draft.is_empty())
+        .and_then(|(p, ctrl)| next_wall_point(ui, s, p, ctrl));
+    let points: Vec<Point> = s.wall_draft.iter().map(|w| w.point()).collect();
     ui.set_draft_path(fill::path(s, &points, false).into());
     // Without a draft, the selected door's ends are handles for resizing.
     let handles = if points.is_empty() {
@@ -368,12 +357,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
         if s.portal_draft.is_some() {
             portal::finish(s);
-        } else if !s.path_draft.is_empty() {
-            path::finish(ui, s);
         } else if !s.wall_draft.is_empty() {
             finish(ui, s);
-        } else if !s.fill_draft.is_empty() {
-            fill::finish(s);
         }
     }));
     ui.on_wall_preset_changed(with_state(ui, state, |_, s, index: i32| {

@@ -4,20 +4,26 @@
 
 mod brush;
 mod door;
+mod fill;
 mod light;
 mod liquid;
 mod note;
 mod pan;
+mod path;
+mod place;
 mod scatter;
 mod terrain;
 #[cfg(test)]
 mod testing;
 
 pub use door::DoorTool;
+pub use fill::FillTool;
 pub use light::LightTool;
 pub use liquid::LiquidTool;
 pub use note::NoteTool;
 pub use pan::PanTool;
+pub use path::PathTool;
+pub use place::PlaceTool;
 pub use scatter::ScatterTool;
 pub use terrain::TerrainTool;
 
@@ -31,13 +37,16 @@ use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
 /// The built-in tools on the plugin API, in toolbar order.
 pub fn built_in() -> Vec<Box<dyn Tool>> {
     vec![
+        Box::new(PlaceTool::default()),
         Box::new(PanTool::default()),
+        Box::new(FillTool::default()),
         Box::new(DoorTool::default()),
         Box::new(LightTool::default()),
         Box::new(NoteTool::default()),
         Box::new(TerrainTool::default()),
         Box::new(ScatterTool::default()),
         Box::new(LiquidTool::default()),
+        Box::new(PathTool::default()),
     ]
 }
 
