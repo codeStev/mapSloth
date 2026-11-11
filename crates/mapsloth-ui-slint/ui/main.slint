@@ -673,7 +673,9 @@ export component MainWindow inherits Window {
                                     border-radius: 4px;
                                     border-width: 2px;
                                     border-color: w.drop-hover == -1 ? #ffd040 : #3a3c40;
-                                    min-height: 44px;
+                                    // Room for every entry (48 px, 4 px apart, 4 px padding), so a
+                                    // panel taller than the window scrolls instead of squeezing it.
+                                    min-height: max(44px, w.assets.length * 52px + 4px);
                                     VerticalLayout {
                                         padding: 4px;
                                         spacing: 4px;
