@@ -21,7 +21,6 @@ mod path;
 mod portal;
 mod render;
 mod settings;
-mod stamp;
 mod wall;
 
 use std::{
@@ -40,8 +39,8 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
-        SceneRepository, Viewport,
+        AssetError, AssetImages, AssetLibrary, IdGenerator, RecoveryStore, SceneRepository,
+        Viewport,
     },
     selection::Selection,
     settings::SettingsStore,
@@ -96,8 +95,6 @@ pub struct Services {
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that Open… can import.
     pub importers: Vec<Arc<dyn Importer>>,
-    /// Keeps prefabs for the Stamp tool.
-    pub prefabs: Box<dyn PrefabStore>,
     /// Tools on the plugin API (ADR-0036).
     pub tools: Vec<Box<dyn PluginTool>>,
 }
@@ -113,7 +110,6 @@ struct Ports {
     recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
     importers: Vec<Arc<dyn Importer>>,
-    prefabs: Box<dyn PrefabStore>,
 }
 
 /// Overlapping walls and the (generation, revision, level) they were found for.
@@ -135,8 +131,6 @@ struct State {
     selected_asset: Option<ContentHash>,
     /// Points of the wall being drawn with the Wall tool.
     wall_draft: Vec<WallSnap>,
-    /// The Stamp tool's prefabs and the one picked.
-    stamps: stamp::Stamps,
     /// The portal whose label the panel shows.
     shown_portal: Cell<Option<PortalId>>,
     /// Another map loaded to pick a link target from.
@@ -229,7 +223,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         recovery,
         settings,
         importers,
-        prefabs,
         tools,
     } = services;
     let workers = std::thread::available_parallelism()
@@ -260,7 +253,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         recovery,
         settings,
         importers,
-        prefabs,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -287,7 +279,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         selected_asset: None,
         wall_draft: Vec::new(),
         vision_from: None,
-        stamps: stamp::Stamps::default(),
         shown_portal: Cell::new(None),
         link_choice: None,
         shown_layers: Cell::new(None),
@@ -319,7 +310,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
-    stamp::connect(&ui, &state);
     hosted::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
@@ -367,7 +357,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     });
     note::show(ui, state);
     portal::show(ui, state);
-    stamp::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);

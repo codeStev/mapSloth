@@ -10,7 +10,7 @@ use mapsloth_domain::{
 
 use crate::{
     MainWindow, Shared, State, Tool, action, door, fill, hosted, input::Gesture, light, note, path,
-    portal, stamp, wall, with_state,
+    portal, wall, with_state,
 };
 use mapsloth_plugin_api::ToolKey;
 
@@ -189,8 +189,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         } else if !s.wall_draft.is_empty() {
             s.wall_draft.clear();
             s.status = "Wall cancelled".into();
-        } else if ui.get_tool() == Tool::Stamp && stamp::deselect(s) {
-            s.status = "No prefab picked – Esc again leaves the Stamp tool".into();
         } else if matches!(
             ui.get_tool(),
             Tool::Place

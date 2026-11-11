@@ -12,7 +12,7 @@ use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::{
     FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
 };
-use mapsloth_application::ports::{AssetLibrary, IdGenerator};
+use mapsloth_application::ports::{AssetImages, AssetLibrary, IdGenerator};
 use mapsloth_export_foundry::FoundryExporter;
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
@@ -85,7 +85,8 @@ fn config_dir() -> PathBuf {
 fn services(dir: &Path) -> Result<Services, String> {
     let library = SqliteAssetLibrary::open(dir)
         .map_err(|e| format!("asset library at {}: {e}", dir.display()))?;
-    let images = AssetImageDecoder::open(dir).map_err(|e| e.to_string())?;
+    let images: Arc<dyn AssetImages> =
+        Arc::new(AssetImageDecoder::open(dir).map_err(|e| e.to_string())?);
     let owned = dir.to_path_buf();
     let open_library: OpenLibrary = Arc::new(move || {
         SqliteAssetLibrary::open(&owned).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
@@ -95,11 +96,13 @@ fn services(dir: &Path) -> Result<Services, String> {
         ids: Box::new(RandomIdGenerator),
         viewport: Box::new(GlViewport::default()),
         library: Box::new(library),
-        images: Arc::new(images),
+        images: images.clone(),
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
-        prefabs: Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
-        tools: mapsloth_tools::built_in(),
+        tools: mapsloth_tools::built_in(
+            Box::new(FilePrefabStore::new(data_dir().join("prefabs"))),
+            images,
+        ),
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(FileSettingsStore::new(config_dir().join("settings.json"))),
         exporters: vec![

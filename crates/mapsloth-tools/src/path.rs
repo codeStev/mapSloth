@@ -4,8 +4,8 @@
 use mapsloth_application::{paths, snap};
 use mapsloth_domain::{geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
-    AssetItem, Click, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape,
-    Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase,
+    Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush;
@@ -195,7 +195,7 @@ impl Tool for PathTool {
                     }],
                     empty: String::new(),
                     removable: false,
-                    drop_on_items: true,
+                    drops: Drops::Items,
                 },
                 Widget::Hint("Click an asset while the Path tool is on, or drop one here.".into()),
                 Widget::Button {

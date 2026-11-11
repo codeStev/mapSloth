@@ -10,13 +10,14 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Button, Handled, Modifiers, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
-    ToolContext, ToolKey, ToolView, Widget,
+    Button, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase, Shape,
+    Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State,
+    assets::slint_image,
     generated::{PanelAsset, PanelItem, PanelWidget, Tool as ToolKind},
     with_state,
 };
@@ -32,6 +33,7 @@ fn id_of(kind: ToolKind) -> Option<&'static str> {
         ToolKind::Fill => Some("mapsloth.fill"),
         ToolKind::Path => Some("mapsloth.path"),
         ToolKind::Portal => Some("mapsloth.portal"),
+        ToolKind::Stamp => Some("mapsloth.stamp"),
         ToolKind::Door => Some("mapsloth.door"),
         ToolKind::Light => Some("mapsloth.light"),
         ToolKind::Note => Some("mapsloth.note"),
@@ -67,6 +69,8 @@ pub struct Hosted {
     dragging: Option<(ContentHash, Option<DropSpot>)>,
     /// The document the tools last worked on.
     generation: u64,
+    /// Images converted for the window, by picture (most recent last).
+    pictures: RefCell<Vec<(Picture, slint::Image)>>,
 }
 
 impl Hosted {
@@ -81,6 +85,7 @@ impl Hosted {
             drop_areas: Rc::default(),
             dragging: None,
             generation: 0,
+            pictures: RefCell::new(Vec::new()),
         }
     }
 
@@ -308,6 +313,21 @@ pub fn restore(s: &mut State, options: &BTreeMap<String, mapsloth_plugin_api::To
     }
 }
 
+/// `picture` as a window image, converted once while it stays in use.
+fn image(s: &State, picture: &Picture) -> slint::Image {
+    let mut cache = s.hosted.pictures.borrow_mut();
+    if let Some((_, image)) = cache.iter().find(|(p, _)| p == picture) {
+        return image.clone();
+    }
+    let image = slint_image(&picture.0);
+    cache.push((picture.clone(), image.clone()));
+    // The panel preview and the overlay share pictures; keep a few.
+    if cache.len() > 4 {
+        cache.remove(0);
+    }
+    image
+}
+
 /// The panel row for `w`, and whether all its thumbnails were ready.
 fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
     let strings = |v: &[String]| -> ModelRc<SharedString> {
@@ -333,6 +353,8 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
         assets: ModelRc::default(),
         removable: false,
         drop_hover: -2,
+        picture: Default::default(),
+        rotation: 0.0,
     };
     let mut ready = true;
     match w {
@@ -418,6 +440,11 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
                 .collect();
             row.assets = ModelRc::new(VecModel::from(assets));
         }
+        Widget::Image { picture, rotation } => {
+            row.kind = 9;
+            row.picture = image(s, picture);
+            row.rotation = *rotation as f32;
+        }
         Widget::List { id, rows, empty } => {
             row.kind = 7;
             row.id = id.into();
@@ -439,7 +466,7 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
 /// The id of a widget, if it has one.
 fn widget_id(w: &Widget) -> Option<&str> {
     match w {
-        Widget::Caption(_) | Widget::Hint(_) => None,
+        Widget::Caption(_) | Widget::Hint(_) | Widget::Image { .. } => None,
         Widget::Menu { id, .. }
         | Widget::Slider { id, .. }
         | Widget::Button { id, .. }
@@ -568,6 +595,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
                 radius * v.camera.zoom,
                 &mut out[slot(*style)],
             ),
+            Shape::Image { .. } => {}
             Shape::Rect { rect, style } => line(
                 v,
                 &[
@@ -586,11 +614,36 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 7] {
 
 /// Draws the active tool's overlay.
 fn show_overlay(ui: &MainWindow, s: &State) {
-    let paths = s
-        .hosted
-        .index(ui.get_tool())
-        .and_then(|i| view(ui, s, i, |tool, v| overlay_paths(v, &tool.overlay(v))))
-        .unwrap_or_default();
+    let drawn = s.hosted.index(ui.get_tool()).and_then(|i| {
+        view(ui, s, i, |tool, v| {
+            let shapes = tool.overlay(v);
+            // The first image of the overlay, at its place on the screen.
+            let picture = shapes.iter().find_map(|shape| match shape {
+                Shape::Image {
+                    picture,
+                    at,
+                    origin,
+                    size,
+                    rotation,
+                } => Some((picture.clone(), v.to_screen(*at), *origin, *size, *rotation)),
+                _ => None,
+            });
+            (overlay_paths(v, &shapes), picture, v.camera.zoom)
+        })
+    });
+    let (paths, picture, zoom) = drawn.unwrap_or_default();
+    ui.set_tool_image_visible(picture.is_some());
+    if let Some((picture, at, origin, size, rotation)) = picture {
+        ui.set_tool_image(image(s, &picture));
+        ui.set_tool_image_x(at.x as f32);
+        ui.set_tool_image_y(at.y as f32);
+        ui.set_tool_image_origin_x(origin.x as f32);
+        ui.set_tool_image_origin_y(origin.y as f32);
+        ui.set_tool_image_width(size.x as f32);
+        ui.set_tool_image_height(size.y as f32);
+        ui.set_tool_image_turn(rotation as f32);
+        ui.set_tool_image_cell_pixels(zoom as f32);
+    }
     let [draft, dots, next, highlight, warning, notice, brush] = paths;
     ui.set_tool_brush(brush.into());
     ui.set_tool_draft(draft.into());
@@ -659,10 +712,13 @@ fn drop_target(ui: &MainWindow, s: &State, p: Point) -> Option<DropSpot> {
     match panel.widgets.get(row)? {
         Widget::Assets {
             items,
-            drop_on_items: true,
+            drops: Drops::Items,
             ..
         } => entry(items.len()).map(|e| (row, Some(e))),
-        Widget::Assets { .. } => Some((row, None)),
+        Widget::Assets {
+            drops: Drops::Widget,
+            ..
+        } => Some((row, None)),
         _ => None,
     }
 }
@@ -740,6 +796,30 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     };
     ui.on_tool_key(key);
+    let wheel = {
+        let (weak, state) = (ui.as_weak(), state.clone());
+        move |delta: f32, shift: bool, alt: bool| {
+            let Some(ui) = weak.upgrade() else {
+                return false;
+            };
+            let mut s = state.borrow_mut();
+            let Some(index) = s.hosted.index(ui.get_tool()) else {
+                return false;
+            };
+            let modifiers = Modifiers {
+                shift,
+                ctrl: false,
+                alt,
+            };
+            let delta = f64::from(delta);
+            let used = run(&ui, &mut s, index, |tool, cx| {
+                tool.wheel(cx, delta, modifiers)
+            });
+            crate::refresh(&ui, &s);
+            used == Handled::Yes
+        }
+    };
+    ui.on_tool_wheel(wheel);
     let remove = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(

@@ -1,0 +1,571 @@
+//! The Stamp tool: save the selection as a prefab, pick one, turn it and
+//! click to place copies (ADR-0034).
+
+use std::sync::Arc;
+
+use mapsloth_application::{
+    bake::{BakeOptions, bake_transparent},
+    ports::{AssetImages, AssetLookup, PrefabInfo, PrefabStore},
+    prefabs, snap,
+};
+use mapsloth_domain::{geometry::Point, id::LightId, scene::Scene};
+use mapsloth_plugin_api::{
+    AssetItem, Click, Drops, Handled, ListRow, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
+    PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolView, Widget,
+};
+
+/// Largest side of a preview image in pixels.
+const PREVIEW_SIDE: f64 = 1024.0;
+
+/// A prefab baked into an image: `origin` is where the prefab's center
+/// (the point that goes under the cursor) lies in it, `size` its extent,
+/// both in cells.
+struct Preview {
+    picture: Picture,
+    origin: Point,
+    size: Point,
+}
+
+/// Saves, picks and stamps prefabs.
+pub struct StampTool {
+    store: Box<dyn PrefabStore>,
+    images: Arc<dyn AssetImages>,
+    list: Vec<PrefabInfo>,
+    /// Index into `list` and the loaded prefab.
+    picked: Option<(usize, Scene)>,
+    /// Clockwise turn of new copies, in degrees.
+    rotation: f64,
+    preview: Option<Preview>,
+    /// The name typed for a new prefab.
+    name: String,
+    click: Option<Click>,
+    /// The cursor over the map and the modifiers held there.
+    cursor: Option<(Point, Modifiers)>,
+}
+
+/// Bakes `prefab` (objects, transparent around them) for the previews.
+fn preview(prefab: &Scene, assets: &dyn AssetLookup, images: &dyn AssetImages) -> Option<Preview> {
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for o in &prefab.objects {
+        let base = assets.base_size(&o.asset);
+        // The circle around the turned object covers it at any angle.
+        let r =
+            (base.x * o.transform.scale.x.abs()).hypot(base.y * o.transform.scale.y.abs()) / 2.0;
+        let p = o.transform.position;
+        min = Point::new(min.x.min(p.x - r), min.y.min(p.y - r));
+        max = Point::new(max.x.max(p.x + r), max.y.max(p.y + r));
+    }
+    if !min.x.is_finite() {
+        return None;
+    }
+    let size = Point::new(max.x - min.x, max.y - min.y);
+    let mut view = prefab.clone();
+    for o in &mut view.objects {
+        o.transform.position = Point::new(
+            o.transform.position.x - min.x,
+            o.transform.position.y - min.y,
+        );
+    }
+    view.size = size;
+    view.terrain = None;
+    let ppc = (PREVIEW_SIDE / size.x.max(size.y).max(0.1)).clamp(8.0, 96.0) as u32;
+    let options = BakeOptions {
+        pixels_per_cell: ppc,
+    };
+    let baked = bake_transparent(&view, assets, images, options).ok()?;
+    Some(Preview {
+        picture: Picture(Arc::new(baked.image)),
+        origin: Point::new(-min.x, -min.y),
+        size,
+    })
+}
+
+/// Where a stamp at `world` lands: snapped unless Ctrl is held.
+fn target(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
+    snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
+}
+
+impl StampTool {
+    /// Keeps prefabs in `store`; previews decode assets with `images`.
+    pub fn new(store: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> Self {
+        let list = store.list().unwrap_or_default();
+        Self {
+            store,
+            images,
+            list,
+            picked: None,
+            rotation: 0.0,
+            preview: None,
+            name: String::new(),
+            click: None,
+            cursor: None,
+        }
+    }
+
+    fn reload(&mut self, cx: &mut ToolContext) {
+        match self.store.list() {
+            Ok(list) => self.list = list,
+            Err(e) => cx.say(format!("Could not read the prefabs: {e}")),
+        }
+        self.picked = None;
+        self.preview = None;
+    }
+
+    fn pick(&mut self, cx: &mut ToolContext, index: usize) {
+        let Some(info) = self.list.get(index) else {
+            return;
+        };
+        match self.store.load(&info.key) {
+            Ok(prefab) => {
+                cx.say(format!("Click to stamp “{}”", prefab.name));
+                self.preview = preview(&prefab, cx.assets, self.images.as_ref());
+                self.picked = Some((index, prefab));
+                // Every pick starts unturned.
+                self.rotation = 0.0;
+            }
+            Err(e) => cx.say(format!("Could not open the prefab: {e}")),
+        }
+    }
+
+    fn save(&mut self, cx: &mut ToolContext) {
+        let name = self.name.trim();
+        let name = if name.is_empty() { "Prefab" } else { name }.to_string();
+        // Only a light the user selected comes along, never ones lying nearby.
+        let lights: Vec<LightId> = cx.selection.light().into_iter().collect();
+        let Some(prefab) =
+            prefabs::capture(cx.editor.scene(), cx.selection, &lights, &name, cx.ids)
+        else {
+            cx.say("Select the objects for the prefab first (Select tool)");
+            return;
+        };
+        match self.store.save(&prefab) {
+            Ok(key) => {
+                self.reload(cx);
+                if let Some(index) = self.list.iter().position(|p| p.key == key) {
+                    self.pick(cx, index);
+                }
+                cx.say(format!(
+                    "Saved prefab “{name}” ({} objects, {} lights) – click to stamp it",
+                    prefab.objects.len(),
+                    prefab.lights.len()
+                ));
+            }
+            Err(e) => cx.say(format!("Could not save the prefab: {e}")),
+        }
+    }
+
+    fn delete(&mut self, cx: &mut ToolContext) {
+        let Some((index, _)) = self.picked.take() else {
+            return;
+        };
+        let Some(info) = self.list.get(index).cloned() else {
+            return;
+        };
+        match self.store.remove(&info.key) {
+            Ok(()) => cx.say(format!("Deleted prefab “{}”", info.name)),
+            Err(e) => cx.say(format!("Could not delete the prefab: {e}")),
+        }
+        self.reload(cx);
+    }
+
+    /// Takes part `index` (an asset, or after them the lights) out of the
+    /// picked prefab and stores it again.
+    fn remove_part(&mut self, cx: &mut ToolContext, index: usize) {
+        let Some((_, prefab)) = &self.picked else {
+            return;
+        };
+        let mut prefab = prefab.clone();
+        let parts = prefabs::parts(&prefab);
+        let what = match parts.get(index) {
+            Some((hash, _)) => {
+                prefabs::remove_part(&mut prefab, Some(hash));
+                "the asset"
+            }
+            None if index == parts.len() && !prefab.lights.is_empty() => {
+                prefabs::remove_part(&mut prefab, None);
+                "its lights"
+            }
+            None => return,
+        };
+        match self.store.save(&prefab) {
+            Ok(_) => {
+                self.preview = preview(&prefab, cx.assets, self.images.as_ref());
+                if let Some((_, picked)) = self.picked.as_mut() {
+                    *picked = prefab;
+                }
+                cx.say(format!("Took {what} out of the prefab"));
+            }
+            Err(e) => cx.say(format!("Could not save the prefab: {e}")),
+        }
+    }
+
+    fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
+        let turned = (self.rotation + degrees).rem_euclid(360.0);
+        // Land exactly on whole degrees near 0/90/180/270 after many small turns.
+        self.rotation = if (turned - turned.round()).abs() < 1e-6 {
+            turned.round() % 360.0
+        } else {
+            turned
+        };
+        cx.say(format!("Stamps turned {:.0}°", self.rotation));
+    }
+
+    fn place(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
+        let at = target(&cx.view(), event.world, event.modifiers);
+        let Some((_, prefab)) = &self.picked else {
+            cx.say("Pick a prefab in the tool panel first");
+            return;
+        };
+        let Some(layer) = cx.target_layer else {
+            cx.say("The map has no layer for objects");
+            return;
+        };
+        let result = prefabs::stamp(cx.editor, layer, cx.ids, prefab, at, self.rotation);
+        let message = match result {
+            Ok(placed) => {
+                cx.selection.set(placed);
+                format!("Stamped “{}”", prefab.name)
+            }
+            Err(e) => format!("Could not stamp the prefab: {e}"),
+        };
+        cx.say(message);
+    }
+}
+
+impl Tool for StampTool {
+    fn id(&self) -> &str {
+        "mapsloth.stamp"
+    }
+
+    fn name(&self) -> &str {
+        "Stamp"
+    }
+
+    fn shortcut(&self) -> Option<char> {
+        Some('k')
+    }
+
+    fn hint(&self) -> &str {
+        "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
+    }
+
+    fn deactivate(&mut self, _cx: &mut ToolContext) {
+        self.click = None;
+        self.cursor = None;
+    }
+
+    fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
+        if key != ToolKey::Escape || self.picked.is_none() {
+            return Handled::No;
+        }
+        self.picked = None;
+        self.preview = None;
+        self.rotation = 0.0;
+        cx.say("No prefab picked – Esc again leaves the Stamp tool");
+        Handled::Yes
+    }
+
+    fn wheel(&mut self, cx: &mut ToolContext, delta: f64, modifiers: Modifiers) -> Handled {
+        if modifiers.shift {
+            self.turn(cx, if delta > 0.0 { 90.0 } else { -90.0 });
+            Handled::Yes
+        } else if modifiers.alt {
+            self.turn(cx, delta / 24.0);
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    }
+
+    fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
+        self.cursor = Some((event.world, event.modifiers));
+        match event.phase {
+            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
+            PointerPhase::Drag => {
+                if let Some(click) = &mut self.click {
+                    click.moved(event.screen);
+                }
+            }
+            PointerPhase::Release => {
+                if self.click.take().is_some_and(|c| !c.dragged()) {
+                    self.place(cx, event);
+                }
+            }
+            PointerPhase::Hover => {}
+        }
+    }
+
+    fn overlay(&self, view: &ToolView) -> Vec<Shape> {
+        let (Some(p), Some((cursor, modifiers))) = (&self.preview, self.cursor) else {
+            return Vec::new();
+        };
+        vec![Shape::Image {
+            picture: p.picture.clone(),
+            at: target(view, cursor, modifiers),
+            origin: p.origin,
+            size: p.size,
+            rotation: self.rotation,
+        }]
+    }
+
+    fn panel(&self, view: &ToolView) -> Panel {
+        let picked = self.picked.as_ref().map(|(i, _)| *i);
+        let mut widgets = vec![
+            Widget::TextField {
+                id: "name".into(),
+                label: String::new(),
+                value: self.name.clone(),
+                placeholder: "Prefab name".into(),
+                multiline: false,
+            },
+            Widget::Button {
+                id: "save".into(),
+                label: "Save the selection as a prefab".into(),
+                enabled: !view.selection.is_empty(),
+            },
+            Widget::List {
+                id: "prefabs".into(),
+                rows: self
+                    .list
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| ListRow {
+                        key: String::new(),
+                        label: p.name.clone(),
+                        selected: picked == Some(i),
+                    })
+                    .collect(),
+                empty: "No prefabs yet".into(),
+            },
+        ];
+        if let Some(p) = &self.preview {
+            widgets.push(Widget::Image {
+                picture: p.picture.clone(),
+                rotation: self.rotation,
+            });
+        }
+        if let Some((_, prefab)) = &self.picked {
+            let count = |n: usize| {
+                if n > 1 {
+                    format!("×{n}")
+                } else {
+                    String::new()
+                }
+            };
+            let mut items: Vec<AssetItem> = prefabs::parts(prefab)
+                .into_iter()
+                .map(|(hash, n)| AssetItem {
+                    asset: Some(hash),
+                    caption: count(n),
+                    ..AssetItem::default()
+                })
+                .collect();
+            if !prefab.lights.is_empty() {
+                items.push(AssetItem {
+                    asset: None,
+                    caption: count(prefab.lights.len()),
+                    empty: "Lights".into(),
+                    selected: false,
+                });
+            }
+            widgets.extend([
+                Widget::Caption("In this prefab (× takes it out)".into()),
+                Widget::Assets {
+                    id: "parts".into(),
+                    items,
+                    empty: String::new(),
+                    removable: true,
+                    drops: Drops::None,
+                },
+            ]);
+        }
+        widgets.extend([
+            Widget::Caption(format!("Turn {:.0}°", self.rotation)),
+            Widget::Button {
+                id: "turn-left".into(),
+                label: "↺ 90°".into(),
+                enabled: true,
+            },
+            Widget::Button {
+                id: "turn-right".into(),
+                label: "↻ 90°".into(),
+                enabled: true,
+            },
+            Widget::Button {
+                id: "turn-none".into(),
+                label: "0°".into(),
+                enabled: self.rotation != 0.0,
+            },
+            Widget::Button {
+                id: "delete".into(),
+                label: "Delete prefab".into(),
+                enabled: picked.is_some(),
+            },
+        ]);
+        Panel { widgets }
+    }
+
+    fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
+        match event {
+            PanelEvent::Text { id, text } if id == "name" => self.name = text.clone(),
+            PanelEvent::TextDone { id, text } if id == "name" => {
+                self.name = text.clone();
+                if !cx.selection.is_empty() {
+                    self.save(cx);
+                }
+            }
+            PanelEvent::Button { id } => match id.as_str() {
+                "save" => self.save(cx),
+                "turn-left" => self.turn(cx, -90.0),
+                "turn-right" => self.turn(cx, 90.0),
+                "turn-none" => self.turn(cx, -self.rotation),
+                "delete" => self.delete(cx),
+                _ => {}
+            },
+            PanelEvent::ListPick { id, index } if id == "prefabs" => self.pick(cx, *index),
+            PanelEvent::Remove { id, index } if id == "parts" => self.remove_part(cx, *index),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+
+    use mapsloth_application::{
+        document::place_object,
+        ports::{AssetError, DecodedImage, RepositoryError},
+    };
+    use mapsloth_domain::{
+        geometry::Transform,
+        id::{LayerId, ObjectId},
+        scene::ContentHash,
+    };
+
+    use super::*;
+    use crate::testing::Harness;
+
+    /// Prefabs in memory.
+    #[derive(Clone, Default)]
+    struct Memory(Rc<RefCell<BTreeMap<String, Scene>>>);
+
+    impl PrefabStore for Memory {
+        fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
+            let key = format!("{:x}", prefab.id.0);
+            self.0.borrow_mut().insert(key.clone(), prefab.clone());
+            Ok(key)
+        }
+        fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
+            Ok(self
+                .0
+                .borrow()
+                .iter()
+                .map(|(key, p)| PrefabInfo {
+                    key: key.clone(),
+                    name: p.name.clone(),
+                })
+                .collect())
+        }
+        fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
+            self.0
+                .borrow()
+                .get(key)
+                .cloned()
+                .ok_or(RepositoryError::NotFound)
+        }
+        fn remove(&self, key: &str) -> Result<(), RepositoryError> {
+            self.0.borrow_mut().remove(key);
+            Ok(())
+        }
+    }
+
+    /// Every asset is a grey square.
+    struct Grey;
+
+    impl AssetImages for Grey {
+        fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+            Ok(DecodedImage {
+                width: 4,
+                height: 4,
+                rgba: vec![128; 64],
+            })
+        }
+    }
+
+    fn tool(store: &Memory) -> StampTool {
+        StampTool::new(Box::new(store.clone()), Arc::new(Grey))
+    }
+
+    fn with_object(h: &mut Harness, x: f64, y: f64) -> ObjectId {
+        let asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        let t = Transform::at(Point::new(x, y));
+        let id = place_object(
+            &mut h.editor,
+            &mut h.ids,
+            LayerId(1),
+            asset,
+            t,
+            Default::default(),
+        );
+        id.unwrap()
+    }
+
+    #[test]
+    fn the_selection_becomes_a_prefab_that_stamps_in_one_step() {
+        let store = Memory::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        assert_eq!(tool.list.len(), 1);
+        assert!(
+            tool.picked.is_some() && tool.preview.is_some(),
+            "picked after saving"
+        );
+        h.click(&mut tool, 10.5, 10.5);
+        assert_eq!(h.scene().objects.len(), 2);
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().objects.len(), 1);
+    }
+
+    #[test]
+    fn shift_wheel_turns_by_quarters_and_esc_drops_the_pick() {
+        let store = Memory::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(tool.wheel(&mut h.cx(), -3.0, shift), Handled::Yes);
+        assert_eq!(tool.rotation, 270.0);
+        assert_eq!(
+            tool.wheel(&mut h.cx(), 3.0, Modifiers::default()),
+            Handled::No
+        );
+        assert_eq!(
+            tool.key(&mut h.cx(), ToolKey::Escape),
+            Handled::No,
+            "nothing picked"
+        );
+    }
+
+    #[test]
+    fn without_a_selection_nothing_is_saved() {
+        let store = Memory::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        h.panel_event(&mut tool, PanelEvent::Button { id: "save".into() });
+        assert!(tool.list.is_empty());
+        assert!(h.status.starts_with("Select the objects"), "{}", h.status);
+    }
+}

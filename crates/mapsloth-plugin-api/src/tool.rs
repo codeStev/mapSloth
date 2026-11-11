@@ -3,12 +3,12 @@
 //! active tool and draws what it describes; tools change the scene only
 //! through commands.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt, sync::Arc};
 
 use mapsloth_application::{
     camera::Camera,
     editor::SceneEditor,
-    ports::{AssetLookup, IdGenerator},
+    ports::{AssetLookup, DecodedImage, IdGenerator},
     selection::{Element, Selection},
     snap::{SnapMode, SnapSettings},
 };
@@ -258,6 +258,23 @@ pub enum Style {
     Brush,
 }
 
+/// An image a tool shows (e.g. a baked preview). Equal when it is the same
+/// image, so panels and overlays aren't rebuilt for an unchanged one.
+#[derive(Clone)]
+pub struct Picture(pub Arc<DecodedImage>);
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Picture({}×{})", self.0.width, self.0.height)
+    }
+}
+
 /// A preview drawn over the map, in grid units.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
@@ -292,6 +309,19 @@ pub enum Shape {
         rect: Rect,
         /// How it looks.
         style: Style,
+    },
+    /// A see-through image (e.g. what a click would stamp).
+    Image {
+        /// The image.
+        picture: Picture,
+        /// Where `origin` goes on the map.
+        at: Point,
+        /// The point of the image placed at `at`, in cells from its top-left.
+        origin: Point,
+        /// The image's size in cells.
+        size: Point,
+        /// Clockwise turn around `origin`, in degrees.
+        rotation: f64,
     },
 }
 
@@ -360,9 +390,15 @@ pub enum Widget {
         empty: String,
         /// Entries get a × that sends [`PanelEvent::Remove`].
         removable: bool,
-        /// Dropped assets land on the entry under the cursor (slots)
-        /// instead of the widget as a whole (lists).
-        drop_on_items: bool,
+        /// Where assets dragged from the browser may be dropped.
+        drops: Drops,
+    },
+    /// An image (e.g. a preview), turned clockwise by `rotation` degrees.
+    Image {
+        /// The image.
+        picture: Picture,
+        /// Clockwise turn in degrees.
+        rotation: f64,
     },
     /// Rows to pick from.
     List {
@@ -384,6 +420,17 @@ pub struct ListRow {
     pub label: String,
     /// Shown highlighted.
     pub selected: bool,
+}
+
+/// Where a [`Widget::Assets`] takes assets dropped from the browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drops {
+    /// Nowhere.
+    None,
+    /// Anywhere on the widget (e.g. a list to add to).
+    Widget,
+    /// On the entry under the cursor (e.g. slots).
+    Items,
 }
 
 /// An entry of a [`Widget::Assets`].
@@ -513,6 +560,12 @@ pub trait Tool {
 
     /// The pointer pressed, dragged, released or hovered on the map.
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent);
+
+    /// The mouse wheel turned by `delta` logical pixels over the map with
+    /// `modifiers` held; unhandled wheel turns zoom the view.
+    fn wheel(&mut self, _cx: &mut ToolContext, _delta: f64, _modifiers: Modifiers) -> Handled {
+        Handled::No
+    }
 
     /// A key while the tool is active; unhandled keys go to the host.
     fn key(&mut self, _cx: &mut ToolContext, _key: ToolKey) -> Handled {

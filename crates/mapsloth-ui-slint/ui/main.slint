@@ -6,7 +6,6 @@ export enum Tool { select, place, pan, fill, wall, door, light, note, terrain, s
 
 // A portal area on the map (map-area coordinates).
 // One part of the picked prefab: an asset (or its lights) and how many.
-export struct PrefabPart { name: string, image: image, count: int, light: bool }
 
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
@@ -16,7 +15,7 @@ export struct PanelAsset { image: image, name: string, caption: string, filled: 
 
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
-// 6 multi-line text, 7 list, 8 assets. `drop-hover`: an asset dragged
+// 6 multi-line text, 7 list, 8 assets, 9 image. `drop-hover`: an asset dragged
 // from the browser is over the widget (-1) or over entry n (assets only;
 // -2: neither).
 export struct PanelWidget {
@@ -32,6 +31,8 @@ export struct PanelWidget {
     value: float,
     enabled: bool,
     rows: [PanelItem],
+    picture: image,
+    rotation: float,
     assets: [PanelAsset],
     removable: bool,
     drop-hover: int,
@@ -237,7 +238,7 @@ export component MainWindow inherits Window {
     out property <string> tool-title: plugin-title != "" ? plugin-title : tool == Tool.select ? "Select (1)" : tool == Tool.wall ? "Wall (5)" : tool == Tool.portal ? "Portal (T)" : "Stamp (K)";
     // Tools with options get the tool panel; others only while a selected
     // wall, door or light has options.
-    out property <bool> tool-has-options: tool == Tool.wall || tool == Tool.stamp || (tool-widgets.length > 0 && !tool-widgets-inspect);
+    out property <bool> tool-has-options: tool == Tool.wall || (tool-widgets.length > 0 && !tool-widgets-inspect);
     out property <bool> tool-panel-shown: tool-has-options || (tool == Tool.select && (wall-selected || tool-widgets.length > 0));
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
@@ -268,6 +269,21 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    // A see-through image of the overlay: size and the point placed at
+    // (x, y) (cells), turn, pixels per cell; (x, y) in map-area coordinates.
+    in property <bool> tool-image-visible;
+    in property <image> tool-image;
+    in property <float> tool-image-width;
+    in property <float> tool-image-height;
+    in property <float> tool-image-origin-x;
+    in property <float> tool-image-origin-y;
+    in property <float> tool-image-turn;
+    in property <length> tool-image-x;
+    in property <length> tool-image-y;
+    in property <float> tool-image-cell-pixels;
+    // The mouse wheel over the map for the active tool (delta, Shift, Alt);
+    // true if it used it (else the view zooms).
+    callback tool-wheel(length, bool, bool) -> bool;
     // Switching tools puts its how-to into the status bar.
     callback tool-changed();
     changed tool => { root.tool-changed(); }
@@ -324,32 +340,6 @@ export component MainWindow inherits Window {
     in property <int> portal-trigger;
     in property <string> portal-target;
     in property <[string]> link-choices;
-    // Stamp tool: stored prefabs, the picked one, whether objects are selected.
-    in property <[string]> prefab-names;
-    in property <int> prefab-index: -1;
-    in property <bool> prefab-can-save;
-    // The picked prefab as an image: size and its center in it (cells),
-    // turn; on the map at the cursor (map-area coordinates, pixels per cell).
-    in property <image> stamp-image;
-    in property <bool> stamp-has-image;
-    in property <float> stamp-width;
-    in property <float> stamp-height;
-    in property <float> stamp-origin-x;
-    in property <float> stamp-origin-y;
-    in property <float> stamp-turn;
-    in property <bool> stamp-visible;
-    in property <length> stamp-x;
-    in property <length> stamp-y;
-    in property <float> stamp-cell-pixels;
-    in-out property <string> prefab-name;
-    callback prefab-saved(string);
-    callback prefab-picked(int);
-    callback prefab-deleted();
-    // The picked prefab's parts; × takes one out of the prefab.
-    in property <[PrefabPart]> prefab-parts;
-    callback prefab-part-removed(int);
-    // Turns new stamps by the given degrees (clockwise).
-    callback stamp-turned(float);
     callback portal-label-accepted(string);
     callback portal-trigger-changed(int);
     callback portal-choose-map();
@@ -666,6 +656,18 @@ export component MainWindow inherits Window {
                                     }
                                     if w.rows.length == 0: Hint { text: w.placeholder; }
                                 }
+                                if w.kind == 9: Rectangle {
+                                    height: 140px;
+                                    background: #1d1e21;
+                                    border-radius: 4px;
+                                    Image {
+                                        source: w.picture;
+                                        width: parent.width - 8px;
+                                        height: parent.height - 8px;
+                                        image-fit: contain;
+                                        transform-rotation: w.rotation * 1deg;
+                                    }
+                                }
                                 if w.kind == 8: Rectangle {
                                     init => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                                     changed absolute-position => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
@@ -708,67 +710,6 @@ export component MainWindow inherits Window {
                                 }
                             }
 
-                            if root.tool == Tool.stamp: VerticalLayout {
-                                spacing: 4px;
-                                HorizontalLayout {
-                                    spacing: 4px;
-                                    LineEdit {
-                                        min-width: 60px;
-                                        horizontal-stretch: 1;
-                                        text <=> root.prefab-name;
-                                        placeholder-text: "Prefab name";
-                                        accepted(text) => { if (root.prefab-can-save) { root.prefab-saved(text); } keys.focus(); }
-                                    }
-                                    Button { text: "Save"; enabled: root.prefab-can-save; clicked => { root.prefab-saved(root.prefab-name); keys.focus(); } }
-                                }
-                                for name[i] in root.prefab-names: Rectangle {
-                                    height: 22px;
-                                    border-radius: 3px;
-                                    background: i == root.prefab-index ? #4a3f8c : prefab-touch.has-hover ? #3a3c40 : transparent;
-                                    prefab-touch := TouchArea { clicked => { root.prefab-picked(i); keys.focus(); } }
-                                    Text {
-                                        x: 6px;
-                                        text: name;
-                                        color: i == root.prefab-index ? white : #ddd;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                if root.prefab-names.length == 0: Hint { text: "No prefabs yet"; }
-                                if root.stamp-has-image: Rectangle {
-                                    height: 140px;
-                                    background: #1d1e21;
-                                    border-radius: 4px;
-                                    Image {
-                                        source: root.stamp-image;
-                                        width: parent.width - 8px;
-                                        height: parent.height - 8px;
-                                        image-fit: contain;
-                                        transform-rotation: root.stamp-turn * 1deg;
-                                    }
-                                }
-                                if root.prefab-parts.length > 0: Caption { text: "In this prefab (× takes it out)"; }
-                                for part[i] in root.prefab-parts: HorizontalLayout {
-                                    spacing: 6px;
-                                    height: 32px;
-                                    Rectangle {
-                                        width: 32px;
-                                        background: #111;
-                                        border-radius: 3px;
-                                        Image { source: part.image; width: parent.width; height: parent.height; image-fit: contain; }
-                                        if part.light: Text { text: "☀"; color: #ffd27a; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-                                    }
-                                    Text { text: part.name + (part.count > 1 ? " ×" + part.count : ""); color: #ddd; font-size: 12px; overflow: elide; min-width: 0px; vertical-alignment: center; horizontal-stretch: 1; }
-                                    Button { text: "×"; clicked => { root.prefab-part-removed(i); keys.focus(); } }
-                                }
-                                HorizontalLayout {
-                                    spacing: 4px;
-                                    Text { text: "Turn " + round(root.stamp-turn) + "°"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
-                                    Button { text: "↺"; clicked => { root.stamp-turned(-90); keys.focus(); } }
-                                    Button { text: "↻"; clicked => { root.stamp-turned(90); keys.focus(); } }
-                                    Button { text: "0°"; clicked => { root.stamp-turned(-root.stamp-turn); keys.focus(); } }
-                                }
-                                Button { text: "Delete prefab"; enabled: root.prefab-index >= 0; clicked => { root.prefab-deleted(); keys.focus(); } }
-                            }
                         }
                     }
                 }
@@ -794,15 +735,9 @@ export component MainWindow inherits Window {
                             }
                         }
                         scroll-event(event) => {
-                            // Stamp tool: Shift + wheel turns by 90°, Alt + wheel freely.
-                            // (Shift + wheel often arrives as horizontal scrolling.)
-                            if (root.tool == Tool.stamp && (event.modifiers.shift || event.modifiers.alt)) {
-                                let d = event.delta-y != 0 ? event.delta-y : event.delta-x;
-                                if (event.modifiers.shift) {
-                                    root.stamp-turned(d > 0 ? 90 : -90);
-                                } else {
-                                    root.stamp-turned(d / 24px);
-                                }
+                            // The active tool first (e.g. Shift + wheel turns stamps;
+                            // Shift + wheel often arrives as horizontal scrolling).
+                            if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
                                 return accept;
                             }
                             root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
@@ -920,14 +855,14 @@ export component MainWindow inherits Window {
                         stroke: #0b2a36;
                         stroke-width: 1px;
                     }
-                    if root.tool == Tool.stamp && root.stamp-visible: Image {
-                        source: root.stamp-image;
-                        width: root.stamp-width * root.stamp-cell-pixels * 1px;
-                        height: root.stamp-height * root.stamp-cell-pixels * 1px;
-                        x: root.stamp-x - root.stamp-origin-x * root.stamp-cell-pixels * 1px;
-                        y: root.stamp-y - root.stamp-origin-y * root.stamp-cell-pixels * 1px;
-                        transform-origin: { x: root.stamp-origin-x * root.stamp-cell-pixels * 1px, y: root.stamp-origin-y * root.stamp-cell-pixels * 1px };
-                        transform-rotation: root.stamp-turn * 1deg;
+                    if root.tool-image-visible: Image {
+                        source: root.tool-image;
+                        width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
+                        height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
+                        x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
+                        y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
+                        transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
+                        transform-rotation: root.tool-image-turn * 1deg;
                         opacity: 0.6;
                     }
                     if root.draft-next != "": Path {
