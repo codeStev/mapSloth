@@ -181,6 +181,8 @@ struct State {
     light_scale_base: Option<Vec<Light>>,
     /// Assets the Scatter tool mixes (empty: the picked asset).
     scatter_assets: Vec<ContentHash>,
+    /// The Path tool's texture (the picked asset while empty).
+    path_texture: Option<ContentHash>,
     /// The Scatter list last pushed, and whether its thumbnails were ready.
     shown_scatter: RefCell<Option<(Vec<ContentHash>, bool)>>,
     /// The Wall check issue "Next" centered on last.
@@ -353,6 +355,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         hover: None,
         light_scale_base: None,
         scatter_assets: Vec::new(),
+        path_texture: None,
         shown_scatter: RefCell::new(None),
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
@@ -385,6 +388,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
     stamp::connect(&ui, &state);
+    path::connect(&ui, &state);
     input::connect(&ui, &state);
     render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
@@ -424,6 +428,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     wall::show_overlaps(ui, state);
     terrain::show_brush(ui, state);
     layers::show_scatter(ui, state);
+    path::show(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {

@@ -210,6 +210,18 @@ export component MainWindow inherits Window {
     in-out property <string> dragged-hash;
     // The Scatter list in the tool panel and where it is (for dropping assets on it).
     in property <[ScatterRow]> scatter-rows;
+    // The Path tool's texture slot and where it is (for dropping assets on it).
+    in property <string> path-texture-name;
+    in property <image> path-texture-image;
+    callback path-texture-dropped(string);
+    callback path-use-picked();
+    in-out property <length> path-slot-x;
+    in-out property <length> path-slot-y;
+    in-out property <length> path-slot-width;
+    in-out property <bool> drop-path;
+    function over-path-slot(x: length, y: length) -> bool {
+        return root.tool == Tool.path && root.tool-panel-open && x >= root.path-slot-x && x <= root.path-slot-x + root.path-slot-width && y >= root.path-slot-y && y <= root.path-slot-y + 56px;
+    }
     // Notes of the current level for the Note tool's list.
     in property <[NoteRow]> note-rows;
     callback note-picked(int);
@@ -238,6 +250,7 @@ export component MainWindow inherits Window {
         root.dragged-hash = hash;
         root.drop-slot = root.slot-at(x, y);
         root.drop-scatter = root.over-scatter(x, y);
+        root.drop-path = root.over-path-slot(x, y);
         root.drag-asset(hash, x, y, ctrl);
     }
     function asset-dropped() {
@@ -247,6 +260,10 @@ export component MainWindow inherits Window {
         if (root.drop-scatter) {
             root.scatter-asset-added(root.dragged-hash);
         }
+        if (root.drop-path) {
+            root.path-texture-dropped(root.dragged-hash);
+        }
+        root.drop-path = false;
         root.drop-slot = -1;
         root.drop-scatter = false;
         root.drop-asset();
@@ -780,6 +797,30 @@ export component MainWindow inherits Window {
 
                             if root.tool == Tool.path: VerticalLayout {
                                 spacing: 4px;
+                                Caption { text: "Texture"; }
+                                path-slot := Rectangle {
+                                    init => { root.path-slot-x = self.absolute-position.x; root.path-slot-y = self.absolute-position.y; root.path-slot-width = self.width; }
+                                    changed absolute-position => { root.path-slot-x = self.absolute-position.x; root.path-slot-y = self.absolute-position.y; }
+                                    changed width => { root.path-slot-width = self.width; }
+                                    height: 56px;
+                                    border-radius: 4px;
+                                    background: #232427;
+                                    border-color: root.drop-path ? #ffd040 : #3a3c40;
+                                    border-width: 2px;
+                                    HorizontalLayout {
+                                        padding: 4px;
+                                        spacing: 6px;
+                                        Rectangle {
+                                            width: 48px;
+                                            background: #111;
+                                            border-radius: 3px;
+                                            Image { source: root.path-texture-image; width: parent.width; height: parent.height; image-fit: cover; }
+                                        }
+                                        Text { text: root.path-texture-name; color: white; font-size: 12px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                    }
+                                }
+                                Hint { text: "Click an asset while the Path tool is on, or drop one here."; }
+                                Button { text: "Use picked asset"; enabled: root.selected-asset != ""; clicked => { root.path-use-picked(); keys.focus(); } }
                                 Caption { text: "Width"; }
                                 ComboBox {
                                     model: ["0.5 cells", "1 cell", "1.5 cells", "2 cells", "3 cells", "4 cells"];
