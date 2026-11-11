@@ -111,7 +111,12 @@ mod tests {
     use tokio::task;
 
     use super::*;
-    use crate::{McpService, tools::tests::fake_host};
+    use std::sync::Arc;
+
+    use crate::{
+        McpService,
+        tools::tests::{Grey, fake_host},
+    };
 
     fn bridge(port: u16) -> Bridge {
         Bridge {
@@ -122,7 +127,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn calls_reach_the_app_and_fail_clearly_without_it() {
-        let mut app = McpService::with_port(47_352);
+        let mut app = McpService::with_port(47_352, Arc::new(Grey));
         app.start(fake_host()).expect("starts");
         let bridge = bridge(47_352);
         let result = bridge

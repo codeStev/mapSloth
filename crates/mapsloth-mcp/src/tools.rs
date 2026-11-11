@@ -9,7 +9,7 @@ use mapsloth_application::{
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
     levels, lights, notes, paths, portals,
-    ports::{AssetQuery, DecodedImage},
+    ports::{AssetImages, AssetQuery, DecodedImage},
     scatter::{Rng, Scatter, scatter},
     selection::{self, Selection},
     snap::SnapMode,
@@ -33,6 +33,8 @@ use mapsloth_domain::{
     terrain::SLOTS,
     wall::Blocking,
 };
+use std::sync::Arc;
+
 use mapsloth_plugin_api::{Host, HostContext, HostGone};
 use rmcp::{
     ServerHandler,
@@ -46,7 +48,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::task;
 
-use crate::{overlay, params::*, png};
+use crate::{overlay, params::*, png, snapshot::AssetFacts};
 
 /// Longest side of a screenshot in pixels.
 const MAX_SIDE: f64 = 2048.0;
@@ -55,6 +57,8 @@ const MAX_SIDE: f64 = 2048.0;
 #[derive(Clone)]
 pub struct MapSlothMcp {
     host: Host,
+    /// Decodes asset images on the server's threads.
+    images: Arc<dyn AssetImages>,
 }
 
 fn ok(value: Value) -> CallToolResult {
@@ -404,9 +408,25 @@ pub struct Screenshot {
 }
 
 impl MapSlothMcp {
-    /// Tools working on `host`'s map.
-    pub fn new(host: Host) -> Self {
-        Self { host }
+    /// Tools working on `host`'s map, decoding assets with `images`.
+    pub fn new(host: Host, images: Arc<dyn AssetImages>) -> Self {
+        Self { host, images }
+    }
+
+    /// Runs `main` on the main thread, then `rest` with its result on a
+    /// blocking thread of the server (for slow work that needs no app state).
+    async fn on_main_then<T: Send + 'static>(
+        &self,
+        main: impl FnOnce(&mut HostContext) -> T + Send + 'static,
+        rest: impl FnOnce(T, &dyn AssetImages) -> CallToolResult + Send + 'static,
+    ) -> CallToolResult {
+        let (host, images) = (self.host.clone(), self.images.clone());
+        task::spawn_blocking(move || match host.call(main) {
+            Ok(value) => rest(value, images.as_ref()),
+            Err(e) => fail(e.to_string()),
+        })
+        .await
+        .unwrap_or_else(|e| fail(e.to_string()))
     }
 
     /// Runs `f` on the main thread without blocking the server's runtime.
@@ -593,6 +613,7 @@ impl MapSlothMcp {
                                 "pack": a.pack,
                                 "size_cells": [size.x, size.y],
                                 "colorable": a.colorable,
+                                "tintable": a.tintable,
                                 "wall_mounted": a.wall_mounted,
                             })
                         })
@@ -851,40 +872,41 @@ impl MapSlothMcp {
         description = "A PNG of the current level (or an area of it) as the map is baked for export: floors, terrain, objects, liquids, paths and lights' glow. Walls, doors and notes are not drawn; list them instead."
     )]
     async fn screenshot(&self, Parameters(p): Parameters<Screenshot>) -> CallToolResult {
-        self.on_main(move |cx| {
-            let scene = cx.editor.scene();
-            let area = p.area.unwrap_or([0.0, 0.0, scene.size.x, scene.size.y]);
-            let longest = area[2].max(area[3]).max(0.1);
-            let ppc = f64::from(p.pixels_per_cell.unwrap_or(32))
-                .min(MAX_SIDE / longest)
-                .max(1.0) as u32;
-            let baked = match bake(
-                scene,
-                cx.assets,
-                cx.images,
-                BakeOptions {
+        // Only copying the map happens on the app's thread; the bake doesn't.
+        self.on_main_then(
+            |cx| {
+                let scene = cx.editor.scene();
+                (scene.clone(), AssetFacts::of(scene, cx.assets))
+            },
+            move |(scene, facts), images| {
+                let area = p.area.unwrap_or([0.0, 0.0, scene.size.x, scene.size.y]);
+                let longest = area[2].max(area[3]).max(0.1);
+                let ppc = f64::from(p.pixels_per_cell.unwrap_or(32))
+                    .min(MAX_SIDE / longest)
+                    .max(1.0) as u32;
+                let options = BakeOptions {
                     pixels_per_cell: ppc,
-                },
-            ) {
-                Ok(b) => b,
-                Err(e) => return fail(e.to_string()),
-            };
-            let mut full = baked.image;
-            if p.overlay.unwrap_or(true) {
-                overlay::draw(scene, &mut full, ppc);
-            }
-            let image = crop(&full, area, ppc);
-            match png::encode(&image) {
-                Ok(bytes) => CallToolResult::success(vec![
-                    Content::image(png::base64(&bytes), "image/png"),
-                    Content::text(format!(
-                        "{}×{} px, {ppc} px per cell, top-left at cell ({}, {})",
-                        image.width, image.height, area[0], area[1]
-                    )),
-                ]),
-                Err(e) => fail(e),
-            }
-        })
+                };
+                let mut full = match bake(&scene, &facts, images, options) {
+                    Ok(b) => b.image,
+                    Err(e) => return fail(e.to_string()),
+                };
+                if p.overlay.unwrap_or(true) {
+                    overlay::draw(&scene, &mut full, ppc);
+                }
+                let image = crop(&full, area, ppc);
+                match png::encode(&image) {
+                    Ok(bytes) => CallToolResult::success(vec![
+                        Content::image(png::base64(&bytes), "image/png"),
+                        Content::text(format!(
+                            "{}×{} px, {ppc} px per cell, top-left at cell ({}, {})",
+                            image.width, image.height, area[0], area[1]
+                        )),
+                    ]),
+                    Err(e) => fail(e),
+                }
+            },
+        )
         .await
     }
     #[tool(
@@ -1422,6 +1444,52 @@ impl MapSlothMcp {
         })
         .await
     }
+    #[tool(
+        description = "Look at assets before using them: a small thumbnail per asset hash (at most 12), each after a line with its name."
+    )]
+    async fn preview_assets(&self, Parameters(p): Parameters<PreviewAssets>) -> CallToolResult {
+        const MAX_ASSETS: usize = 12;
+        if p.assets.is_empty() || p.assets.len() > MAX_ASSETS {
+            return fail(format!("give 1 to {MAX_ASSETS} asset hashes"));
+        }
+        let mut hashes = Vec::new();
+        for text in &p.assets {
+            match ContentHash::parse(text) {
+                Some(h) => hashes.push(h),
+                None => return fail(format!("not an asset hash: {text}")),
+            }
+        }
+        let side = p.size.unwrap_or(128).clamp(16, 256);
+        // Names come from the app's library; decoding happens off its thread.
+        self.on_main_then(
+            move |cx| {
+                hashes
+                    .into_iter()
+                    .map(|h| (format!("{} ({})", asset_name(cx, &h), h.as_str()), h))
+                    .collect::<Vec<_>>()
+            },
+            move |named, images| {
+                let content = named
+                    .into_iter()
+                    .flat_map(|(label, hash)| {
+                        let encoded = images
+                            .decode(&hash, side)
+                            .map_err(|e| e.to_string())
+                            .and_then(|i| png::encode(&i));
+                        match encoded {
+                            Ok(bytes) => vec![
+                                Content::text(label),
+                                Content::image(png::base64(&bytes), "image/png"),
+                            ],
+                            Err(e) => vec![Content::text(format!("{label}: no image ({e})"))],
+                        }
+                    })
+                    .collect();
+                CallToolResult::success(content)
+            },
+        )
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -1534,7 +1602,7 @@ pub(crate) mod tests {
     }
 
     /// Every asset is a grey square.
-    struct Grey;
+    pub(crate) struct Grey;
 
     impl AssetImages for Grey {
         fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
@@ -1548,7 +1616,7 @@ pub(crate) mod tests {
 
     /// Tools on a new map owned by a stand-in for the app's main thread.
     fn tools() -> MapSlothMcp {
-        MapSlothMcp::new(fake_host())
+        MapSlothMcp::new(fake_host(), Arc::new(Grey))
     }
 
     /// A host for a new map owned by a stand-in for the app's main thread.
@@ -1615,6 +1683,7 @@ pub(crate) mod tests {
                 "paint_liquid",
                 "paint_terrain",
                 "place_object",
+                "preview_assets",
                 "recolor_objects",
                 "redo",
                 "scatter_objects",
@@ -2097,6 +2166,28 @@ pub(crate) mod tests {
             .find(|l| l["name"] == "Overhead")
             .unwrap();
         assert_eq!(overhead["visible"], false);
+    }
+
+    #[tokio::test]
+    async fn assets_are_previewed_as_named_thumbnails() {
+        let t = tools();
+        let shown = t
+            .preview_assets(Parameters(PreviewAssets {
+                assets: vec![hash().as_str().into()],
+                size: Some(32),
+            }))
+            .await;
+        assert_ne!(shown.is_error, Some(true), "{shown:?}");
+        let label = &shown.content[0].as_text().unwrap().text;
+        assert!(label.starts_with("Barrel"), "{label}");
+        assert!(shown.content[1].as_image().is_some());
+        let none = t
+            .preview_assets(Parameters(PreviewAssets {
+                assets: vec![],
+                size: None,
+            }))
+            .await;
+        assert_eq!(none.is_error, Some(true));
     }
 
     #[tokio::test]
