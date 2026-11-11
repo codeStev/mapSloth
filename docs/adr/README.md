@@ -51,3 +51,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0037](0037-release-packaging.md) | Release packages and publishing | Proposed |
 | [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Proposed |
 | [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Proposed |
+| [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Proposed |
