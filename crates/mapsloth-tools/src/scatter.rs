@@ -2,7 +2,11 @@
 //! rotation, size and mirroring onto the target layer. A drag is one undo step.
 
 use mapsloth_application::scatter::{self, Rng, Scatter};
-use mapsloth_domain::{color::Appearance, geometry::Point, scene::ContentHash};
+use mapsloth_domain::{
+    color::{Appearance, Color},
+    geometry::Point,
+    scene::ContentHash,
+};
 use mapsloth_plugin_api::{
     AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
@@ -17,8 +21,11 @@ const DENSITIES: [(f64, &str); 3] = [(0.1, "Sparse"), (0.3, "Medium"), (0.6, "De
 #[derive(Debug)]
 pub struct ScatterTool {
     size: BrushSize,
-    /// The assets to mix (empty: the picked asset).
-    mix: Vec<ContentHash>,
+    /// The assets to mix, each with the colour its copies get (empty: the
+    /// picked asset in the palette colour).
+    mix: Vec<(ContentHash, Option<Color>)>,
+    /// The entry a palette colour goes to.
+    selected: Option<usize>,
     /// Index into [`DENSITIES`].
     density: usize,
     /// Seeded from the id generator on first use.
@@ -32,6 +39,7 @@ impl Default for ScatterTool {
         Self {
             size: BrushSize::default(),
             mix: Vec::new(),
+            selected: None,
             density: 1,
             rng: None,
             last: None,
@@ -41,12 +49,15 @@ impl Default for ScatterTool {
 
 impl ScatterTool {
     fn dab(&mut self, cx: &mut ToolContext, at: Point) {
-        let hashes: Vec<ContentHash> = if self.mix.is_empty() {
-            cx.picked_asset.into_iter().cloned().collect()
+        let entries: Vec<(ContentHash, Option<Color>)> = if self.mix.is_empty() {
+            cx.picked_asset
+                .map(|h| (h.clone(), cx.color))
+                .into_iter()
+                .collect()
         } else {
             self.mix.clone()
         };
-        if hashes.is_empty() {
+        if entries.is_empty() {
             cx.say(
                 "Add assets to the Scatter list (drop them on it) or pick one in the Assets panel",
             );
@@ -57,10 +68,10 @@ impl ScatterTool {
             return;
         };
         let view = cx.view();
-        let mix: Vec<(ContentHash, Appearance)> = hashes
+        let mix: Vec<(ContentHash, Appearance)> = entries
             .into_iter()
-            .map(|h| {
-                let appearance = view.appearance(&h);
+            .map(|(h, color)| {
+                let appearance = view.appearance_in(&h, color);
                 (h, appearance)
             })
             .collect();
@@ -80,12 +91,16 @@ impl ScatterTool {
         });
     }
 
+    /// Adds `asset` in the current palette colour (the same asset may come
+    /// in several colours).
     fn add(&mut self, cx: &mut ToolContext, asset: ContentHash) {
-        if self.mix.contains(&asset) {
-            cx.say("That asset is already in the Scatter list");
+        let entry = (asset, cx.color);
+        if self.mix.contains(&entry) {
+            cx.say("That asset is already in the Scatter list in this colour");
         } else {
-            self.mix.push(asset);
-            cx.say("Added to the Scatter list – drag on the map");
+            self.mix.push(entry);
+            self.selected = Some(self.mix.len() - 1);
+            cx.say("Added to the Scatter list – pick a colour to change it, drag on the map to scatter");
         }
     }
 }
@@ -164,12 +179,24 @@ impl Tool for ScatterTool {
         vec![self.size.outline(view)]
     }
 
+    fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
+        let Some(entry) = self.selected.and_then(|i| self.mix.get_mut(i)) else {
+            return Handled::No;
+        };
+        entry.1 = color;
+        cx.say("Copies of this asset get the new colour");
+        Handled::Yes
+    }
+
     fn panel(&self, view: &ToolView) -> Panel {
         let items = self
             .mix
             .iter()
-            .map(|h| AssetItem {
+            .enumerate()
+            .map(|(i, (h, color))| AssetItem {
                 asset: Some(h.clone()),
+                selected: self.selected == Some(i),
+                color: *color,
                 ..AssetItem::default()
             })
             .collect();
@@ -183,6 +210,10 @@ impl Tool for ScatterTool {
                     removable: true,
                     drops: Drops::Widget,
                 },
+                Widget::Hint(
+                    "Each asset keeps its colour: click one, then a palette colour to change it."
+                        .into(),
+                ),
                 Widget::Button {
                     id: "add".into(),
                     label: "Add picked asset".into(),
@@ -204,6 +235,11 @@ impl Tool for ScatterTool {
             PanelEvent::Drop { id, asset, .. } if id == "mix" => self.add(cx, asset.clone()),
             PanelEvent::Remove { id, index } if id == "mix" && *index < self.mix.len() => {
                 self.mix.remove(*index);
+                self.selected = None;
+            }
+            PanelEvent::ListPick { id, index } if id == "mix" && *index < self.mix.len() => {
+                // Clicking the selected entry again deselects it.
+                self.selected = (self.selected != Some(*index)).then_some(*index);
             }
             PanelEvent::Button { id } if id == "add" => match cx.picked_asset.cloned() {
                 Some(asset) => self.add(cx, asset),
@@ -282,13 +318,47 @@ mod tests {
     }
 
     #[test]
+    fn each_entry_scatters_in_its_own_colour() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        let (red, blue) = (Color::rgb(200, 0, 0), Color::rgb(0, 0, 200));
+        let drop = |c: char| PanelEvent::Drop {
+            id: "mix".into(),
+            index: None,
+            asset: asset(c),
+        };
+        h.color = Some(red);
+        h.panel_event(&mut tool, drop('a'));
+        h.color = None;
+        h.panel_event(&mut tool, drop('b'));
+        // The new entry is selected: a palette pick recolours it only.
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(blue)), Handled::Yes);
+        assert_eq!(
+            tool.mix,
+            vec![(asset('a'), Some(red)), (asset('b'), Some(blue))]
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::ListPick {
+                id: "mix".into(),
+                index: 1,
+            },
+        );
+        assert_eq!(
+            tool.color_picked(&mut h.cx(), Some(red)),
+            Handled::No,
+            "deselected"
+        );
+    }
+
+    #[test]
     fn the_mix_takes_each_asset_once_and_removes_entries() {
         let mut h = Harness::new();
         let mut tool = ScatterTool::default();
         h.picked_asset = Some(asset('a'));
         h.panel_event(&mut tool, PanelEvent::Button { id: "add".into() });
         h.panel_event(&mut tool, PanelEvent::Button { id: "add".into() });
-        assert_eq!(tool.mix.len(), 1);
+        assert_eq!(tool.mix.len(), 1, "same asset, same colour");
         h.panel_event(
             &mut tool,
             PanelEvent::Remove {

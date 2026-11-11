@@ -168,9 +168,14 @@ impl ToolView<'_> {
     /// How a new object of `asset` looks: the palette color on colorable
     /// assets' red mask, or as a tint on grey textures meant to be tinted.
     pub fn appearance(&self, asset: &ContentHash) -> Appearance {
+        self.appearance_in(asset, self.color)
+    }
+
+    /// How a new object of `asset` looks in `color` (`None`: its own colors).
+    pub fn appearance_in(&self, asset: &ContentHash, color: Option<Color>) -> Appearance {
         Appearance {
-            mask_color: self.color.filter(|_| self.assets.colorable(asset)),
-            tint: self.color.filter(|_| self.assets.tintable(asset)),
+            mask_color: color.filter(|_| self.assets.colorable(asset)),
+            tint: color.filter(|_| self.assets.tintable(asset)),
         }
     }
 
@@ -472,6 +477,8 @@ pub struct AssetItem {
     pub empty: String,
     /// Shown highlighted.
     pub selected: bool,
+    /// Shown as a dot on the thumbnail (e.g. the colour copies get).
+    pub color: Option<Color>,
 }
 
 /// A tool panel: controls from top to bottom. Empty = no panel.
@@ -635,6 +642,14 @@ pub trait Tool {
 
     /// The user changed a control of the panel.
     fn panel_event(&mut self, _cx: &mut ToolContext, _event: &PanelEvent) {}
+
+    /// A palette colour was picked (`None`: the assets' own colours) while
+    /// the tool is active. [`Handled::Yes`]: the tool used it (e.g. for an
+    /// entry of its panel); [`Handled::No`]: it recolours the selection and
+    /// becomes the colour of new objects.
+    fn color_picked(&mut self, _cx: &mut ToolContext, _color: Option<Color>) -> Handled {
+        Handled::No
+    }
 
     /// An asset was picked in the asset browser while the tool is active.
     /// [`Handled::Yes`]: the tool works with it and stays active;

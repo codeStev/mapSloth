@@ -227,9 +227,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     });
     ui.on_nudge_selection(move |dx, dy| nudge((dx, dy)));
 
-    ui.on_pick_color(with_state(ui, state, |_, s, hex: slint::SharedString| {
+    ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
         // "" = the asset's original colors.
         let color = Color::from_hex(&hex);
+        // The active tool may use it itself (e.g. for a Scatter entry).
+        if hosted::color_picked(ui, s, color) {
+            return;
+        }
         if light::recolor_selected(s, color) {
             return;
         }

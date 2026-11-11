@@ -12,7 +12,7 @@ export struct ToolButton { id: string, label: string }
 export struct PanelItem { key: string, label: string, selected: bool }
 
 // An entry of an assets widget in a tool panel (plugin API, ADR-0036).
-export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool }
+export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color }
 
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
@@ -694,6 +694,17 @@ export component MainWindow inherits Window {
                                                     background: #111;
                                                     border-radius: 3px;
                                                     Image { source: a.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                                    // The entry's colour.
+                                                    if a.has-dot: Rectangle {
+                                                        x: parent.width - 12px;
+                                                        y: parent.height - 12px;
+                                                        width: 12px;
+                                                        height: 12px;
+                                                        border-radius: 6px;
+                                                        background: a.dot;
+                                                        border-width: 1px;
+                                                        border-color: white;
+                                                    }
                                                 }
                                                 VerticalLayout {
                                                     alignment: center;
