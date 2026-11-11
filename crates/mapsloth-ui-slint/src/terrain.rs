@@ -31,26 +31,23 @@ pub fn brush_radius(ui: &MainWindow) -> f64 {
     f64::from(ui.get_brush_radius()).clamp(MIN_BRUSH, MAX_BRUSH)
 }
 
-/// A circle of the brush's size around the cursor while a brush tool is on.
+/// Where the brush circle goes: at the cursor over the map, else (e.g.
+/// while dragging the size slider) in the map's middle. Its size is drawn
+/// from the brush radius in the UI, so it follows the slider live.
 pub fn show_brush(ui: &MainWindow, s: &State) {
     let brush_tool = matches!(ui.get_tool(), Tool::Terrain | Tool::Scatter | Tool::Liquid);
-    let (Some((p, _)), Some(camera), true) = (s.hover, s.camera, brush_tool) else {
-        ui.set_brush_path(SharedString::new());
+    let Some(camera) = s.camera.filter(|_| brush_tool) else {
+        ui.set_brush_visible(false);
         return;
     };
-    let r = brush_radius(ui) * camera.zoom;
-    ui.set_brush_path(
-        format!(
-            "M {:.1} {:.1} A {r:.1} {r:.1} 0 1 0 {:.1} {:.1} A {r:.1} {r:.1} 0 1 0 {:.1} {:.1}",
-            p.x - r,
-            p.y,
-            p.x + r,
-            p.y,
-            p.x - r,
-            p.y
-        )
-        .into(),
+    let at = s.hover.map_or(
+        Point::new(s.map_size.x / 2.0, s.map_size.y / 2.0),
+        |(p, _)| p,
     );
+    ui.set_brush_visible(true);
+    ui.set_brush_x(at.x as f32);
+    ui.set_brush_y(at.y as f32);
+    ui.set_cell_pixels(camera.zoom as f32);
 }
 
 /// The brush from the toolbar at `center`; Shift paints slot 1 (the base).
