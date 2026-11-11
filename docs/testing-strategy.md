@@ -14,7 +14,7 @@ Decided in [ADR-0010](adr/0010-testing-strategy.md). Rows marked *planned* aren'
 | Rendering | Tests without GPU (texture slot reuse, instance building, geometry). *Planned:* screenshot regression of the OpenGL renderer. |
 | UI | Thin by design; toolkit test support for a few key interactions. |
 | Performance | *Planned (after the MVP, see the roadmap):* benchmarks on a synthetic mega-pack (100k+ assets) for indexing, startup and search in CI, frame times locally. Reported on every PR; gating on `develop` and `main` with a regression threshold once the numbers are stable. |
-| Fuzzing | cargo-fuzz targets for zip, `.slothmap`, `.slothpack`, Dungeondraft PCK and `.dungeondraft_map` parsers. Part of the MVP (*planned*, M7). |
+| Fuzzing | cargo-fuzz targets for zip, `.slothmap`, `.slothpack`, Dungeondraft PCK and `.dungeondraft_map` parsers. *Planned* after v0.1, before the first public release ([ADR-0035](adr/0035-parser-fuzzing-after-v0-1.md)). |
 | CI | Linux + Windows matrix; clippy, rustfmt, cargo-deny. |
 
 ## Phase 0 exit criteria

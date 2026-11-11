@@ -21,7 +21,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
 | [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
 | [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted, amended by 0023 |
-| [0010](0010-testing-strategy.md) | Testing strategy | Accepted |
+| [0010](0010-testing-strategy.md) | Testing strategy | Accepted, amended by 0035 |
 | [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted, amended by 0017 |
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
 | [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |
@@ -46,3 +46,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0032](0032-levels.md) | Levels: per-level art, map-wide VTT elements with level sets | Accepted |
 | [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Proposed |
 | [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Proposed |
+| [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
