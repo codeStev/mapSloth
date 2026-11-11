@@ -87,6 +87,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_tools"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_app",
+ "slint",
+]
+
+[[package]]
 name = "mapsloth_ui_slint"
 version = "0.0.0"
 dependencies = [

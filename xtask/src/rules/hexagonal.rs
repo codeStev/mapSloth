@@ -1,4 +1,4 @@
-// ADL: docs/architecture/hexagonal.adl sha256=5d5c744d3f8b9b6e520d157d12af810247ed0d76a7bae63719ae6df89aab990f
+// ADL: docs/architecture/hexagonal.adl sha256=cfb7686f2d444d3eea1509bcf9a40fa0386e627589adcad1a94a9744a12ba9e4
 //! Hexagonal dependency rule (ADR-0002).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
@@ -14,6 +14,7 @@ const ADAPTERS: &[&str] = &[
     "mapsloth_export_image",
     "mapsloth_import_dungeondraft",
     "mapsloth_ui_slint",
+    "mapsloth_tools",
 ];
 
 /// Denies imports of the given crates from all modules of `from`.

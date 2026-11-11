@@ -3,7 +3,7 @@ DESCRIPTION Platform libraries stay in their adapters; the core is pure Rust (AD
 REQUIRES cargo-pup, rules in xtask/src/rules/external_libraries.rs (ADR-0017)
 PROMPT Based on this pseudo-code, write cargo-pup module lints with restricted imports in Rust
 DEFINE SYSTEM MapSloth AS mapsloth
-DEFINE DOMAIN Core AS mapsloth_domain, mapsloth_application, mapsloth_plugin_api
+DEFINE DOMAIN Core AS mapsloth_domain, mapsloth_application, mapsloth_plugin_api, mapsloth_tools
 DEFINE DOMAIN UiAdapter AS mapsloth_ui_slint
 DEFINE DOMAIN RenderAdapter AS mapsloth_render
 DEFINE DOMAIN AssetAdapter AS mapsloth_adapter_assets
