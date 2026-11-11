@@ -24,7 +24,9 @@ use mapsloth_plugin_api::{Host, HostContext, HostGone};
 use rmcp::{
     ServerHandler,
     handler::server::wrapper::Parameters,
-    model::{CallToolResult, ContentBlock as Content, ServerCapabilities, ServerConfig},
+    model::{
+        CallToolResult, ContentBlock as Content, Implementation, ServerCapabilities, ServerConfig,
+    },
     schemars, tool, tool_handler, tool_router,
 };
 use serde::Deserialize;
@@ -737,7 +739,9 @@ fn crop(image: &DecodedImage, area: [f64; 4], ppc: u32) -> DecodedImage {
 #[tool_handler]
 impl ServerHandler for MapSlothMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("mapsloth", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
             "MapSloth battlemap editor. Coordinates are grid cells (x right, y down, origin top-left). \
              Start with get_map; find assets with search_assets and place them by hash. Every edit \
              is one undo step in the app and shows live; the user may edit at the same time, so \
