@@ -298,6 +298,31 @@ pub fn remove_wall(editor: &mut SceneEditor, id: WallId) -> Result<(), CommandEr
     })
 }
 
+/// Gives wall `id` new `points`; its doors move along to the nearest
+/// segment, and doors that no longer fit are removed. One undo step.
+pub fn reshape_wall(
+    editor: &mut SceneEditor,
+    id: WallId,
+    points: Vec<Point>,
+) -> Result<(), CommandError> {
+    let scene = editor.scene();
+    let old = scene.wall(id).ok_or(CommandError::UnknownWall(id))?;
+    let mut wall = old.clone();
+    wall.points = points;
+    let moved = doors::reattach(old, &wall, &scene.doors);
+    let mut commands: Vec<Box<dyn Command>> = vec![Box::new(SetWallCommand { wall })];
+    for door in scene.doors.iter().filter(|d| d.wall == id) {
+        match moved.iter().find(|m| m.id == door.id) {
+            Some(m) => commands.push(Box::new(SetDoorCommand { door: m.clone() })),
+            None => commands.push(Box::new(RemoveDoorCommand { id: door.id })),
+        }
+    }
+    editor.execute(&CompositeCommand {
+        label: "edit wall",
+        commands,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

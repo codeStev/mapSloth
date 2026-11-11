@@ -194,6 +194,30 @@ pub fn reattach(old: &Wall, new: &Wall, doors: &[Door]) -> Vec<Door> {
         .collect()
 }
 
+/// Makes door `id` `width` grid units wide around its middle, within its
+/// wall segment (at least [`MIN_DOOR_WIDTH`]). One undo step.
+pub fn resize_door(editor: &mut SceneEditor, id: DoorId, width: f64) -> Result<(), CommandError> {
+    let scene = editor.scene();
+    let mut door = scene
+        .door(id)
+        .cloned()
+        .ok_or(CommandError::UnknownDoor(id))?;
+    let wall = scene
+        .wall(door.wall)
+        .ok_or(CommandError::UnknownWall(door.wall))?;
+    let (Some(&a), Some(&b)) = (
+        wall.points.get(door.segment),
+        wall.points.get(door.segment + 1),
+    ) else {
+        return Err(CommandError::DoorOffWall(id));
+    };
+    let length = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
+    let half = (width.max(MIN_DOOR_WIDTH) / length / 2.0).min(0.5);
+    let middle = ((door.span.0 + door.span.1) / 2.0).clamp(half, 1.0 - half);
+    door.span = (middle - half, middle + half);
+    editor.execute(&SetDoorCommand { door })
+}
+
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::wall::Blocking;
@@ -381,5 +405,66 @@ mod tests {
         assert_eq!((d.state, d.kind), (DoorState::Open, DoorKind::Secret));
         remove_door(doc.editor_mut(), id).unwrap();
         assert!(doc.scene().doors.is_empty());
+    }
+
+    #[test]
+    fn a_door_is_resized_around_its_middle_within_its_segment() {
+        let (mut doc, mut ids) = setup();
+        let id = place_door(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(4.0, 0.0),
+            0.5,
+            1.0,
+            DoorKind::Door,
+        )
+        .unwrap()
+        .unwrap();
+        resize_door(doc.editor_mut(), id, 2.0).unwrap();
+        let door = doc.scene().door(id).unwrap();
+        assert_eq!(door.span, (0.375, 0.625), "2 of 8 units around the middle");
+        resize_door(doc.editor_mut(), id, 20.0).unwrap();
+        assert_eq!(
+            doc.scene().door(id).unwrap().span,
+            (0.0, 1.0),
+            "at most the segment"
+        );
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene().door(id).unwrap().span, (0.375, 0.625));
+    }
+
+    #[test]
+    fn reshaping_a_wall_keeps_its_doors_on_it() {
+        let (mut doc, mut ids) = setup();
+        let wall = doc.scene().walls[0].id;
+        let id = place_door(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(4.0, 0.0),
+            0.5,
+            1.0,
+            DoorKind::Door,
+        )
+        .unwrap()
+        .unwrap();
+        // The first segment now runs from (0, 0) to (16, 0): the door stays at x = 4.
+        let points = vec![
+            Point::new(0.0, 0.0),
+            Point::new(16.0, 0.0),
+            Point::new(16.0, 2.0),
+        ];
+        walls::reshape_wall(doc.editor_mut(), wall, points).unwrap();
+        let scene = doc.scene();
+        let (a, b) = scene
+            .door(id)
+            .unwrap()
+            .endpoints(scene.wall(wall).unwrap())
+            .unwrap();
+        assert_eq!((a.x + b.x) / 2.0, 4.0);
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(
+            doc.scene().wall(wall).unwrap().points[1],
+            Point::new(8.0, 0.0)
+        );
     }
 }
