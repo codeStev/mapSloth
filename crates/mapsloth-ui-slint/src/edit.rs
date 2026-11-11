@@ -10,7 +10,7 @@ use mapsloth_domain::{
 
 use crate::{
     MainWindow, Shared, State, Tool, action, door, fill, input::Gesture, light, note, path, portal,
-    wall, with_state,
+    stamp, wall, with_state,
 };
 
 /// Runs a selection edit and reports the outcome in the status bar.
@@ -193,6 +193,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         } else if !s.fill_draft.is_empty() {
             s.fill_draft.clear();
             s.status = "Polygon cancelled".into();
+        } else if ui.get_tool() == Tool::Stamp && stamp::deselect(s) {
+            s.status = "No prefab picked – Esc again leaves the Stamp tool".into();
         } else if matches!(
             ui.get_tool(),
             Tool::Place
@@ -206,6 +208,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 | Tool::Liquid
                 | Tool::Path
                 | Tool::Portal
+                | Tool::Stamp
         ) {
             ui.set_tool(Tool::Select);
             s.status = "Select tool".into();
