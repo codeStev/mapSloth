@@ -215,6 +215,9 @@ pub struct AssetSummary {
     pub colorable: bool,
     /// Hangs on walls (sconces, banners, wall decorations), judging by its tags.
     pub wall_mounted: bool,
+    /// A grey texture meant to be tinted (multiplied) with a color, like
+    /// Dungeondraft's patterns in a `colorable` folder.
+    pub tintable: bool,
 }
 
 /// What to list: all words of `text` must occur in the name, path or tags.
@@ -398,6 +401,11 @@ pub trait AssetLookup {
 
     /// Whether the asset hangs on walls (snaps flush to them).
     fn wall_mounted(&self, _hash: &ContentHash) -> bool {
+        false
+    }
+
+    /// Whether the asset is a grey texture meant to be tinted.
+    fn tintable(&self, _hash: &ContentHash) -> bool {
         false
     }
 }

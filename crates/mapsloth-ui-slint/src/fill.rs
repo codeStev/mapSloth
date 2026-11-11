@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use mapsloth_application::{fills, snap};
+use mapsloth_application::{fills, ports::AssetLookup, snap};
 use mapsloth_domain::{
     fill::rectangle,
     geometry::{Point, Rect},
@@ -35,10 +35,12 @@ pub fn create(s: &mut State, polygon: Vec<Point>) {
         s.status = "Pick a floor texture in the Assets panel first".into();
         return;
     };
+    // Grey textures meant to be tinted take the palette color.
+    let tint = s.color.filter(|_| s.assets.tintable(&texture));
     let State {
         services, document, ..
     } = s;
-    s.status = match document.add_fill(services.ids.as_mut(), texture, polygon, 1.0, None) {
+    s.status = match document.add_fill(services.ids.as_mut(), texture, polygon, 1.0, tint) {
         Ok(id) => {
             s.selected_fill = Some(id);
             "Fill added – Delete removes it".into()
