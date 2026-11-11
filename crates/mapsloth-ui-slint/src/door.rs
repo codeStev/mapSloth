@@ -2,7 +2,11 @@
 //! into it, select doors, toggle them open, change their kind.
 
 use mapsloth_application::{doors, snap::SnapMode};
-use mapsloth_domain::{door::DoorKind, geometry::Point, scene::GridKind};
+use mapsloth_domain::{
+    door::{DoorKind, DoorState},
+    geometry::Point,
+    scene::GridKind,
+};
 
 use crate::{MainWindow, Shared, State, action, fill, light, wall::WALL_REACH, with_state};
 
@@ -27,6 +31,22 @@ fn kind(ui: &MainWindow) -> DoorKind {
 /// one-cell door fills it exactly.
 pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     let world = s.screen_to_world(screen);
+    // Clicking a door opens or closes it (to try the light and vision
+    // previews); clicking a wall elsewhere adds one.
+    let reach = WALL_REACH / s.camera().zoom;
+    let hit = doors::door_at(s.document.scene(), world, reach);
+    if let Some(id) = hit {
+        s.selected_door = Some(id);
+        s.status =
+            match doors::edit_door(s.document.editor_mut(), id, |d| d.state = d.state.toggled()) {
+                Ok(()) => match s.document.scene().door(id).map(|d| d.state) {
+                    Some(DoorState::Open) => "Door opened – click again to close it".into(),
+                    _ => "Door closed – click again to open it".into(),
+                },
+                Err(e) => format!("Could not change the door: {e}"),
+            };
+        return;
+    }
     // Doors snap to the middle of square cell edges; on other grids they
     // go where the click is.
     let square = s.document.scene().grid.kind == GridKind::Square;
@@ -62,7 +82,7 @@ pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
     s.status = match placed {
         Ok(Some(id)) => {
             s.selected_door = Some(id);
-            "Door added – O opens/closes it in the Select tool".into()
+            "Door added – click it to open or close it".into()
         }
         Ok(None) => "Click on a wall to put a door into it".into(),
         Err(e) => format!("Could not add the door: {e}"),

@@ -180,6 +180,11 @@ export component MainWindow inherits Window {
     // (path commands in map-area coordinates).
     in property <string> draft-path;
     in property <string> highlight-path;
+    // Wall tool: walls lying on other walls (red), their count, fixing them.
+    in property <string> overlap-path;
+    in property <string> overlap-summary;
+    in property <int> overlap-count;
+    callback fix-overlaps();
     // Wall tool: blocking preset (index into the menu) for new and the selected wall.
     in-out property <int> wall-preset: 0;
     in property <bool> wall-selected;
@@ -504,6 +509,15 @@ export component MainWindow inherits Window {
                             current-index <=> root.wall-preset;
                             selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
                         }
+                        if root.tool == Tool.wall: Text {
+                            text: root.overlap-summary;
+                            color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
+                            vertical-alignment: center;
+                        }
+                        if root.tool == Tool.wall && root.overlap-count > 0: Button {
+                            text: "Fix overlaps";
+                            clicked => { root.fix-overlaps(); keys.focus(); }
+                        }
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
@@ -538,6 +552,16 @@ export component MainWindow inherits Window {
                         background: #ffd04020;
                         border-color: #ffd040;
                         border-width: 1px;
+                    }
+                    if root.tool == Tool.wall && root.overlap-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.overlap-path;
+                        stroke: #ff3040;
+                        stroke-width: 4px;
                     }
                     if root.highlight-path != "": Path {
                         x: 0; y: 0;

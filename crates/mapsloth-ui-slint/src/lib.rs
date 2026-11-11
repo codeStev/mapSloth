@@ -47,6 +47,7 @@ use mapsloth_application::{
     scatter::Rng,
     selection::Selection,
     settings::SettingsStore,
+    wall_check::Overlap,
     walls::WallSnap,
 };
 use mapsloth_domain::{
@@ -116,6 +117,9 @@ struct Ports {
     prefabs: Box<dyn PrefabStore>,
 }
 
+/// Overlapping walls and the (generation, revision, level) they were found for.
+type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
+
 /// Everything the UI callbacks share.
 struct State {
     services: Ports,
@@ -167,6 +171,8 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// Light radii last pushed to the Lights panel.
     shown_light: Cell<Option<(LightId, f64, f64, f64)>>,
+    /// Overlapping walls of the current level and the document state they are for.
+    overlaps: RefCell<OverlapCache>,
     /// Randomness for the Scatter tool.
     rng: Rng,
     /// Terrain slots the slot menu was last filled from.
@@ -329,6 +335,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         shown_light: Cell::new(None),
+        overlaps: RefCell::new((None, Vec::new())),
         rng: Rng::new(seed),
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
@@ -394,6 +401,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     );
     show_handles(ui, state);
     wall::show_outlines(ui, state);
+    wall::show_overlaps(ui, state);
     ui.set_wall_selected(state.selected_wall.is_some());
     ui.set_door_selected(state.selected_door.is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
