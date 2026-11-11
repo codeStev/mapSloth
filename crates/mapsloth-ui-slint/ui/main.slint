@@ -301,7 +301,12 @@ export component MainWindow inherits Window {
     in-out property <int> terrain-slot: 0;
     // Brush radius in cells (Terrain, Scatter, Liquid) and its preview circle.
     in-out property <float> brush-radius: 2;
-    in property <string> brush-path;
+    // Brush circle: where it is (map-area coordinates) and pixels per cell;
+    // its size follows brush-radius directly, so the slider shows live.
+    in property <bool> brush-visible;
+    in property <length> brush-x;
+    in property <length> brush-y;
+    in property <float> cell-pixels;
     in-out property <int> brush-strength: 1;
     callback terrain-use-asset();
     // Grid kind (index: square, hex rows, hex columns, none), from the map.
@@ -820,16 +825,14 @@ export component MainWindow inherits Window {
                         stroke: #ffd040;
                         stroke-width: 2px;
                     }
-                    if root.brush-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.brush-path;
-                        stroke: white;
-                        stroke-width: 1.5px;
-                        opacity: 0.8;
+                    if root.brush-visible && (root.tool == Tool.terrain || root.tool == Tool.scatter || root.tool == Tool.liquid): Rectangle {
+                        width: 2 * root.brush-radius * root.cell-pixels * 1px;
+                        height: self.width;
+                        x: root.brush-x - self.width / 2;
+                        y: root.brush-y - self.height / 2;
+                        border-radius: self.width / 2;
+                        border-color: #ffffffcc;
+                        border-width: 1.5px;
                     }
                     if root.draft-next != "": Path {
                         x: 0; y: 0;
