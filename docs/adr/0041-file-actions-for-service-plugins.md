@@ -1,6 +1,6 @@
 # 0041. File actions for service plugins
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-11
 - Amends: [0038](0038-mcp-server-plugin.md) (what a service reaches through `Host`)
 
