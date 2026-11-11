@@ -187,6 +187,9 @@ export component MainWindow inherits Window {
     in property <string> overlap-path;
     in-out property <bool> wall-check: true;
     in property <string> overlap-summary;
+    // Doors narrower than a cell (orange) and whether there is anything to report.
+    in property <string> narrow-path;
+    in property <bool> wall-issues;
     in property <int> overlap-count;
     callback fix-overlaps();
     // Wall tool: blocking preset (index into the menu) for new and the selected wall.
@@ -514,7 +517,7 @@ export component MainWindow inherits Window {
                             current-index <=> root.wall-preset;
                             selected => { root.wall-preset-changed(self.current-index); keys.focus(); }
                         }
-                        if root.wall-check && root.overlap-count > 0: Text {
+                        if root.wall-check && root.wall-issues: Text {
                             text: root.overlap-summary;
                             color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
                             vertical-alignment: center;
@@ -567,6 +570,16 @@ export component MainWindow inherits Window {
                         commands: root.overlap-path;
                         stroke: #ff3040;
                         stroke-width: 4px;
+                    }
+                    if root.wall-check && root.narrow-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.narrow-path;
+                        stroke: #ffa020;
+                        stroke-width: 5px;
                     }
                     if root.highlight-path != "": Path {
                         x: 0; y: 0;

@@ -228,29 +228,43 @@ fn overlaps(s: &State) -> Ref<'_, Vec<Overlap>> {
     Ref::map(s.overlaps.borrow(), |(_, found)| found)
 }
 
-/// Marks overlapping walls in red and sums them up (while Wall check is on).
+/// Marks overlapping walls red and narrow doors orange and sums them up
+/// (while Wall check is on).
 pub fn show_overlaps(ui: &MainWindow, s: &State) {
     if !ui.get_wall_check() {
         ui.set_overlap_path(SharedString::new());
+        ui.set_narrow_path(SharedString::new());
         ui.set_overlap_count(0);
+        ui.set_wall_issues(false);
         return;
     }
     let found = overlaps(s);
+    let narrow = wall_check::narrow_doors(s.document.scene());
     let path: String = found
         .iter()
         .map(|o| fill::path(s, &[o.from, o.to], false))
         .collect();
+    let narrow_path: String = narrow
+        .iter()
+        .map(|d| fill::path(s, &[d.from, d.to], false))
+        .collect();
     let doors = found.iter().filter(|o| o.blocks_door).count();
     ui.set_overlap_path(path.into());
+    ui.set_narrow_path(narrow_path.into());
     ui.set_overlap_count(found.len() as i32);
-    ui.set_overlap_summary(
-        match (found.len(), doors) {
-            (0, _) => "No overlapping walls".to_string(),
-            (n, 0) => format!("{n} overlapping walls"),
-            (n, d) => format!("{n} overlapping walls ({d} over doors)"),
-        }
-        .into(),
-    );
+    ui.set_wall_issues(!found.is_empty() || !narrow.is_empty());
+    let mut parts = Vec::new();
+    match (found.len(), doors) {
+        (0, _) => {}
+        (n, 0) => parts.push(format!("{n} overlapping walls")),
+        (n, d) => parts.push(format!("{n} overlapping walls ({d} over doors)")),
+    }
+    match narrow.len() {
+        0 => {}
+        1 => parts.push("1 door narrower than a cell".into()),
+        n => parts.push(format!("{n} doors narrower than a cell")),
+    }
+    ui.set_overlap_summary(parts.join(" · ").into());
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
