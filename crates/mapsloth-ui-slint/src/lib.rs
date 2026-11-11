@@ -343,6 +343,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_status(state.status.clone().into());
     ui.set_importing(state.importing);
     ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
+    color_wheel::show_current(ui, state.color);
     ui.set_selected_asset(
         state
             .selected_asset

@@ -95,6 +95,9 @@ component FilterItem inherits Rectangle {
 }
 
 // One color of the palette; "" = the asset's original colors.
+// A colour of the palette.
+export struct PaletteColor { hex: string, fill: color }
+
 component Swatch inherits Rectangle {
     in property <string> hex;
     in property <color> fill;
@@ -214,6 +217,17 @@ export component MainWindow inherits Window {
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
+    // The palette's swatches ("" = the assets' original colours).
+    out property <[PaletteColor]> palette: [
+        { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
+        { hex: "#9b2d2d", fill: #9b2d2d }, { hex: "#2f5d8a", fill: #2f5d8a },
+        { hex: "#3f6b3a", fill: #3f6b3a }, { hex: "#c9a646", fill: #c9a646 },
+        { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
+        { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
+    ];
+    // The current colour isn't one of the palette's: the wheel shows it.
+    in property <bool> custom-current;
+    in property <color> custom-fill;
     // Colour wheel: the wheel image, the colour being picked (hue in
     // degrees, saturation and value 0..1), as hex and as a colour.
     in property <image> wheel-image;
@@ -1121,22 +1135,28 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             spacing: 3px;
                             Text { text: "Color"; color: #9a9a9a; font-size: 11px; vertical-alignment: center; width: 34px; }
-                            for c in [
-                                { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
-                                { hex: "#9b2d2d", fill: #9b2d2d }, { hex: "#2f5d8a", fill: #2f5d8a },
-                                { hex: "#3f6b3a", fill: #3f6b3a }, { hex: "#c9a646", fill: #c9a646 },
-                                { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
-                                { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
-                            ]: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
+                            for c in root.palette: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
                             // Any colour: opens the colour wheel.
                             wheel-swatch := Rectangle {
                                 width: 20px;
                                 height: 20px;
                                 border-radius: 10px;
-                                border-width: 1px;
-                                border-color: #555;
                                 clip: true;
                                 Image { source: root.wheel-image; width: parent.width; height: parent.height; }
+                                // A custom current colour as a dot in the middle.
+                                if root.custom-current: Rectangle {
+                                    width: 10px;
+                                    height: 10px;
+                                    border-radius: 5px;
+                                    background: root.custom-fill;
+                                    border-width: 1px;
+                                    border-color: #2b2d30;
+                                }
+                                Rectangle {
+                                    border-radius: parent.border-radius;
+                                    border-width: root.custom-current ? 2px : 1px;
+                                    border-color: root.custom-current ? white : #555;
+                                }
                                 TouchArea {
                                     clicked => { root.picker-opened(); color-popup.show(); }
                                 }
