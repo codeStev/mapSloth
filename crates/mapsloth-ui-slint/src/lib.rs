@@ -6,6 +6,7 @@
 mod assets;
 mod autosave;
 mod browse;
+mod color_wheel;
 mod door;
 mod edit;
 mod export;
@@ -307,6 +308,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
+    color_wheel::connect(&ui, &state);
     browse::connect(&ui, &state);
     export::connect(&ui, &state);
     wall::connect(&ui, &state);

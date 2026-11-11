@@ -214,6 +214,20 @@ export component MainWindow inherits Window {
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
+    // Colour wheel: the wheel image, the colour being picked (hue in
+    // degrees, saturation and value 0..1), as hex and as a colour.
+    in property <image> wheel-image;
+    in-out property <float> picker-hue;
+    in-out property <float> picker-saturation;
+    in-out property <float> picker-value: 1;
+    in-out property <string> picker-hex;
+    in property <color> picker-color;
+    // The wheel opens with the current colour.
+    callback picker-opened();
+    // A press or drag on the wheel at (x, y), the wheel's size.
+    callback picker-wheel(length, length, length);
+    callback picker-value-changed(float);
+    callback picker-hex-entered(string);
     // Decoded images arrived (posted from worker threads).
     callback images-ready();
     // The background search has a result.
@@ -1113,6 +1127,104 @@ export component MainWindow inherits Window {
                                 { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
                                 { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
                             ]: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
+                            // Any colour: opens the colour wheel.
+                            wheel-swatch := Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                border-width: 1px;
+                                border-color: #555;
+                                clip: true;
+                                Image { source: root.wheel-image; width: parent.width; height: parent.height; }
+                                TouchArea {
+                                    clicked => { root.picker-opened(); color-popup.show(); }
+                                }
+                                color-popup := PopupWindow {
+                                    x: -208px;
+                                    y: 28px;
+                                    width: 228px;
+                                    close-policy: close-on-click-outside;
+                                    Rectangle {
+                                        background: #2b2d30;
+                                        border-radius: 6px;
+                                        border-width: 1px;
+                                        border-color: #555;
+                                        VerticalLayout {
+                                            padding: 10px;
+                                            spacing: 8px;
+                                            Text { text: "Pick any colour"; color: white; font-weight: 700; }
+                                            wheel := Rectangle {
+                                                width: 200px;
+                                                height: 200px;
+                                                Image { source: root.wheel-image; width: parent.width; height: parent.height; }
+                                                // Darker towards value 0.
+                                                Rectangle {
+                                                    border-radius: parent.width / 2;
+                                                    background: black;
+                                                    opacity: 1 - root.picker-value;
+                                                }
+                                                Rectangle {
+                                                    x: parent.width / 2 + cos(root.picker-hue * 1deg) * root.picker-saturation * parent.width / 2 - 7px;
+                                                    y: parent.height / 2 + sin(root.picker-hue * 1deg) * root.picker-saturation * parent.height / 2 - 7px;
+                                                    width: 14px;
+                                                    height: 14px;
+                                                    border-radius: 7px;
+                                                    border-width: 2px;
+                                                    border-color: white;
+                                                    background: root.picker-color;
+                                                }
+                                                wheel-touch := TouchArea {
+                                                    pointer-event(event) => {
+                                                        if (event.kind == PointerEventKind.down) {
+                                                            root.picker-wheel(self.mouse-x, self.mouse-y, self.width);
+                                                        }
+                                                    }
+                                                    moved => {
+                                                        if (self.pressed) {
+                                                            root.picker-wheel(self.mouse-x, self.mouse-y, self.width);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text { text: "Brightness"; color: #9a9a9a; font-size: 11px; }
+                                            Slider {
+                                                minimum: 0;
+                                                maximum: 1;
+                                                value <=> root.picker-value;
+                                                changed(v) => { root.picker-value-changed(v); }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Rectangle {
+                                                    width: 30px;
+                                                    border-radius: 4px;
+                                                    border-width: 1px;
+                                                    border-color: #555;
+                                                    background: root.picker-color;
+                                                }
+                                                LineEdit {
+                                                    horizontal-stretch: 1;
+                                                    text <=> root.picker-hex;
+                                                    accepted(text) => { root.picker-hex-entered(text); }
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Button {
+                                                    text: "Apply";
+                                                    primary: true;
+                                                    horizontal-stretch: 1;
+                                                    clicked => { root.pick-color(root.picker-hex); color-popup.close(); }
+                                                }
+                                                Button {
+                                                    text: "Cancel";
+                                                    clicked => { color-popup.close(); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             Rectangle { horizontal-stretch: 1; }
                         }
                         Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
