@@ -2,14 +2,17 @@
 //! reach the open map from any thread through [`Host`], which runs their
 //! work on the app's main thread between frames.
 
-use std::sync::{Arc, mpsc};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, mpsc},
+};
 
 use mapsloth_application::{
     editor::SceneEditor,
     ports::{AssetImages, AssetLibrary, AssetLookup, IdGenerator},
     selection::Selection,
 };
-use mapsloth_domain::{color::Color, id::LayerId};
+use mapsloth_domain::{color::Color, geometry::Point, id::LayerId};
 
 use crate::ToolSettings;
 
@@ -36,8 +39,48 @@ pub struct HostContext<'a> {
     pub status: &'a mut String,
 }
 
-/// Work for the main thread.
-pub type HostJob = Box<dyn FnOnce(&mut HostContext) + Send>;
+/// The open map as a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentState {
+    /// Where it is saved (`None`: never saved).
+    pub path: Option<PathBuf>,
+    /// Its name as the title bar shows it.
+    pub title: String,
+    /// Whether it has unsaved changes.
+    pub dirty: bool,
+}
+
+/// File-level actions on the open map, done by the host. They never ask
+/// the user: callers check [`DocumentState`] first (unsaved changes).
+pub trait Documents {
+    /// The open map's file state.
+    fn state(&self) -> DocumentState;
+
+    /// Saves the map, to `path` if given (then it is saved there from now
+    /// on); returns where it was saved.
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String>;
+
+    /// Opens the map at `path` (also other tools' maps the app imports),
+    /// dropping the open one; returns a status line.
+    fn open(&mut self, path: &Path) -> Result<String, String>;
+
+    /// Starts a new, empty map of `size` cells, dropping the open one.
+    fn new_map(&mut self, size: Point) -> Result<(), String>;
+}
+
+/// Work on the open map.
+pub type MapJob = Box<dyn FnOnce(&mut HostContext) + Send>;
+
+/// Work on the open map's file.
+pub type DocumentJob = Box<dyn FnOnce(&mut dyn Documents) + Send>;
+
+/// Work for the main thread: on the open map or on its file.
+pub enum HostJob {
+    /// Runs with the open map.
+    Map(MapJob),
+    /// Runs with the map's file actions.
+    Document(DocumentJob),
+}
 
 /// Why a host call didn't run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,11 +114,24 @@ impl Host {
         &self,
         f: impl FnOnce(&mut HostContext) -> R + Send + 'static,
     ) -> Result<R, HostGone> {
+        self.run(|tx| HostJob::Map(Box::new(move |cx| drop(tx.send(f(cx))))))
+    }
+
+    /// Runs `f` on the main thread with the map's file actions and waits
+    /// for its result. Don't call it from the main thread.
+    pub fn call_documents<R: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut dyn Documents) -> R + Send + 'static,
+    ) -> Result<R, HostGone> {
+        self.run(|tx| HostJob::Document(Box::new(move |d| drop(tx.send(f(d))))))
+    }
+
+    fn run<R: Send + 'static>(
+        &self,
+        job: impl FnOnce(mpsc::SyncSender<R>) -> HostJob,
+    ) -> Result<R, HostGone> {
         let (tx, rx) = mpsc::sync_channel(1);
-        let job: HostJob = Box::new(move |cx| {
-            let _ = tx.send(f(cx));
-        });
-        if !(self.send)(job) {
+        if !(self.send)(job(tx)) {
             return Err(HostGone);
         }
         rx.recv().map_err(|_| HostGone)

@@ -1,6 +1,6 @@
 //! New, open and save, with native dialogs (ADR-0022).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mapsloth_application::document::{Document, SaveError, new_scene_of};
 use mapsloth_domain::geometry::Point;
@@ -52,8 +52,8 @@ fn ask_to_save(state: &mut State) -> bool {
     }
 }
 
-/// Saves the document, asking for a path if needed. Returns `true` on success.
-fn save(state: &mut State, ask_path: bool) -> bool {
+/// Saves the document, to `path` if given; returns where it was saved.
+pub fn save_to(state: &mut State, path: Option<&Path>) -> Result<PathBuf, String> {
     let State {
         services,
         document,
@@ -61,38 +61,38 @@ fn save(state: &mut State, ask_path: bool) -> bool {
         ..
     } = state;
     let repo = services.repository.as_ref();
-    let result = match (ask_path, document.path().is_some()) {
-        (false, true) => document.save(repo).map_err(|e| match e {
+    match path {
+        Some(path) => document.save_as(repo, path).map_err(|e| e.to_string())?,
+        None => document.save(repo).map_err(|e| match e {
             SaveError::Repository(e) => e.to_string(),
-            SaveError::NoPath => "no file name".into(),
-        }),
-        _ => {
-            let name = format!("{}.slothmap", document.title().trim_end_matches(" *"));
-            let Some(mut path) = FileDialog::new()
-                .add_filter(FILE_FILTER.0, FILE_FILTER.1)
-                .set_file_name(name)
-                .save_file()
-            else {
-                return false;
-            };
-            if path.extension().is_none() {
-                path.set_extension("slothmap");
-            }
-            document.save_as(repo, &path).map_err(|e| e.to_string())
+            SaveError::NoPath => "the map has no file yet".into(),
+        })?,
+    }
+    let saved = document.path().map(Path::to_path_buf).unwrap_or_default();
+    *status = format!("Saved to {}", saved.display());
+    Ok(saved)
+}
+
+/// Saves the document, asking for a path if needed. Returns `true` on success.
+fn save(state: &mut State, ask_path: bool) -> bool {
+    let path = if ask_path || state.document.path().is_none() {
+        let name = format!("{}.slothmap", state.document.title().trim_end_matches(" *"));
+        let Some(mut path) = FileDialog::new()
+            .add_filter(FILE_FILTER.0, FILE_FILTER.1)
+            .set_file_name(name)
+            .save_file()
+        else {
+            return false;
+        };
+        if path.extension().is_none() {
+            path.set_extension("slothmap");
         }
+        Some(path)
+    } else {
+        None
     };
-    match result {
-        Ok(()) => {
-            *status = format!(
-                "Saved to {}",
-                document
-                    .path()
-                    .map(Path::display)
-                    .map(|d| d.to_string())
-                    .unwrap_or_default()
-            );
-            true
-        }
+    match save_to(state, path.as_deref()) {
+        Ok(_) => true,
         Err(e) => {
             error_dialog("Could not save map", &e);
             false
@@ -100,36 +100,61 @@ fn save(state: &mut State, ask_path: bool) -> bool {
     }
 }
 
+/// Opens the map at `path`, with an importer if its extension is another
+/// tool's; returns a status line. The open map is dropped without asking.
+pub fn open_file(s: &mut State, path: &Path) -> Result<String, String> {
+    let extension = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase);
+    let importer = s
+        .services
+        .importers
+        .iter()
+        .find(|i| extension.as_deref() == Some(i.extension()))
+        .cloned();
+    if let Some(importer) = importer {
+        return import_map(s, importer.as_ref(), path);
+    }
+    let doc = Document::open(s.services.repository.as_ref(), path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    s.set_document(doc);
+    s.status = format!("Opened {}", path.display());
+    Ok(s.status.clone())
+}
+
 /// Opens a map from another tool as a new, unsaved map; what couldn't be
-/// taken over goes to the status bar.
-fn import_map(s: &mut State, importer: &dyn Importer, path: &Path) {
+/// taken over goes to the status line.
+fn import_map(s: &mut State, importer: &dyn Importer, path: &Path) -> Result<String, String> {
     let State {
         services, assets, ..
     } = s;
     let library = assets.library.borrow();
     let result = importer.import(path, services.ids.as_mut(), library.as_ref());
     drop(library);
-    match result {
-        Ok(imported) => {
-            s.set_document(Document::recovered(imported.scene, None));
-            let notes = if imported.warnings.is_empty() {
-                String::new()
-            } else {
-                format!(" – {}", imported.warnings.join("; "))
-            };
-            s.status = format!("Imported {}{notes}", path.display());
-        }
-        Err(e) => error_dialog("Could not import map", &format!("{}: {e}", path.display())),
-    }
+    let imported = result.map_err(|e| format!("{}: {e}", path.display()))?;
+    s.set_document(Document::recovered(imported.scene, None));
+    let notes = if imported.warnings.is_empty() {
+        String::new()
+    } else {
+        format!(" – {}", imported.warnings.join("; "))
+    };
+    s.status = format!("Imported {}{notes}", path.display());
+    Ok(s.status.clone())
+}
+
+/// Starts a new map of `size` cells; the open map is dropped without asking.
+pub fn new_document(s: &mut State, size: Point) {
+    let scene = new_scene_of(s.services.ids.as_mut(), size);
+    s.set_document(Document::new(scene));
+    s.status = format!("New map, {} × {} cells", size.x, size.y);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     let new_map = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
         if confirm_discard(s) {
             let size = Point::new(f64::from(width.max(1)), f64::from(height.max(1)));
-            let scene = new_scene_of(s.services.ids.as_mut(), size);
-            s.set_document(Document::new(scene));
-            s.status = format!("New map, {width} × {height} cells");
+            new_document(s, size);
         }
     });
     ui.on_new_map(move |width, height| new_map((width, height)));
@@ -144,26 +169,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         let Some(path) = dialog.pick_file() else {
             return;
         };
-        let extension = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_lowercase);
-        let importer = s
-            .services
-            .importers
-            .iter()
-            .find(|i| extension.as_deref() == Some(i.extension()))
-            .cloned();
-        if let Some(importer) = importer {
-            import_map(s, importer.as_ref(), &path);
-            return;
-        }
-        match Document::open(s.services.repository.as_ref(), &path) {
-            Ok(doc) => {
-                s.set_document(doc);
-                s.status = format!("Opened {}", path.display());
-            }
-            Err(e) => error_dialog("Could not open map", &format!("{}: {e}", path.display())),
+        if let Err(e) = open_file(s, &path) {
+            error_dialog("Could not open map", &e);
         }
     }));
     ui.on_save_map(action(ui, state, |_, s| {
