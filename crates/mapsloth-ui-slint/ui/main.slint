@@ -100,8 +100,8 @@ component Swatch inherits Rectangle {
     in property <color> fill;
     in property <string> current;
     callback pick(string);
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
     border-radius: 4px;
     background: hex == "" ? #00000000 : fill;
     border-width: hex == current ? 2px : 1px;
@@ -1117,8 +1117,9 @@ export component MainWindow inherits Window {
                                 toggle(key) => { root.filter-toggled(key); }
                             }
                         }
+                        // Ten swatches and the wheel fit the panel's 298 px at 20 px, 3 px apart.
                         HorizontalLayout {
-                            spacing: 4px;
+                            spacing: 3px;
                             Text { text: "Color"; color: #9a9a9a; font-size: 11px; vertical-alignment: center; width: 34px; }
                             for c in [
                                 { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
@@ -1129,9 +1130,9 @@ export component MainWindow inherits Window {
                             ]: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
                             // Any colour: opens the colour wheel.
                             wheel-swatch := Rectangle {
-                                width: 22px;
-                                height: 22px;
-                                border-radius: 11px;
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 10px;
                                 border-width: 1px;
                                 border-color: #555;
                                 clip: true;
