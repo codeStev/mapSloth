@@ -18,7 +18,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Superseded by 0014 |
 | [0005](0005-domain-model-separate-from-file-dtos.md) | Domain model separate from file DTOs | Accepted |
 | [0006](0006-command-based-editing.md) | Command-based editing | Accepted |
-| [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
+| [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted, amended by 0038 |
 | [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
 | [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted, amended by 0023 |
 | [0010](0010-testing-strategy.md) | Testing strategy | Accepted, amended by 0035 |
@@ -31,7 +31,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0017](0017-architecture-checks-with-cargo-pup.md) | Architecture checks with cargo-pup, run like Clippy | Accepted |
 | [0018](0018-dependency-policy.md) | Dependency policy | Accepted |
 | [0019](0019-sha2-for-adl-hashing.md) | `sha2` for ADL hashing | Accepted |
-| [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted |
+| [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted, amended by 0038 |
 | [0021](0021-glow-opengl-bindings.md) | OpenGL via `glow`, and why not Vulkan | Accepted |
 | [0022](0022-rfd-native-dialogs.md) | Native file and message dialogs via `rfd` | Accepted |
 | [0023](0023-asset-store-indexes-packs-in-place.md) | The asset store indexes packs in place | Accepted |
@@ -49,3 +49,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
 | [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
 | [0037](0037-release-packaging.md) | Release packages and publishing | Proposed |
+| [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Proposed |
+| [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Proposed |
