@@ -6,6 +6,7 @@
 //! its work to the app's main thread through [`Host`].
 
 mod bridge;
+mod lighting;
 mod overlay;
 mod params;
 mod png;
@@ -19,8 +20,8 @@ use std::{
     time::Duration,
 };
 
-use mapsloth_application::ports::AssetImages;
-use mapsloth_plugin_api::{Host, Service, ToolSettings};
+use mapsloth_application::ports::{AssetImages, PrefabStore};
+use mapsloth_plugin_api::{Exporter, Host, Service, ToolSettings};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -38,25 +39,35 @@ struct Running {
     thread: JoinHandle<()>,
 }
 
+/// What the server uses besides the open map, wired by the composition
+/// root. All of it works off the app's main thread.
+pub struct Ports {
+    /// Decodes asset images (screenshots, previews, exports).
+    pub images: Arc<dyn AssetImages>,
+    /// Saved prefabs (the Stamp tool's).
+    pub prefabs: Box<dyn PrefabStore + Send + Sync>,
+    /// Export formats.
+    pub exporters: Vec<Arc<dyn Exporter>>,
+}
+
 /// Serves MCP on localhost while switched on.
 pub struct McpService {
     port: u16,
-    /// Decodes asset images off the app's main thread.
-    images: Arc<dyn AssetImages>,
+    ports: Arc<Ports>,
     running: Option<Running>,
 }
 
 impl McpService {
-    /// A server on the default port, decoding assets with `images`.
-    pub fn new(images: Arc<dyn AssetImages>) -> Self {
-        Self::with_port(DEFAULT_PORT, images)
+    /// A server on the default port.
+    pub fn new(ports: Ports) -> Self {
+        Self::with_port(DEFAULT_PORT, ports)
     }
 
     /// A server on `port` instead of the default one.
-    pub fn with_port(port: u16, images: Arc<dyn AssetImages>) -> Self {
+    pub fn with_port(port: u16, ports: Ports) -> Self {
         Self {
             port,
-            images,
+            ports: Arc::new(ports),
             running: None,
         }
     }
@@ -91,17 +102,12 @@ const GRACE: Duration = Duration::from_millis(500);
 
 /// Serves `host`'s map on `listener` until `stop` fires (then at most
 /// [`GRACE`] longer).
-async fn serve(
-    host: Host,
-    images: Arc<dyn AssetImages>,
-    listener: TcpListener,
-    stop: oneshot::Receiver<()>,
-) {
+async fn serve(host: Host, ports: Arc<Ports>, listener: TcpListener, stop: oneshot::Receiver<()>) {
     // Only localhost hosts are accepted (against DNS rebinding).
     let config = StreamableHttpServerConfig::default();
     let sessions = config.cancellation_token.clone();
     let service = StreamableHttpService::new(
-        move || Ok(MapSlothMcp::new(host.clone(), images.clone())),
+        move || Ok(MapSlothMcp::new(host.clone(), ports.clone())),
         Arc::new(LocalSessionManager::default()),
         config,
     );
@@ -135,7 +141,7 @@ impl Service for McpService {
             return Ok(format!("MCP server running on {}", self.url()));
         }
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
-        let images = self.images.clone();
+        let ports = self.ports.clone();
         let (stop, stopped) = oneshot::channel();
         // The thread reports whether the port could be bound.
         let (bound, bound_rx) = mpsc::sync_channel(1);
@@ -157,7 +163,7 @@ impl Service for McpService {
                     match TcpListener::bind(addr).await {
                         Ok(listener) => {
                             let _ = bound.send(Ok(()));
-                            serve(host, images, listener, stopped).await;
+                            serve(host, ports, listener, stopped).await;
                         }
                         Err(e) => {
                             let _ = bound.send(Err(format!("port {}: {e}", addr.port())));
@@ -211,10 +217,10 @@ impl Drop for McpService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::tests::Grey;
+    use crate::tools::tests::test_ports;
 
     fn service(port: u16) -> McpService {
-        McpService::with_port(port, Arc::new(Grey))
+        McpService::with_port(port, test_ports())
     }
 
     #[test]

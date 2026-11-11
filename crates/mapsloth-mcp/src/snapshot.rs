@@ -13,15 +13,25 @@ use mapsloth_domain::{
 pub struct AssetFacts(HashMap<ContentHash, (Point, bool)>);
 
 impl AssetFacts {
-    /// The facts `assets` knows about everything `scene`'s current level shows.
+    /// The facts `assets` knows about everything `scene` shows, on every level.
     pub fn of(scene: &Scene, assets: &dyn AssetLookup) -> Self {
+        let others = scene.other_levels.iter();
         let hashes = scene
             .objects
             .iter()
+            .chain(others.clone().flat_map(|l| &l.objects))
             .map(|o| &o.asset)
             .chain(scene.fills.iter().map(|f| &f.texture))
+            .chain(others.clone().flat_map(|l| &l.fills).map(|f| &f.texture))
             .chain(scene.paths.iter().map(|p| &p.texture))
-            .chain(scene.terrain.iter().flat_map(|t| t.slots.iter().flatten()));
+            .chain(others.clone().flat_map(|l| &l.paths).map(|p| &p.texture))
+            .chain(
+                scene
+                    .terrain
+                    .iter()
+                    .chain(others.flat_map(|l| &l.terrain))
+                    .flat_map(|t| t.slots.iter().flatten()),
+            );
         let mut facts = HashMap::new();
         for hash in hashes {
             facts

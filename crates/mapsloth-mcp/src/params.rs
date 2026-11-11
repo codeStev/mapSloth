@@ -138,6 +138,8 @@ pub struct EditDoor {
     pub kind: Option<String>,
     /// Open (true) or close (false) it.
     pub open: Option<bool>,
+    /// Width in cells, around its middle.
+    pub width: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -222,4 +224,130 @@ pub struct AssetOverview {
     pub category: Option<String>,
     /// List this tag set's tags (by name, as the overview lists the sets).
     pub tag_set: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditWall {
+    /// The wall's id.
+    pub id: String,
+    /// New corner points in cells, at least two; its doors move along.
+    pub points: Option<Vec<[f64; 2]>>,
+    /// What it blocks: "wall", "terrain", "invisible" or "ethereal".
+    pub blocks: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPath {
+    /// The path's id.
+    pub id: String,
+    /// New points in cells, at least two.
+    pub points: Option<Vec<[f64; 2]>>,
+    /// Width in cells.
+    pub width: Option<f64>,
+    /// Another path texture's hash.
+    pub texture: Option<String>,
+    /// Drawn as a smooth curve (true) or with corners.
+    pub smooth: Option<bool>,
+    /// 0 to 1: how soft its edges are.
+    pub fade: Option<f64>,
+    /// Joined into a loop.
+    pub closed: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditFill {
+    /// The fill's id.
+    pub id: String,
+    /// New outline in cells, [[x, y], …]; or use `rect`.
+    pub polygon: Option<Vec<[f64; 2]>>,
+    /// New outline as [x, y, width, height] in cells.
+    pub rect: Option<[f64; 4]>,
+    /// Another floor texture's hash.
+    pub texture: Option<String>,
+    /// Texture scale.
+    pub scale: Option<f64>,
+    /// Tint "#rrggbb", or "none" to remove it.
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPortal {
+    /// The portal's id.
+    pub id: String,
+    /// Its name.
+    pub label: Option<String>,
+    /// "enter", "interact" or "gm".
+    pub trigger: Option<String>,
+    /// Move the entrance to [x, y, width, height] in cells.
+    pub entrance: Option<[f64; 4]>,
+    /// Move its same-map target to [x, y, width, height] in cells (on the
+    /// level it is on); a portal without a target gets one on this level.
+    pub target: Option<[f64; 4]>,
+    /// Remove its target (unlinked).
+    pub unlink: Option<bool>,
+    /// Usable both ways.
+    pub bidirectional: Option<bool>,
+    /// Switched on (true) or off.
+    pub active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct StampPrefab {
+    /// The prefab's name or key (list_prefabs lists them).
+    pub prefab: String,
+    /// Centre in cells.
+    pub x: f64,
+    pub y: f64,
+    /// Clockwise turn in degrees; default 0.
+    pub rotation: Option<f64>,
+    /// The layer's name for its objects; default the app's object layer.
+    pub layer: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SavePrefab {
+    /// The prefab's name.
+    pub name: String,
+    /// The objects it holds (their ids).
+    pub objects: Vec<String>,
+    /// Lights it carries along (their ids); default none.
+    pub lights: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveMap {
+    /// Save to this file (".slothmap"); default the map's own file.
+    pub path: Option<String>,
+    /// Replace an existing file at `path`; ask the user first.
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct OpenMap {
+    /// The map file (".slothmap", or another tool's map the app imports,
+    /// e.g. ".dungeondraft_map").
+    pub path: String,
+    /// Drop unsaved changes of the open map; ask the user first.
+    pub discard_changes: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct NewMap {
+    /// Width in cells.
+    pub width: f64,
+    /// Height in cells.
+    pub height: f64,
+    /// Drop unsaved changes of the open map; ask the user first.
+    pub discard_changes: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportMap {
+    /// The file to write; its extension picks the format (list in the
+    /// error when it fits none), e.g. ".dd2vtt" or ".png".
+    pub path: String,
+    /// Pixels per cell; default 100, at most 256.
+    pub pixels_per_cell: Option<u32>,
+    /// Replace an existing file; ask the user first.
+    pub overwrite: Option<bool>,
 }
