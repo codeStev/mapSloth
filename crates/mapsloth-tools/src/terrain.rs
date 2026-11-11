@@ -10,8 +10,10 @@ use mapsloth_plugin_api::{
 
 use crate::brush::{self, BrushSize};
 
-/// Brush strengths in menu order: how far one dab moves the weights.
-const STRENGTHS: [(f64, &str); 3] = [(0.15, "Soft"), (0.35, "Medium"), (0.8, "Strong")];
+/// Range of the brush strength: how far one dab moves the weights.
+const STRENGTH: (f64, f64) = (0.05, 1.0);
+/// Strengths of the former Soft/Medium/Strong menu (older settings).
+const OLD_STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
 
 /// Paints terrain.
 #[derive(Debug)]
@@ -19,8 +21,8 @@ pub struct TerrainTool {
     size: BrushSize,
     /// The slot painted (Shift: slot 0).
     slot: usize,
-    /// Index into [`STRENGTHS`].
-    strength: usize,
+    /// How far one dab moves the weights, within [`STRENGTH`].
+    strength: f64,
     /// The stroke in progress: last dab and whether Shift was held at its start.
     stroke: Option<(Point, bool)>,
 }
@@ -30,7 +32,7 @@ impl Default for TerrainTool {
         Self {
             size: BrushSize::default(),
             slot: 0,
-            strength: 1,
+            strength: 0.35,
             stroke: None,
         }
     }
@@ -42,7 +44,7 @@ impl TerrainTool {
             center: at,
             radius: self.size.radius,
             slot: if base { 0 } else { self.slot },
-            strength: STRENGTHS[self.strength].0,
+            strength: self.strength,
         };
         if let Err(e) = terrain::paint(cx.editor, brush) {
             cx.say(format!("Could not paint: {e}"));
@@ -173,11 +175,12 @@ impl Tool for TerrainTool {
                     label: "Use picked asset for the slot".into(),
                     enabled: view.picked_asset.is_some(),
                 },
-                Widget::Caption("Strength".into()),
-                Widget::Menu {
+                Widget::Slider {
                     id: "strength".into(),
-                    options: STRENGTHS.iter().map(|s| s.1.to_string()).collect(),
-                    selected: self.strength,
+                    label: format!("Strength: {:.0} %", self.strength * 100.0),
+                    min: STRENGTH.0,
+                    max: STRENGTH.1,
+                    value: self.strength,
                 },
                 self.size.slider(),
             ],
@@ -198,8 +201,8 @@ impl Tool for TerrainTool {
                 Some(asset) => self.assign(cx, self.slot, asset),
                 None => cx.say("Pick a terrain texture in the Assets panel first"),
             },
-            PanelEvent::Menu { id, index } if id == "strength" && *index < STRENGTHS.len() => {
-                self.strength = *index;
+            PanelEvent::Slider { id, value } if id == "strength" => {
+                self.strength = value.clamp(STRENGTH.0, STRENGTH.1);
             }
             PanelEvent::Slider { id, value } => {
                 self.size.slid(id, *value);
@@ -211,14 +214,21 @@ impl Tool for TerrainTool {
     fn settings(&self) -> ToolSettings {
         let mut s = ToolSettings::new();
         self.size.save(&mut s);
-        s.insert("strength".into(), self.strength.to_string());
+        s.insert("strength-value".into(), self.strength.to_string());
         s
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
         self.size.restore(settings);
-        if let Some(i) = brush::option(&STRENGTHS, settings, "strength") {
-            self.strength = i;
+        let value = settings
+            .get("strength-value")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .or_else(|| {
+                brush::option(&OLD_STRENGTHS, settings, "strength").map(|i| OLD_STRENGTHS[i])
+            });
+        if let Some(v) = value {
+            self.strength = v.clamp(STRENGTH.0, STRENGTH.1);
         }
     }
 }
@@ -282,7 +292,7 @@ mod tests {
     #[test]
     fn strength_and_size_are_kept_between_sessions() {
         let tool = TerrainTool {
-            strength: 2,
+            strength: 0.6,
             size: BrushSize {
                 radius: 5.0,
                 cursor: None,
@@ -291,7 +301,11 @@ mod tests {
         };
         let mut restored = TerrainTool::default();
         restored.restore(&tool.settings());
-        assert_eq!((restored.strength, restored.size.radius), (2, 5.0));
+        assert_eq!((restored.strength, restored.size.radius), (0.6, 5.0));
+        // The former menu's index still works.
+        let mut old = TerrainTool::default();
+        old.restore(&[("strength".to_string(), "2".to_string())].into());
+        assert_eq!(old.strength, 0.8);
     }
 
     #[test]
