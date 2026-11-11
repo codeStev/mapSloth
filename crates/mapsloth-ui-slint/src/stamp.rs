@@ -10,7 +10,9 @@ use mapsloth_application::{
 use mapsloth_domain::{geometry::Point, scene::Scene};
 use slint::{Image, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, Tool, action, assets::slint_image, with_state};
+use crate::{
+    MainWindow, Shared, State, Tool, action, assets::slint_image, generated::PrefabPart, with_state,
+};
 
 /// The stored prefabs and the one being stamped.
 #[derive(Default)]
@@ -116,6 +118,64 @@ fn pick(s: &mut State, index: usize) {
     };
 }
 
+/// The picked prefab's parts: its assets with their counts, then its
+/// lights (the row index matches [`remove_part`]).
+fn part_rows(s: &State) -> Vec<PrefabPart> {
+    let Some((_, prefab)) = &s.stamps.picked else {
+        return Vec::new();
+    };
+    let mut rows: Vec<PrefabPart> = prefabs::parts(prefab)
+        .into_iter()
+        .map(|(hash, count)| PrefabPart {
+            name: s.assets.name(&hash).into(),
+            image: s.assets.thumbnail(&hash).0,
+            count: count as i32,
+            light: false,
+        })
+        .collect();
+    if !prefab.lights.is_empty() {
+        rows.push(PrefabPart {
+            name: "Lights".into(),
+            image: Image::default(),
+            count: prefab.lights.len() as i32,
+            light: true,
+        });
+    }
+    rows
+}
+
+/// Takes part `index` of [`part_rows`] out of the picked prefab and
+/// stores it again.
+fn remove_part(s: &mut State, index: usize) {
+    let Some((_, prefab)) = &s.stamps.picked else {
+        return;
+    };
+    let mut prefab = prefab.clone();
+    let parts = prefabs::parts(&prefab);
+    let what = match parts.get(index) {
+        Some((hash, _)) => {
+            let name = s.assets.name(hash);
+            prefabs::remove_part(&mut prefab, Some(hash));
+            name
+        }
+        None if index == parts.len() && !prefab.lights.is_empty() => {
+            prefabs::remove_part(&mut prefab, None);
+            "its lights".to_string()
+        }
+        None => return,
+    };
+    match s.services.prefabs.save(&prefab) {
+        Ok(_) => {
+            s.stamps.preview = preview(s, &prefab);
+            if let Some((_, picked)) = s.stamps.picked.as_mut() {
+                *picked = prefab;
+            }
+            s.status = format!("Took {what} out of the prefab");
+        }
+        Err(e) => s.status = format!("Could not save the prefab: {e}"),
+    }
+}
+
 fn save(s: &mut State, name: &str) {
     let name = name.trim();
     let name = if name.is_empty() { "Prefab" } else { name };
@@ -194,6 +254,7 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_stamp_origin_x(p.origin.x as f32);
     ui.set_stamp_origin_y(p.origin.y as f32);
     ui.set_stamp_turn(s.stamps.rotation as f32);
+    ui.set_prefab_parts(ModelRc::new(VecModel::from(part_rows(s))));
     let on_map = s
         .hover
         .zip(s.camera)
@@ -230,6 +291,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not delete the prefab: {e}"),
         };
         reload(s);
+    }));
+    ui.on_prefab_part_removed(with_state(ui, state, |_, s, index: i32| {
+        if let Ok(index) = usize::try_from(index) {
+            remove_part(s, index);
+        }
     }));
     ui.on_stamp_turned(with_state(ui, state, |_, s, degrees: f32| {
         let turned = (s.stamps.rotation + f64::from(degrees)).rem_euclid(360.0);

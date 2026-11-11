@@ -6,7 +6,7 @@ use mapsloth_domain::{
     command::{AddLightCommand, Command, CommandError, CompositeCommand, PlaceObjectCommand},
     geometry::{Point, rotate},
     id::{LightId, ObjectId},
-    scene::{LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, LayerKind, PlacedObject, Scene},
 };
 
 use crate::{
@@ -121,9 +121,30 @@ pub fn stamp(
     Ok(placed)
 }
 
+/// What a prefab consists of: each asset with how many copies it has, in
+/// the order they first appear (for listing them).
+pub fn parts(prefab: &Scene) -> Vec<(ContentHash, usize)> {
+    let mut out: Vec<(ContentHash, usize)> = Vec::new();
+    for o in &prefab.objects {
+        match out.iter_mut().find(|(h, _)| *h == o.asset) {
+            Some((_, n)) => *n += 1,
+            None => out.push((o.asset.clone(), 1)),
+        }
+    }
+    out
+}
+
+/// Takes every copy of `asset` out of `prefab` (`None`: its lights).
+pub fn remove_part(prefab: &mut Scene, asset: Option<&ContentHash>) {
+    match asset {
+        Some(asset) => prefab.objects.retain(|o| o.asset != *asset),
+        None => prefab.lights.clear(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{color::Appearance, scene::ContentHash};
+    use mapsloth_domain::color::Appearance;
 
     use super::*;
     use crate::{lights, ports::SequentialIdGenerator};
@@ -179,6 +200,23 @@ mod tests {
         assert_eq!(prefab.lights.len(), 1, "only the light on an object");
         assert!((prefab.lights[0].position.x - 1.2).abs() < 1e-9);
         assert!(capture(doc.scene(), &Selection::default(), "x", &mut ids).is_none());
+    }
+
+    #[test]
+    fn parts_are_listed_by_asset_and_can_be_taken_out() {
+        let (doc, mut ids, mut selection) = torch_map();
+        let all: Vec<ObjectId> = doc.scene().objects.iter().map(|o| o.id).collect();
+        selection.set(all);
+        let mut prefab = capture(doc.scene(), &selection, "All", &mut ids).unwrap();
+        assert_eq!(
+            parts(&prefab),
+            [(asset('a'), 1), (asset('b'), 1), (asset('c'), 1)]
+        );
+        remove_part(&mut prefab, Some(&asset('b')));
+        assert_eq!(parts(&prefab).len(), 2);
+        assert!(!prefab.lights.is_empty());
+        remove_part(&mut prefab, None);
+        assert!(prefab.lights.is_empty());
     }
 
     #[test]
