@@ -49,6 +49,6 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
 | [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
 | [0037](0037-release-packaging.md) | Release packages and publishing | Proposed |
-| [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Proposed |
-| [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Proposed |
-| [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Proposed |
+| [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Accepted |
+| [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Accepted |
+| [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Accepted |
