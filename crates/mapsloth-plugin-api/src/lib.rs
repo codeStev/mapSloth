@@ -4,6 +4,10 @@
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
+mod tool;
+
+pub use tool::*;
+
 use std::{
     fmt,
     path::{Path, PathBuf},
@@ -14,9 +18,6 @@ use mapsloth_application::{
     ports::{AssetLibrary, IdGenerator},
 };
 use mapsloth_domain::scene::Scene;
-
-/// An interactive editing tool (select, place, wall, …). Named `*Tool`.
-pub trait Tool {}
 
 /// Why an export failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
