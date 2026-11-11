@@ -441,7 +441,7 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
     )
     .unwrap();
     let loaded = store.load().unwrap();
-    assert_eq!(loaded.brush_size, 4);
+    assert_eq!(loaded.brush_radius, 8.0, "the old size menu's last entry");
     assert_eq!(
         loaded.snap_mode,
         Settings::default().snap_mode,

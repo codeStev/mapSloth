@@ -4,10 +4,7 @@
 use mapsloth_application::fluids::{self, FluidField, LiquidBrush};
 use mapsloth_domain::{fluid::FluidKind, geometry::Point};
 
-use crate::{MainWindow, State};
-
-/// Brush radii (the shared brush size menu), in grid cells.
-const RADII: [f64; 5] = [0.5, 1.0, 2.0, 4.0, 8.0];
+use crate::{MainWindow, State, terrain};
 
 /// A stroke in progress: the kind's field and the last dab.
 pub struct Stroke {
@@ -17,17 +14,10 @@ pub struct Stroke {
     last: Point,
 }
 
-fn radius(ui: &MainWindow) -> f64 {
-    usize::try_from(ui.get_brush_size())
-        .ok()
-        .and_then(|i| RADII.get(i).copied())
-        .unwrap_or(2.0)
-}
-
 fn dab(ui: &MainWindow, s: &mut State, stroke: &mut Stroke, at: Point) {
     let brush = LiquidBrush {
         center: at,
-        radius: radius(ui),
+        radius: terrain::brush_radius(ui),
         kind: stroke.kind.clone(),
         erase: stroke.erase,
     };
@@ -63,7 +53,7 @@ pub fn start(ui: &MainWindow, s: &mut State, world: Point, erase: bool) -> Strok
 
 /// Continues the stroke to `to`, with dabs a quarter brush apart.
 pub fn continue_to(ui: &MainWindow, s: &mut State, stroke: &mut Stroke, to: Point) {
-    let spacing = (radius(ui) * 0.25).max(0.1);
+    let spacing = (terrain::brush_radius(ui) * 0.25).max(0.1);
     let from = stroke.last;
     let length = (to.x - from.x).hypot(to.y - from.y);
     if length < spacing {
