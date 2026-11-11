@@ -15,6 +15,8 @@ pub struct Settings {
     pub light_preview: bool,
     /// Mark walls lying on other walls (in every tool).
     pub wall_check: bool,
+    /// Whether the tool panel on the left is open.
+    pub tool_panel_open: bool,
     /// Export resolution (index into the resolution menu).
     pub export_resolution: u32,
     /// Brush radius in grid cells (Terrain, Scatter, Liquid).
@@ -44,6 +46,7 @@ impl Default for Settings {
             snap_objects: true,
             light_preview: true,
             wall_check: true,
+            tool_panel_open: true,
             export_resolution: 2,
             brush_radius: 2.0,
             brush_strength: 1,
