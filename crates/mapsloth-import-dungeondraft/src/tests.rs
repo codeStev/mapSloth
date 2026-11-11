@@ -194,7 +194,7 @@ fn floors_terrain_water_and_lights_come_along() {
     assert_eq!(t.weights[t.index(1, 0)], [0, 255, 0, 0]);
     assert_eq!(scene.fluids[0].holes.len(), 1, "the island");
     let light = &scene.lights[0];
-    assert_eq!((light.dim, light.intensity), (6.0, 0.5));
+    assert_eq!((light.bright, light.dim, light.intensity), (1.5, 6.0, 0.5));
     assert_eq!(light.color, Color::rgb(0x11, 0x22, 0x33));
 }
 

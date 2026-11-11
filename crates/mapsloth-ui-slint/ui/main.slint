@@ -192,6 +192,14 @@ export component MainWindow inherits Window {
     callback toggle-selected();
     // [ and ]: shrink or grow the selected light.
     callback resize-light(float);
+    // Lights panel: radii of the selected light in the grid's unit, and
+    // scaling every light on the level.
+    in property <bool> light-selected;
+    in-out property <string> light-bright;
+    in-out property <string> light-dim;
+    in property <string> light-unit;
+    callback light-radii-accepted(string, string);
+    callback lights-scaled(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
@@ -682,6 +690,41 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 1px; background: #111; }
+                        if root.tool == Tool.light || root.light-selected: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "Lights"; color: white; font-weight: 700; }
+                            if root.light-selected: HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Bright"; color: #ddd; vertical-alignment: center; }
+                                bright-edit := LineEdit {
+                                    text <=> root.light-bright;
+                                    input-type: decimal;
+                                    accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
+                                }
+                                Text { text: "Dim"; color: #ddd; vertical-alignment: center; }
+                                LineEdit {
+                                    text <=> root.light-dim;
+                                    input-type: decimal;
+                                    accepted => { root.light-radii-accepted(root.light-bright, root.light-dim); keys.focus(); }
+                                }
+                                Text { text: root.light-unit; color: #9a9a9a; vertical-alignment: center; }
+                            }
+                            Text {
+                                text: "Radii as the VTT uses them (Enter applies). The light preview darkens the map like the VTT at the map's darkness.";
+                                color: #8a8a8a;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "All on this level"; color: #ddd; vertical-alignment: center; horizontal-stretch: 1; }
+                                Button { text: "×½"; clicked => { root.lights-scaled(0.5); keys.focus(); } }
+                                Button { text: "×0.8"; clicked => { root.lights-scaled(0.8); keys.focus(); } }
+                                Button { text: "×1.25"; clicked => { root.lights-scaled(1.25); keys.focus(); } }
+                                Button { text: "×2"; clicked => { root.lights-scaled(2.0); keys.focus(); } }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+                        }
                         if root.tool == Tool.stamp: VerticalLayout {
                             spacing: 4px;
                             Text { text: "Prefabs"; color: white; font-weight: 700; }

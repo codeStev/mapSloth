@@ -12,7 +12,7 @@ use crate::{
     atlas::{self, PAGE, PAGES, TILE},
     fills::{FLOATS_PER_PATH_VERTEX, FLOATS_PER_VERTEX},
     instances::FLOATS_PER_OBJECT,
-    lights::FLOATS_PER_LIGHT_VERTEX,
+    lights::{FLOATS_PER_LIGHT_VERTEX, preview_darkness},
 };
 
 const CAMERA: &str = r#"
@@ -281,6 +281,7 @@ void main() {
 }
 "#;
 const LIGHT_FS: &str = r#"
+uniform float u_darkness;
 in vec2 v_world;
 flat in vec2 v_center;
 flat in vec2 v_radii;
@@ -288,12 +289,16 @@ flat in vec4 v_color;
 out vec4 o;
 void main() {
     float d = distance(v_world, v_center);
-    // Full strength inside the bright radius, fading out to the dim radius.
-    float bright = 1.0 - smoothstep(v_radii.x * 0.85, v_radii.x, d);
-    float dim = 1.0 - smoothstep(v_radii.x, v_radii.y, d);
-    float a = 0.18 * dim + 0.22 * bright;
-    // Alpha 0 with premultiplied blending: added onto what is below.
-    o = vec4(v_color.rgb * a, 0.0);
+    // Like a VTT: full light inside the bright radius, half up to the dim
+    // radius, with visible edges.
+    float edge = max(v_radii.y * 0.02, 0.02);
+    float bright = 1.0 - smoothstep(v_radii.x - edge, v_radii.x, d);
+    float dim = 1.0 - smoothstep(v_radii.y - edge, v_radii.y, d);
+    float level = max(bright, 0.5 * dim);
+    // Blended as dst * (1 + src): undoes the darkening (dst * (1 - D)).
+    float restore = u_darkness / max(1.0 - u_darkness, 0.05);
+    vec3 tint = mix(vec3(1.0), v_color.rgb, 0.35 * v_color.a);
+    o = vec4(tint * restore * level, 0.0);
 }
 "#;
 
@@ -423,6 +428,7 @@ pub struct Gpu {
     terrain_slots: Option<TerrainSlots>,
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
+    light_darkness: Option<glow::UniformLocation>,
     vision_vao: glow::VertexArray,
     vision_vbo: glow::Buffer,
     vision_count: i32,
@@ -637,6 +643,7 @@ impl Gpu {
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
+            let light_darkness = gl.get_uniform_location(lights.id, "u_darkness");
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
             let path_pages = gl.get_uniform_location(paths.id, "u_pages");
@@ -737,6 +744,7 @@ impl Gpu {
                 terrain_slots: None,
                 shade,
                 shade_color,
+                light_darkness,
                 vision_vao,
                 vision_vbo,
                 vision_count: 0,
@@ -1035,9 +1043,19 @@ impl Gpu {
                 }
             }
             if self.light_count > 0 && frame.light_preview {
+                // Darken the map like the VTT will, then let the lights
+                // restore it (multiplied onto what is below).
+                let darkness = preview_darkness(frame.scene.darkness);
+                self.set_camera(&self.shade, frame);
+                gl.uniform_4_f32(self.shade_color.as_ref(), 0.0, 0.0, 0.0, darkness);
+                gl.bind_vertex_array(Some(self.empty_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 self.set_camera(&self.lights, frame);
+                gl.uniform_1_f32(self.light_darkness.as_ref(), darkness);
+                gl.blend_func(glow::DST_COLOR, glow::ONE);
                 gl.bind_vertex_array(Some(self.light_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.light_count);
+                gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
             }
             if self.vision_count > 0 && frame.vision_from.is_some() {
                 // Mark what is visible in the stencil buffer, then darken the rest.

@@ -552,8 +552,10 @@ fn lights(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator) {
         };
         let range = l.get("range").and_then(Value::as_f64).unwrap_or(5.0);
         let mut light = Light::torch(LightId(ids.next_id()), cells(position));
+        // Dungeondraft's range is where its light fades out; only a small
+        // core is really bright.
         light.dim = range;
-        light.bright = range / 2.0;
+        light.bright = range / 4.0;
         light.intensity = l
             .get("intensity")
             .and_then(Value::as_f64)

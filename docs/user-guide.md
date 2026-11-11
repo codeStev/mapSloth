@@ -15,7 +15,7 @@
 | 4 | Fill | Drag a rectangle, or click points of a polygon (click the first point or press Enter to close), to cover it with the picked asset as a floor. **Fill map** covers the whole map. |
 | 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). |
 | 6 | Door | Click a wall to put a door into it. The menu sets the kind (door, window, secret door, portcullis, gate). |
-| 7 | Light | Click to place a light. |
+| 7 | Light | Click to place a light. The **Lights** panel sets the selected light's bright and dim radius in the grid's unit (ft) and scales every light on the level (×½, ×0.8, ×1.25, ×2; one undo step). |
 | 8 | Note | Click to add a numbered note; edit its key, title, read-aloud text and GM notes in the side panel. |
 | 9 | Terrain | Drag to paint the chosen terrain slot (Shift: back to slot 1). **Use picked asset** puts the asset picked in the Assets panel into the slot. |
 | 0 | Scatter | Drag to scatter copies of the picked asset with random rotation, size and mirroring. |
@@ -64,6 +64,8 @@ The **Level** menu above the layers switches floors; **+** adds a level above th
 - **Universal VTT** (`.dd2vtt`): image, walls, doors (as portals) and lights, for VTTs that import Universal VTT. A map with several levels writes one file per level (`<name>-<n>-<level>.dd2vtt`), e.g. one Roll20 page each. **Roll20:** *Page Menu → Create Page → Upload Background* and drop the `.dd2vtt` file (walls and lights need a Roll20 subscription); a lower resolution (e.g. 70 px) keeps the file small.
 - **Foundry VTT scene** (`.json` plus a `.png` next to it): import the JSON via a scene's *Import Data*, then upload the PNG to Foundry and make sure the scene's background points to it. Walls, doors, lights, liquids and portals (as regions) are included: stairs at the same spot become *Change Level* regions, other same-map portals *Teleport Token* regions (if you import into an existing scene with *Import Data*, pick the teleport destinations again). Needs Foundry VTT v14 or later: a map with several levels becomes one scene with Scene Levels, one PNG per level (`<name>-<n>-<level>.png`), and walls and lights on their levels.
 - **Image (PNG)**: one per level, like above.
+
+**Light preview** shows lights the way VTTs do: the map is darkened to its darkness (Daylight previews like night), each light lights its bright radius fully and its dim radius half.
 
 **Lights in VTTs:** Foundry and other VTTs only show lights where the scene is dark. Set the map's darkness in row 2 (*Daylight*, *Dusk*, *Night*, *Pitch dark*); it is saved with the map and exported as Foundry's darkness level and Universal VTT's ambient light. In Daylight, exported lights exist but barely show.
 
