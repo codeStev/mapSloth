@@ -1,0 +1,155 @@
+//! Drives tools in tests: a scene, the state a host keeps, and pointer events.
+
+use mapsloth_application::{
+    camera::Camera,
+    editor::SceneEditor,
+    ports::{NoAssets, SequentialIdGenerator},
+    selection::Selection,
+    snap::{SnapMode, SnapSettings},
+    walls::{self, WallSnap},
+};
+use mapsloth_domain::{
+    geometry::Point,
+    id::{LayerId, SceneId, WallId},
+    scene::{Grid, Layer, LayerKind, Scene},
+    wall::Blocking,
+};
+use mapsloth_plugin_api::{
+    Button, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolView,
+};
+
+/// The state a host keeps around a tool.
+pub struct Harness {
+    pub editor: SceneEditor,
+    pub selection: Selection,
+    pub camera: Camera,
+    pub ids: SequentialIdGenerator,
+    pub view_size: Point,
+    pub snap: SnapSettings,
+    pub status: String,
+    pub modifiers: Modifiers,
+}
+
+impl Harness {
+    /// A 20 × 20 map, 32 px per cell, with (0, 0) at the screen's top-left.
+    pub fn new() -> Self {
+        let scene = Scene::new(
+            SceneId(1),
+            "test",
+            Grid::default(),
+            Point::new(20.0, 20.0),
+            vec![Layer::new(LayerId(1), "Objects", LayerKind::Objects)],
+        );
+        let view_size = Point::new(640.0, 640.0);
+        Self {
+            editor: SceneEditor::new(scene),
+            selection: Selection::default(),
+            camera: Camera {
+                center: Point::new(10.0, 10.0),
+                zoom: 32.0,
+            },
+            ids: SequentialIdGenerator::default(),
+            view_size,
+            snap: SnapSettings {
+                mode: SnapMode::Cells,
+                objects: false,
+                threshold: 0.0,
+            },
+            status: String::new(),
+            modifiers: Modifiers::default(),
+        }
+    }
+
+    /// A wall through `points` (grid units).
+    pub fn wall(&mut self, points: &[(f64, f64)]) -> WallId {
+        let snaps: Vec<WallSnap> = points
+            .iter()
+            .map(|&(x, y)| WallSnap::Grid(Point::new(x, y)))
+            .collect();
+        walls::add_wall(&mut self.editor, &mut self.ids, &snaps, Blocking::WALL).unwrap()
+    }
+
+    pub fn scene(&self) -> &Scene {
+        self.editor.scene()
+    }
+
+    /// Screen position of grid point `(x, y)`.
+    pub fn at(&self, x: f64, y: f64) -> Point {
+        self.camera
+            .world_to_screen(Point::new(x, y), self.view_size)
+    }
+
+    pub fn cx(&mut self) -> ToolContext<'_> {
+        ToolContext {
+            editor: &mut self.editor,
+            selection: &mut self.selection,
+            camera: &mut self.camera,
+            ids: &mut self.ids,
+            view_size: self.view_size,
+            snap: self.snap,
+            assets: &NoAssets,
+            picked_asset: None,
+            color: None,
+            status: &mut self.status,
+        }
+    }
+
+    pub fn view(&self) -> ToolView<'_> {
+        ToolView {
+            scene: self.editor.scene(),
+            selection: &self.selection,
+            camera: self.camera,
+            view_size: self.view_size,
+            snap: self.snap,
+            assets: &NoAssets,
+            picked_asset: None,
+            color: None,
+        }
+    }
+
+    fn event(&mut self, tool: &mut dyn Tool, phase: PointerPhase, screen: Point) {
+        let event = PointerEvent {
+            phase,
+            button: Button::Left,
+            world: self.camera.screen_to_world(screen, self.view_size),
+            screen,
+            modifiers: self.modifiers,
+        };
+        tool.pointer(&mut self.cx(), &event);
+    }
+
+    pub fn press(&mut self, tool: &mut dyn Tool, screen: Point) {
+        self.event(tool, PointerPhase::Press, screen);
+    }
+
+    pub fn drag(&mut self, tool: &mut dyn Tool, screen: Point) {
+        self.event(tool, PointerPhase::Drag, screen);
+    }
+
+    pub fn release(&mut self, tool: &mut dyn Tool, screen: Point) {
+        self.event(tool, PointerPhase::Release, screen);
+    }
+
+    /// Press and release at grid point `(x, y)`.
+    pub fn click(&mut self, tool: &mut dyn Tool, x: f64, y: f64) {
+        let p = self.at(x, y);
+        self.press(tool, p);
+        self.release(tool, p);
+    }
+
+    /// Press at `from`, drag to `to` (grid points) and release.
+    pub fn drag_from(&mut self, tool: &mut dyn Tool, from: (f64, f64), to: (f64, f64)) {
+        let (a, b) = (self.at(from.0, from.1), self.at(to.0, to.1));
+        self.press(tool, a);
+        self.drag(tool, b);
+        self.release(tool, b);
+    }
+
+    pub fn panel(&self, tool: &dyn Tool) -> Panel {
+        tool.panel(&self.view())
+    }
+
+    pub fn panel_event(&mut self, tool: &mut dyn Tool, event: PanelEvent) {
+        tool.panel_event(&mut self.cx(), &event);
+    }
+}

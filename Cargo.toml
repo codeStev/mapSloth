@@ -12,6 +12,7 @@ members = [
     "crates/mapsloth-export-foundry",
     "crates/mapsloth-export-image",
     "crates/mapsloth-import-dungeondraft",
+    "crates/mapsloth-tools",
     "crates/mapsloth-ui-slint",
     "crates/mapsloth-app",
     "xtask",
@@ -41,6 +42,7 @@ mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
 mapsloth-export-image = { path = "crates/mapsloth-export-image" }
 mapsloth-import-dungeondraft = { path = "crates/mapsloth-import-dungeondraft" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
+mapsloth-tools = { path = "crates/mapsloth-tools" }
 
 # File format (ADR-0020).
 serde = { version = "1.0", features = ["derive"] }

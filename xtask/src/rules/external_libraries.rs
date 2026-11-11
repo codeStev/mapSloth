@@ -1,4 +1,4 @@
-// ADL: docs/architecture/external-libraries.adl sha256=e4ac72a146afb58669a0450134c022e44043bdd0e1b7c33f710f81f16221e356
+// ADL: docs/architecture/external-libraries.adl sha256=ff4e209ba2af5decb27d5834b0cf022bbd8a1a367ecfbf1d3c46ed2e7f30bc00
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014, ADR-0015).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
@@ -9,6 +9,7 @@ const CORE: &[&str] = &[
     "mapsloth_domain",
     "mapsloth_application",
     "mapsloth_plugin_api",
+    "mapsloth_tools",
 ];
 
 /// All MapSloth crates except `allowed` may not import `library`.
