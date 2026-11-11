@@ -92,7 +92,9 @@ impl Canvas<'_> {
 
 /// Draws the current level's walls, doors, lights, notes and portals onto
 /// `image`, a bake of `scene` at `ppc` pixels per cell.
-pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
+/// `reach`: also circle each light's dim radius (left out when the image is
+/// lit, where the light itself shows its reach).
+pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32, reach: bool) {
     let ppc = f64::from(ppc);
     let width = (ppc / 10.0).clamp(1.0, 4.0);
     let pixels = (image.width * image.height) as usize;
@@ -121,7 +123,9 @@ pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
     }
     for light in scene.level_lights() {
         let rgb = [light.color.r, light.color.g, light.color.b];
-        canvas.circle(light.position, light.dim, width / 2.0, rgb);
+        if reach {
+            canvas.circle(light.position, light.dim, width / 2.0, rgb);
+        }
         canvas.dot(
             light.position.x * ppc,
             light.position.y * ppc,
@@ -170,7 +174,7 @@ mod tests {
             height: 100,
             rgba: vec![0; 100 * 100 * 4],
         };
-        draw(document.scene(), &mut image, 10);
+        draw(document.scene(), &mut image, 10, true);
         let at = |x: u32, y: u32| &image.rgba[((y * 100 + x) * 4) as usize..][..3];
         let expected = WALL.map(|c| (f64::from(c) * OPACITY).round() as u8);
         assert_eq!(at(30, 10), expected, "blended over black");

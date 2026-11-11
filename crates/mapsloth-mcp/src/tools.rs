@@ -462,8 +462,9 @@ pub struct Screenshot {
     pub pixels_per_cell: Option<u32>,
     /// Only this area, [x, y, width, height] in cells; default the whole map.
     pub area: Option<[f64; 4]>,
-    /// Draw walls (red), doors (yellow), lights (their colour, circle =
-    /// dim radius), notes (orange dots) and portals (cyan); default true.
+    /// Draw walls (red), doors (yellow), lights (their colour; a circle
+    /// marks the dim radius unless the image is lit), notes (orange dots)
+    /// and portals (cyan); default true.
     pub overlay: Option<bool>,
     /// Show the map's darkness and its lights as a VTT would (lights stop
     /// at walls); default false: the export image, fully lit.
@@ -993,11 +994,12 @@ impl MapSlothMcp {
                     Ok(b) => b.image,
                     Err(e) => return fail(e.to_string()),
                 };
-                if p.lighting.unwrap_or(false) {
+                let lit = p.lighting.unwrap_or(false);
+                if lit {
                     lighting::light(&scene, &mut full, ppc);
                 }
                 if p.overlay.unwrap_or(true) {
-                    overlay::draw(&scene, &mut full, ppc);
+                    overlay::draw(&scene, &mut full, ppc, !lit);
                 }
                 let image = crop(&full, area, ppc);
                 match png::encode(&image) {
