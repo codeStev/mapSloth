@@ -9,7 +9,7 @@ use mapsloth_application::{
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
     levels, lights, notes, paths, portals,
-    ports::{AssetImages, AssetQuery, DecodedImage},
+    ports::{AssetImages, AssetQuery, DecodedImage, FacetCount},
     scatter::{Rng, Scatter, scatter},
     selection::{self, Selection},
     snap::SnapMode,
@@ -305,6 +305,12 @@ pub struct SearchAssets {
     pub query: String,
     /// Only this category (e.g. "objects", "terrain", "walls", "portals").
     pub category: Option<String>,
+    /// Only this pack (its id, as asset_overview lists it).
+    pub pack: Option<String>,
+    /// Only assets with at least one of these tags (asset_overview lists them).
+    pub tags: Option<Vec<String>>,
+    /// Skip this many results (paging); default 0.
+    pub offset: Option<usize>,
     /// At most this many results; default 20, at most 100.
     pub limit: Option<usize>,
 }
@@ -597,8 +603,10 @@ impl MapSlothMcp {
             let query = AssetQuery {
                 text: p.query,
                 category: p.category,
+                pack: p.pack,
+                tags: p.tags.unwrap_or_default(),
+                offset: p.offset.unwrap_or(0),
                 limit: p.limit.unwrap_or(20).min(100),
-                ..AssetQuery::default()
             };
             match cx.library.search(&query) {
                 Ok(found) => ok(json!(
@@ -1490,6 +1498,54 @@ impl MapSlothMcp {
         )
         .await
     }
+    #[tool(
+        description = "What the asset library holds: categories, packs and tag sets (e.g. furniture, nature) with counts, optionally for some search words. Use it before search_assets to learn which words, categories, packs and tags exist."
+    )]
+    async fn asset_overview(&self, Parameters(p): Parameters<AssetOverview>) -> CallToolResult {
+        /// Tags shown per tag set (the busiest first).
+        const TAGS_PER_SET: usize = 40;
+        self.on_main(move |cx| {
+            let query = AssetQuery {
+                text: p.query.unwrap_or_default(),
+                category: p.category,
+                ..AssetQuery::default()
+            };
+            let (facets, total) = match (cx.library.facets(&query), cx.library.count(&query)) {
+                (Ok(f), Ok(n)) => (f, n),
+                (Err(e), _) | (_, Err(e)) => return fail(e.to_string()),
+            };
+            let counts = |list: &[FacetCount]| {
+                list.iter()
+                    .map(|f| json!({ "value": f.value, "label": f.label, "count": f.count }))
+                    .collect::<Vec<_>>()
+            };
+            let tag_sets: Vec<Value> = facets
+                .tag_sets
+                .iter()
+                .map(|set| {
+                    let mut tags: Vec<&FacetCount> = set.tags.iter().collect();
+                    tags.sort_by_key(|t| std::cmp::Reverse(t.count));
+                    json!({
+                        "name": set.name,
+                        "count": set.count,
+                        "tags": tags
+                            .iter()
+                            .take(TAGS_PER_SET)
+                            .map(|t| json!({ "tag": t.value, "count": t.count }))
+                            .collect::<Vec<_>>(),
+                        "more_tags": set.tags.len().saturating_sub(TAGS_PER_SET),
+                    })
+                })
+                .collect();
+            ok(json!({
+                "assets": total,
+                "categories": counts(&facets.categories),
+                "packs": counts(&facets.packs),
+                "tag_sets": tag_sets,
+            }))
+        })
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -1543,7 +1599,7 @@ pub(crate) mod tests {
         document::{Document, new_scene},
         ports::{
             AssetError, AssetFacets, AssetImages, AssetLibrary, AssetSummary, ImportReport,
-            NoAssets, PackInfo, SequentialIdGenerator,
+            NoAssets, PackInfo, SequentialIdGenerator, TagSet,
         },
     };
     use mapsloth_plugin_api::HostJob;
@@ -1578,7 +1634,20 @@ pub(crate) mod tests {
             Ok(1)
         }
         fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
-            Ok(AssetFacets::default())
+            let count = |value: &str, n| FacetCount {
+                value: value.into(),
+                label: value.into(),
+                count: n,
+            };
+            Ok(AssetFacets {
+                categories: vec![count("objects", 1)],
+                tag_sets: vec![TagSet {
+                    name: "Furniture".into(),
+                    count: 1,
+                    tags: vec![count("Barrels", 1), count("Tables", 0)],
+                }],
+                ..AssetFacets::default()
+            })
         }
         fn asset(&self, h: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
             Ok(Some(AssetSummary {
@@ -1669,6 +1738,7 @@ pub(crate) mod tests {
                 "add_light",
                 "add_note",
                 "add_portal",
+                "asset_overview",
                 "delete_elements",
                 "delete_objects",
                 "draw_path",
@@ -1707,6 +1777,9 @@ pub(crate) mod tests {
             &t.search_assets(Parameters(SearchAssets {
                 query: "barrel".into(),
                 category: None,
+                pack: None,
+                tags: None,
+                offset: None,
                 limit: None,
             }))
             .await,
@@ -2188,6 +2261,23 @@ pub(crate) mod tests {
             }))
             .await;
         assert_eq!(none.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn the_library_is_summarized() {
+        let t = tools();
+        let overview = json_of(
+            &t.asset_overview(Parameters(AssetOverview {
+                query: None,
+                category: None,
+            }))
+            .await,
+        );
+        assert_eq!(overview["assets"], 1);
+        assert_eq!(overview["categories"][0]["value"], "objects");
+        let set = &overview["tag_sets"][0];
+        assert_eq!(set["name"], "Furniture");
+        assert_eq!(set["tags"][0]["tag"], "Barrels", "busiest first");
     }
 
     #[tokio::test]
