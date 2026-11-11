@@ -45,7 +45,6 @@ use mapsloth_application::{
     selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
-    walls::WallSnap,
 };
 use mapsloth_domain::{
     color::Color,
@@ -129,8 +128,6 @@ struct State {
     hosted: hosted::Hosted,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
-    /// Points of the wall being drawn with the Wall tool.
-    wall_draft: Vec<WallSnap>,
     /// The portal whose label the panel shows.
     shown_portal: Cell<Option<PortalId>>,
     /// Another map loaded to pick a link target from.
@@ -181,7 +178,6 @@ impl State {
         self.document = document;
         self.selection.clear();
         self.selection.set_fill(None);
-        self.wall_draft.clear();
         self.selection.set_wall(None);
         self.selection.set_door(None);
         self.selection.set_light(None);
@@ -277,7 +273,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::new(tools),
         selected_asset: None,
-        wall_draft: Vec::new(),
         vision_from: None,
         shown_portal: Cell::new(None),
         link_choice: None,
@@ -348,7 +343,6 @@ fn refresh(ui: &MainWindow, state: &State) {
     show_handles(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    ui.set_wall_selected(state.selection.wall().is_some());
     ui.set_grid_kind(match state.document.scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,

@@ -17,7 +17,6 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_wall_check(settings.wall_check);
     ui.set_tool_panel_open(settings.tool_panel_open);
     ui.set_export_resolution(settings.export_resolution as i32);
-    ui.set_wall_preset(settings.wall_preset as i32);
     ui.set_browse_open(settings.browse_open);
     s.color = Color::from_hex(&settings.color);
     s.autosave_seconds = settings.autosave_seconds;
@@ -33,7 +32,6 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),
-        wall_preset: index(ui.get_wall_preset()),
         color: s.color.map(Color::to_hex).unwrap_or_default(),
         browse_open: ui.get_browse_open(),
         autosave_seconds: s.autosave_seconds,

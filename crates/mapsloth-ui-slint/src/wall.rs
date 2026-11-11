@@ -1,5 +1,5 @@
-//! The Wall tool and wall editing: draw walls point by point (snapping to
-//! other walls), select a wall, drag its points, change what it blocks.
+//! Walls in the Select tool and Wall check: select a wall, drag its
+//! points, mark and fix overlaps (the Wall tool is in `mapsloth-tools`).
 
 use std::cell::Ref;
 
@@ -10,26 +10,17 @@ use mapsloth_application::{
     walls::{self, WallSnap},
 };
 use mapsloth_domain::scene::DistanceUnit;
-use mapsloth_domain::{geometry::Point, id::WallId, wall::Blocking};
+use mapsloth_domain::{geometry::Point, id::WallId};
 use slint::{ModelRc, SharedString, VecModel};
 
 use mapsloth_plugin_api::ToolKey;
 
 use crate::{
     MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
-    with_state,
 };
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
-
-/// Blocking presets in the order of the toolbar menu.
-pub const PRESETS: [Blocking; 4] = [
-    Blocking::WALL,
-    Blocking::TERRAIN,
-    Blocking::INVISIBLE,
-    Blocking::ETHEREAL,
-];
 
 impl State {
     /// `screen` snapped for walls (Ctrl: grid snapping off, walls still attract).
@@ -52,69 +43,6 @@ impl State {
         };
         walls::snap_wall_point(self.document.scene(), world, reach, mode, ignore)
     }
-
-    /// The preset picked in the toolbar.
-    fn wall_preset(ui: &MainWindow) -> Blocking {
-        usize::try_from(ui.get_wall_preset())
-            .ok()
-            .and_then(|i| PRESETS.get(i).copied())
-            .unwrap_or(Blocking::WALL)
-    }
-}
-
-/// A click in the Wall tool: adds a point; clicking the last point again
-/// finishes the wall, clicking the first point closes it into a loop.
-pub fn click(ui: &MainWindow, s: &mut State, screen: Point, ctrl: bool) {
-    let near = |s: &mut State, p: Point| {
-        let q = s.world_to_screen(p);
-        (q.x - screen.x).hypot(q.y - screen.y) <= WALL_REACH
-    };
-    if let Some(last) = s.wall_draft.last().map(|w| w.point())
-        && s.wall_draft.len() >= 2
-        && near(s, last)
-    {
-        finish(ui, s);
-        return;
-    }
-    if let Some(first) = s.wall_draft.first().copied()
-        && s.wall_draft.len() >= 2
-        && near(s, first.point())
-    {
-        s.wall_draft.push(WallSnap::Vertex(first.point()));
-        finish(ui, s);
-        return;
-    }
-    let snap = s.wall_snap(ui, screen, ctrl, &[]);
-    s.wall_draft.push(snap);
-    s.status = format!(
-        "{} points – click the last point again or press Enter to finish, Esc to cancel",
-        s.wall_draft.len()
-    );
-}
-
-/// Turns the points drawn so far into a wall.
-pub fn finish(ui: &MainWindow, s: &mut State) {
-    let points = std::mem::take(&mut s.wall_draft);
-    if points.len() < 2 {
-        s.status = "A wall needs at least two points".into();
-        return;
-    }
-    let blocks = State::wall_preset(ui);
-    let State {
-        services, document, ..
-    } = s;
-    s.status = match walls::add_wall(
-        document.editor_mut(),
-        services.ids.as_mut(),
-        &points,
-        blocks,
-    ) {
-        Ok(id) => {
-            s.selection.set_wall(Some(id));
-            "Wall added – keep clicking for the next one".into()
-        }
-        Err(e) => format!("Could not add the wall: {e}"),
-    };
 }
 
 /// Forgets a selected wall that no longer exists (e.g. after undo).
@@ -161,44 +89,13 @@ fn dots(s: &State, points: &[Point], radius: f64) -> String {
         .collect()
 }
 
-/// Where the next wall point would go for the cursor (snapped like a click).
-fn next_wall_point(ui: &MainWindow, s: &State, screen: Point, ctrl: bool) -> Option<Point> {
-    let camera = s.camera?;
-    let world = camera.screen_to_world(screen, s.map_size);
-    let mode = if ctrl {
-        SnapMode::Off
-    } else {
-        usize::try_from(ui.get_snap_mode())
-            .ok()
-            .and_then(|i| SnapMode::ALL.get(i).copied())
-            .unwrap_or_default()
-    };
-    let reach = WALL_REACH / camera.zoom;
-    Some(walls::snap_wall_point(s.document.scene(), world, reach, mode, &[]).point())
-}
-
 /// Pushes the outlines of what is being drawn and what is selected: the
 /// draft's points as dots and a line on to the cursor, so the first click
 /// already shows.
 pub fn show_outlines(ui: &MainWindow, s: &State) {
-    let next = s
-        .hover
-        .filter(|_| !s.wall_draft.is_empty())
-        .and_then(|(p, ctrl)| next_wall_point(ui, s, p, ctrl));
-    let points: Vec<Point> = s.wall_draft.iter().map(|w| w.point()).collect();
-    ui.set_draft_path(fill::path(s, &points, false).into());
-    // Without a draft, the selected door's ends are handles for resizing.
-    let handles = if points.is_empty() {
-        door::selected_ends(s).map_or_else(Vec::new, |(_, ends)| ends.to_vec())
-    } else {
-        points.clone()
-    };
+    // The selected door's ends are handles for resizing.
+    let handles = door::selected_ends(s).map_or_else(Vec::new, |(_, ends)| ends.to_vec());
     ui.set_draft_dots(dots(s, &handles, 4.0).into());
-    let rubber = match (points.last(), next) {
-        (Some(last), Some(next)) => fill::path(s, &[*last, next], false),
-        _ => String::new(),
-    };
-    ui.set_draft_next(rubber.into());
     let scene = s.document.scene();
     let highlight = if let Some(p) = path::highlight(s) {
         p
@@ -352,25 +249,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         s.selection.set_wall(None);
     }));
     ui.on_confirm(action(ui, state, |ui, s| {
-        if hosted::key(ui, s, ToolKey::Enter) {
-            return;
-        }
-        if !s.wall_draft.is_empty() {
-            finish(ui, s);
-        }
-    }));
-    ui.on_wall_preset_changed(with_state(ui, state, |_, s, index: i32| {
-        let Some(blocks) = usize::try_from(index)
-            .ok()
-            .and_then(|i| PRESETS.get(i).copied())
-        else {
-            return;
-        };
-        if let Some(id) = s.selection.wall() {
-            s.status = match walls::set_blocking(s.document.editor_mut(), id, blocks) {
-                Ok(()) => "Wall changed".into(),
-                Err(e) => format!("Could not change the wall: {e}"),
-            };
-        }
+        hosted::key(ui, s, ToolKey::Enter);
     }));
 }
