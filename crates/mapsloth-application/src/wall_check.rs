@@ -1,15 +1,16 @@
-//! Use case: finding and fixing walls that lie on top of other walls (a
-//! common Dungeondraft leftover). A wall running over another wall's door
-//! keeps blocking light and movement although the door is open.
+//! Use case: checking walls and doors. Walls lying on top of other walls (a
+//! common Dungeondraft leftover) keep a door they run over blocked although
+//! it's open; they can be fixed. Doors narrower than a cell are only
+//! pointed out: a medium token doesn't fit through them.
 
 use mapsloth_domain::{
     command::{
         AddDoorCommand, AddWallCommand, CommandError, RemoveDoorCommand, RemoveWallCommand,
         SetWallCommand,
     },
-    door::Door,
+    door::{Door, DoorKind},
     geometry::Point,
-    id::WallId,
+    id::{DoorId, WallId},
     scene::Scene,
     wall::Wall,
 };
@@ -62,6 +63,41 @@ fn has_door(doors: &[Door], wall: WallId, segment: usize, (t0, t1): (f64, f64)) 
     doors.iter().any(|d| {
         d.wall == wall && d.segment == segment && d.span.0 < t1 - 1e-6 && d.span.1 > t0 + 1e-6
     })
+}
+
+/// Doors narrower than this (cells) are reported; a little below one cell
+/// so doors drawn by hand at about a cell don't count.
+const NARROW: f64 = 0.95;
+
+/// A door a medium (one-cell) token doesn't fit through.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NarrowDoor {
+    /// The door.
+    pub door: DoorId,
+    /// Its ends.
+    pub from: Point,
+    /// Its other end.
+    pub to: Point,
+    /// Its width in cells.
+    pub width: f64,
+}
+
+/// Doors (not windows) on the current level narrower than a cell.
+pub fn narrow_doors(scene: &Scene) -> Vec<NarrowDoor> {
+    scene
+        .level_doors()
+        .filter(|d| d.kind != DoorKind::Window)
+        .filter_map(|d| {
+            let (from, to) = d.endpoints(scene.wall(d.wall)?)?;
+            let width = (to.x - from.x).hypot(to.y - from.y);
+            (width < NARROW).then_some(NarrowDoor {
+                door: d.id,
+                from,
+                to,
+                width,
+            })
+        })
+        .collect()
 }
 
 /// Overlaps of walls on the current level, in wall order.
@@ -228,12 +264,7 @@ pub fn fix_overlaps(
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{
-        door::{DoorKind, DoorState},
-        id::DoorId,
-        opaque::Opaque,
-        wall::Blocking,
-    };
+    use mapsloth_domain::{door::DoorState, opaque::Opaque, wall::Blocking};
 
     use super::*;
     use crate::{document::new_scene, ports::SequentialIdGenerator};
@@ -323,6 +354,22 @@ mod tests {
         assert_eq!(fix_overlaps(&mut editor, &mut ids).unwrap(), 1);
         let ids_left: Vec<WallId> = editor.scene().walls.iter().map(|w| w.id).collect();
         assert_eq!(ids_left, [WallId(1), WallId(3)]);
+    }
+
+    #[test]
+    fn doors_narrower_than_a_cell_are_pointed_out_but_not_windows() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut scene = new_scene(&mut ids);
+        scene.walls.push(wall(1, &[(0.0, 0.0), (10.0, 0.0)]));
+        scene.doors.push(door(1, 1, 0, (0.4, 0.5)));
+        scene.doors.push(door(2, 1, 0, (0.6, 0.65)));
+        let mut window = door(3, 1, 0, (0.7, 0.75));
+        window.kind = DoorKind::Window;
+        scene.doors.push(window);
+        let narrow = narrow_doors(&scene);
+        assert_eq!(narrow.len(), 1, "{narrow:?}");
+        assert_eq!(narrow[0].door, DoorId(2));
+        assert!((narrow[0].width - 0.5).abs() < 1e-9);
     }
 
     #[test]
