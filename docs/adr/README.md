@@ -59,5 +59,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0045](0045-transparent-terrain.md) | Transparent terrain | Accepted |
 | [0046](0046-levels-below-as-a-baked-underlay.md) | Levels below as a baked underlay in the editor | Accepted |
 | [0047](0047-broken-objects-as-clipped-pieces.md) | Broken objects as clipped pieces | Accepted |
-| [0048](0048-wall-thickness.md) | Wall thickness | Proposed |
-| [0049](0049-any-number-of-terrain-slots.md) | Any number of terrain slots | Proposed |
+| [0048](0048-wall-thickness.md) | Wall thickness | Accepted |
+| [0049](0049-any-number-of-terrain-slots.md) | Any number of terrain slots | Accepted |
