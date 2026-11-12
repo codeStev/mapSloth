@@ -11,7 +11,7 @@ pub mod instances;
 pub mod lights;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     ffi::{CStr, c_void},
     time::Instant,
 };
@@ -19,8 +19,9 @@ use std::{
 use mapsloth_application::{
     layers,
     ports::{Viewport, ViewportFrame},
-    walls,
+    terrain, walls,
 };
+use mapsloth_domain::scene::ContentHash;
 use mapsloth_domain::terrain::MAX_SLOTS;
 
 /// Texture uploads per frame; more wait for the next frame.
@@ -48,6 +49,9 @@ pub struct GlViewport {
     uploaded_underlay: Option<u64>,
     /// When rendering started, for animating liquids.
     started: Option<Instant>,
+    /// Visible part of terrain slot textures (objects lose their
+    /// transparent border so they tile without gaps).
+    visible_parts: HashMap<ContentHash, [f64; 4]>,
 }
 
 impl Viewport for GlViewport {
@@ -164,7 +168,21 @@ impl Viewport for GlViewport {
                 }
                 self.uploaded_terrain = Some(frame.scene_state);
             }
+            for hash in frame
+                .scene
+                .terrain
+                .iter()
+                .flat_map(|t| t.slots.iter().flatten())
+            {
+                if !self.visible_parts.contains_key(hash)
+                    && let Some(image) = frame.assets.texture(hash)
+                {
+                    self.visible_parts
+                        .insert(hash.clone(), terrain::visible_part(&image));
+                }
+            }
             let atlas = &self.atlas;
+            let parts = &self.visible_parts;
             gpu.set_terrain(
                 frame
                     .scene
@@ -183,14 +201,17 @@ impl Viewport for GlViewport {
                         for (i, hash) in t.slots.iter().enumerate().take(n) {
                             let Some(hash) = hash else { continue };
                             let base = frame.assets.base_size(hash);
-                            slots.tile[i * 2] = (base.x * t.scales[i]).max(0.01) as f32;
-                            slots.tile[i * 2 + 1] = (base.y * t.scales[i]).max(0.01) as f32;
+                            let part = parts.get(hash).copied().unwrap_or([0.0, 0.0, 1.0, 1.0]);
+                            let (pw, ph) = (part[2] - part[0], part[3] - part[1]);
+                            slots.tile[i * 2] = (base.x * pw * t.scales[i]).max(0.01) as f32;
+                            slots.tile[i * 2 + 1] = (base.y * ph * t.scales[i]).max(0.01) as f32;
                             if let Some(s) = atlas.get(hash) {
+                                let size = [s.uv_max[0] - s.uv_min[0], s.uv_max[1] - s.uv_min[1]];
                                 slots.uv[i * 4..i * 4 + 4].copy_from_slice(&[
-                                    s.uv_min[0],
-                                    s.uv_min[1],
-                                    s.uv_max[0] - s.uv_min[0],
-                                    s.uv_max[1] - s.uv_min[1],
+                                    s.uv_min[0] + size[0] * part[0] as f32,
+                                    s.uv_min[1] + size[1] * part[1] as f32,
+                                    size[0] * pw as f32,
+                                    size[1] * ph as f32,
                                 ]);
                                 slots.layer[i] = s.layer;
                             }

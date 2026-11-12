@@ -131,18 +131,26 @@ void main() {
     vec2 dy = dFdy(v_world);
     vec4 sum = vec4(0.0);
     vec4 w = vec4(0.0);
+    // The base slot's texture, which shows through where another slot's
+    // texture is transparent (an object such as scattered leaves).
+    vec4 base = vec4(0.0);
+    float through = 0.0;
     for (int i = 0; i < u_slot_count; i++) {
         if (i % 4 == 0) w = texture(u_weights, vec3(at, float(i / 4)));
         float weight = w[i % 4];
-        if (u_slot_layer[i] < 0.0 || weight <= 0.0) continue;
+        if (u_slot_layer[i] < 0.0 || (weight <= 0.0 && i > 0)) continue;
         vec2 tiles = v_world / u_slot_tile[i];
         vec2 inset = vec2(0.5 / 4096.0);
         vec2 size = u_slot_uv[i].zw;
         vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
         vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
                              dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
-        sum += weight * vec4(t.rgb * t.a, t.a);
+        vec4 c = vec4(t.rgb * t.a, t.a);
+        if (i == 0) base = c;
+        else through += weight * (1.0 - t.a);
+        sum += weight * c;
     }
+    sum += through * base;
     if (sum.a <= 0.001) discard;
     o = sum;
 }
