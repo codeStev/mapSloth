@@ -258,6 +258,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         s.walls.push(Wall {
@@ -266,6 +267,7 @@ mod tests {
             blocks: Blocking::INVISIBLE,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         s.doors.push(Door {
@@ -340,6 +342,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         let doc = uvtt(&s, 100, "");

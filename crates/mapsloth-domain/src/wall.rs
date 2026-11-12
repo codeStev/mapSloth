@@ -81,6 +81,9 @@ pub struct Wall {
     pub levels: Vec<LevelId>,
     /// The wall texture it is drawn with (ADR-0042); `None`: invisible.
     pub style: Option<ContentHash>,
+    /// How thick it is drawn, in grid units (ADR-0048); `None`: as thick as
+    /// its texture is high.
+    pub thickness: Option<f64>,
     /// File content not modeled by the domain (e.g. `oneWay`, `height`).
     pub opaque: Opaque,
 }
@@ -131,6 +134,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         };
         assert_eq!(wall.segments().count(), 2);

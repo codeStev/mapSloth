@@ -13,11 +13,11 @@ use mapsloth_domain::{
     command::PlaceObjectCommand,
     door::DoorState,
     geometry::{Point, Rect, Transform},
-    id::{LayerId, ObjectId, SceneId},
+    id::{LayerId, ObjectId, SceneId, WallId},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::Terrain,
-    wall::{Block, Blocking},
+    wall::{Block, Blocking, Wall},
 };
 use serde_json::Value;
 use sloth_format::{MapDocument, read_map_file, write_map_file};
@@ -96,6 +96,16 @@ fn scene_created_in_mapsloth_round_trips() {
         Point::new(0.25, 0.75),
     ]);
     scene.objects.push(piece);
+    // A wall drawn thinner than its texture.
+    scene.walls.push(Wall {
+        id: WallId(0x41),
+        points: vec![Point::new(1.0, 1.0), Point::new(4.0, 1.0)],
+        blocks: Blocking::WALL,
+        levels: Vec::new(),
+        style: Some(ContentHash::parse(&format!("sha256-{}", "ef".repeat(32))).unwrap()),
+        thickness: Some(0.3),
+        opaque: Default::default(),
+    });
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.slothmap");

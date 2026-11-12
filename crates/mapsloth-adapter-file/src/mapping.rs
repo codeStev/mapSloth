@@ -311,6 +311,7 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
                 },
                 levels: level_set(&w.levels)?,
                 style: w.style.as_deref().and_then(ContentHash::parse),
+                thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
                 opaque: opaque(wall_extra(w)),
             })
         })
@@ -538,6 +539,7 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
                     },
                     levels: level_texts(&w.levels),
                     style: w.style.as_ref().map(|h| h.as_str().to_string()),
+                    thickness: w.thickness,
                     extra,
                 })
             })

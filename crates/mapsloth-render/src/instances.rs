@@ -518,6 +518,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Default::default(),
         });
         let data = wall_instances(&s);
@@ -547,6 +548,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Default::default(),
         });
         let door = |id, state| Door {

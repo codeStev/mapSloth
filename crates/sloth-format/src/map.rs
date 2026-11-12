@@ -157,6 +157,10 @@ pub struct WallDto {
     /// Content hash of the wall texture it is drawn with (absent: not drawn).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// How thick it is drawn, in grid units (absent: as thick as its
+    /// texture is high).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thickness: Option<f64>,
     /// Other fields (e.g. `oneWay`, `height`).
     #[serde(flatten)]
     pub extra: Extra,

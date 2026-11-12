@@ -556,6 +556,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: doc.scene().walls[0].levels.clone(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         };
         doc.editor_mut()

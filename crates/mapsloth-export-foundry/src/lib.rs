@@ -668,6 +668,7 @@ mod tests {
             blocks: Blocking::TERRAIN,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         for (id, span, kind, state) in [
@@ -714,6 +715,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         let doc = foundry(&s, &one(baked()), &images());

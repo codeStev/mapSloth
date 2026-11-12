@@ -1091,6 +1091,7 @@ mod tests {
             blocks: Default::default(),
             levels: vec![LevelId(7)],
             style: None,
+            thickness: None,
             opaque: Opaque::default(),
         });
         assert_eq!(below_key(&s), key);
@@ -1274,6 +1275,7 @@ mod tests {
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style: Some(hash(1)),
+            thickness: None,
             opaque: Opaque::default(),
         });
         s.doors.push(Door {
