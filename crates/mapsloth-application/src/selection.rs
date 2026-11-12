@@ -176,7 +176,7 @@ impl Selection {
 pub fn hit_test(scene: &Scene, assets: &dyn AssetLookup, p: Point) -> Option<ObjectId> {
     scene
         .visible_objects()
-        .filter(|o| o.transform.contains(assets.base_size(&o.asset), p))
+        .filter(|o| o.covers(assets.base_size(&o.asset), p))
         .last()
         .map(|o| o.id)
 }
