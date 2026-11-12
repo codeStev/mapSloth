@@ -8,7 +8,10 @@
 use std::path::Path;
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::{LevelBake, level_view};
+use mapsloth_application::{
+    bake::{LevelBake, level_view},
+    doors,
+};
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
@@ -297,23 +300,26 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
     for w in &scene.walls {
         let wall_levels = on(&w.levels);
         for (i, (a, b)) in w.segments().enumerate() {
-            let mut doors: Vec<&Door> = scene
-                .doors
-                .iter()
-                .filter(|d| d.wall == w.id && d.segment == i)
-                .collect();
-            doors.sort_by(|x, y| x.span.0.total_cmp(&y.span.0));
             let at = |t: f64| px(Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
             let mut start = 0.0;
-            for d in doors {
-                if d.span.0 > start {
-                    push_wall(wall(at(start), at(d.span.0), w.blocks, None), &wall_levels);
+            // Doors of walls lying on this one only leave a gap: their own
+            // wall carries the door.
+            for gap in doors::gaps(scene, w, i) {
+                let (g0, g1) = gap.span;
+                if g1 <= start {
+                    continue;
                 }
-                push_wall(
-                    wall(at(d.span.0), at(d.span.1), w.blocks, Some(d)),
-                    &wall_levels,
-                );
-                start = d.span.1;
+                if g0 > start {
+                    push_wall(wall(at(start), at(g0), w.blocks, None), &wall_levels);
+                }
+                if gap.own {
+                    let from = g0.max(start);
+                    push_wall(
+                        wall(at(from), at(g1), w.blocks, Some(gap.door)),
+                        &wall_levels,
+                    );
+                }
+                start = g1;
             }
             if start < 1.0 {
                 push_wall(wall(at(start), at(1.0), w.blocks, None), &wall_levels);
@@ -510,6 +516,33 @@ mod tests {
         assert_eq!(walls[3]["sight"], 0, "windows let sight through");
         assert_eq!(walls[3]["move"], 20);
         assert_eq!(walls[3]["door"], 0);
+    }
+
+    #[test]
+    fn a_doubled_wall_gets_the_gap_but_not_a_second_door() {
+        let mut s = scene();
+        s.walls.push(Wall {
+            id: WallId(2),
+            points: vec![Point::new(4.0, 0.0), Point::new(0.0, 0.0)],
+            blocks: Blocking::WALL,
+            levels: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        let doc = foundry(&s, &one(baked()), &images());
+        let walls = doc["walls"].as_array().unwrap();
+        let doors = walls.iter().filter(|w| w["door"] != 0).count();
+        assert_eq!(doors, 1, "the secret door once");
+        // The copy runs 400 → 0 px; the door spans 100..200 px and the window 300..400.
+        let copy: Vec<&Value> = walls[4..].iter().collect();
+        let spans: Vec<Value> = copy.iter().map(|w| w["c"].clone()).collect();
+        assert_eq!(
+            spans,
+            [
+                json!([300.0, 0.0, 200.0, 0.0]),
+                json!([100.0, 0.0, 0.0, 0.0])
+            ],
+            "only the pieces between the openings"
+        );
     }
 
     #[test]

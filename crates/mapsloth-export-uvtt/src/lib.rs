@@ -7,7 +7,10 @@
 use std::{io::Cursor, path::Path};
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::{Baked, LevelBake, level_view};
+use mapsloth_application::{
+    bake::{Baked, LevelBake, level_view},
+    doors,
+};
 use mapsloth_domain::{
     door::{DoorKind, DoorState},
     geometry::Point,
@@ -76,20 +79,21 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         // Walk the wall, starting a new polyline after every door gap.
         let mut current: Vec<Point> = vec![wall.points[0]];
         for (i, (a, b)) in wall.segments().enumerate() {
-            let mut gaps: Vec<(f64, f64)> = scene
-                .doors
-                .iter()
-                .filter(|d| d.wall == wall.id && d.segment == i)
-                .map(|d| d.span)
-                .collect();
-            gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+            // Also doors of walls lying on this one: a doubled wall must
+            // not close an open door.
             let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-            for (g0, g1) in gaps {
-                current.push(at(g0));
+            let mut done = 0.0;
+            for gap in doors::gaps(scene, wall, i) {
+                let (g0, g1) = gap.span;
+                if g1 <= done {
+                    continue;
+                }
+                current.push(at(g0.max(done)));
                 if current.len() >= 2 {
                     line_of_sight.push(Value::Array(current.iter().copied().map(point).collect()));
                 }
                 current = vec![at(g1)];
+                done = g1;
             }
             current.push(b);
         }
@@ -280,6 +284,29 @@ mod tests {
         );
         assert_eq!(doc["lights"][0]["color"], "ffffb060");
         assert_eq!(doc["resolution"]["pixels_per_grid"], 100);
+    }
+
+    #[test]
+    fn doors_open_walls_lying_on_their_own() {
+        let mut s = scene();
+        // The next room's copy of the shared wall, drawn the other way round.
+        s.walls.push(Wall {
+            id: WallId(3),
+            points: vec![Point::new(4.0, 0.0), Point::new(0.0, 0.0)],
+            blocks: Blocking::WALL,
+            levels: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        let doc = uvtt(&s, 100, "");
+        let los = doc["line_of_sight"].as_array().unwrap();
+        let through_door = los.iter().any(|line| {
+            line.as_array().unwrap().windows(2).any(|w| {
+                let (a, b) = (w[0]["x"].as_f64().unwrap(), w[1]["x"].as_f64().unwrap());
+                w[0]["y"] == 0.0 && w[1]["y"] == 0.0 && a.min(b) < 1.5 && a.max(b) > 1.5
+            })
+        });
+        assert!(!through_door, "{los:?}");
+        assert_eq!(doc["portals"].as_array().unwrap().len(), 1, "one door");
     }
 
     #[test]
