@@ -23,6 +23,7 @@ impl AssetFacts {
             .map(|o| &o.asset)
             .chain(scene.fills.iter().map(|f| &f.texture))
             .chain(others.clone().flat_map(|l| &l.fills).map(|f| &f.texture))
+            .chain(scene.walls.iter().filter_map(|w| w.style.as_ref()))
             .chain(scene.paths.iter().map(|p| &p.texture))
             .chain(others.clone().flat_map(|l| &l.paths).map(|p| &p.texture))
             .chain(
