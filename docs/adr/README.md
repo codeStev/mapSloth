@@ -58,4 +58,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0044](0044-foundry-scene-levels-in-full.md) | Foundry v14 Scene Levels in full | Accepted |
 | [0045](0045-transparent-terrain.md) | Transparent terrain | Accepted |
 | [0046](0046-levels-below-as-a-baked-underlay.md) | Levels below as a baked underlay in the editor | Accepted |
-| [0047](0047-broken-objects-as-clipped-pieces.md) | Broken objects as clipped pieces | Proposed |
+| [0047](0047-broken-objects-as-clipped-pieces.md) | Broken objects as clipped pieces | Accepted |

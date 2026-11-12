@@ -1,6 +1,6 @@
 # 0047. Broken objects as clipped pieces
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 
 ## Context
