@@ -221,7 +221,8 @@ pub fn convert(
     scene.other_levels = converted.collect();
     scene.level_index = 0;
 
-    // Dungeondraft maps often stack walls; one over a door keeps it shut.
+    // Dungeondraft maps often stack walls (doors still open through them,
+    // but the doubled walls are untidy).
     let (mut stacked, mut over_doors) = (0, 0);
     for info in scene.levels() {
         if let Some(view) = level_view(&scene, info.id) {
@@ -232,7 +233,7 @@ pub fn convert(
     }
     if stacked > 0 {
         warnings.push(format!(
-            "{stacked} walls lie on top of other walls ({over_doors} across doors, which then stay blocked) – Wall tool: Fix overlaps"
+            "{stacked} walls lie on top of other walls ({over_doors} across doors) – Wall tool: Fix overlaps tidies them"
         ));
     }
 
