@@ -97,9 +97,10 @@ fn services(dir: &Path) -> Result<Services, String> {
         .map_err(|e| format!("asset library at {}: {e}", dir.display()))?;
     let images: Arc<dyn AssetImages> =
         Arc::new(AssetImageDecoder::open(dir).map_err(|e| e.to_string())?);
+    // The first one is the export dialog's default.
     let exporters: Vec<Arc<dyn Exporter>> = vec![
-        Arc::new(UvttExporter),
         Arc::new(FoundryExporter),
+        Arc::new(UvttExporter),
         Arc::new(PngExporter),
     ];
     let prefab_dir = data_dir().join("prefabs");
