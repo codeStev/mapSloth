@@ -115,7 +115,14 @@ impl ImageCache {
 
     /// Moves finished decodes into the cache. Returns `true` if any arrived.
     pub fn poll(&mut self) -> bool {
-        let done = std::mem::take(&mut self.shared.queue.lock().unwrap().done);
+        let done = {
+            let mut q = self.shared.queue.lock().unwrap();
+            let done = std::mem::take(&mut q.done);
+            for (key, _) in &done {
+                q.queued.remove(key);
+            }
+            done
+        };
         let any = !done.is_empty();
         for (key, result) in done {
             match result {
@@ -185,9 +192,9 @@ fn worker(shared: &Shared, source: &dyn AssetImages) {
         };
         let result = source.decode(&key.0, key.1);
         {
-            let mut q = shared.queue.lock().unwrap();
-            q.queued.remove(&key);
-            q.done.push((key, result));
+            // The key stays queued until `poll` takes the result over, so a
+            // `get` in between doesn't decode it again.
+            shared.queue.lock().unwrap().done.push((key, result));
         }
         let wake = shared.wake.lock().unwrap().clone();
         if let Some(wake) = wake {
