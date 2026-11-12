@@ -15,7 +15,7 @@
 | 3 | Pan | Drag to move the view. |
 | 4 | Fill | Drag a rectangle, or click points of a polygon (click the first point or press Enter to close), to cover it with the picked asset as a floor. **Fill map** covers the whole map. |
 | 5 | Wall | Click wall points; click the last point again or press Enter to finish; click the first point to close a room. Walls join existing walls. The menu sets what new walls block (wall, terrain, invisible, ethereal). With **Wall check** (row 2, on by default, in every tool) walls lying on top of other walls are marked red; **Fix overlaps** cuts the redundant pieces (a wall over a door keeps the door blocked even when it's open). Overlaps where both walls have a door are left for you. **▶ Next** centers the view on one issue after the other. Wall check also marks doors narrower than a cell in orange, with a badge showing their width: a medium token doesn't fit through them (not an error, just something to know; windows don't count). |
-| 6 | Door | Click a wall to put a door into it; drag the dots at a selected door's ends to resize it (also in the Select tool; Ctrl: no snapping); click a door to open or close it (try it with the light or vision preview). The menu sets the kind (door, window, secret door, portcullis, gate). |
+| 6 | Door | Click a wall to put a door into it; drag the dots at a selected door's ends to resize it (also in the Select tool; Ctrl: snapping on/off); click a door to open or close it (try it with the light or vision preview). The menu sets the kind (door, window, secret door, portcullis, gate). |
 | 7 | Light | Click to place a light; drag a light to move it (Esc puts it back). The tool panel sets the selected light's bright and dim radius in the grid's unit (ft; Enter applies) and scales every light on the level with a slider (×¼ to ×4 from where they were when you started dragging; one undo step). |
 | 8 | Note | Click to add a numbered note; click a note to select it, drag it to move it. The tool panel lists the level's notes (click one to select it and center the view on it) and edits the selected note's key, title, read-aloud text and GM notes. |
 | 9 | Terrain | Drag to paint the slot chosen in the tool panel (Shift: slot 1, the base). The panel shows the four slots with previews: click one to paint with it, drop a texture from the Assets panel onto a slot or press **Use picked asset for the slot** to put it there. The **Strength** slider (5–100 %) sets how fast the brush covers. |
@@ -29,7 +29,7 @@
 
 Grid (row 2): square, hex rows (pointy tops), hex columns (flat tops) or none; changing it is undoable. On hex grids, snapping puts things on hex centers ("half cells": centers and corners).
 
-Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to place freely. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
+Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) and snapping to other objects. Hold **Ctrl** to toggle snapping while you place, move or draw: free when snapping is on, snapped to cells and objects when it is off. Objects tagged as wall-mounted (sconces, wall decorations) hang flush on nearby walls.
 
 ## Shortcuts
 | Keys | Action |

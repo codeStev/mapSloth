@@ -65,7 +65,7 @@ impl Tool for PortalTool {
     }
 
     fn hint(&self) -> &str {
-        "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: no snapping."
+        "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; link it to another map on the right. Ctrl: snapping on/off."
     }
 
     fn cursor(&self) -> Cursor {

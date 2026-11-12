@@ -47,7 +47,7 @@ impl Default for PathTool {
     }
 }
 
-/// `world` snapped like polygon points (Ctrl: free).
+/// `world` snapped like polygon points (Ctrl: snapping on/off).
 fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
@@ -114,7 +114,7 @@ impl Tool for PathTool {
     }
 
     fn hint(&self) -> &str {
-        "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: no snapping). In the Select tool, drag a selected path's points."
+        "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: snapping on/off). In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
