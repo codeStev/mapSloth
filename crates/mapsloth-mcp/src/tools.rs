@@ -252,14 +252,8 @@ fn object_layer(cx: &HostContext, name: Option<&str>) -> Result<LayerId, String>
             .layers
             .iter()
             .find(|l| l.name.eq_ignore_ascii_case(name.trim()))
-            .ok_or_else(|| format!("no layer named {name}"))
-            .and_then(|l| {
-                if l.kind.holds_objects() {
-                    Ok(l.id)
-                } else {
-                    Err(format!("layer {} holds no objects", l.name))
-                }
-            }),
+            .map(|l| l.id)
+            .ok_or_else(|| format!("no layer named {name}")),
     }
 }
 
@@ -2923,7 +2917,7 @@ pub(crate) mod tests {
             .await,
         );
         assert_eq!(listed["objects"][0]["layer"], "Overhead");
-        let floor = t
+        let unknown = t
             .scatter_objects(Parameters(ScatterObjects {
                 assets: vec![hash().as_str().into()],
                 colors: None,
@@ -2932,10 +2926,10 @@ pub(crate) mod tests {
                 density: None,
                 scale_jitter: None,
                 seed: None,
-                layer: Some("Floor".into()),
+                layer: Some("Cellar".into()),
             }))
             .await;
-        assert_eq!(floor.is_error, Some(true), "the floor holds no objects");
+        assert_eq!(unknown.is_error, Some(true), "no such layer");
     }
 
     #[tokio::test]

@@ -47,7 +47,7 @@ pub fn show(ui: &MainWindow, s: &State) {
             .into(),
             visible: l.visible,
             target: Some(l.id) == target,
-            holds_objects: l.kind.holds_objects(),
+            holds_objects: true,
         })
         .collect();
     ui.set_layer_rows(ModelRc::new(VecModel::from(rows)));

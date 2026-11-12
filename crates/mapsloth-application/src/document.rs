@@ -214,12 +214,12 @@ pub fn place_object(
 }
 
 impl Document {
-    /// The layer new objects go on: the target layer if it exists and holds
-    /// objects, else the first object layer.
+    /// The layer new objects go on: the target layer if it exists (any
+    /// layer holds objects, ADR-0043), else the first object layer.
     pub fn object_layer(&self) -> Result<LayerId, CommandError> {
         let layers = &self.scene().layers;
         self.target_layer
-            .filter(|id| layers.iter().any(|l| l.id == *id && l.kind.holds_objects()))
+            .filter(|id| layers.iter().any(|l| l.id == *id))
             .or_else(|| {
                 layers
                     .iter()
@@ -371,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn objects_go_on_the_target_layer_if_it_holds_objects() {
+    fn objects_go_on_the_target_layer() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let [floor, objects, overhead, _] = [0, 1, 2, 3].map(|i| doc.scene().layers[i].id);
@@ -379,11 +379,7 @@ mod tests {
         doc.set_target_layer(overhead);
         assert_eq!(doc.object_layer(), Ok(overhead));
         doc.set_target_layer(floor);
-        assert_eq!(
-            doc.object_layer(),
-            Ok(objects),
-            "raster layers hold no objects"
-        );
+        assert_eq!(doc.object_layer(), Ok(floor), "any layer holds objects");
     }
 
     #[test]

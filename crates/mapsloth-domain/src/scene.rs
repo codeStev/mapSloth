@@ -65,10 +65,11 @@ impl Default for Grid {
     }
 }
 
-/// What a layer holds and how it is drawn relative to tokens in a VTT.
+/// A layer's role (ADR-0043: any layer holds objects and floor fills).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayerKind {
-    /// Painted ground (floors, terrain).
+    /// Ground layers: new floor fills go to the first one; the leading run
+    /// of them is drawn below paths, liquids and the grid.
     Raster,
     /// Vector shapes (paths, areas).
     Vector,
@@ -78,13 +79,6 @@ pub enum LayerKind {
     Overhead,
     /// Visible to the game master only.
     Gm,
-}
-
-impl LayerKind {
-    /// Whether objects can be placed on this kind of layer.
-    pub fn holds_objects(self) -> bool {
-        !matches!(self, LayerKind::Raster | LayerKind::Vector)
-    }
 }
 
 /// A layer of the scene. The scene's layer order is the draw order.
