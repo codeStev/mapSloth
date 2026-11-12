@@ -45,7 +45,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone};
+use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone, export_path};
 use rmcp::{
     ServerHandler,
     handler::server::wrapper::Parameters,
@@ -2256,7 +2256,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Levels go to one file each where the format needs it. Never replaces an existing file unless overwrite is true; ask the user first."
+        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Everything goes into a folder named like the file next to it (exports/village.json → exports/village/village.json; not nested again inside such a folder); levels go to one file each where the format needs it. The result lists the files written. Never replaces an existing file unless overwrite is true; ask the user first."
     )]
     async fn export_map(&self, Parameters(p): Parameters<ExportMap>) -> CallToolResult {
         let formats: Vec<String> = self
@@ -2285,6 +2285,8 @@ impl MapSlothMcp {
         if !path.is_absolute() {
             return fail("give an absolute path");
         }
+        // Each export gets a folder of its own (with all its images).
+        let path = export_path(&path);
         if path.exists() && !p.overwrite.unwrap_or(false) {
             return fail(format!(
                 "{} exists; ask the user, then pass overwrite: true",
@@ -2311,6 +2313,11 @@ impl MapSlothMcp {
                     Err(e) => return fail(e.to_string()),
                 };
                 let started = SystemTime::now();
+                if let Some(dir) = path.parent()
+                    && let Err(e) = std::fs::create_dir_all(dir)
+                {
+                    return fail(format!("could not create {}: {e}", dir.display()));
+                }
                 if let Err(e) = exporter.export(&scene, &levels, &path) {
                     return fail(e.to_string());
                 }
@@ -3972,8 +3979,10 @@ pub(crate) mod tests {
         assert!(text.contains("Text (.txt)"), "{text}");
         let out = dir.join("map.txt");
         let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
-        assert_eq!(exported["files"], json!([out.display().to_string()]));
-        assert_eq!(std::fs::read_to_string(&out).unwrap(), "1");
+        // Into a folder of its own.
+        let written = dir.join("map").join("map.txt");
+        assert_eq!(exported["files"], json!([written.display().to_string()]));
+        assert_eq!(std::fs::read_to_string(&written).unwrap(), "1");
         let again = t.export_map(Parameters(export(out.clone(), None))).await;
         assert_eq!(again.is_error, Some(true), "exists");
         json_of(&t.export_map(Parameters(export(out, Some(true)))).await);
