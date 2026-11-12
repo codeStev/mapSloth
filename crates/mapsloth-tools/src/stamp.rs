@@ -249,7 +249,7 @@ impl Tool for StampTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick a prefab, then click the map to stamp a copy (Ctrl: no snapping). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
+        "Pick a prefab, then click the map to stamp a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
     }
 
     fn keeps_objects(&self) -> bool {

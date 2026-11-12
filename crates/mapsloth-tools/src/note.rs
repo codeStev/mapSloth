@@ -80,7 +80,7 @@ impl Tool for NoteTool {
     }
 
     fn hint(&self) -> &str {
-        "Click to add a numbered note (snapped to half cells, Ctrl: free); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
+        "Click to add a numbered note (snapped to half cells, Ctrl: snapping on/off); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
     }
 
     fn cursor(&self) -> Cursor {

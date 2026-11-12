@@ -160,7 +160,7 @@ impl Tool for DoorTool {
     }
 
     fn hint(&self) -> &str {
-        "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: no snapping)."
+        "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: snapping on/off)."
     }
 
     fn cursor(&self) -> Cursor {

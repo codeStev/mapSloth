@@ -189,16 +189,24 @@ impl ToolView<'_> {
         self.camera.world_to_screen(p, self.view_size)
     }
 
-    /// The snapping that applies with `modifiers`: off while Ctrl is held.
+    /// The snapping that applies with `modifiers`: holding Ctrl toggles it,
+    /// off when the toolbar snaps, to grid cells and objects when it doesn't.
     pub fn snap(&self, modifiers: Modifiers) -> SnapSettings {
-        if modifiers.ctrl {
+        if !modifiers.ctrl {
+            return self.snap;
+        }
+        if self.snap.mode == SnapMode::Off && !self.snap.objects {
+            SnapSettings {
+                mode: SnapMode::Cells,
+                objects: true,
+                threshold: self.snap.threshold,
+            }
+        } else {
             SnapSettings {
                 mode: SnapMode::Off,
                 objects: false,
                 threshold: 0.0,
             }
-        } else {
-            self.snap
         }
     }
 }
@@ -695,7 +703,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_turns_snapping_off() {
+    fn ctrl_toggles_snapping() {
         let scene = Scene::new(
             SceneId(1),
             "t",
@@ -727,5 +735,22 @@ mod tests {
         });
         assert_eq!((off.mode, off.objects), (SnapMode::Off, false));
         assert_eq!(view.reach(32.0), 1.0);
+        // With snapping off in the toolbar, Ctrl turns it on.
+        let free = ToolView {
+            snap: SnapSettings {
+                mode: SnapMode::Off,
+                objects: false,
+                threshold: 0.5,
+            },
+            ..view
+        };
+        let on = free.snap(Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        });
+        assert_eq!(
+            (on.mode, on.objects, on.threshold),
+            (SnapMode::Cells, true, 0.5)
+        );
     }
 }

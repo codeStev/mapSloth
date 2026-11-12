@@ -108,7 +108,7 @@ impl Tool for LightTool {
     }
 
     fn hint(&self) -> &str {
-        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: free). [ and ] resize the selected light, O switches it on or off, the palette recolors it."
+        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). [ and ] resize the selected light, O switches it on or off, the palette recolors it."
     }
 
     fn cursor(&self) -> Cursor {

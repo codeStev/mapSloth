@@ -29,7 +29,7 @@ pub struct FillTool {
     cursor: Option<Point>,
 }
 
-/// `world` snapped like scale handles (Ctrl: free).
+/// `world` snapped like scale handles (Ctrl: snapping on/off).
 fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
@@ -96,7 +96,7 @@ impl Tool for FillTool {
     }
 
     fn hint(&self) -> &str {
-        "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: no snapping."
+        "Drag a rectangle, or click polygon points (Enter or the first point closes, Esc cancels), to floor it with the picked asset. Ctrl: snapping on/off."
     }
 
     fn cursor(&self) -> Cursor {

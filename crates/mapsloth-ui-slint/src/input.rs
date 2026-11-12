@@ -64,23 +64,33 @@ impl State {
         self.camera().world_to_screen(p, size)
     }
 
-    /// Snap settings from the toolbar; Ctrl turns snapping off.
+    /// Snap settings from the toolbar; held Ctrl toggles snapping, like in
+    /// the tools ([`ToolView::snap`]).
     fn snap_settings(&mut self, ui: &MainWindow, keys: Keys) -> SnapSettings {
-        if keys.ctrl {
-            return SnapSettings {
-                mode: SnapMode::Off,
-                objects: false,
-                threshold: 0.0,
-            };
-        }
         let mode = usize::try_from(ui.get_snap_mode())
             .ok()
             .and_then(|i| SnapMode::ALL.get(i).copied())
             .unwrap_or_default();
-        SnapSettings {
+        let toolbar = SnapSettings {
             mode,
             objects: ui.get_snap_objects(),
             threshold: SNAP_REACH / self.camera().zoom,
+        };
+        if !keys.ctrl {
+            return toolbar;
+        }
+        if toolbar.mode == SnapMode::Off && !toolbar.objects {
+            SnapSettings {
+                mode: SnapMode::Cells,
+                objects: true,
+                ..toolbar
+            }
+        } else {
+            SnapSettings {
+                mode: SnapMode::Off,
+                objects: false,
+                threshold: 0.0,
+            }
         }
     }
 
