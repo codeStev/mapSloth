@@ -242,15 +242,16 @@ fn surfaces(
 /// Mixed into a level's id for its surface region's id.
 const SURFACE_ID: u64 = 0x5355_5246_4143_4500;
 
-/// The levels shown from `level`: those below it down to the ground
-/// (looking down from upper floors); underground levels show none.
+/// The levels shown from `level`: every other level from the ground up
+/// (floors below through open areas, roofs and floors above), like
+/// Foundry's demo; underground levels show none.
 fn visible_from(levels: &[LevelBake], level: &LevelBake) -> Vec<String> {
     if level.info.elevation < 0.0 {
         return Vec::new();
     }
     levels
         .iter()
-        .filter(|l| l.info.elevation >= 0.0 && l.info.elevation < level.info.elevation)
+        .filter(|l| l.info.elevation >= 0.0 && l.info.id != level.info.id)
         .map(|l| level_doc_id(l.info.id))
         .collect()
 }
@@ -905,7 +906,11 @@ mod tests {
             json!(["0000000000000000"]),
             "the upper floor looks down onto the ground"
         );
-        assert_eq!(fl[0]["visibility"]["levels"], json!([]));
+        assert_eq!(
+            fl[0]["visibility"]["levels"],
+            json!(["00000000000000ab"]),
+            "and the ground shows the floor above (roofs)"
+        );
         assert_eq!(
             doc["initialLevel"], "0000000000000000",
             "opens on the ground"

@@ -15,7 +15,7 @@ Our levels are baked opaque with Overhead art in the background, so tokens walk 
 
 ## Decision
 - **Bakes split by height:** an exporter says whether it wants a level's art in one image or split ([`Exporter::split_overhead`], default: one image). Split, the **background** holds terrain, the ground layers, paths, liquids, the layers below the first Overhead/GM layer and wall art ([0042](0042-wall-art.md), [0043](0043-layer-system.md)); the **foreground** holds the layers from there on (transparent; none if empty). Levels above the ground (bottom elevation above 0) are baked transparent where nothing is drawn; the ground and underground levels stay opaque. Universal VTT and PNG keep one opaque image per level.
-- **Foundry levels:** background and foreground image each; `visibility.levels` = the levels below it down to the ground (underground levels show nothing); `initialLevel` = the level at elevation 0 (else the lowest one above it); the scene's own background is empty when it has levels.
+- **Foundry levels:** background and foreground image each; `visibility.levels` = every other level from the ground up, above and below, as in the demo (underground levels show nothing); `initialLevel` = the level at elevation 0 (else the lowest one above it); the scene's own background is empty when it has levels.
 - **Stairs:** the Change Level region spans from the lower level's bottom to the upper level's top.
 - **Floors as surfaces:** for each level above another, the floor fills on its ground layers become a Define Surface region (`placement: "top"`, blocking movement, sight, light and sound, occluding) whose elevation band is the level below's, on that level and all above, as in the demo.
 
