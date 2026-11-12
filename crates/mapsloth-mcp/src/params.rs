@@ -386,6 +386,22 @@ pub struct EditLayer {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MoveToLevel {
+    /// The level to move them to (its name, as get_map lists it).
+    pub level: String,
+    /// Objects to move (their ids).
+    pub objects: Option<Vec<String>>,
+    /// Floor fills to move (their ids).
+    pub fills: Option<Vec<String>>,
+    /// Paths to move (their ids).
+    pub paths: Option<Vec<String>>,
+    /// Walls to move, with their doors (their ids).
+    pub walls: Option<Vec<String>>,
+    /// Lights to move (their ids).
+    pub lights: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct MoveToLayer {
     /// The layer's name.
     pub layer: String,

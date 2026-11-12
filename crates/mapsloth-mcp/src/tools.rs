@@ -2267,6 +2267,44 @@ impl MapSlothMcp {
         })
         .await
     }
+
+    #[tool(
+        description = "Move objects, floor fills, paths, walls (with their doors) and lights from the current level to another one, keeping ids, positions and layers (a missing layer is added there). The current level stays. One undo step."
+    )]
+    async fn move_to_level(&self, Parameters(p): Parameters<MoveToLevel>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(to) = level_named(cx.editor.scene(), &p.level) else {
+                return fail(format!("no level named {}", p.level));
+            };
+            let objects = match selection_of(cx.editor.scene(), &p.objects.unwrap_or_default()) {
+                Ok(s) => s.ids().to_vec(),
+                Err(e) => return fail(e),
+            };
+            let ids = |texts: Option<Vec<String>>| -> Result<Vec<u128>, String> {
+                texts.iter().flatten().map(|t| parse_id(t)).collect()
+            };
+            let what = match (|| {
+                Ok::<_, String>(levels::Moving {
+                    objects,
+                    fills: ids(p.fills)?.into_iter().map(FillId).collect(),
+                    paths: ids(p.paths)?.into_iter().map(PathId).collect(),
+                    walls: ids(p.walls)?.into_iter().map(WallId).collect(),
+                    lights: ids(p.lights)?.into_iter().map(LightId).collect(),
+                })
+            })() {
+                Ok(what) => what,
+                Err(e) => return fail(e),
+            };
+            // Moved elements are on the other level now.
+            cx.selection.clear();
+            cx.selection.clear_element();
+            match levels::move_to_level(cx.editor, cx.ids, &what, to) {
+                Ok(n) => ok(json!({ "moved": n, "level": level_name(cx.editor.scene(), to) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -2646,6 +2684,7 @@ pub(crate) mod tests {
                 "list_objects",
                 "list_prefabs",
                 "move_to_layer",
+                "move_to_level",
                 "new_map",
                 "open_map",
                 "paint_liquid",
@@ -2839,6 +2878,60 @@ pub(crate) mod tests {
             }))
             .await;
         assert_eq!(missing.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn objects_move_to_another_level() {
+        let t = tools();
+        json_of(
+            &t.add_level(Parameters(AddLevel {
+                name: "Upstairs".into(),
+                switch_to: Some(false),
+            }))
+            .await,
+        );
+        let placed = json_of(
+            &t.place_object(Parameters(PlaceObject {
+                asset: hash().as_str().into(),
+                x: 1.0,
+                y: 1.0,
+                rotation: None,
+                scale: None,
+                color: None,
+                layer: None,
+                on_wall: None,
+            }))
+            .await,
+        );
+        let moved = json_of(
+            &t.move_to_level(Parameters(MoveToLevel {
+                level: "upstairs".into(),
+                objects: Some(vec![placed["id"].as_str().unwrap().into()]),
+                fills: None,
+                paths: None,
+                walls: None,
+                lights: None,
+            }))
+            .await,
+        );
+        assert_eq!(moved["moved"], 1);
+        let list = || async {
+            json_of(
+                &t.list_objects(Parameters(ListObjects {
+                    offset: None,
+                    limit: None,
+                }))
+                .await,
+            )
+        };
+        assert_eq!(list().await["objects"], json!([]), "gone from the ground");
+        json_of(
+            &t.switch_level(Parameters(SwitchLevel {
+                name: "Upstairs".into(),
+            }))
+            .await,
+        );
+        assert_eq!(list().await["objects"][0]["id"], placed["id"]);
     }
 
     #[tokio::test]
