@@ -1,9 +1,11 @@
 //! Drives tools in tests: a scene, the state a host keeps, and pointer events.
 
+use std::sync::Arc;
+
 use mapsloth_application::{
     camera::Camera,
     editor::SceneEditor,
-    ports::{NoAssets, SequentialIdGenerator},
+    ports::{AssetLookup, DecodedImage, NoAssets, SequentialIdGenerator},
     selection::Selection,
     snap::{SnapMode, SnapSettings},
     walls::{self, WallSnap},
@@ -32,6 +34,27 @@ pub struct Harness {
     pub modifiers: Modifiers,
     pub picked_asset: Option<ContentHash>,
     pub color: Option<Color>,
+    /// Assets have a 2 × 2 px image (else none, like before decoding).
+    pub textured: bool,
+}
+
+/// Every asset is a 1 × 1 cell placeholder with a 2 × 2 px image.
+struct Textured;
+
+impl AssetLookup for Textured {
+    fn base_size(&self, h: &ContentHash) -> Point {
+        NoAssets.base_size(h)
+    }
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        Some(Arc::new(DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: vec![200; 16],
+        }))
+    }
+    fn colorable(&self, _: &ContentHash) -> bool {
+        false
+    }
 }
 
 impl Harness {
@@ -66,7 +89,12 @@ impl Harness {
             modifiers: Modifiers::default(),
             picked_asset: None,
             color: None,
+            textured: false,
         }
+    }
+
+    fn assets(&self) -> &'static dyn AssetLookup {
+        if self.textured { &Textured } else { &NoAssets }
     }
 
     /// A wall through `points` (grid units).
@@ -89,6 +117,7 @@ impl Harness {
     }
 
     pub fn cx(&mut self) -> ToolContext<'_> {
+        let assets = self.assets();
         ToolContext {
             editor: &mut self.editor,
             selection: &mut self.selection,
@@ -96,7 +125,7 @@ impl Harness {
             ids: &mut self.ids,
             view_size: self.view_size,
             snap: self.snap,
-            assets: &NoAssets,
+            assets,
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
@@ -111,7 +140,7 @@ impl Harness {
             camera: self.camera,
             view_size: self.view_size,
             snap: self.snap,
-            assets: &NoAssets,
+            assets: self.assets(),
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
