@@ -37,6 +37,10 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z) | Undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | New, open, save, save as |
 | Ctrl+A | Select everything visible |
+| Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut the selected objects; paste them at the cursor (also into another map) |
+| Click a selected object again | Select the object under it (again: the next one, round the stack) |
+| PageDown / PageUp | Move the selected objects one step back / forward, past the next object they overlap |
+| Shift+PageDown / Shift+PageUp | Move them to the back (right above floors and terrain) / to the front |
 | Delete / Backspace | Delete the selection |
 | R / Shift+R | Rotate the selection by 15° / −15° |
 | + / − | Scale the selection up / down |

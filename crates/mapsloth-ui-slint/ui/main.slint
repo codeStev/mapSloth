@@ -424,6 +424,11 @@ export component MainWindow inherits Window {
     callback select-all();
     callback cancel();
     callback delete-selection();
+    // 0 one step back, 1 one step forward, 2 to the back, 3 to the front.
+    callback arrange-selection(int);
+    // true: cut.
+    callback copy-selection(bool);
+    callback paste();
     callback rotate-selection(float);
     callback scale-selection(float);
     callback nudge-selection(float, float);
@@ -484,6 +489,9 @@ export component MainWindow inherits Window {
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { new-map-popup.show(); return accept; }
                 if (event.text == "a") { root.select-all(); return accept; }
+                if (event.text == "c") { root.copy-selection(false); return accept; }
+                if (event.text == "x") { root.copy-selection(true); return accept; }
+                if (event.text == "v") { root.paste(); return accept; }
                 return reject;
             }
             if (root.tool-shortcut(event.text)) { return accept; }
@@ -501,6 +509,8 @@ export component MainWindow inherits Window {
             if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
             if (event.text == Key.Escape) { root.cancel(); return accept; }
             if (event.text == Key.Delete || event.text == Key.Backspace) { root.delete-selection(); return accept; }
+            if (event.text == Key.PageDown) { root.arrange-selection(event.modifiers.shift ? 2 : 0); return accept; }
+            if (event.text == Key.PageUp) { root.arrange-selection(event.modifiers.shift ? 3 : 1); return accept; }
             if (event.text == "r") { root.rotate-selection(15); return accept; }
             if (event.text == "R") { root.rotate-selection(-15); return accept; }
             if (event.text == "+" || event.text == "=") { root.scale-selection(1.1); return accept; }

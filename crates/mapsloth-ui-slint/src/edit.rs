@@ -1,6 +1,9 @@
 //! Undo/redo, view and selection commands (toolbar buttons and shortcuts).
 
-use mapsloth_application::selection;
+use mapsloth_application::{
+    arrange::{self, Arrange},
+    prefabs, selection,
+};
 use mapsloth_domain::{
     color::Color,
     command::{CommandError, ResizeMapCommand, SetDarknessCommand, SetGridCommand},
@@ -13,6 +16,10 @@ use crate::{
     portal, wall, with_state,
 };
 use mapsloth_plugin_api::ToolKey;
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
 
 /// Runs a selection edit and reports the outcome in the status bar.
 fn edit_selection(
@@ -226,6 +233,106 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         });
     });
     ui.on_nudge_selection(move |dx, dy| nudge((dx, dy)));
+
+    ui.on_arrange_selection(with_state(ui, state, |_, s, how: i32| {
+        let how = match how {
+            0 => Arrange::Backward,
+            1 => Arrange::Forward,
+            2 => Arrange::ToBack,
+            _ => Arrange::ToFront,
+        };
+        if s.selection.is_empty() {
+            s.status = "Select objects to move them back or forward".into();
+            return;
+        }
+        let ids = s.selection.ids().to_vec();
+        let State {
+            document, assets, ..
+        } = s;
+        let result = arrange::arrange(document.editor_mut(), assets.as_ref(), &ids, how);
+        s.status = match (result, how) {
+            (Ok(0), Arrange::Backward | Arrange::Forward) => {
+                "Nothing overlapping to move past".into()
+            }
+            (Ok(0), _) => "Already there".into(),
+            (Ok(_), Arrange::Backward) => "Moved one step back".into(),
+            (Ok(_), Arrange::Forward) => "Moved one step forward".into(),
+            (Ok(_), Arrange::ToBack) => "Moved to the back (above floors and terrain)".into(),
+            (Ok(_), Arrange::ToFront) => "Moved to the front".into(),
+            (Err(e), _) => format!("Could not reorder: {e}"),
+        };
+    }));
+
+    ui.on_copy_selection(with_state(ui, state, |_, s, cut: bool| {
+        if s.selection.is_empty() {
+            s.status = "Select objects to copy them".into();
+            return;
+        }
+        let State {
+            document,
+            selection,
+            services,
+            ..
+        } = s;
+        let scene = document.scene();
+        let center = selection::center(scene, selection);
+        let n = selection.ids().len();
+        s.clipboard = prefabs::capture(scene, selection, &[], "clipboard", services.ids.as_mut())
+            .map(|copy| (copy, center));
+        if cut {
+            edit_selection(s, &format!("Cut {n} object{}", plural(n)), |s| {
+                let State {
+                    document,
+                    selection,
+                    ..
+                } = s;
+                selection::delete_selection(document.editor_mut(), selection)
+            });
+        } else {
+            s.status = format!(
+                "Copied {n} object{} – Ctrl+V pastes at the cursor",
+                plural(n)
+            );
+        }
+    }));
+
+    ui.on_paste(action(ui, state, |_, s| {
+        let Some((copy, from)) = s.clipboard.clone() else {
+            s.status = "Nothing to paste – copy objects with Ctrl+C".into();
+            return;
+        };
+        // At the cursor over the map, else a cell off the original spot.
+        let at = match s.hover {
+            Some((screen, _)) => {
+                let size = s.map_size;
+                s.camera().screen_to_world(screen, size)
+            }
+            None => Point::new(from.x + 1.0, from.y + 1.0),
+        };
+        let Ok(layer) = s.document.object_layer() else {
+            s.status = "The map has no layer for objects".into();
+            return;
+        };
+        let State {
+            document, services, ..
+        } = s;
+        match prefabs::stamp(
+            document.editor_mut(),
+            layer,
+            services.ids.as_mut(),
+            &copy,
+            at,
+            0.0,
+        ) {
+            Ok(placed) => {
+                let n = placed.len();
+                s.selection.clear_element();
+                s.selection.set(placed);
+                s.status = format!("Pasted {n} object{}", plural(n));
+            }
+            Err(e) => s.status = format!("Could not paste: {e}"),
+        }
+    }));
 
     ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
         // "" = the asset's original colors.

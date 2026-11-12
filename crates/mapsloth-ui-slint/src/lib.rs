@@ -52,7 +52,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::Point,
     id::{LayerId, LevelId, PortalId},
-    scene::{ContentHash, GridKind},
+    scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -146,6 +146,8 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
+    /// Copied objects (around the origin) and where their center was.
+    clipboard: Option<(Scene, Point)>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
@@ -296,6 +298,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
+        clipboard: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
         color: Color::from_hex(DEFAULT_COLOR),
