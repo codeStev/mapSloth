@@ -1,6 +1,6 @@
 # 0044. Foundry v14 Scene Levels in full
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 - Amends: [0032](0032-levels.md) (export of levels), [0033](0033-portals-between-levels.md) (Change Level regions), [0027](0027-cpu-baking-and-exporters.md) (what a bake holds)
 

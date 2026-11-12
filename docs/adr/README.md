@@ -55,6 +55,6 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0041](0041-file-actions-for-service-plugins.md) | File actions for service plugins | Accepted |
 | [0042](0042-wall-art.md) | Wall art: walls drawn with wall textures | Accepted |
 | [0043](0043-layer-system.md) | A full layer system | Accepted |
-| [0044](0044-foundry-scene-levels-in-full.md) | Foundry v14 Scene Levels in full | Proposed |
+| [0044](0044-foundry-scene-levels-in-full.md) | Foundry v14 Scene Levels in full | Accepted |
 | [0045](0045-transparent-terrain.md) | Transparent terrain | Accepted |
 | [0046](0046-levels-below-as-a-baked-underlay.md) | Levels below as a baked underlay in the editor | Accepted |
