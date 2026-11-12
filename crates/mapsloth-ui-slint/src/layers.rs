@@ -6,7 +6,7 @@ use mapsloth_application::{layers, levels};
 use mapsloth_domain::{command::SetLayerCommand, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::LayerRow, with_state};
+use crate::{MainWindow, Shared, State, action, generated::LayerRow, wall, with_state};
 
 fn id_text(id: LayerId) -> SharedString {
     format!("{:032x}", id.0).into()
@@ -74,6 +74,15 @@ pub fn show(ui: &MainWindow, s: &State) {
         ui.set_move_level_index(if above < count { above } else { above - 2 });
     }
     ui.set_level_name(scene.level.name.as_str().into());
+    ui.set_level_elevation(number(scene.level.elevation).into());
+    ui.set_level_height(number(scene.level.height).into());
+    ui.set_level_unit(wall::unit_label(&scene.grid.unit).into());
+}
+
+/// `v` without needless decimals ("10", "-12.5").
+fn number(v: f64) -> String {
+    let rounded = (v * 100.0).round() / 100.0;
+    format!("{rounded}")
 }
 
 /// Roles in the layer menu's order.
@@ -175,6 +184,41 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not move to the level: {e}"),
         };
     }));
+    ui.on_level_added_below(action(ui, state, |_, s| {
+        let name = format!("Level {}", s.document.scene().levels().len() + 1);
+        forget_selection(s);
+        let State {
+            services, document, ..
+        } = s;
+        s.status =
+            match levels::add_level_below(document.editor_mut(), services.ids.as_mut(), &name) {
+                Ok(_) => format!("Added {name} below – set its floor and height under the name"),
+                Err(e) => format!("Could not add a level: {e}"),
+            };
+    }));
+    let heights = with_state(
+        ui,
+        state,
+        |_, s, (elevation, height): (SharedString, SharedString)| {
+            let parse = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
+            let (Some(elevation), Some(height)) = (parse(&elevation), parse(&height)) else {
+                s.status = "Type numbers for the floor and the height".into();
+                // Show the current values again.
+                s.shown_layers.set(None);
+                return;
+            };
+            let id = s.document.scene().level.id;
+            s.status =
+                match levels::set_level_heights(s.document.editor_mut(), id, elevation, height) {
+                    Ok(()) => format!("Floor at {elevation}, {height} high"),
+                    Err(e) => {
+                        s.shown_layers.set(None);
+                        format!("Could not change the level: {e}")
+                    }
+                };
+        },
+    );
+    ui.on_level_heights(move |elevation, height| heights((elevation, height)));
     ui.on_level_removed(action(ui, state, |_, s| {
         let id = s.document.scene().level.id;
         let name = s.document.scene().level.name.clone();

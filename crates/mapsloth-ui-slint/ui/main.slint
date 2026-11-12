@@ -399,6 +399,12 @@ export component MainWindow inherits Window {
     in-out property <string> level-name;
     callback level-switched(int);
     callback level-added();
+    callback level-added-below();
+    // Elevation and height of the current level, as typed (grid unit).
+    in-out property <string> level-elevation;
+    in-out property <string> level-height;
+    in property <string> level-unit;
+    callback level-heights(string, string);
     callback level-removed();
     callback level-renamed(string);
     // Moves the selection to the level at this index (the current one stays).
@@ -1106,13 +1112,37 @@ export component MainWindow inherits Window {
                                     current-index <=> root.level-index;
                                     selected => { root.level-switched(self.current-index); keys.focus(); }
                                 }
-                                Button { text: "+"; clicked => { root.level-added(); } }
                                 Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "+ Above"; horizontal-stretch: 1; clicked => { root.level-added(); keys.focus(); } }
+                                Button { text: "+ Below"; horizontal-stretch: 1; clicked => { root.level-added-below(); keys.focus(); } }
                             }
                             LineEdit {
                                 text <=> root.level-name;
                                 placeholder-text: "Level name (Enter to rename)";
                                 accepted(text) => { root.level-renamed(text); keys.focus(); }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Floor at"; color: #ddd; vertical-alignment: center; }
+                                LineEdit {
+                                    min-width: 48px;
+                                    horizontal-stretch: 1;
+                                    input-type: decimal;
+                                    text <=> root.level-elevation;
+                                    accepted => { root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                }
+                                Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                                LineEdit {
+                                    min-width: 48px;
+                                    horizontal-stretch: 1;
+                                    input-type: decimal;
+                                    text <=> root.level-height;
+                                    accepted => { root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                }
+                                Text { text: root.level-unit; color: #ddd; vertical-alignment: center; }
                             }
                             if root.level-names.length > 1: HorizontalLayout {
                                 spacing: 4px;
