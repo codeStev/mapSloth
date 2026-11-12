@@ -37,9 +37,14 @@ use mapsloth_domain::{
     terrain::SLOTS,
     wall::Blocking,
 };
-use std::{cmp::Reverse, path::PathBuf, sync::Arc};
+use std::{
+    cmp::Reverse,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime},
+};
 
-use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone, level_path};
+use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone};
 use rmcp::{
     ServerHandler,
     handler::server::wrapper::Parameters,
@@ -100,6 +105,31 @@ fn parse_color(text: Option<&str>) -> Result<Option<Color>, String> {
                 .ok_or_else(|| format!("not a colour: {t} (use #rrggbb)"))
         }
     }
+}
+
+/// The files named like `path` (same stem) next to it, written since
+/// `started`: what an export wrote, whatever its format names them.
+fn written_since(path: &Path, started: SystemTime) -> Vec<PathBuf> {
+    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
+        return vec![path.to_path_buf()];
+    };
+    let stem = stem.to_string_lossy();
+    // File times can be coarser than the clock.
+    let since = started - Duration::from_secs(2);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(stem.as_ref()))
+        .filter(|e| {
+            e.metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t >= since)
+        })
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    files
 }
 
 /// `text` as an absolute path to a map file with `extension`.
@@ -2119,16 +2149,11 @@ impl MapSlothMcp {
                     Ok(levels) => levels,
                     Err(e) => return fail(e.to_string()),
                 };
+                let started = SystemTime::now();
                 if let Err(e) = exporter.export(&scene, &levels, &path) {
                     return fail(e.to_string());
                 }
-                let files: Vec<PathBuf> = if levels.len() > 1 {
-                    (0..levels.len())
-                        .map(|i| level_path(&path, &levels, i))
-                        .collect()
-                } else {
-                    vec![path.clone()]
-                };
+                let files = written_since(&path, started);
                 let mut missing: Vec<&str> = levels
                     .iter()
                     .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
