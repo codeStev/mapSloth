@@ -14,8 +14,22 @@ use mapsloth_domain::{
 /// Floats per object instance: center (2), half size (2), rotation (1),
 /// premultiplied RGBA multiplier incl. tint (4), texture UV min (2) and max
 /// (2), texture layer (1, `-1` = placeholder), mask color RGB + enabled (4),
-/// padding (2).
+/// clip polygon start and vertex count in the clip data (2; count 0 = the
+/// whole image, ADR-0047).
 pub const FLOATS_PER_OBJECT: usize = 20;
+
+/// Appends `o`'s clip polygon (image coordinates, two floats per vertex)
+/// to `clips`; returns its start vertex and vertex count (0 = no clip).
+fn clip_range(o: &PlacedObject, clips: &mut Vec<f32>) -> [f32; 2] {
+    let Some(clip) = o.clip.as_ref().filter(|c| c.len() >= 3) else {
+        return [0.0, 0.0];
+    };
+    let start = clips.len() / 2;
+    for p in clip {
+        clips.extend_from_slice(&[p.x as f32, p.y as f32]);
+    }
+    [start as f32, clip.len() as f32]
+}
 
 /// Where an asset's pixels are in the texture array.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -28,12 +42,14 @@ pub struct Slot {
     pub layer: f32,
 }
 
-/// Instances of the objects on `layer` (none if it is hidden), in draw order.
+/// Instances of the objects on `layer` (none if it is hidden), in draw
+/// order; their clip polygons are appended to `clips`.
 pub fn object_instances(
     scene: &Scene,
     layer: &Layer,
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+    clips: &mut Vec<f32>,
 ) -> Vec<f32> {
     let mut out = Vec::new();
     if !layer.visible {
@@ -55,12 +71,22 @@ pub fn object_instances(
                     [r * a * t, g * a * t, b * a * t, a * t],
                     Some(s),
                     mask,
+                    clip_range(o, clips),
                 );
             }
             None => {
                 let [r, g, b] = placeholder_color(&o.asset);
                 let a = 0.9 * a;
-                push(&mut out, o, assets, [r * a, g * a, b * a, a], None, None);
+                let clip = clip_range(o, clips);
+                push(
+                    &mut out,
+                    o,
+                    assets,
+                    [r * a, g * a, b * a, a],
+                    None,
+                    None,
+                    clip,
+                );
             }
         }
     }
@@ -220,11 +246,13 @@ pub fn selection_instances(
     scene: &Scene,
     assets: &dyn AssetLookup,
     selection: &[ObjectId],
+    clips: &mut Vec<f32>,
 ) -> Vec<f32> {
     let selected: HashSet<ObjectId> = selection.iter().copied().collect();
     let mut out = Vec::with_capacity(selection.len() * FLOATS_PER_OBJECT);
     for o in scene.visible_objects().filter(|o| selected.contains(&o.id)) {
-        push(&mut out, o, assets, SELECTION_COLOR, None, None);
+        let clip = clip_range(o, clips);
+        push(&mut out, o, assets, SELECTION_COLOR, None, None, clip);
     }
     out
 }
@@ -239,6 +267,7 @@ fn push(
     color: [f32; 4],
     slot: Option<Slot>,
     mask: Option<Color>,
+    clip: [f32; 2],
 ) {
     let t = &o.transform;
     let size = t.size(assets.base_size(&o.asset));
@@ -268,8 +297,8 @@ fn push(
         mask_rgb[1],
         mask_rgb[2],
         if mask.is_some() { 1.0 } else { 0.0 },
-        0.0,
-        0.0,
+        clip[0],
+        clip[1],
     ]);
 }
 
@@ -316,7 +345,7 @@ mod tests {
     ) -> Vec<f32> {
         s.layers
             .iter()
-            .flat_map(|l| object_instances(s, l, assets, slot))
+            .flat_map(|l| object_instances(s, l, assets, slot, &mut Vec::new()))
             .collect()
     }
 
@@ -435,11 +464,33 @@ mod tests {
     }
 
     #[test]
+    fn pieces_name_their_clip_polygon() {
+        let mut s = scene();
+        let triangle = vec![
+            Point::new(0.0, 0.0),
+            Point::new(1.0, 0.0),
+            Point::new(0.0, 1.0),
+        ];
+        s.objects[1].clip = Some(triangle);
+        let mut clips = Vec::new();
+        let data: Vec<f32> = s
+            .layers
+            .iter()
+            .flat_map(|l| object_instances(&s, l, &NoAssets, &|_| None, &mut clips))
+            .collect();
+        assert_eq!(field(&data, 18), [0.0, 0.0, 0.0], "start");
+        let mut counts = field(&data, 19);
+        counts.sort_by(f32::total_cmp);
+        assert_eq!(counts, [0.0, 0.0, 3.0], "only the piece has a clip");
+        assert_eq!(clips, [0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+    }
+
+    #[test]
     fn selection_outlines_only_visible_selected_objects() {
         let mut s = scene();
         assert_eq!(
             field(
-                &selection_instances(&s, &NoAssets, &[ObjectId(3), ObjectId(1)]),
+                &selection_instances(&s, &NoAssets, &[ObjectId(3), ObjectId(1)], &mut Vec::new()),
                 0
             ),
             [3.0, 1.0]
@@ -447,7 +498,7 @@ mod tests {
         s.layers[1].visible = false;
         assert_eq!(
             field(
-                &selection_instances(&s, &NoAssets, &[ObjectId(3), ObjectId(1)]),
+                &selection_instances(&s, &NoAssets, &[ObjectId(3), ObjectId(1)], &mut Vec::new()),
                 0
             ),
             [3.0]
