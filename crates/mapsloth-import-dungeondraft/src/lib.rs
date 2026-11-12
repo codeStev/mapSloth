@@ -136,6 +136,58 @@ fn node_transform(node: &Value) -> impl Fn(Point) -> Point {
     }
 }
 
+/// Height of an imported level, in the grid's unit.
+const LEVEL_HEIGHT: f64 = 10.0;
+
+/// Words in level names below the ground.
+const BELOW_GROUND: [&str; 11] = [
+    "underground",
+    "cellar",
+    "basement",
+    "dungeon",
+    "sewer",
+    "crypt",
+    "cave",
+    "catacomb",
+    "mine",
+    "below",
+    "under",
+];
+
+/// Words in level names of the ground.
+const GROUND: [&str; 6] = ["ground", "street", "exterior", "outside", "surface", "main"];
+
+/// Elevations for Dungeondraft levels, which have none (ADR-0044): the
+/// level named like the ground (else the first one not named like a
+/// cellar) at 0, levels named like cellars below it, the others above it,
+/// each in file order.
+fn elevations(labels: &[String]) -> Vec<f64> {
+    let has = |label: &str, words: &[&str]| {
+        let label = label.to_lowercase();
+        words.iter().any(|w| label.contains(w))
+    };
+    let below: Vec<bool> = labels.iter().map(|l| has(l, &BELOW_GROUND)).collect();
+    // "Underground" contains "ground": below-ground words win.
+    let ground = (0..labels.len())
+        .find(|&i| !below[i] && has(&labels[i], &GROUND))
+        .or_else(|| below.iter().position(|b| !b))
+        .unwrap_or(0);
+    let (mut up, mut down) = (0.0, 0.0);
+    (0..labels.len())
+        .map(|i| {
+            if i == ground {
+                0.0
+            } else if below[i] {
+                down -= LEVEL_HEIGHT;
+                down
+            } else {
+                up += LEVEL_HEIGHT;
+                up
+            }
+        })
+        .collect()
+}
+
 fn invalid(what: &str) -> ImportError {
     ImportError::Invalid(format!("missing or unreadable {what}"))
 }
@@ -172,6 +224,18 @@ pub fn convert(
     };
     let mut warnings = Vec::new();
     let several = level_keys.len() > 1;
+    let labels: Vec<String> = level_keys
+        .iter()
+        .enumerate()
+        .map(|(index, key)| {
+            levels[key.as_str()]
+                .get("label")
+                .and_then(Value::as_str)
+                .filter(|l| !l.trim().is_empty())
+                .map_or_else(|| format!("Level {}", index + 1), str::to_string)
+        })
+        .collect();
+    let elevations = elevations(&labels);
     let mut converted = Vec::new();
     let mut skipped = [0usize; 3];
     let mut caves = 0;
@@ -188,16 +252,13 @@ pub fn convert(
         terrain(&mut part, level, &mut assets);
         water(&mut part, level, ids);
         lights(&mut part, level, ids);
-        let id = if index == 0 {
+        // The ground keeps the ground's id (single-level maps stay plain).
+        let id = if elevations[index] == 0.0 {
             LevelInfo::ground().id
         } else {
             LevelId(ids.next_id())
         };
-        let label = level
-            .get("label")
-            .and_then(Value::as_str)
-            .filter(|l| !l.trim().is_empty())
-            .map_or_else(|| format!("Level {}", index + 1), str::to_string);
+        let label = labels[index].clone();
         // A single level stays plain (no level sets, default name).
         let on: Vec<LevelId> = if several { vec![id] } else { Vec::new() };
         for mut w in std::mem::take(&mut part.walls) {
@@ -214,8 +275,8 @@ pub fn convert(
             LevelInfo {
                 id,
                 name: label,
-                elevation: index as f64 * 10.0,
-                height: 10.0,
+                elevation: elevations[index],
+                height: LEVEL_HEIGHT,
             }
         } else {
             LevelInfo::ground()
@@ -234,12 +295,16 @@ pub fn convert(
             caves += 1;
         }
     }
-    let mut converted = converted.into_iter();
-    if let Some(first) = converted.next() {
-        scene.put_current_level(first);
-    }
-    scene.other_levels = converted.collect();
-    scene.level_index = 0;
+    // Bottom first; the ground is the current level.
+    converted.sort_by(|a, b| a.info.elevation.total_cmp(&b.info.elevation));
+    let ground = converted
+        .iter()
+        .position(|l| l.info.elevation == 0.0)
+        .unwrap_or(0);
+    let current = converted.remove(ground);
+    scene.put_current_level(current);
+    scene.other_levels = converted;
+    scene.level_index = ground;
 
     // Dungeondraft maps often stack walls (doors still open through them,
     // but the doubled walls are untidy).
