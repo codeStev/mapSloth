@@ -10,6 +10,7 @@ repository.workspace = true
 
 [dependencies]
 mapsloth-domain.workspace = true
+i_overlay.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
