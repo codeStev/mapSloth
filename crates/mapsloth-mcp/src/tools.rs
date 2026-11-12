@@ -16,7 +16,7 @@ use mapsloth_application::{
     selection::{self, Selection},
     snap::SnapMode,
     terrain::{self, Brush},
-    walls::{self, WallSnap, hang_on_wall},
+    walls::{self, WallLook, WallSnap, hang_on_wall},
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
@@ -491,6 +491,9 @@ pub struct DrawWall {
     /// A wall texture's hash (search_assets, category "walls") to draw it
     /// with; none: a logical wall only (blocks, but isn't drawn).
     pub texture: Option<String>,
+    /// How thick it is drawn, in cells (default: as thick as its texture
+    /// is high).
+    pub thickness: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -654,6 +657,7 @@ impl MapSlothMcp {
                             "points": w.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
                             "blocks": blocking_name(w.blocks),
                             "texture": w.style.as_ref().map(ContentHash::as_str),
+                            "thickness": walls::drawn_thickness(cx.assets, w),
                         })
                     })
                     .collect(),
@@ -958,7 +962,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Draw a wall through points (cells); points on existing walls join them. closed=true makes a room. With a wall texture (category \"walls\") it is also drawn on the map, else it only blocks. One undo step."
+        description = "Draw a wall through points (cells); points on existing walls join them. closed=true makes a room. With a wall texture (category \"walls\") it is also drawn on the map, as thick as the texture is high or `thickness` cells, else it only blocks. One undo step."
     )]
     async fn draw_wall(&self, Parameters(p): Parameters<DrawWall>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -986,7 +990,11 @@ impl MapSlothMcp {
                 Ok(h) => h,
                 Err(e) => return fail(e),
             };
-            match walls::add_styled_wall(cx.editor, cx.ids, &snaps, blocks, style) {
+            let look = WallLook {
+                style,
+                thickness: p.thickness,
+            };
+            match walls::add_styled_wall(cx.editor, cx.ids, &snaps, blocks, look) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
             }
@@ -1848,7 +1856,7 @@ impl MapSlothMcp {
         .await
     }
     #[tool(
-        description = "Change a wall: new corner points (its doors move along) and/or what it blocks. One undo step."
+        description = "Change a wall: new corner points (its doors move along), what it blocks, its texture and/or its thickness (cells; 0 = the texture's). One undo step."
     )]
     async fn edit_wall(&self, Parameters(p): Parameters<EditWall>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -1881,6 +1889,10 @@ impl MapSlothMcp {
             }
             if let (Some(style), true) = (style, result.is_ok()) {
                 result = walls::set_style(cx.editor, id, style);
+            }
+            if let (Some(t), true) = (p.thickness, result.is_ok()) {
+                // 0 (or less): back to the texture's thickness.
+                result = walls::set_thickness(cx.editor, id, Some(t).filter(|t| *t > 0.0));
             }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
@@ -2893,6 +2905,7 @@ pub(crate) mod tests {
                 closed: Some(true),
                 blocks: None,
                 texture: None,
+                thickness: None,
             }))
             .await,
         );
@@ -3308,6 +3321,7 @@ pub(crate) mod tests {
                 closed: None,
                 blocks: None,
                 texture: None,
+                thickness: None,
             }))
             .await,
         );
@@ -3576,6 +3590,7 @@ pub(crate) mod tests {
                 closed: None,
                 blocks: None,
                 texture: None,
+                thickness: None,
             }))
             .await,
         );
@@ -3622,6 +3637,7 @@ pub(crate) mod tests {
                 closed: None,
                 blocks: None,
                 texture: None,
+                thickness: None,
             }))
             .await,
         );
@@ -3631,6 +3647,7 @@ pub(crate) mod tests {
                 points: Some(vec![[0.0, 0.0], [6.0, 0.0], [6.0, 3.0]]),
                 blocks: Some("terrain".into()),
                 texture: None,
+                thickness: None,
             }))
             .await,
         );
@@ -3639,8 +3656,34 @@ pub(crate) mod tests {
         assert_eq!(walls[0]["blocks"], "terrain");
         let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
         assert_eq!(undone["undone"], json!(["edit wall"]), "one step");
-
         let texture = hash().as_str().to_string();
+        json_of(
+            &t.edit_wall(Parameters(EditWall {
+                id: wall["id"].as_str().unwrap().into(),
+                points: None,
+                blocks: None,
+                texture: Some(texture.clone()),
+                thickness: Some(0.4),
+            }))
+            .await,
+        );
+        assert_eq!(listed(&t, "walls").await[0]["thickness"], 0.4);
+        json_of(
+            &t.edit_wall(Parameters(EditWall {
+                id: wall["id"].as_str().unwrap().into(),
+                points: None,
+                blocks: None,
+                texture: None,
+                thickness: Some(0.0),
+            }))
+            .await,
+        );
+        assert_ne!(
+            listed(&t, "walls").await[0]["thickness"],
+            0.4,
+            "0: back to the texture's thickness"
+        );
+
         let path = json_of(
             &t.draw_path(Parameters(DrawPath {
                 texture: texture.clone(),
