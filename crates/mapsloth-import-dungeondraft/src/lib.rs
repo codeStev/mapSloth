@@ -26,7 +26,7 @@ use mapsloth_domain::{
     level::LevelInfo,
     light::Light,
     opaque::Opaque,
-    scene::{ContentHash, LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, Layer, LayerKind, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
     wall::{Blocking, Wall, closest_on_segment},
 };
@@ -38,9 +38,6 @@ use crate::godot::{bytes, color, points, vector};
 /// Reads Dungeondraft maps.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DungeondraftImporter;
-
-/// Dungeondraft object layers from this one up are drawn above roofs.
-const OVERHEAD_LAYER: i64 = 900;
 
 impl Importer for DungeondraftImporter {
     fn name(&self) -> &str {
@@ -113,11 +110,17 @@ fn cells(p: Point) -> Point {
 /// points are local to it, moved by `position`, scaled by `scale` and turned
 /// by `shape_rotation` (radians), like a Godot `Node2D`.
 fn node_transform(node: &Value) -> impl Fn(Point) -> Point {
+    // Patterns turn by `shape_rotation`, roofs by `rotation`.
+    let key = if node.get("shape_rotation").is_some() {
+        "shape_rotation"
+    } else {
+        "rotation"
+    };
     let read = |key: &str| node.get(key).and_then(Value::as_str).and_then(vector);
     let position = read("position").unwrap_or_default();
     let scale = read("scale").unwrap_or(Point::new(1.0, 1.0));
     let angle = node
-        .get("shape_rotation")
+        .get(key)
         .and_then(|v| {
             v.as_f64()
                 .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
@@ -170,16 +173,18 @@ pub fn convert(
     let mut warnings = Vec::new();
     let several = level_keys.len() > 1;
     let mut converted = Vec::new();
-    let mut skipped = [0usize; 4];
+    let mut skipped = [0usize; 3];
     let mut caves = 0;
     for (index, key) in level_keys.iter().enumerate() {
         let level = &levels[key.as_str()];
         // Each Dungeondraft level becomes a MapSloth level with its own art.
         let mut part = new_scene(ids);
         part.size = size;
-        objects(&mut part, level, ids, &mut assets);
+        let map = layers(&mut part, level, ids);
+        objects(&mut part, level, ids, &mut assets, &map);
         walls(&mut part, level, ids, &mut assets);
-        patterns(&mut part, level, ids, &mut assets);
+        patterns(&mut part, level, ids, &mut assets, &map);
+        roofs(&mut part, level, ids, &mut assets, map.roofs);
         terrain(&mut part, level, &mut assets);
         water(&mut part, level, ids);
         lights(&mut part, level, ids);
@@ -217,17 +222,8 @@ pub fn convert(
         };
         converted.push(art);
 
-        for (slot, key) in ["roofs", "texts", "paths", "portals"]
-            .into_iter()
-            .enumerate()
-        {
-            skipped[slot] += match level.get(key) {
-                Some(Value::Array(a)) => a.len(),
-                Some(Value::Object(o)) => {
-                    o.get("roofs").and_then(Value::as_array).map_or(0, Vec::len)
-                }
-                _ => 0,
-            };
+        for (slot, key) in ["texts", "paths", "portals"].into_iter().enumerate() {
+            skipped[slot] += level.get(key).and_then(Value::as_array).map_or(0, Vec::len);
         }
         if level
             .get("cave")
@@ -261,10 +257,9 @@ pub fn convert(
         ));
     }
 
-    for (count, what) in
-        skipped
-            .into_iter()
-            .zip(["roofs", "texts", "paths", "free-standing portals"])
+    for (count, what) in skipped
+        .into_iter()
+        .zip(["texts", "paths", "free-standing portals"])
     {
         if count > 0 {
             warnings.push(format!("{count} {what} not imported yet"));
@@ -288,13 +283,110 @@ pub fn convert(
     Ok(Imported { scene, warnings })
 }
 
-fn objects(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &mut Assets) {
-    let layer_of = |kind: LayerKind| scene.layers.iter().find(|l| l.kind == kind).map(|l| l.id);
-    let (Some(objects_layer), Some(overhead)) =
-        (layer_of(LayerKind::Objects), layer_of(LayerKind::Overhead))
-    else {
-        return;
-    };
+/// Dungeondraft's layer number from 700 ("Above Walls") on: above wall art.
+const ABOVE_WALLS: i64 = 700;
+
+/// A level's Dungeondraft layers as MapSloth layers (ADR-0043).
+struct LayerMap {
+    /// Dungeondraft layer number → MapSloth layer, ascending.
+    numbers: Vec<(i64, LayerId)>,
+    /// Where roofs go: above "Above Walls", below "Above Roofs".
+    roofs: LayerId,
+}
+
+impl LayerMap {
+    /// The layer for Dungeondraft layer `n` (the nearest one below it if it
+    /// has none).
+    fn at(&self, n: i64) -> LayerId {
+        self.numbers
+            .iter()
+            .rev()
+            .find(|(k, _)| *k <= n)
+            .or_else(|| self.numbers.first())
+            .map_or(self.roofs, |(_, id)| *id)
+    }
+}
+
+fn layer_number(node: &Value, default: i64) -> i64 {
+    node.get("layer")
+        .and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .unwrap_or(default)
+}
+
+/// Replaces `scene`'s layers with the level's Dungeondraft layers in their
+/// order and with their names (below 0: Floor; from 700: Overhead), a Roofs
+/// layer below "Above Roofs" and a GM layer on top.
+fn layers(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator) -> LayerMap {
+    let mut named: Vec<(i64, String)> = level
+        .get("layers")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.parse::<i64>().ok()?, v.as_str()?.to_string())))
+        .collect();
+    let used = ["objects", "patterns"]
+        .into_iter()
+        .flat_map(|key| {
+            level
+                .get(key)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .map(|node| {
+            layer_number(
+                node,
+                if node.get("points").is_some() {
+                    -100
+                } else {
+                    100
+                },
+            )
+        });
+    for n in used {
+        if !named.iter().any(|(k, _)| *k == n) {
+            named.push((n, format!("Layer {n}")));
+        }
+    }
+    named.sort_by_key(|(n, _)| *n);
+    let mut out = Vec::new();
+    let mut numbers = Vec::new();
+    let roofs = LayerId(ids.next_id());
+    let mut roofs_placed = false;
+    for (n, name) in named {
+        if !roofs_placed && n > ABOVE_WALLS + 100 {
+            out.push(Layer::new(roofs, "Roofs", LayerKind::Overhead));
+            roofs_placed = true;
+        }
+        let kind = if n < 0 {
+            LayerKind::Raster
+        } else if n >= ABOVE_WALLS {
+            LayerKind::Overhead
+        } else {
+            LayerKind::Objects
+        };
+        let id = LayerId(ids.next_id());
+        out.push(Layer::new(id, name, kind));
+        numbers.push((n, id));
+    }
+    if !roofs_placed {
+        out.push(Layer::new(roofs, "Roofs", LayerKind::Overhead));
+    }
+    out.push(Layer::new(LayerId(ids.next_id()), "GM", LayerKind::Gm));
+    scene.layers = out;
+    LayerMap { numbers, roofs }
+}
+
+fn objects(
+    scene: &mut Scene,
+    level: &Value,
+    ids: &mut dyn IdGenerator,
+    assets: &mut Assets,
+    map: &LayerMap,
+) {
     let mut list: Vec<(i64, PlacedObject)> = Vec::new();
     for o in level
         .get("objects")
@@ -317,7 +409,7 @@ fn objects(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: 
             .and_then(Value::as_str)
             .and_then(vector)
             .unwrap_or(Point::new(1.0, 1.0));
-        let layer = o.get("layer").and_then(Value::as_i64).unwrap_or(100);
+        let layer = layer_number(o, 100);
         let mask_color = o
             .get("custom_color")
             .and_then(Value::as_str)
@@ -326,11 +418,7 @@ fn objects(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: 
             layer,
             PlacedObject {
                 id: ObjectId(ids.next_id()),
-                layer: if layer >= OVERHEAD_LAYER {
-                    overhead
-                } else {
-                    objects_layer
-                },
+                layer: map.at(layer),
                 asset,
                 transform: Transform {
                     position: cells(position),
@@ -496,15 +584,13 @@ fn door_art(
     })
 }
 
-fn patterns(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &mut Assets) {
-    let Some(floor) = scene
-        .layers
-        .iter()
-        .find(|l| l.kind == LayerKind::Raster)
-        .map(|l| l.id)
-    else {
-        return;
-    };
+fn patterns(
+    scene: &mut Scene,
+    level: &Value,
+    ids: &mut dyn IdGenerator,
+    assets: &mut Assets,
+    map: &LayerMap,
+) {
     for p in level
         .get("patterns")
         .and_then(Value::as_array)
@@ -537,7 +623,7 @@ fn patterns(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets:
             .filter(|c| *c != Color::rgb(255, 255, 255));
         scene.fills.push(Fill {
             id: FillId(ids.next_id()),
-            layer: floor,
+            layer: map.at(layer_number(p, -100)),
             polygon,
             texture,
             scale: 1.0,
@@ -550,6 +636,118 @@ fn patterns(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets:
 /// Dungeondraft's splat has 4 × 4 samples per cell at cell-centered
 /// positions; MapSloth's terrain samples the cell corners, so each sample
 /// takes the nearest Dungeondraft sample.
+/// Roofs: a ridge line with a width per side and a tile texture. Each
+/// side becomes a fill on the Roofs layer; with Dungeondraft's shading on,
+/// the side turned from the sun is darker. Ridge and edge strips aren't
+/// drawn yet.
+fn roofs(
+    scene: &mut Scene,
+    level: &Value,
+    ids: &mut dyn IdGenerator,
+    assets: &mut Assets,
+    layer: LayerId,
+) {
+    let Some(settings) = level.get("roofs") else {
+        return;
+    };
+    let number = |key: &str, default: f64| {
+        settings
+            .get(key)
+            .and_then(|v| {
+                v.as_f64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
+            .unwrap_or(default)
+    };
+    let shade = settings
+        .get("shade")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+    let contrast = number("shade_contrast", 0.5).clamp(0.0, 1.0);
+    let sun = number("sun_direction", 45.0).to_radians();
+    let sun = Point::new(sun.cos(), sun.sin());
+    for roof in settings
+        .get("roofs")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(texture) = roof
+            .get("texture")
+            .and_then(Value::as_str)
+            .and_then(|t| assets.find(t))
+        else {
+            continue;
+        };
+        let place = node_transform(roof);
+        let ridge: Vec<Point> = roof
+            .get("points")
+            .and_then(Value::as_str)
+            .map(points)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| cells(place(p)))
+            .collect();
+        let half =
+            roof.get("width").and_then(Value::as_f64).unwrap_or(256.0) / ASSET_PIXELS_PER_CELL;
+        if ridge.len() < 2 || half <= 0.0 {
+            continue;
+        }
+        for side in [1.0, -1.0] {
+            let edge = offset(&ridge, half * side);
+            let mut polygon = ridge.clone();
+            polygon.extend(edge.iter().rev());
+            // How much this side faces the sun: its mean outward normal.
+            let (a, b) = (ridge[0], ridge[ridge.len() - 1]);
+            let along = Point::new(b.x - a.x, b.y - a.y);
+            let l = along.x.hypot(along.y).max(1e-9);
+            let normal = Point::new(-along.y / l * side, along.x / l * side);
+            let facing = normal.x * sun.x + normal.y * sun.y;
+            let brightness = 1.0 - contrast * 0.8 * (1.0 - facing) / 2.0;
+            let tint = (shade && brightness < 0.995).then(|| {
+                let v = (brightness * 255.0).round() as u8;
+                Color::rgb(v, v, v)
+            });
+            scene.fills.push(Fill {
+                id: FillId(ids.next_id()),
+                layer,
+                polygon,
+                texture: texture.clone(),
+                scale: 1.0,
+                tint,
+                opaque: Opaque::default(),
+            });
+        }
+    }
+}
+
+/// `line` moved sideways by `by` (left of its direction when positive),
+/// with mitred corners.
+fn offset(line: &[Point], by: f64) -> Vec<Point> {
+    let normal = |a: Point, b: Point| {
+        let l = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
+        Point::new(-(b.y - a.y) / l, (b.x - a.x) / l)
+    };
+    (0..line.len())
+        .map(|i| {
+            let before = (i > 0).then(|| normal(line[i - 1], line[i]));
+            let after = (i + 1 < line.len()).then(|| normal(line[i], line[i + 1]));
+            let n = match (before, after) {
+                (Some(a), Some(b)) => {
+                    let m = Point::new(a.x + b.x, a.y + b.y);
+                    let l = m.x.hypot(m.y).max(1e-9);
+                    let m = Point::new(m.x / l, m.y / l);
+                    let scale = 1.0 / (m.x * a.x + m.y * a.y).max(0.5);
+                    Point::new(m.x * scale, m.y * scale)
+                }
+                (Some(a), None) | (None, Some(a)) => a,
+                (None, None) => Point::new(0.0, 0.0),
+            };
+            Point::new(line[i].x + n.x * by, line[i].y + n.y * by)
+        })
+        .collect()
+}
+
 fn terrain(scene: &mut Scene, level: &Value, assets: &mut Assets) {
     let Some(t) = level.get("terrain") else {
         return;
