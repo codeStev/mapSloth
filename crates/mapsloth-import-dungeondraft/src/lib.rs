@@ -22,7 +22,7 @@ use mapsloth_domain::{
     fill::Fill,
     fluid::{Fluid, FluidKind},
     geometry::{Point, Transform},
-    id::{DoorId, FillId, FluidId, LevelId, LightId, ObjectId, WallId},
+    id::{DoorId, FillId, FluidId, LayerId, LevelId, LightId, ObjectId, WallId},
     level::LevelInfo,
     light::Light,
     opaque::Opaque,
@@ -350,6 +350,11 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
             continue;
         }
         let wall_id = WallId(ids.next_id());
+        let objects_layer = scene
+            .layers
+            .iter()
+            .find(|l| l.kind == LayerKind::Objects)
+            .map(|l| l.id);
         for p in w
             .get("portals")
             .and_then(Value::as_array)
@@ -358,14 +363,23 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
         {
             if let Some(door) = door(p, &pts, wall_id, ids, assets) {
                 scene.doors.push(door);
+                // Dungeondraft draws the portal's texture in the wall's gap.
+                if let Some(art) = objects_layer.and_then(|l| door_art(p, &pts, l, ids, assets)) {
+                    scene.objects.push(art);
+                }
             }
         }
+        // Walls are drawn with their texture (ADR-0042).
+        let style = w
+            .get("texture")
+            .and_then(Value::as_str)
+            .and_then(|t| assets.find(t));
         scene.walls.push(Wall {
             id: wall_id,
             points: pts,
             blocks: Blocking::WALL,
             levels: Vec::new(),
-            style: None,
+            style,
             opaque: Opaque::default(),
         });
     }
@@ -419,6 +433,40 @@ fn door(
         } else {
             DoorState::Open
         },
+        opaque: Opaque::default(),
+    })
+}
+
+/// The image of a portal in a wall: its texture centred on the wall
+/// segment nearest to it, turned along that segment.
+fn door_art(
+    p: &Value,
+    pts: &[Point],
+    layer: LayerId,
+    ids: &mut dyn IdGenerator,
+    assets: &mut Assets,
+) -> Option<PlacedObject> {
+    let asset = p
+        .get("texture")
+        .and_then(Value::as_str)
+        .and_then(|t| assets.find(t))?;
+    let center = cells(p.get("position").and_then(Value::as_str).and_then(vector)?);
+    let (q, a, b) = pts
+        .windows(2)
+        .map(|w| (closest_on_segment(center, w[0], w[1]), w[0], w[1]))
+        .min_by(|x, y| x.0.1.total_cmp(&y.0.1))
+        .map(|((q, _), a, b)| (q, a, b))?;
+    Some(PlacedObject {
+        id: ObjectId(ids.next_id()),
+        layer,
+        asset,
+        transform: Transform {
+            position: q,
+            rotation: (b.y - a.y).atan2(b.x - a.x).to_degrees(),
+            scale: Point::new(1.0, 1.0),
+            mirror: false,
+        },
+        appearance: Appearance::default(),
         opaque: Opaque::default(),
     })
 }

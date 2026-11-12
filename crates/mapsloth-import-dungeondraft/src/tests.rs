@@ -66,6 +66,7 @@ impl AssetLibrary for Library {
             ("FA1", "textures/portals/Window_A.webp") => Some(hash(3)),
             ("FA1", "textures/tilesets/Stone.webp") => Some(hash(4)),
             ("FA1", "textures/terrain/Grass.png") => Some(hash(5)),
+            ("FA1", "textures/walls/Stone.png") => Some(hash(6)),
             _ => None,
         })
     }
@@ -139,8 +140,14 @@ fn objects_keep_their_placement_layer_and_color() {
     let Imported { scene, .. } = import();
     assert_eq!(scene.name, "Village");
     assert_eq!(scene.size, Point::new(2.0, 1.0));
-    assert_eq!(scene.objects.len(), 2, "the missing asset is skipped");
-    let last = &scene.objects[1];
+    // Without the door images (see the wall test).
+    let placed: Vec<_> = scene
+        .objects
+        .iter()
+        .filter(|o| o.asset != hash(2) && o.asset != hash(3))
+        .collect();
+    assert_eq!(placed.len(), 2, "the missing asset is skipped");
+    let last = placed[1];
     assert_eq!(last.transform.position, Point::new(2.0, 1.0));
     assert!((last.transform.rotation - 90.0).abs() < 1e-4);
     assert!(last.transform.mirror);
@@ -151,7 +158,7 @@ fn objects_keep_their_placement_layer_and_color() {
         "layer 900 is above roofs"
     );
     assert_eq!(
-        scene.objects[0].transform.scale,
+        placed[0].transform.scale,
         Point::new(2.0, 2.0),
         "drawn by layer"
     );
@@ -178,6 +185,21 @@ fn walls_get_their_doors_and_windows() {
     assert_eq!((door.kind, door.state), (DoorKind::Door, DoorState::Open));
     assert_eq!(scene.doors[1].kind, DoorKind::Window);
     assert_eq!(scene.doors[1].segment, 1);
+    assert_eq!(wall.style, Some(hash(6)), "drawn with its texture");
+    // The portals' textures fill the gaps, turned along the wall.
+    let art: Vec<_> = scene
+        .objects
+        .iter()
+        .filter(|o| o.asset == hash(2) || o.asset == hash(3))
+        .map(|o| (o.asset.clone(), o.transform.position, o.transform.rotation))
+        .collect();
+    assert_eq!(
+        art,
+        [
+            (hash(2), Point::new(2.0, 0.0), 0.0),
+            (hash(3), Point::new(4.0, 2.0), 90.0)
+        ]
+    );
 }
 
 #[test]
