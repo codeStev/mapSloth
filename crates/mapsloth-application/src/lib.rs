@@ -3,6 +3,7 @@
 pub mod arrange;
 pub mod autosave;
 pub mod bake;
+pub mod breaking;
 pub mod camera;
 pub mod document;
 pub mod doors;
