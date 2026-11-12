@@ -1,5 +1,6 @@
 //! The Fill tool: cover rectangles, polygons or the whole map with the
-//! picked asset as a repeating floor texture (ADR-0026).
+//! texture in its slot as a repeating floor (ADR-0026). The slot works
+//! like the Path tool's: click an asset while the tool is on, or drop one.
 
 use mapsloth_application::{fills, snap};
 use mapsloth_domain::{
@@ -8,8 +9,8 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
-    Tool, ToolContext, ToolKey, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
+    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 
 /// How close (logical pixels) a click must be to the first point to close
@@ -27,6 +28,8 @@ pub struct FillTool {
     rect: Option<Rect>,
     /// The cursor over the map, for the line on to the next point.
     cursor: Option<Point>,
+    /// The texture in the slot (the picked asset while empty).
+    texture: Option<ContentHash>,
 }
 
 /// `world` snapped like scale handles (Ctrl: snapping on/off).
@@ -34,11 +37,11 @@ fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
 
-/// Adds a fill with the picked texture (grey textures meant to be tinted
-/// take the palette color).
-fn create(cx: &mut ToolContext, polygon: Vec<Point>) {
-    let Some(texture) = cx.picked_asset.cloned() else {
-        cx.say("Pick a floor texture in the Assets panel first");
+/// Adds a fill with `texture` (grey textures meant to be tinted take the
+/// palette color).
+fn create(cx: &mut ToolContext, texture: Option<ContentHash>, polygon: Vec<Point>) {
+    let Some(texture) = texture.or_else(|| cx.picked_asset.cloned()) else {
+        cx.say("Put a floor texture into the Fill tool's slot first (click or drop an asset)");
         return;
     };
     let tint = cx.view().appearance(&texture).tint;
@@ -53,6 +56,11 @@ fn create(cx: &mut ToolContext, polygon: Vec<Point>) {
 }
 
 impl FillTool {
+    fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
+        self.texture = Some(asset);
+        cx.say("Fills use this texture – drag a rectangle or click polygon points");
+    }
+
     /// Turns the polygon being drawn into a fill.
     fn finish(&mut self, cx: &mut ToolContext) {
         let polygon = std::mem::take(&mut self.draft);
@@ -60,7 +68,7 @@ impl FillTool {
             cx.say("A fill needs at least three points");
             return;
         }
-        create(cx, polygon);
+        create(cx, self.texture.clone(), polygon);
     }
 
     /// A click: adds a polygon point, or closes the polygon at the first point.
@@ -149,7 +157,7 @@ impl Tool for FillTool {
                         if rect.max.x - rect.min.x < 1e-6 || rect.max.y - rect.min.y < 1e-6 {
                             cx.say("The rectangle is empty – drag across at least one cell");
                         } else {
-                            create(cx, rectangle(rect));
+                            create(cx, self.texture.clone(), rectangle(rect));
                         }
                     }
                     _ if !click.dragged() => self.click(cx, event),
@@ -192,24 +200,59 @@ impl Tool for FillTool {
 
     fn panel(&self, view: &ToolView) -> Panel {
         Panel {
-            widgets: vec![Widget::Button {
-                id: "fill-map".into(),
-                label: "Fill map with the picked asset".into(),
-                enabled: view.picked_asset.is_some(),
-            }],
+            widgets: vec![
+                Widget::Caption("Texture".into()),
+                Widget::Assets {
+                    id: "texture".into(),
+                    items: vec![AssetItem {
+                        asset: self.texture.clone(),
+                        caption: String::new(),
+                        empty: "Empty – drop or click a texture".into(),
+                        selected: false,
+                        color: None,
+                    }],
+                    empty: String::new(),
+                    removable: false,
+                    drops: Drops::Items,
+                },
+                Widget::Hint("Click an asset while the Fill tool is on, or drop one here.".into()),
+                Widget::Button {
+                    id: "use".into(),
+                    label: "Use picked asset".into(),
+                    enabled: view.picked_asset.is_some(),
+                },
+                Widget::Button {
+                    id: "fill-map".into(),
+                    label: "Fill the whole map".into(),
+                    enabled: self.texture.is_some() || view.picked_asset.is_some(),
+                },
+            ],
         }
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
-        if let PanelEvent::Button { id } = event
-            && id == "fill-map"
-        {
-            let size = cx.scene().size;
-            create(cx, rectangle(Rect::spanning(Point::default(), size)));
+        match event {
+            PanelEvent::Drop { id, asset, .. } if id == "texture" => {
+                self.set_texture(cx, asset.clone());
+            }
+            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
+                Some(asset) => self.set_texture(cx, asset),
+                None => cx.say("Pick an asset in the Assets panel first"),
+            },
+            PanelEvent::Button { id } if id == "fill-map" => {
+                let size = cx.scene().size;
+                create(
+                    cx,
+                    self.texture.clone(),
+                    rectangle(Rect::spanning(Point::default(), size)),
+                );
+            }
+            _ => {}
         }
     }
 
-    fn asset_picked(&mut self, _cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        self.set_texture(cx, asset.clone());
         Handled::Yes
     }
 }
@@ -248,6 +291,17 @@ mod tests {
         h.click(&mut tool, 2.0, 2.0);
         assert_eq!(h.scene().fills[0].polygon.len(), 3);
         assert!(h.overlay(&tool).is_empty());
+    }
+
+    #[test]
+    fn the_texture_slot_wins_over_the_picked_asset() {
+        let mut h = Harness::new();
+        let mut tool = FillTool::default();
+        let stone = ContentHash::parse(&format!("sha256-{}", "e".repeat(64))).unwrap();
+        tool.asset_picked(&mut h.cx(), &stone);
+        h.picked_asset = floor();
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        assert_eq!(h.scene().fills[0].texture, stone);
     }
 
     #[test]
