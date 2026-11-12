@@ -368,6 +368,8 @@ fn map_info(cx: &HostContext) -> Value {
         "levels": scene.levels().iter().map(|l| json!({
             "name": l.name,
             "current": l.id == scene.level.id,
+            "elevation": l.elevation,
+            "height": l.height,
         })).collect::<Vec<_>>(),
         // Bottom first: later layers are drawn over earlier ones.
         "layers": scene.layers.iter().map(|l| json!({
@@ -1086,14 +1088,19 @@ impl MapSlothMcp {
         .await
     }
     #[tool(
-        description = "Add a level above the current one (e.g. an upper floor) and switch to it unless switch_to is false. Walls, lights and objects you add go on the current level. One undo step."
+        description = "Add a level above the current one (e.g. an upper floor), or below it with below=true (a cellar), as high as the current one, and switch to it unless switch_to is false. Walls, lights and objects you add go on the current level. One undo step."
     )]
     async fn add_level(&self, Parameters(p): Parameters<AddLevel>) -> CallToolResult {
         self.on_main(move |cx| {
             let here = cx.editor.scene().level.id;
             cx.editor.begin_transaction("add level");
             // Adding a level switches to it.
-            let result = levels::add_level(cx.editor, cx.ids, p.name.trim()).and_then(|id| {
+            let add = if p.below.unwrap_or(false) {
+                levels::add_level_below
+            } else {
+                levels::add_level
+            };
+            let result = add(cx.editor, cx.ids, p.name.trim()).and_then(|id| {
                 if !p.switch_to.unwrap_or(true) {
                     levels::switch_level(cx.editor, here)?;
                 }
@@ -1198,11 +1205,12 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Paint terrain slot 1–4 with a soft brush along a stroke (fill the slot first with set_terrain_slot). One undo step."
+        description = "Paint terrain slot 1–4 with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase it to transparency (erase=true). One undo step."
     )]
     async fn paint_terrain(&self, Parameters(p): Parameters<PaintTerrain>) -> CallToolResult {
         self.on_main(move |cx| {
-            if !(1..=SLOTS).contains(&p.slot) {
+            let erase = p.erase.unwrap_or(false);
+            if !erase && !(1..=SLOTS).contains(&p.slot) {
                 return fail("slot must be 1 to 4");
             }
             if p.points.is_empty() {
@@ -1211,7 +1219,11 @@ impl MapSlothMcp {
             let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
             let strength = p.strength.unwrap_or(0.35).clamp(0.05, 1.0);
             cx.editor.begin_transaction("paint terrain");
-            let mut result = terrain::ensure_terrain(cx.editor);
+            let mut result = if erase {
+                Ok(())
+            } else {
+                terrain::ensure_terrain(cx.editor)
+            };
             for at in stroke(&points_of(&p.points), radius * 0.25) {
                 if result.is_err() {
                     break;
@@ -1219,8 +1231,9 @@ impl MapSlothMcp {
                 let brush = Brush {
                     center: at,
                     radius,
-                    slot: p.slot - 1,
+                    slot: p.slot.saturating_sub(1).min(SLOTS - 1),
                     strength,
+                    erase,
                 };
                 result = terrain::paint(cx.editor, brush);
             }
@@ -1575,7 +1588,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Rename a level or remove it (with what is only on it; the last level stays). One undo step."
+        description = "Rename a level, set its elevation and height (grid unit, e.g. ft; get_map lists them), remove its painted terrain so it is transparent where nothing else is drawn (upper levels: the ones below show through in VTTs), or remove the level (with what is only on it; the last level stays). One undo step."
     )]
     async fn edit_level(&self, Parameters(p): Parameters<EditLevel>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -1590,18 +1603,47 @@ impl MapSlothMcp {
                     Err(e) => fail(e.to_string()),
                 };
             }
-            let Some(new_name) = p
+            let new_name = p
                 .new_name
                 .as_deref()
                 .map(str::trim)
-                .filter(|n| !n.is_empty())
-            else {
-                return fail("give new_name or remove");
-            };
-            match levels::rename_level(cx.editor, id, new_name) {
-                Ok(()) => ok(json!({ "renamed": new_name })),
-                Err(e) => fail(e.to_string()),
+                .filter(|n| !n.is_empty());
+            if new_name.is_none()
+                && p.elevation.is_none()
+                && p.height.is_none()
+                && !p.remove_terrain.unwrap_or(false)
+            {
+                return fail("give new_name, elevation, height, remove_terrain or remove");
             }
+            cx.editor.begin_transaction("edit level");
+            let result = (|| {
+                let mut out = Map::new();
+                if p.elevation.is_some() || p.height.is_some() {
+                    let info = cx
+                        .editor
+                        .scene()
+                        .levels()
+                        .into_iter()
+                        .find(|l| l.id == id)
+                        .cloned()
+                        .ok_or(CommandError::UnknownLevel(id))?;
+                    let elevation = p.elevation.unwrap_or(info.elevation);
+                    let height = p.height.unwrap_or(info.height);
+                    levels::set_level_heights(cx.editor, id, elevation, height)?;
+                    out.insert("elevation".into(), json!(elevation));
+                    out.insert("height".into(), json!(height));
+                }
+                if p.remove_terrain.unwrap_or(false) {
+                    let had = levels::remove_terrain(cx.editor, id)?;
+                    out.insert("terrain_removed".into(), json!(had));
+                }
+                if let Some(name) = new_name {
+                    levels::rename_level(cx.editor, id, name)?;
+                    out.insert("renamed".into(), json!(name));
+                }
+                Ok(Value::Object(out))
+            })();
+            finish(cx, result)
         })
         .await
     }
@@ -2838,6 +2880,7 @@ pub(crate) mod tests {
         json_of(
             &t.add_level(Parameters(AddLevel {
                 name: "Upstairs".into(),
+                below: None,
                 switch_to: Some(false),
             }))
             .await,
@@ -2881,11 +2924,66 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn a_cellar_gets_its_height_and_terrain_goes() {
+        let t = tools();
+        json_of(
+            &t.paint_terrain(Parameters(PaintTerrain {
+                slot: 1,
+                points: vec![[3.0, 3.0]],
+                radius: None,
+                strength: None,
+                erase: None,
+            }))
+            .await,
+        );
+        json_of(
+            &t.add_level(Parameters(AddLevel {
+                name: "Cellar".into(),
+                below: Some(true),
+                switch_to: Some(false),
+            }))
+            .await,
+        );
+        let edited = json_of(
+            &t.edit_level(Parameters(EditLevel {
+                name: "Cellar".into(),
+                new_name: None,
+                elevation: Some(-12.0),
+                height: Some(12.0),
+                remove_terrain: None,
+                remove: None,
+            }))
+            .await,
+        );
+        assert_eq!(edited["elevation"], -12.0);
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["levels"][0]["name"], "Cellar", "bottom first");
+        assert_eq!(map["levels"][0]["elevation"], -12.0);
+        assert_eq!(map["levels"][1]["current"], true, "still on the ground");
+        assert!(map["current_level"]["terrain_slots"].is_array());
+        let removed = json_of(
+            &t.edit_level(Parameters(EditLevel {
+                name: "Ground floor".into(),
+                new_name: None,
+                elevation: None,
+                height: None,
+                remove_terrain: Some(true),
+                remove: None,
+            }))
+            .await,
+        );
+        assert_eq!(removed["terrain_removed"], true);
+        let map = json_of(&t.get_map().await);
+        assert!(map["current_level"]["terrain_slots"].is_null());
+    }
+
+    #[tokio::test]
     async fn objects_move_to_another_level() {
         let t = tools();
         json_of(
             &t.add_level(Parameters(AddLevel {
                 name: "Upstairs".into(),
+                below: None,
                 switch_to: Some(false),
             }))
             .await,
@@ -2971,6 +3069,7 @@ pub(crate) mod tests {
                 points: vec![[3.0, 3.0], [8.0, 3.0]],
                 radius: None,
                 strength: Some(1.0),
+                erase: None,
             }))
             .await,
         );
@@ -3203,6 +3302,7 @@ pub(crate) mod tests {
         json_of(
             &t.add_level(Parameters(AddLevel {
                 name: "Attic".into(),
+                below: None,
                 switch_to: None,
             }))
             .await,
@@ -3211,6 +3311,9 @@ pub(crate) mod tests {
             &t.edit_level(Parameters(EditLevel {
                 name: "attic".into(),
                 new_name: Some("Loft".into()),
+                elevation: None,
+                height: None,
+                remove_terrain: None,
                 remove: None,
             }))
             .await,
@@ -3221,6 +3324,9 @@ pub(crate) mod tests {
             &t.edit_level(Parameters(EditLevel {
                 name: "Loft".into(),
                 new_name: None,
+                elevation: None,
+                height: None,
+                remove_terrain: None,
                 remove: Some(true),
             }))
             .await,
