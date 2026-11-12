@@ -132,6 +132,10 @@ pub struct ObjectDto {
     /// Mirrored horizontally.
     #[serde(default)]
     pub mirror: bool,
+    /// The part of the asset shown (a broken piece): a polygon in the asset
+    /// image's coordinates (0..1, x right, y down); absent = all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Vec<[f64; 2]>>,
     /// Other fields (e.g. `tint`, `colorMask`).
     #[serde(flatten)]
     pub extra: Extra,

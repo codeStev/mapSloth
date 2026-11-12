@@ -207,6 +207,7 @@ pub fn place_object(
         asset,
         transform,
         appearance,
+        clip: None,
         opaque: Default::default(),
     };
     editor.execute(&PlaceObjectCommand::on_top(object))?;

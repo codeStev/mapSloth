@@ -271,6 +271,11 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
                     mirror: o.mirror,
                 },
                 appearance: appearance(&o.extra),
+                clip: o
+                    .clip
+                    .as_ref()
+                    .filter(|c| c.len() >= 3)
+                    .map(|c| c.iter().map(|p| Point::new(p[0], p[1])).collect()),
                 opaque: opaque(with_appearance(o.extra.clone(), &Appearance::default())),
             })
         })
@@ -508,6 +513,10 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
                     rotation: o.transform.rotation,
                     scale: [o.transform.scale.x, o.transform.scale.y],
                     mirror: o.transform.mirror,
+                    clip: o
+                        .clip
+                        .as_ref()
+                        .map(|c| c.iter().map(|p| [p.x, p.y]).collect()),
                     extra: with_appearance(extra(&o.opaque)?, &o.appearance),
                 })
             })

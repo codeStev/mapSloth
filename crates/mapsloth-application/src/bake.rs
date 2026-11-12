@@ -951,6 +951,7 @@ mod tests {
             asset: hash(asset),
             transform: Transform::at(Point::new(x, y)),
             appearance: Default::default(),
+            clip: None,
             opaque: Opaque::default(),
         }
     }
