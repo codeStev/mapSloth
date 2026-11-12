@@ -2,10 +2,11 @@
 //! texture in its slot as a repeating floor (ADR-0026). The slot works
 //! like the Path tool's: click an asset while the tool is on, or drop one.
 
-use mapsloth_application::{fills, snap};
+use mapsloth_application::{fills, layers, snap};
 use mapsloth_domain::{
     fill::rectangle,
     geometry::{Point, Rect},
+    id::LayerId,
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
@@ -30,6 +31,8 @@ pub struct FillTool {
     cursor: Option<Point>,
     /// The texture in the slot (the picked asset while empty).
     texture: Option<ContentHash>,
+    /// The layer new fills go on (`None` or gone: the first Floor layer).
+    layer: Option<LayerId>,
 }
 
 /// `world` snapped like scale handles (Ctrl: snapping on/off).
@@ -37,15 +40,28 @@ fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
 
-/// Adds a fill with `texture` (grey textures meant to be tinted take the
-/// palette color).
-fn create(cx: &mut ToolContext, texture: Option<ContentHash>, polygon: Vec<Point>) {
+/// Adds a fill with `texture` on `layer` (grey textures meant to be tinted
+/// take the palette color).
+fn create(
+    cx: &mut ToolContext,
+    texture: Option<ContentHash>,
+    layer: Option<LayerId>,
+    polygon: Vec<Point>,
+) {
     let Some(texture) = texture.or_else(|| cx.picked_asset.cloned()) else {
         cx.say("Put a floor texture into the Fill tool's slot first (click or drop an asset)");
         return;
     };
+    let scene = cx.scene();
+    let Some(layer) = layer
+        .filter(|id| scene.layer(*id).is_some())
+        .or_else(|| layers::fill_layer(scene))
+    else {
+        cx.say("The level has no layer");
+        return;
+    };
     let tint = cx.view().appearance(&texture).tint;
-    let message = match fills::add_fill(cx.editor, cx.ids, texture, polygon, 1.0, tint) {
+    let message = match fills::add_fill_on(cx.editor, cx.ids, layer, texture, polygon, 1.0, tint) {
         Ok(id) => {
             cx.selection.set_fill(Some(id));
             "Fill added – Delete removes it".to_string()
@@ -56,6 +72,19 @@ fn create(cx: &mut ToolContext, texture: Option<ContentHash>, polygon: Vec<Point
 }
 
 impl FillTool {
+    /// The menu position of the layer new fills go on.
+    fn layer_index(&self, view: &ToolView) -> usize {
+        let layers = &view.scene.layers;
+        let id = self
+            .layer
+            .filter(|id| view.scene.layer(*id).is_some())
+            .or_else(|| layers::fill_layer(view.scene));
+        let at = id
+            .and_then(|id| layers.iter().position(|l| l.id == id))
+            .unwrap_or(0);
+        layers.len().saturating_sub(at + 1)
+    }
+
     fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
         self.texture = Some(asset);
         cx.say("Fills use this texture – drag a rectangle or click polygon points");
@@ -68,7 +97,7 @@ impl FillTool {
             cx.say("A fill needs at least three points");
             return;
         }
-        create(cx, self.texture.clone(), polygon);
+        create(cx, self.texture.clone(), self.layer, polygon);
     }
 
     /// A click: adds a polygon point, or closes the polygon at the first point.
@@ -157,7 +186,7 @@ impl Tool for FillTool {
                         if rect.max.x - rect.min.x < 1e-6 || rect.max.y - rect.min.y < 1e-6 {
                             cx.say("The rectangle is empty – drag across at least one cell");
                         } else {
-                            create(cx, self.texture.clone(), rectangle(rect));
+                            create(cx, self.texture.clone(), self.layer, rectangle(rect));
                         }
                     }
                     _ if !click.dragged() => self.click(cx, event),
@@ -221,6 +250,18 @@ impl Tool for FillTool {
                     label: "Use picked asset".into(),
                     enabled: view.picked_asset.is_some(),
                 },
+                Widget::Caption("Layer".into()),
+                Widget::Menu {
+                    id: "layer".into(),
+                    options: view
+                        .scene
+                        .layers
+                        .iter()
+                        .rev()
+                        .map(|l| l.name.clone())
+                        .collect(),
+                    selected: self.layer_index(view),
+                },
                 Widget::Button {
                     id: "fill-map".into(),
                     label: "Fill the whole map".into(),
@@ -239,11 +280,21 @@ impl Tool for FillTool {
                 Some(asset) => self.set_texture(cx, asset),
                 None => cx.say("Pick an asset in the Assets panel first"),
             },
+            PanelEvent::Menu { id, index } if id == "layer" => {
+                let layers = &cx.scene().layers;
+                // The menu lists the layers top first, like the Layers panel.
+                self.layer = layers
+                    .len()
+                    .checked_sub(index + 1)
+                    .and_then(|i| layers.get(i))
+                    .map(|l| l.id);
+            }
             PanelEvent::Button { id } if id == "fill-map" => {
                 let size = cx.scene().size;
                 create(
                     cx,
                     self.texture.clone(),
+                    self.layer,
                     rectangle(Rect::spanning(Point::default(), size)),
                 );
             }
@@ -302,6 +353,24 @@ mod tests {
         h.picked_asset = floor();
         h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
         assert_eq!(h.scene().fills[0].texture, stone);
+    }
+
+    #[test]
+    fn fills_go_on_the_layer_chosen_in_the_panel() {
+        let mut h = Harness::new();
+        let mut tool = FillTool::default();
+        h.picked_asset = floor();
+        // The harness has Floor (bottom) and Objects; the menu lists Objects first.
+        tool.panel_event(
+            &mut h.cx(),
+            &PanelEvent::Menu {
+                id: "layer".into(),
+                index: 0,
+            },
+        );
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        assert_eq!(h.scene().fills[0].layer, LayerId(1), "Objects");
+        assert_eq!(tool.layer_index(&h.view()), 0);
     }
 
     #[test]
