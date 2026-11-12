@@ -327,7 +327,10 @@ layout(location = 4) in vec2 uv_min;
 layout(location = 5) in vec2 uv_max;
 layout(location = 6) in float layer;
 layout(location = 7) in vec4 mask;
+layout(location = 8) in vec2 clip;
 out vec2 v_local;
+out vec2 v_img;
+flat out vec2 v_clip;
 out vec2 v_half_px;
 out vec4 v_color;
 out vec2 v_uv;
@@ -344,22 +347,58 @@ void main() {
     v_uv = mix(uv_min, uv_max, c * 0.5 + 0.5);
     v_layer = layer;
     v_mask = mask;
+    // Image coordinates (0..1, before the object's mirroring) for clips.
+    v_img = c * 0.5 + 0.5;
+    if (uv_max.x < uv_min.x) v_img.x = 1.0 - v_img.x;
+    v_clip = clip;
 }
 "#;
 const OBJECT_FS: &str = r#"
 uniform float u_outline;
 uniform highp sampler2DArray u_pages;
 uniform highp sampler2DArray u_masks;
+uniform highp sampler2D u_clips;
 in vec2 v_local;
 in vec2 v_half_px;
 in vec4 v_color;
 in vec2 v_uv;
+in vec2 v_img;
+flat in vec2 v_clip;
 flat in float v_layer;
 flat in vec4 v_mask;
 out vec4 o;
+vec2 clip_point(int i) {
+    int k = int(v_clip.x) + i;
+    return texelFetch(u_clips, ivec2(k % 1024, k / 1024), 0).xy;
+}
 void main() {
     vec2 edge = (1.0 - abs(v_local)) * v_half_px;
     float d = min(edge.x, edge.y);
+    // A broken piece (ADR-0047): only the image inside its clip polygon;
+    // `d` becomes the distance in pixels to the polygon's edge.
+    int n = int(v_clip.y);
+    float fade = 1.0;
+    if (n >= 3) {
+        vec2 px = 2.0 * v_half_px;
+        vec2 p = v_img * px;
+        bool inside = false;
+        float near = 1e9;
+        vec2 a = clip_point(n - 1) * px;
+        for (int i = 0; i < n; i++) {
+            vec2 b = clip_point(i) * px;
+            if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
+                inside = !inside;
+            }
+            vec2 ab = b - a;
+            float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+            near = min(near, length(p - a - ab * t));
+            a = b;
+        }
+        if (!inside) discard;
+        d = min(d, near);
+        // Soft edge along the cut.
+        fade = clamp(near + 0.5, 0.0, 1.0);
+    }
     if (u_outline > 0.5) {
         // Selection: a 2.5 px outline along the inside of the object edge.
         float ring = 1.0 - smoothstep(2.5, 3.5, d);
@@ -375,7 +414,7 @@ void main() {
         float m = texture(u_masks, vec3(v_uv, v_layer)).r;
         vec3 masked = v_mask.a > 0.5 ? v_mask.rgb * t.r : vec3(t.r, 0.0, 0.0);
         vec3 rgb = mix(t.rgb, masked, m);
-        o = vec4(rgb * t.a, t.a) * v_color;
+        o = vec4(rgb * t.a, t.a) * v_color * fade;
         return;
     }
     float border = 1.0 - smoothstep(1.0, 2.0, d);
@@ -481,7 +520,58 @@ pub struct Gpu {
     pages_uniform: Option<glow::UniformLocation>,
     masks: glow::Texture,
     masks_uniform: Option<glow::UniformLocation>,
+    /// Clip polygons of the layers' objects and of the selection (ADR-0047).
+    clips_uniform: Option<glow::UniformLocation>,
+    scene_clips: glow::Texture,
+    selection_clips: glow::Texture,
     mips_dirty: bool,
+}
+
+/// Texels per row of a clip texture (the object shader's `% 1024`).
+const CLIP_ROW: usize = 1024;
+
+/// A texture holding clip polygon vertices, one RG32F texel each.
+unsafe fn clip_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    unsafe {
+        let texture = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        for (name, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
+            (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+        }
+        upload_clips(gl, texture, &[]);
+        Ok(texture)
+    }
+}
+
+/// Puts clip vertices (`x, y` pairs) into `texture`, [`CLIP_ROW`] per row.
+unsafe fn upload_clips(gl: &glow::Context, texture: glow::Texture, data: &[f32]) {
+    let texels = (data.len() / 2).max(1);
+    let rows = texels.div_ceil(CLIP_ROW);
+    let width = texels.min(CLIP_ROW);
+    let mut padded = data.to_vec();
+    padded.resize(width * rows * 2, 0.0);
+    let bytes: Vec<u8> = padded.iter().flat_map(|f| f.to_ne_bytes()).collect();
+    unsafe {
+        gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RG32F as i32,
+            width as i32,
+            rows as i32,
+            0,
+            glow::RG,
+            glow::FLOAT,
+            glow::PixelUnpackData::Slice(Some(&bytes)),
+        );
+        gl.bind_texture(glow::TEXTURE_2D, None);
+    }
 }
 
 unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Result<Program, String> {
@@ -653,6 +743,7 @@ unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow
             (5, 2, 44),
             (6, 1, 52),
             (7, 4, 56),
+            (8, 2, 72),
         ] {
             gl.enable_vertex_attrib_array(location);
             gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
@@ -766,6 +857,9 @@ impl Gpu {
             let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
             let pages_uniform = gl.get_uniform_location(objects.id, "u_pages");
             let masks_uniform = gl.get_uniform_location(objects.id, "u_masks");
+            let clips_uniform = gl.get_uniform_location(objects.id, "u_clips");
+            let scene_clips = clip_texture(&gl)?;
+            let selection_clips = clip_texture(&gl)?;
 
             // Asset images (RGBA) and their colorable masks (R8).
             let pages = texture_array(&gl, glow::RGBA8)?;
@@ -826,6 +920,9 @@ impl Gpu {
                 pages_uniform,
                 masks,
                 masks_uniform,
+                clips_uniform,
+                scene_clips,
+                selection_clips,
                 mips_dirty: false,
             })
         }
@@ -839,9 +936,12 @@ impl Gpu {
     pub unsafe fn upload_layers(
         &mut self,
         layers: &[(Vec<f32>, Vec<f32>)],
+        clips: &[f32],
         ground: usize,
         walls_before: usize,
     ) -> Result<(), String> {
+        // SAFETY: the context is current (caller's contract).
+        unsafe { upload_clips(&self.gl, self.scene_clips, clips) };
         while self.layers.len() < layers.len() {
             // SAFETY: the context is current (caller's contract).
             let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
@@ -1047,8 +1147,11 @@ impl Gpu {
 
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_selection(&mut self, data: &[f32]) {
-        unsafe { upload(&self.gl, self.selection_vbo, data) };
+    pub unsafe fn upload_selection(&mut self, data: &[f32], clips: &[f32]) {
+        unsafe {
+            upload(&self.gl, self.selection_vbo, data);
+            upload_clips(&self.gl, self.selection_clips, clips);
+        }
         self.selection_count = (data.len() / FLOATS_PER_OBJECT) as i32;
     }
 
@@ -1184,9 +1287,13 @@ impl Gpu {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            gl.active_texture(glow::TEXTURE3);
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.scene_clips));
+            gl.active_texture(glow::TEXTURE0);
             self.set_camera(&self.objects, frame);
             gl.uniform_1_i32(self.masks_uniform.as_ref(), 1);
             gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
+            gl.uniform_1_i32(self.clips_uniform.as_ref(), 3);
             // Floor layers, then paths, liquids and the grid (ADR-0043).
             self.draw_layers(frame, 0..self.ground_layers);
             if self.path_count > 0 {
@@ -1226,6 +1333,11 @@ impl Gpu {
                 (self.marks_vao, self.marks_count, 0.0),
                 (self.selection_vao, self.selection_count, 1.0),
             ] {
+                if count > 0 && outline > 0.5 {
+                    gl.active_texture(glow::TEXTURE3);
+                    gl.bind_texture(glow::TEXTURE_2D, Some(self.selection_clips));
+                    gl.active_texture(glow::TEXTURE0);
+                }
                 if count > 0 {
                     gl.uniform_1_f32(self.outline.as_ref(), outline);
                     gl.bind_vertex_array(Some(vao));
@@ -1298,6 +1410,8 @@ impl Gpu {
             gl.delete_buffer(self.wall_vbo);
             gl.delete_program(self.fluid.id);
             gl.delete_texture(self.fluid_mask);
+            gl.delete_texture(self.scene_clips);
+            gl.delete_texture(self.selection_clips);
             gl.delete_program(self.underlay.id);
             gl.delete_texture(self.underlay_texture);
             gl.delete_texture(self.weights);

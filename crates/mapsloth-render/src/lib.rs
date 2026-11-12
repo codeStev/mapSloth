@@ -106,6 +106,7 @@ impl Viewport for GlViewport {
             if self.uploaded != Some(state) {
                 let atlas = &self.atlas;
                 let plan = layers::draw_plan(frame.scene);
+                let mut clips = Vec::new();
                 let data: Vec<(Vec<f32>, Vec<f32>)> = frame
                     .scene
                     .layers
@@ -115,13 +116,17 @@ impl Viewport for GlViewport {
                             fills::fill_vertices(frame.scene, layer, frame.assets, &|h| {
                                 atlas.get(h)
                             }),
-                            instances::object_instances(frame.scene, layer, frame.assets, &|h| {
-                                atlas.get(h)
-                            }),
+                            instances::object_instances(
+                                frame.scene,
+                                layer,
+                                frame.assets,
+                                &|h| atlas.get(h),
+                                &mut clips,
+                            ),
                         )
                     })
                     .collect();
-                if let Err(e) = gpu.upload_layers(&data, plan.ground, plan.walls_before) {
+                if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
                     eprintln!("mapsloth: layer buffers: {e}");
                 }
                 let mut marks = instances::wall_instances(frame.scene);
@@ -203,11 +208,14 @@ impl Viewport for GlViewport {
             }
             let selection_state = (frame.scene_state, frame.selection_state);
             if self.uploaded_selection != Some(selection_state) {
-                gpu.upload_selection(&instances::selection_instances(
+                let mut clips = Vec::new();
+                let data = instances::selection_instances(
                     frame.scene,
                     frame.assets,
                     frame.selection,
-                ));
+                    &mut clips,
+                );
+                gpu.upload_selection(&data, &clips);
                 self.uploaded_selection = Some(selection_state);
             }
             gpu.draw(frame);
