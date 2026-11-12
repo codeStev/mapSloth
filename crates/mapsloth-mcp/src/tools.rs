@@ -35,7 +35,7 @@ use mapsloth_domain::{
     note::Note,
     portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, LayerKind, Scene},
-    terrain::SLOTS,
+    terrain::MAX_SLOTS,
     wall::Blocking,
 };
 use std::{
@@ -1238,15 +1238,33 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Put a terrain texture into slot 1–4 of the painted terrain (slot 1 is the base covering the whole map). One undo step."
+        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). remove=true removes a slot instead, its paint going to the base. One undo step."
     )]
     async fn set_terrain_slot(&self, Parameters(p): Parameters<SetTerrainSlot>) -> CallToolResult {
         self.on_main(move |cx| {
-            let Some(texture) = ContentHash::parse(&p.texture) else {
-                return fail(format!("not an asset hash: {}", p.texture));
+            let count = cx
+                .editor
+                .scene()
+                .terrain
+                .as_ref()
+                .map_or(1, |t| t.slot_count()); // without terrain, setting a slot creates the base one
+            if p.remove.unwrap_or(false) {
+                if !(1..=count).contains(&p.slot) || count < 2 {
+                    return fail(format!("there are {count} slots; the last one stays"));
+                }
+                return match terrain::remove_slot(cx.editor, p.slot - 1) {
+                    Ok(()) => ok(json!({ "removed": p.slot, "slots": count - 1 })),
+                    Err(e) => fail(e.to_string()),
+                };
+            }
+            let Some(text) = p.texture.as_deref() else {
+                return fail("give a texture, or remove=true");
             };
-            if !(1..=SLOTS).contains(&p.slot) {
-                return fail("slot must be 1 to 4");
+            let Some(texture) = ContentHash::parse(text) else {
+                return fail(format!("not an asset hash: {text}"));
+            };
+            if !(1..=(count + 1).min(MAX_SLOTS)).contains(&p.slot) {
+                return fail(format!("slot must be 1 to {}", (count + 1).min(MAX_SLOTS)));
             }
             match terrain::set_slot(cx.editor, p.slot - 1, Some(texture)) {
                 Ok(()) => ok(json!({ "slot": p.slot })),
@@ -1257,13 +1275,19 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Paint terrain slot 1–4 with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase it to transparency (erase=true). One undo step."
+        description = "Paint a terrain slot (from 1) with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase the terrain to transparency (erase=true). One undo step."
     )]
     async fn paint_terrain(&self, Parameters(p): Parameters<PaintTerrain>) -> CallToolResult {
         self.on_main(move |cx| {
             let erase = p.erase.unwrap_or(false);
-            if !erase && !(1..=SLOTS).contains(&p.slot) {
-                return fail("slot must be 1 to 4");
+            let count = cx
+                .editor
+                .scene()
+                .terrain
+                .as_ref()
+                .map_or(1, |t| t.slot_count());
+            if !erase && !(1..=count).contains(&p.slot) {
+                return fail(format!("slot must be 1 to {count}"));
             }
             if p.points.is_empty() {
                 return fail("give at least one point");
@@ -1283,7 +1307,7 @@ impl MapSlothMcp {
                 let brush = Brush {
                     center: at,
                     radius,
-                    slot: p.slot.saturating_sub(1).min(SLOTS - 1),
+                    slot: p.slot.saturating_sub(1).min(count - 1),
                     strength,
                     erase,
                 };
@@ -3210,8 +3234,12 @@ pub(crate) mod tests {
         );
         assert_eq!(listed(&t, "paths").await[0]["width"], 1.5);
         json_of(
-            &t.set_terrain_slot(Parameters(SetTerrainSlot { slot: 2, texture }))
-                .await,
+            &t.set_terrain_slot(Parameters(SetTerrainSlot {
+                slot: 2,
+                texture: Some(texture),
+                remove: None,
+            }))
+            .await,
         );
         json_of(
             &t.paint_terrain(Parameters(PaintTerrain {
@@ -3271,10 +3299,39 @@ pub(crate) mod tests {
         let bad = t
             .set_terrain_slot(Parameters(SetTerrainSlot {
                 slot: 5,
-                texture: hash().as_str().into(),
+                texture: Some(hash().as_str().into()),
+                remove: None,
             }))
             .await;
-        assert_eq!(bad.is_error, Some(true));
+        assert_eq!(bad.is_error, Some(true), "no gaps between slots");
+        // A fifth and sixth slot, then one removed.
+        for slot in 3..=6 {
+            json_of(
+                &t.set_terrain_slot(Parameters(SetTerrainSlot {
+                    slot,
+                    texture: Some(hash().as_str().into()),
+                    remove: None,
+                }))
+                .await,
+            );
+        }
+        let map = json_of(&t.get_map().await);
+        assert_eq!(
+            map["current_level"]["terrain_slots"]
+                .as_array()
+                .unwrap()
+                .len(),
+            6
+        );
+        let removed = json_of(
+            &t.set_terrain_slot(Parameters(SetTerrainSlot {
+                slot: 6,
+                texture: None,
+                remove: Some(true),
+            }))
+            .await,
+        );
+        assert_eq!(removed["slots"], 5);
         let fill_id = fill["id"].as_str().unwrap().to_string();
         json_of(
             &t.delete_elements(Parameters(DeleteElements {

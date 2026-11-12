@@ -49,15 +49,18 @@ pub struct DrawPath {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SetTerrainSlot {
-    /// Slot 1 to 4 (1 is the base that covers the map).
+    /// Slot number from 1 (the base that covers the map); one past the
+    /// last adds a slot (up to 32).
     pub slot: usize,
-    /// A terrain texture's hash.
-    pub texture: String,
+    /// A terrain texture's hash to put there.
+    pub texture: Option<String>,
+    /// Remove the slot instead (what was painted with it goes to the base).
+    pub remove: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PaintTerrain {
-    /// Slot 1 to 4 to paint towards.
+    /// Slot to paint towards, from 1 (get_map lists the slots).
     pub slot: usize,
     /// The brush stroke in cells, [[x, y], …]; one point paints one dab.
     pub points: Vec<[f64; 2]>,
