@@ -2,7 +2,7 @@
 
 use crate::{
     color::Color,
-    geometry::{Point, Rect},
+    geometry::{Point, Rect, polygon_contains},
     id::{FillId, LayerId},
     opaque::Opaque,
     scene::ContentHash,
@@ -30,15 +30,7 @@ pub struct Fill {
 impl Fill {
     /// Whether `p` lies inside the outline (even-odd rule).
     pub fn contains(&self, p: Point) -> bool {
-        let mut inside = false;
-        let n = self.polygon.len();
-        for i in 0..n {
-            let (a, b) = (self.polygon[i], self.polygon[(i + n - 1) % n]);
-            if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
-                inside = !inside;
-            }
-        }
-        inside
+        polygon_contains(&self.polygon, p)
     }
 
     /// Axis-aligned bounding box of the outline (`None` without points).

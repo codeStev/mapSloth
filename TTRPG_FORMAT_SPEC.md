@@ -58,6 +58,7 @@ Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
   "pos": [5.5, 3.0], "rotation": 90, "scale": [1, 1], "mirror": false,
   "tint": "#ffffff", "colorMask": { "primary": "#3a5f2b" } }
 ```
+Optional `"clip": [[u, v], …]` shows only part of the asset (a broken piece, ADR-0047): a polygon in the asset image's coordinates (0..1, x right, y down, before mirroring by the object); absent = the whole asset.
 
 ### Walls
 ```json

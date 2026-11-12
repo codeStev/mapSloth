@@ -5,7 +5,7 @@ use crate::{
     door::Door,
     fill::Fill,
     fluid::Fluid,
-    geometry::{Point, Transform},
+    geometry::{Point, Transform, polygon_contains},
     id::{
         AnchorId, DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, SceneId,
         WallId,
@@ -151,8 +151,35 @@ pub struct PlacedObject {
     pub transform: Transform,
     /// Tint and recolor.
     pub appearance: Appearance,
+    /// The part of the asset shown (a broken piece, ADR-0047): a polygon in
+    /// the asset image's coordinates (0..1, x right, y down); `None` = all.
+    pub clip: Option<Vec<Point>>,
     /// File content not modeled by the domain.
     pub opaque: Opaque,
+}
+
+impl PlacedObject {
+    /// Whether `p` lies on the object (inside its rectangle and its clip),
+    /// with `base` the asset's size at scale 1.
+    pub fn covers(&self, base: Point, p: Point) -> bool {
+        if !self.transform.contains(base, p) {
+            return false;
+        }
+        self.clip
+            .as_ref()
+            .is_none_or(|clip| polygon_contains(clip, self.transform.image_coords(base, p)))
+    }
+
+    /// The object's outline on the map: its clip, else its rectangle's corners.
+    pub fn outline(&self, base: Point) -> Vec<Point> {
+        match &self.clip {
+            Some(clip) => clip
+                .iter()
+                .map(|&uv| self.transform.image_point(base, uv))
+                .collect(),
+            None => self.transform.corners(base).to_vec(),
+        }
+    }
 }
 
 /// A map: grid, size, layers and placed objects. Changed only through
@@ -382,5 +409,35 @@ impl Scene {
     /// Position of object `id` in draw order.
     pub fn object_index(&self, id: ObjectId) -> Option<usize> {
         self.objects.iter().position(|o| o.id == id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clipped_piece_covers_only_its_part() {
+        let mut piece = PlacedObject {
+            id: ObjectId(1),
+            layer: LayerId(1),
+            asset: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
+            transform: Transform::at(Point::new(5.0, 5.0)),
+            appearance: Appearance::default(),
+            clip: None,
+            opaque: Opaque::default(),
+        };
+        let base = Point::new(2.0, 2.0);
+        assert!(piece.covers(base, Point::new(5.5, 5.5)));
+        // The left half of the image.
+        piece.clip = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.5, 0.0),
+            Point::new(0.5, 1.0),
+            Point::new(0.0, 1.0),
+        ]);
+        assert!(piece.covers(base, Point::new(4.5, 5.5)));
+        assert!(!piece.covers(base, Point::new(5.5, 5.5)), "the other half");
+        assert_eq!(piece.outline(base)[1], Point::new(5.0, 4.0));
     }
 }

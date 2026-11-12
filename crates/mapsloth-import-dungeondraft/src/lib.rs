@@ -524,6 +524,7 @@ fn objects(
                     tint: None,
                     mask_color,
                 },
+                clip: None,
                 opaque: Opaque::default(),
             },
         ));
@@ -670,6 +671,7 @@ fn door_art(
             mirror: false,
         },
         appearance: Appearance::default(),
+        clip: None,
         opaque: Opaque::default(),
     })
 }

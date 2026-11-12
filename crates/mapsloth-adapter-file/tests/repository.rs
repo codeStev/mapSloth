@@ -84,8 +84,18 @@ fn scene_created_in_mapsloth_round_trips() {
         asset: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).unwrap(),
         transform,
         appearance: Default::default(),
+        clip: None,
         opaque: Default::default(),
     });
+    // A broken piece keeps its outline.
+    let mut piece = scene.objects[0].clone();
+    piece.id = ObjectId(0x32);
+    piece.clip = Some(vec![
+        Point::new(0.0, 0.0),
+        Point::new(0.5, 0.1),
+        Point::new(0.25, 0.75),
+    ]);
+    scene.objects.push(piece);
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("new.slothmap");
@@ -112,6 +122,7 @@ fn editing_keeps_data_the_domain_does_not_model() {
         asset: ContentHash::parse(&format!("sha256-{}", "cd".repeat(32))).unwrap(),
         transform: Transform::at(Point::new(20.0, 15.0)),
         appearance: Default::default(),
+        clip: None,
         opaque: Default::default(),
     };
     editor.execute(&PlaceObjectCommand::on_top(placed)).unwrap();

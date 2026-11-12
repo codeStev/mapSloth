@@ -56,6 +56,30 @@ impl Transform {
         local.x.abs() <= size.x / 2.0 && local.y.abs() <= size.y / 2.0
     }
 
+    /// The point at image coordinates `uv` (0..1, x right, y down, as the
+    /// asset image is drawn: mirrored with the object) of an object with
+    /// `base` size placed with this transform.
+    pub fn image_point(&self, base: Point, uv: Point) -> Point {
+        let size = self.size(base);
+        let u = if self.mirror { 1.0 - uv.x } else { uv.x };
+        let local = Point::new((u - 0.5) * size.x, (uv.y - 0.5) * size.y);
+        let r = rotate(local, self.rotation);
+        Point::new(self.position.x + r.x, self.position.y + r.y)
+    }
+
+    /// The image coordinates (see [`Transform::image_point`]) of the world
+    /// point `p`; outside 0..1 when `p` is off the object.
+    pub fn image_coords(&self, base: Point, p: Point) -> Point {
+        let size = self.size(base);
+        let local = rotate(
+            Point::new(p.x - self.position.x, p.y - self.position.y),
+            -self.rotation,
+        );
+        let u = local.x / size.x.max(f64::EPSILON) + 0.5;
+        let v = local.y / size.y.max(f64::EPSILON) + 0.5;
+        Point::new(if self.mirror { 1.0 - u } else { u }, v)
+    }
+
     /// Corners of the rotated rectangle (top-left, top-right, bottom-right,
     /// bottom-left before rotation).
     pub fn corners(&self, base: Point) -> [Point; 4] {
@@ -66,6 +90,19 @@ impl Transform {
             Point::new(self.position.x + r.x, self.position.y + r.y)
         })
     }
+}
+
+/// Whether `p` lies inside `polygon` (even-odd rule).
+pub fn polygon_contains(polygon: &[Point], p: Point) -> bool {
+    let mut inside = false;
+    let n = polygon.len();
+    for i in 0..n {
+        let (a, b) = (polygon[i], polygon[(i + n - 1) % n]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// `p` rotated clockwise (y grows downwards) by `degrees` around the origin.
@@ -101,6 +138,31 @@ impl Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_coordinates_round_trip_with_rotation_and_mirror() {
+        let mut t = Transform::at(Point::new(5.0, 3.0));
+        t.rotation = 30.0;
+        t.scale = Point::new(2.0, 1.5);
+        let base = Point::new(2.0, 1.0);
+        for mirror in [false, true] {
+            t.mirror = mirror;
+            let uv = Point::new(0.2, 0.7);
+            let back = t.image_coords(base, t.image_point(base, uv));
+            assert!((back.x - uv.x).abs() < 1e-9 && (back.y - uv.y).abs() < 1e-9);
+        }
+        let plain = Transform::at(Point::new(5.0, 3.0));
+        let top_left = plain.image_point(base, Point::new(0.0, 0.0));
+        assert_eq!(top_left, Point::new(4.0, 2.5));
+        let mut mirrored = plain;
+        mirrored.mirror = true;
+        let flipped = mirrored.image_point(base, Point::new(0.0, 0.0));
+        assert_eq!(
+            flipped,
+            Point::new(6.0, 2.5),
+            "the image's left edge is on the right"
+        );
+    }
 
     #[test]
     fn contains_respects_rotation_and_scale() {

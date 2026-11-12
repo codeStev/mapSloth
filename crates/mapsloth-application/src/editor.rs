@@ -201,6 +201,7 @@ mod tests {
             asset: ContentHash::parse(&format!("sha256-{:064x}", id)).unwrap(),
             transform: Transform::at(Point::new(x, y)),
             appearance: Default::default(),
+            clip: None,
             opaque: Default::default(),
         }
     }

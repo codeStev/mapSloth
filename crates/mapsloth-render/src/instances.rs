@@ -338,6 +338,7 @@ mod tests {
                 asset: hash(id as u32 * 0x30_0000),
                 transform: Transform::at(Point::new(x, 0.0)),
                 appearance: Default::default(),
+                clip: None,
                 opaque: Default::default(),
             });
         }
