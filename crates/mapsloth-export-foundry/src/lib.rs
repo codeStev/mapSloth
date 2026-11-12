@@ -5,7 +5,7 @@
 //! per segment (door spans become door walls), lights become ambient
 //! lights. Coordinates are pixels; light radii are in the grid's units.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
@@ -293,7 +293,23 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
         })
         .collect();
     let mut walls: Vec<Value> = Vec::new();
+    // Plain walls already written (by their ends and levels): the other
+    // room's copy of a shared wall isn't written twice.
+    let mut written = HashSet::new();
     let mut push_wall = |mut doc: Value, levels: &[String]| {
+        if doc["door"] == 0 {
+            let c: Vec<i64> = (0..4)
+                .map(|i| doc["c"][i].as_f64().unwrap_or(0.0) as i64)
+                .collect();
+            let ends = if (c[0], c[1]) <= (c[2], c[3]) {
+                (c[0], c[1], c[2], c[3])
+            } else {
+                (c[2], c[3], c[0], c[1])
+            };
+            if c[0..2] == c[2..4] || !written.insert((ends, levels.to_vec())) {
+                return;
+            }
+        }
         doc["levels"] = json!(levels);
         walls.push(doc);
     };
@@ -534,17 +550,22 @@ mod tests {
         let walls = doc["walls"].as_array().unwrap();
         let doors = walls.iter().filter(|w| w["door"] != 0).count();
         assert_eq!(doors, 1, "the secret door once");
-        // The copy runs 400 → 0 px; the door spans 100..200 px and the window 300..400.
-        let copy: Vec<&Value> = walls[4..].iter().collect();
-        let spans: Vec<Value> = copy.iter().map(|w| w["c"].clone()).collect();
-        assert_eq!(
-            spans,
-            [
-                json!([300.0, 0.0, 200.0, 0.0]),
-                json!([100.0, 0.0, 0.0, 0.0])
-            ],
-            "only the pieces between the openings"
-        );
+        // The copy's pieces between the openings are the original's:
+        // written once, so the walls stay wall, door, wall, window.
+        assert_eq!(walls.len(), 4, "{walls:?}");
+    }
+
+    #[test]
+    fn a_wall_drawn_twice_is_written_once() {
+        let mut s = scene();
+        s.doors.clear();
+        let copy = Wall {
+            id: WallId(2),
+            ..s.walls[0].clone()
+        };
+        s.walls.push(copy);
+        let doc = foundry(&s, &one(baked()), &images());
+        assert_eq!(doc["walls"].as_array().unwrap().len(), 1);
     }
 
     #[test]
