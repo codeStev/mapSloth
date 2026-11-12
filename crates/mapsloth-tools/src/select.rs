@@ -197,7 +197,16 @@ impl SelectTool {
             cx.say("Wall selected – drag its points, Delete removes it");
             return Gesture::Idle;
         }
-        match selection::hit_test(scene, view.assets, world) {
+        // The topmost object here, unless one further down is selected:
+        // then that one (so it can be dragged, and clicked again to go
+        // deeper into the stack).
+        let stack = arrange::objects_at(scene, view.assets, world);
+        let hit = stack
+            .iter()
+            .find(|id| view.selection.contains(**id))
+            .or(stack.first())
+            .copied();
+        match hit {
             Some(id) if event.modifiers.shift => {
                 cx.selection.toggle(id);
                 cx.say(selection_status(cx.selection));
@@ -685,6 +694,27 @@ mod tests {
         assert_eq!(h.selection.ids(), &[floor], "then the one under it");
         h.click(&mut tool, 2.55, 2.5);
         assert_eq!(h.selection.ids(), &[table], "round the stack");
+    }
+
+    #[test]
+    fn deeper_objects_in_a_stack_can_be_reached_and_dragged() {
+        let mut h = Harness::new();
+        let mut tool = SelectTool::default();
+        let bottom = object(&mut h, 2.5, 2.5);
+        let middle = object(&mut h, 2.55, 2.5);
+        let top = object(&mut h, 2.6, 2.5);
+        for expected in [top, middle, bottom, top] {
+            h.click(&mut tool, 2.55, 2.5);
+            assert_eq!(h.selection.ids(), &[expected]);
+        }
+        h.click(&mut tool, 2.55, 2.5);
+        assert_eq!(h.selection.ids(), &[middle]);
+        // Dragging moves the selected one, not the one on top.
+        let before = h.scene().object(top).unwrap().transform;
+        h.drag_from(&mut tool, (2.55, 2.5), (5.55, 2.5));
+        assert_eq!(h.selection.ids(), &[middle]);
+        assert!(h.scene().object(middle).unwrap().transform.position.x > 4.0);
+        assert_eq!(h.scene().object(top).unwrap().transform, before);
     }
 
     #[test]
