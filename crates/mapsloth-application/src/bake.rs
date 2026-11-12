@@ -12,14 +12,16 @@ use std::{
 use mapsloth_domain::{
     color::Color,
     command::{Command, SwitchLevelCommand},
+    door::Door,
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, rotate},
     id::LevelId,
-    level::LevelInfo,
+    level::{Level, LevelInfo, on_level},
     path::Path,
     scene::{ContentHash, Layer, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
+    wall::Wall,
 };
 
 use crate::{
@@ -97,6 +99,25 @@ struct Canvas {
 }
 
 impl Canvas {
+    /// A canvas for a map of `size` cells at `ppc` pixels per cell.
+    fn for_map(size: Point, ppc: f64, background: [u8; 4]) -> Result<Self, BakeError> {
+        let (w, h) = ((size.x * ppc).ceil() as u64, (size.y * ppc).ceil() as u64);
+        if w == 0 || h == 0 {
+            return Err(BakeError::Empty);
+        }
+        if w > MAX_SIDE as u64 || h > MAX_SIDE as u64 {
+            return Err(BakeError::TooLarge {
+                width: w,
+                height: h,
+            });
+        }
+        Ok(Self {
+            width: w as u32,
+            height: h as u32,
+            rgba: background.repeat((w * h) as usize),
+        })
+    }
+
     /// Blends a premultiplied color (0..=1) over pixel `(x, y)`.
     fn blend(&mut self, x: u32, y: u32, src: [f32; 4]) {
         if src[3] <= 0.0 {
@@ -271,6 +292,99 @@ pub fn level_view(scene: &Scene, id: LevelId) -> Option<Scene> {
     Some(view)
 }
 
+/// The levels the current level looks down on, bottom first: for a level
+/// above the ground, every level from the ground up below it (as Foundry
+/// shows them, ADR-0044); none for the ground and underground levels.
+pub fn levels_below(scene: &Scene) -> Vec<LevelId> {
+    let here = scene.level.elevation;
+    if here <= 0.0 {
+        return Vec::new();
+    }
+    scene
+        .levels()
+        .iter()
+        .filter(|l| l.id != scene.level.id && l.elevation >= 0.0 && l.elevation < here)
+        .map(|l| l.id)
+        .collect()
+}
+
+/// What the levels below the current one are baked from: equal keys bake
+/// equal images (edits on the current level don't change it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BelowKey {
+    levels: Vec<Level>,
+    walls: Vec<Wall>,
+    doors: Vec<Door>,
+    size: Point,
+}
+
+/// The [`BelowKey`] of `scene`'s current level; `None` if nothing is below.
+pub fn below_key(scene: &Scene) -> Option<BelowKey> {
+    let ids = levels_below(scene);
+    if ids.is_empty() {
+        return None;
+    }
+    Some(BelowKey {
+        levels: scene
+            .other_levels
+            .iter()
+            .filter(|l| ids.contains(&l.info.id))
+            .cloned()
+            .collect(),
+        // Only walls drawn there (and their doors) show below.
+        walls: walls_on(scene, &ids).cloned().collect(),
+        doors: scene
+            .doors
+            .iter()
+            .filter(|d| walls_on(scene, &ids).any(|w| w.id == d.wall))
+            .cloned()
+            .collect(),
+        size: scene.size,
+    })
+}
+
+/// Walls on any of `levels`.
+fn walls_on<'a>(scene: &'a Scene, levels: &'a [LevelId]) -> impl Iterator<Item = &'a Wall> {
+    scene
+        .walls
+        .iter()
+        .filter(|w| levels.iter().any(|&l| on_level(&w.levels, l)))
+}
+
+/// Bakes the levels below the current one ([`levels_below`]) into one
+/// image, the lowest on the map's background and each above over it, for
+/// showing under the current level. `None` if nothing is below.
+pub fn bake_below(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Option<Baked>, BakeError> {
+    let ids = levels_below(scene);
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let ppc = options.pixels_per_cell.max(1) as f64;
+    let mut canvas = Canvas::for_map(scene.size, ppc, BACKGROUND)?;
+    let mut images = Images {
+        source: images,
+        cache: HashMap::new(),
+        missing: Vec::new(),
+    };
+    for view in ids.into_iter().filter_map(|id| level_view(scene, id)) {
+        draw_scene(&mut canvas, &mut images, &view, assets, ppc, Part::All);
+    }
+    Ok(Some(Baked {
+        image: DecodedImage {
+            width: canvas.width,
+            height: canvas.height,
+            rgba: canvas.rgba,
+        },
+        pixels_per_cell: options.pixels_per_cell.max(1),
+        missing: images.missing,
+    }))
+}
+
 /// Bakes every level, bottom first.
 pub fn bake_levels(
     scene: &Scene,
@@ -374,32 +488,36 @@ fn bake_on(
     part: Part,
 ) -> Result<Baked, BakeError> {
     let ppc = options.pixels_per_cell.max(1) as f64;
-    let (w, h) = (
-        (scene.size.x * ppc).ceil() as u64,
-        (scene.size.y * ppc).ceil() as u64,
-    );
-    if w == 0 || h == 0 {
-        return Err(BakeError::Empty);
-    }
-    if w > MAX_SIDE as u64 || h > MAX_SIDE as u64 {
-        return Err(BakeError::TooLarge {
-            width: w,
-            height: h,
-        });
-    }
-    let mut canvas = Canvas {
-        width: w as u32,
-        height: h as u32,
-        rgba: background.repeat((w * h) as usize),
-    };
+    let mut canvas = Canvas::for_map(scene.size, ppc, background)?;
     let mut images = Images {
         source: images,
         cache: HashMap::new(),
         missing: Vec::new(),
     };
+    draw_scene(&mut canvas, &mut images, scene, assets, ppc, part);
+    Ok(Baked {
+        image: DecodedImage {
+            width: canvas.width,
+            height: canvas.height,
+            rgba: canvas.rgba,
+        },
+        pixels_per_cell: options.pixels_per_cell.max(1),
+        missing: images.missing,
+    })
+}
+
+/// Draws `scene`'s art (`part` of it) onto `canvas`.
+fn draw_scene(
+    canvas: &mut Canvas,
+    images: &mut Images,
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    ppc: f64,
+    part: Part,
+) {
     let (below, above) = (part != Part::Above, part != Part::Below);
     if let Some(terrain) = terrain::drawn(scene).filter(|_| below) {
-        draw_terrain(&mut canvas, terrain, assets, &mut images, ppc);
+        draw_terrain(canvas, terrain, assets, images, ppc);
     }
     // Layer by layer (ADR-0043): each its fills, then its objects.
     let plan = layers::draw_plan(scene);
@@ -418,38 +536,29 @@ fn bake_on(
     };
     if below {
         for layer in &scene.layers[..plan.ground] {
-            draw_layer(&mut canvas, &mut images, layer);
+            draw_layer(canvas, images, layer);
         }
         for path in &scene.paths {
-            draw_path(&mut canvas, path, assets, &mut images, ppc);
+            draw_path(canvas, path, assets, images, ppc);
         }
-        draw_fluids(&mut canvas, scene, ppc);
+        draw_fluids(canvas, scene, ppc);
     }
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
         if i == plan.walls_before && below {
             for piece in &walls {
-                draw_path(&mut canvas, piece, assets, &mut images, ppc);
+                draw_path(canvas, piece, assets, images, ppc);
             }
         }
         // Below the first Overhead/GM layer: the background part.
         if (i < plan.walls_before && below) || (i >= plan.walls_before && above) {
-            draw_layer(&mut canvas, &mut images, layer);
+            draw_layer(canvas, images, layer);
         }
     }
     if plan.walls_before >= scene.layers.len() && below {
         for piece in &walls {
-            draw_path(&mut canvas, piece, assets, &mut images, ppc);
+            draw_path(canvas, piece, assets, images, ppc);
         }
     }
-    Ok(Baked {
-        image: DecodedImage {
-            width: canvas.width,
-            height: canvas.height,
-            rgba: canvas.rgba,
-        },
-        pixels_per_cell: options.pixels_per_cell.max(1),
-        missing: images.missing,
-    })
 }
 
 /// Blends the terrain's slot textures by their weights over the map.
@@ -770,12 +879,10 @@ mod tests {
     use mapsloth_domain::{
         fluid::Fluid,
         geometry::Transform,
-        id::{FillId, FluidId, LayerId, ObjectId, PathId, SceneId},
+        id::{FillId, FluidId, LayerId, ObjectId, PathId, SceneId, WallId},
         opaque::Opaque,
         scene::{Grid, Layer, LayerKind},
     };
-
-    use mapsloth_domain::level::Level;
 
     use super::*;
     use crate::ports::AssetError;
@@ -896,6 +1003,56 @@ mod tests {
             "the object is on the ground floor"
         );
         assert_eq!(pixel(&bakes[1].baked, 1, 5), BACKGROUND, "not upstairs");
+    }
+
+    #[test]
+    fn upper_levels_see_the_levels_below_but_not_the_cellar() {
+        let f = fake();
+        let mut s = scene();
+        s.objects.push(object(1, 1, 0.5, 0.5));
+        let level = |id, elevation| Level {
+            info: LevelInfo {
+                id: LevelId(id),
+                name: format!("L{id}"),
+                elevation,
+                height: 10.0,
+            },
+            layers: s.layers.clone(),
+            objects: Vec::new(),
+            fills: Vec::new(),
+            terrain: None,
+            fluids: Vec::new(),
+            paths: Vec::new(),
+            opaque: Opaque::default(),
+        };
+        let (cellar, upper) = (level(5, -10.0), level(7, 10.0));
+        s.other_levels = vec![cellar, upper];
+        s.level_index = 1;
+        let options = BakeOptions {
+            pixels_per_cell: 10,
+        };
+        assert!(levels_below(&s).is_empty(), "the ground sees nothing below");
+        assert!(bake_below(&s, &f, &f, options).unwrap().is_none());
+
+        SwitchLevelCommand { to: LevelId(7) }.apply(&mut s).unwrap();
+        assert_eq!(levels_below(&s), [LevelId(0)], "not the cellar");
+        let key = below_key(&s);
+        assert!(key.is_some());
+        let below = bake_below(&s, &f, &f, options).unwrap().unwrap();
+        assert!(pixel(&below, 1, 5)[0] > 200, "the ground's object shows");
+        assert_eq!(pixel(&below, 35, 15), BACKGROUND, "opaque elsewhere");
+
+        // Edits upstairs don't change what's below.
+        s.objects.push(object(2, 1, 3.5, 3.5));
+        s.walls.push(Wall {
+            id: WallId(9),
+            points: vec![Point::new(0.0, 0.0), Point::new(2.0, 0.0)],
+            blocks: Default::default(),
+            levels: vec![LevelId(7)],
+            style: None,
+            opaque: Opaque::default(),
+        });
+        assert_eq!(below_key(&s), key);
     }
 
     #[test]
