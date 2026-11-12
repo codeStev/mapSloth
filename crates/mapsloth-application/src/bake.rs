@@ -884,7 +884,7 @@ fn draw_object(
 /// in pixels.
 fn crack_distance(clip: &[Point], uv: Point, px: Point) -> f64 {
     let border = |a: Point, b: Point| {
-        let on = |p: f64, q: f64| (p - q).abs() < 1e-4 && (p < 1e-4 || p > 0.9999);
+        let on = |p: f64, q: f64| (p - q).abs() < 1e-4 && !(1e-4..=0.9999).contains(&p);
         on(a.x, b.x) || on(a.y, b.y)
     };
     let scaled = |p: Point| Point::new(p.x * px.x, p.y * px.y);
