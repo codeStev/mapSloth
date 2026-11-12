@@ -1,6 +1,6 @@
 # 0048. Wall thickness
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 - Amends: [0042](0042-wall-art.md) (how thick wall art is drawn)
 
