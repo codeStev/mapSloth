@@ -254,6 +254,8 @@ pub struct EditWall {
     pub blocks: Option<String>,
     /// A wall texture's hash to draw it with, or "none" for a logical wall only.
     pub texture: Option<String>,
+    /// How thick it is drawn, in cells; 0 = as thick as its texture is high.
+    pub thickness: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
