@@ -753,6 +753,9 @@ fn draw_fill(
         return;
     };
     let tint = fill.tint.map_or([1.0; 4], unit);
+    // Tinted (colorable) textures are shading only, like in the editor:
+    // grey ones and red masks alike take the tint.
+    let tinted = tint[..3].iter().any(|c| (c - tint[3]).abs() > f32::EPSILON);
     let points: Vec<Point> = fill
         .polygon
         .iter()
@@ -781,7 +784,11 @@ fn draw_fill(
             let x1 = ((to - 0.5).floor() + 1.0).min(canvas.width as f64).max(0.0) as u32;
             for x in x0..x1 {
                 let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
-                let c = sample(&texture, wx / tile.x, wy / tile.y, true);
+                let mut c = sample(&texture, wx / tile.x, wy / tile.y, true);
+                if tinted {
+                    let shade = c[0].max(c[1]).max(c[2]);
+                    c = [shade, shade, shade, c[3]];
+                }
                 let k = tint[3] * opacity;
                 canvas.blend(
                     x,
@@ -1451,6 +1458,38 @@ mod tests {
         let inside = pixel(&b, 10, 10);
         assert!(inside[2] > inside[0] + 40, "blue water: {inside:?}");
         assert_eq!(pixel(&b, 35, 10), BACKGROUND, "dry land untouched");
+    }
+
+    #[test]
+    fn tinted_red_mask_textures_take_the_tint() {
+        let f = fake();
+        let mut s = scene();
+        // Asset 1 is red on the left: a red mask, as colorable patterns are.
+        s.fills.push(Fill {
+            id: FillId(1),
+            layer: LayerId(1),
+            polygon: vec![
+                Point::new(0.0, 0.0),
+                Point::new(2.0, 0.0),
+                Point::new(2.0, 2.0),
+                Point::new(0.0, 2.0),
+            ],
+            texture: hash(1),
+            scale: 1.0,
+            tint: Some(Color::rgb(0, 0, 255)),
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let p = pixel(&b, 2, 5);
+        assert!(p[2] > 200 && p[0] < 50, "blue, not black: {p:?}");
     }
 
     #[test]

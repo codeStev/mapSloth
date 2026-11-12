@@ -277,7 +277,11 @@ void main() {
     vec2 dx = dFdx(v_tiles) * v_uv_size;
     vec2 dy = dFdy(v_tiles) * v_uv_size;
     vec4 t = textureGrad(u_pages, vec3(uv, v_layer), dx, dy);
-    o = vec4(t.rgb * t.a, t.a) * v_color;
+    // Tinted (colorable) textures are shading only: grey ones and red
+    // masks alike take the tint (their brightest channel is the shade).
+    vec3 rgb = t.rgb;
+    if (any(notEqual(v_color.rgb, vec3(v_color.a)))) rgb = vec3(max(t.r, max(t.g, t.b)));
+    o = vec4(rgb * t.a, t.a) * v_color;
 }
 "#;
 
