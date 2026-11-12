@@ -103,17 +103,35 @@ pub fn add_wall(
     points: &[WallSnap],
     blocks: Blocking,
 ) -> Result<WallId, CommandError> {
-    add_styled_wall(editor, ids, points, blocks, None)
+    add_styled_wall(editor, ids, points, blocks, WallLook::default())
 }
 
-/// [`add_wall`] drawn with the wall texture `style` (ADR-0042).
+/// How a wall is drawn: its wall texture (ADR-0042; `None`: not drawn) and
+/// thickness in grid units (ADR-0048; `None`: as thick as the texture is
+/// high).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WallLook {
+    /// The wall texture.
+    pub style: Option<ContentHash>,
+    /// The thickness.
+    pub thickness: Option<f64>,
+}
+
+/// A usable thickness: finite and above zero, else `None` (the texture's).
+fn valid_thickness(t: Option<f64>) -> Option<f64> {
+    t.filter(|t| t.is_finite() && *t > 0.0)
+}
+
+/// [`add_wall`] drawn as `look` says.
 pub fn add_styled_wall(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
     points: &[WallSnap],
     blocks: Blocking,
-    style: Option<ContentHash>,
+    look: WallLook,
 ) -> Result<WallId, CommandError> {
+    let WallLook { style, thickness } = look;
+    let thickness = valid_thickness(thickness);
     let id = WallId(ids.next_id());
     let level = editor.scene().level.id;
     let mut path: Vec<Point> = Vec::new();
@@ -167,6 +185,7 @@ pub fn add_styled_wall(
             blocks,
             levels: vec![level],
             style,
+            thickness,
             opaque: Opaque::default(),
         },
         at: None,
@@ -312,6 +331,37 @@ pub fn set_style(
     editor.execute(&SetWallCommand { wall })
 }
 
+/// Draws wall `id` `thickness` thick (grid units; `None`: as thick as its
+/// texture is high). One undo step; nothing if it didn't change.
+pub fn set_thickness(
+    editor: &mut SceneEditor,
+    id: WallId,
+    thickness: Option<f64>,
+) -> Result<(), CommandError> {
+    let mut wall = editor
+        .scene()
+        .wall(id)
+        .cloned()
+        .ok_or(CommandError::UnknownWall(id))?;
+    let thickness = valid_thickness(thickness);
+    if wall.thickness == thickness {
+        return Ok(());
+    }
+    wall.thickness = thickness;
+    editor.execute(&SetWallCommand { wall })
+}
+
+/// How thick wall `wall` is drawn, in grid units: its own thickness, else
+/// its texture's height; `None` for walls without a texture.
+pub fn drawn_thickness(assets: &dyn AssetLookup, wall: &Wall) -> Option<f64> {
+    let texture = wall.style.as_ref()?;
+    Some(
+        valid_thickness(wall.thickness)
+            .unwrap_or_else(|| assets.base_size(texture).y)
+            .max(0.05),
+    )
+}
+
 /// Removes wall `id` and its doors (one undo step).
 pub fn remove_wall(editor: &mut SceneEditor, id: WallId) -> Result<(), CommandError> {
     let mut commands: Vec<Box<dyn Command>> = editor
@@ -355,14 +405,13 @@ pub fn reshape_wall(
 }
 
 /// The strips wall `wall` is drawn with, as paths of its texture (ADR-0042):
-/// cut at doors (also doors of walls lying on it), as thick as the texture
-/// is high, with free ends extended by half that so meeting walls close.
-/// Empty for walls without a style.
+/// cut at doors (also doors of walls lying on it), as thick as
+/// [`drawn_thickness`], with free ends extended by half that so meeting
+/// walls close. Empty for walls without a style.
 pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
-    let Some(texture) = &wall.style else {
+    let (Some(texture), Some(thickness)) = (&wall.style, drawn_thickness(assets, wall)) else {
         return Vec::new();
     };
-    let thickness = assets.base_size(texture).y.max(0.05);
     // Pieces between door gaps: points and whether each end is free.
     let mut pieces: Vec<(Vec<Point>, bool, bool)> = Vec::new();
     let mut current = vec![wall.points[0]];
@@ -638,5 +687,22 @@ mod tests {
         );
         assert_eq!((pieces[1].width, &pieces[1].texture), (0.5, &texture));
         assert_eq!(level_art(scene, &Thin).len(), 2);
+
+        // Its own thickness wins over the texture's height.
+        set_thickness(doc.editor_mut(), id, Some(0.2)).unwrap();
+        let scene = doc.scene();
+        let pieces = art(scene, &Thin, scene.wall(id).unwrap());
+        assert_eq!(pieces[1].width, 0.2);
+        assert_eq!(
+            pieces[1].points.last(),
+            Some(&Point::new(8.0, 2.1)),
+            "the free end grows by half the new thickness"
+        );
+        set_thickness(doc.editor_mut(), id, Some(-1.0)).unwrap();
+        assert_eq!(
+            doc.scene().wall(id).unwrap().thickness,
+            None,
+            "invalid: the texture's"
+        );
     }
 }
