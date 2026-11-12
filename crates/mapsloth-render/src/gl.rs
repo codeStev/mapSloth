@@ -418,6 +418,10 @@ pub struct Gpu {
     path_vao: glow::VertexArray,
     path_vbo: glow::Buffer,
     path_count: i32,
+    /// Wall art (ADR-0042), in the path vertex layout.
+    wall_vao: glow::VertexArray,
+    wall_vbo: glow::Buffer,
+    wall_count: i32,
     fluid: Program,
     fluid_mask: glow::Texture,
     fluid_uniforms: [Option<glow::UniformLocation>; 4],
@@ -445,6 +449,11 @@ pub struct Gpu {
     object_vao: glow::VertexArray,
     object_vbo: glow::Buffer,
     object_count: i32,
+    /// Objects above the wall art (Overhead and later layers) and the
+    /// editor marks on top.
+    upper_vao: glow::VertexArray,
+    upper_vbo: glow::Buffer,
+    upper_count: i32,
     selection_vao: glow::VertexArray,
     selection_vbo: glow::Buffer,
     selection_count: i32,
@@ -647,18 +656,16 @@ impl Gpu {
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
             let path_pages = gl.get_uniform_location(paths.id, "u_pages");
-            let (path_vao, path_vbo) = attribute_buffer(
-                &gl,
-                FLOATS_PER_PATH_VERTEX,
-                &[
-                    (0, 2, 0),
-                    (1, 2, 8),
-                    (2, 2, 16),
-                    (3, 2, 24),
-                    (4, 1, 32),
-                    (5, 1, 36),
-                ],
-            )?;
+            let path_layout = [
+                (0, 2, 0),
+                (1, 2, 8),
+                (2, 2, 16),
+                (3, 2, 24),
+                (4, 1, 32),
+                (5, 1, 36),
+            ];
+            let (path_vao, path_vbo) = attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &path_layout)?;
+            let (wall_vao, wall_vbo) = attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &path_layout)?;
             let fluid = compile(&gl, header, GROUND_VS, FLUID_FS)?;
             let fluid_uniforms = ["u_fluids", "u_fluid_size", "u_map_size", "u_time"]
                 .map(|n| gl.get_uniform_location(fluid.id, n));
@@ -713,6 +720,7 @@ impl Gpu {
             let outline = gl.get_uniform_location(objects.id, "u_outline");
             let empty_vao = gl.create_vertex_array()?;
             let (object_vao, object_vbo) = instance_buffer(&gl)?;
+            let (upper_vao, upper_vbo) = instance_buffer(&gl)?;
             let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
             let pages_uniform = gl.get_uniform_location(objects.id, "u_pages");
             let masks_uniform = gl.get_uniform_location(objects.id, "u_masks");
@@ -734,6 +742,9 @@ impl Gpu {
                 path_vao,
                 path_vbo,
                 path_count: 0,
+                wall_vao,
+                wall_vbo,
+                wall_count: 0,
                 fluid,
                 fluid_mask,
                 fluid_uniforms,
@@ -761,6 +772,9 @@ impl Gpu {
                 object_vao,
                 object_vbo,
                 object_count: 0,
+                upper_vao,
+                upper_vbo,
+                upper_count: 0,
                 selection_vao,
                 selection_vbo,
                 selection_count: 0,
@@ -773,11 +787,18 @@ impl Gpu {
         }
     }
 
+    /// Objects below the wall art (`lower`) and above it with the editor
+    /// marks (`upper`).
+    ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_objects(&mut self, data: &[f32]) {
-        unsafe { upload(&self.gl, self.object_vbo, data) };
-        self.object_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+    pub unsafe fn upload_objects(&mut self, lower: &[f32], upper: &[f32]) {
+        unsafe {
+            upload(&self.gl, self.object_vbo, lower);
+            upload(&self.gl, self.upper_vbo, upper);
+        }
+        self.object_count = (lower.len() / FLOATS_PER_OBJECT) as i32;
+        self.upper_count = (upper.len() / FLOATS_PER_OBJECT) as i32;
     }
 
     /// # Safety
@@ -816,6 +837,15 @@ impl Gpu {
     pub unsafe fn upload_paths(&mut self, data: &[f32]) {
         unsafe { upload(&self.gl, self.path_vbo, data) };
         self.path_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
+    }
+
+    /// Wall art in the path vertex layout (ADR-0042).
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_walls(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.wall_vbo, data) };
+        self.wall_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
     }
 
     /// Replaces the liquid mask (RGBA: water, lava, swamp, acid); `None` = no liquids.
@@ -1032,8 +1062,21 @@ impl Gpu {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
             gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
+            if self.object_count > 0 {
+                gl.uniform_1_f32(self.outline.as_ref(), 0.0);
+                gl.bind_vertex_array(Some(self.object_vao));
+                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, self.object_count);
+            }
+            // Wall art above the objects, below Overhead (ADR-0042).
+            if self.wall_count > 0 {
+                self.set_camera(&self.paths, frame);
+                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+                gl.bind_vertex_array(Some(self.wall_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+                self.set_camera(&self.objects, frame);
+            }
             for (vao, count, outline) in [
-                (self.object_vao, self.object_count, 0.0),
+                (self.upper_vao, self.upper_count, 0.0),
                 (self.selection_vao, self.selection_count, 1.0),
             ] {
                 if count > 0 {
@@ -1104,6 +1147,8 @@ impl Gpu {
             gl.delete_program(self.paths.id);
             gl.delete_vertex_array(self.path_vao);
             gl.delete_buffer(self.path_vbo);
+            gl.delete_vertex_array(self.wall_vao);
+            gl.delete_buffer(self.wall_vbo);
             gl.delete_program(self.fluid.id);
             gl.delete_texture(self.fluid_mask);
             gl.delete_texture(self.weights);
@@ -1117,6 +1162,8 @@ impl Gpu {
             gl.delete_vertex_array(self.empty_vao);
             gl.delete_vertex_array(self.object_vao);
             gl.delete_buffer(self.object_vbo);
+            gl.delete_vertex_array(self.upper_vao);
+            gl.delete_buffer(self.upper_vbo);
             gl.delete_vertex_array(self.selection_vao);
             gl.delete_buffer(self.selection_vbo);
             gl.delete_texture(self.pages);

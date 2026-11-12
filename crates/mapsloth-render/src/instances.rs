@@ -7,7 +7,7 @@ use mapsloth_domain::{
     color::Color,
     door::{DoorKind, DoorState},
     id::ObjectId,
-    scene::{ContentHash, PlacedObject, Scene},
+    scene::{ContentHash, LayerKind, PlacedObject, Scene},
     wall::Blocking,
 };
 
@@ -36,8 +36,30 @@ pub fn object_instances(
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
-    let mut out = Vec::with_capacity(scene.objects.len() * FLOATS_PER_OBJECT);
+    let (mut lower, upper) = object_instances_by_height(scene, assets, slot);
+    lower.extend(upper);
+    lower
+}
+
+/// Whether objects on `kind` layers are drawn above wall art (ADR-0042).
+fn above_walls(kind: LayerKind) -> bool {
+    matches!(kind, LayerKind::Overhead | LayerKind::Gm)
+}
+
+/// Instances of the visible objects below wall art and from the first
+/// Overhead or GM layer on (above it).
+pub fn object_instances_by_height(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+) -> (Vec<f32>, Vec<f32>) {
+    let mut lower = Vec::with_capacity(scene.objects.len() * FLOATS_PER_OBJECT);
+    let mut upper = Vec::new();
+    let mut above = false;
     for o in scene.visible_objects() {
+        // Layers are visited in draw order: once above, the rest is too.
+        above |= scene.layer(o.layer).is_some_and(|l| above_walls(l.kind));
+        let out = if above { &mut upper } else { &mut lower };
         let a = scene.layer(o.layer).map_or(1.0, |l| l.opacity) as f32;
         match slot(&o.asset) {
             Some(s) => {
@@ -47,7 +69,7 @@ pub fn object_instances(
                     .mask_color
                     .filter(|_| assets.colorable(&o.asset));
                 push(
-                    &mut out,
+                    out,
                     o,
                     assets,
                     [r * a * t, g * a * t, b * a * t, a * t],
@@ -58,11 +80,11 @@ pub fn object_instances(
             None => {
                 let [r, g, b] = placeholder_color(&o.asset);
                 let a = 0.9 * a;
-                push(&mut out, o, assets, [r * a, g * a, b * a, a], None, None);
+                push(out, o, assets, [r * a, g * a, b * a, a], None, None);
             }
         }
     }
-    out
+    (lower, upper)
 }
 
 /// A color as four floats in 0..=1.

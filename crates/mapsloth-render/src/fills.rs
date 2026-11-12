@@ -5,6 +5,7 @@ use mapsloth_application::{fluids::FluidField, paths, ports::AssetLookup};
 use mapsloth_domain::{
     fluid::FluidKind,
     geometry::Point,
+    path::Path,
     scene::{ContentHash, Scene},
 };
 
@@ -168,8 +169,17 @@ pub fn path_vertices(
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
+    strip_vertices(&scene.paths, assets, slot)
+}
+
+/// Triangles for textured strips: paths, or wall art (ADR-0042).
+pub fn strip_vertices(
+    paths: &[Path],
+    assets: &dyn AssetLookup,
+    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+) -> Vec<f32> {
     let mut out = Vec::new();
-    for path in &scene.paths {
+    for path in paths {
         let base = assets.base_size(&path.texture);
         // One tile keeps the texture's aspect ratio at the path's width.
         let tile = (path.width * base.x / base.y.max(0.01)).max(0.01);
