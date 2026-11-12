@@ -10,7 +10,7 @@ use mapsloth_domain::{
     terrain::{Terrain, WeightPatch},
 };
 
-use crate::editor::SceneEditor;
+use crate::{editor::SceneEditor, ports::DecodedImage};
 
 /// A brush: where, how big, which slot, how strong.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -221,6 +221,37 @@ pub fn weights_into(terrain: &Terrain, p: Point, out: &mut [f32]) {
     }
 }
 
+/// Alpha from which a pixel counts as part of the picture.
+const VISIBLE_ALPHA: u8 = 24;
+
+/// The part of `image` that is visible, as image coordinates (u0, v0, u1,
+/// v1 in 0..=1): without the transparent border objects have, so they
+/// tile without gaps when used as terrain (terrain textures fill their
+/// image and stay whole). The whole image if nothing is visible.
+pub fn visible_part(image: &DecodedImage) -> [f64; 4] {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if image.rgba[(y * w + x) * 4 + 3] >= VISIBLE_ALPHA {
+                x0 = x0.min(x);
+                x1 = x1.max(x + 1);
+                y0 = y0.min(y);
+                y1 = y1.max(y + 1);
+            }
+        }
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    [
+        x0 as f64 / w as f64,
+        y0 as f64 / h as f64,
+        x1 as f64 / w as f64,
+        y1 as f64 / h as f64,
+    ]
+}
+
 /// Whether the scene's terrain is worth drawing.
 pub fn drawn(scene: &Scene) -> Option<&Terrain> {
     scene.terrain.as_ref().filter(|t| t.is_used())
@@ -316,6 +347,29 @@ mod tests {
         doc.editor_mut().undo().unwrap();
         assert_eq!(doc.scene().terrain.as_ref().unwrap().slot_count(), 6);
         assert!(set_slot(doc.editor_mut(), 9, None).is_err(), "no gaps");
+    }
+
+    #[test]
+    fn the_visible_part_leaves_out_a_transparent_border() {
+        // 4 × 2 px, only the middle two columns visible.
+        let mut rgba = vec![0u8; 4 * 2 * 4];
+        for y in 0..2 {
+            for x in 1..3 {
+                rgba[(y * 4 + x) * 4 + 3] = 255;
+            }
+        }
+        let image = DecodedImage {
+            width: 4,
+            height: 2,
+            rgba,
+        };
+        assert_eq!(visible_part(&image), [0.25, 0.0, 0.75, 1.0]);
+        let empty = DecodedImage {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        };
+        assert_eq!(visible_part(&empty), [0.0, 0.0, 1.0, 1.0]);
     }
 
     #[test]

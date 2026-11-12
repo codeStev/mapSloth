@@ -569,33 +569,65 @@ fn draw_terrain(
     images: &mut Images,
     ppc: f64,
 ) {
-    let slots: Vec<Option<(Arc<DecodedImage>, Point)>> = (0..t.slot_count())
+    // Per slot: the image, its visible part (objects lose their transparent
+    // border) and the size one tile of that part covers.
+    type Slot = (Arc<DecodedImage>, [f64; 4], Point);
+    let slots: Vec<Option<Slot>> = (0..t.slot_count())
         .map(|i| {
             let hash = t.slots[i].as_ref()?;
             let base = assets.base_size(hash);
+            let full = (base.x.max(base.y) * t.scales[i] * ppc).ceil() as u32;
+            let image = images.get(hash, full)?;
+            let part = terrain::visible_part(&image);
             let tile = Point::new(
-                (base.x * t.scales[i]).max(0.01),
-                (base.y * t.scales[i]).max(0.01),
+                (base.x * (part[2] - part[0]) * t.scales[i]).max(0.01),
+                (base.y * (part[3] - part[1]) * t.scales[i]).max(0.01),
             );
-            let image = images.get(hash, (tile.x.max(tile.y) * ppc).ceil() as u32)?;
-            Some((image, tile))
+            Some((image, part, tile))
         })
         .collect();
     let mut weights = vec![0.0f32; t.slot_count()];
+    let at = |slot: &Slot, world: Point| {
+        let (image, part, tile) = slot;
+        let (u, v) = (world.x / tile.x, world.y / tile.y);
+        if *part == [0.0, 0.0, 1.0, 1.0] {
+            sample(image, u, v, true)
+        } else {
+            let (fu, fv) = (u.rem_euclid(1.0), v.rem_euclid(1.0));
+            sample(
+                image,
+                part[0] + fu * (part[2] - part[0]),
+                part[1] + fv * (part[3] - part[1]),
+                false,
+            )
+        }
+    };
     for y in 0..canvas.height {
         for x in 0..canvas.width {
             let world = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
             terrain::weights_into(t, world, &mut weights);
             let mut sum = [0.0f32; 4];
-            for (slot, &w) in slots.iter().zip(&weights) {
-                let Some((image, tile)) = slot else { continue };
-                if w <= 0.0 {
+            // The base slot shows through where another slot's texture is
+            // transparent (as in the editor).
+            let mut base = [0.0f32; 4];
+            let mut through = 0.0f32;
+            for (i, (slot, &w)) in slots.iter().zip(&weights).enumerate() {
+                let Some(slot) = slot else { continue };
+                if w <= 0.0 && i > 0 {
                     continue;
                 }
-                let c = sample(image, world.x / tile.x, world.y / tile.y, true);
+                let c = at(slot, world);
+                if i == 0 {
+                    base = c;
+                } else {
+                    through += w * (1.0 - c[3]);
+                }
                 for k in 0..4 {
                     sum[k] += c[k] * w;
                 }
+            }
+            for k in 0..4 {
+                sum[k] += base[k] * through;
             }
             canvas.blend(x, y, sum);
         }
@@ -960,6 +992,14 @@ mod tests {
                     width: 1,
                     height: 1,
                     rgba: vec![128, 0, 0, 255],
+                })
+            } else if *h == hash(3) {
+                // An object-like texture: green, see-through, green.
+                let (g, clear) = ([0, 255, 0, 255], [0, 0, 0, 0]);
+                Ok(DecodedImage {
+                    width: 3,
+                    height: 1,
+                    rgba: [g, clear, g].concat(),
                 })
             } else {
                 Err(AssetError::UnknownAsset(h.clone()))
@@ -1458,6 +1498,34 @@ mod tests {
         let inside = pixel(&b, 10, 10);
         assert!(inside[2] > inside[0] + 40, "blue water: {inside:?}");
         assert_eq!(pixel(&b, 35, 10), BACKGROUND, "dry land untouched");
+    }
+
+    #[test]
+    fn the_base_slot_shows_through_a_see_through_slot() {
+        let f = fake();
+        let mut s = scene();
+        let mut t = Terrain::with_slots(s.size, 2);
+        t.slots[0] = Some(hash(2));
+        t.slots[1] = Some(hash(3));
+        for i in 0..(t.width * t.height) as usize {
+            t.sample_mut(i).copy_from_slice(&[0, 255]);
+        }
+        s.terrain = Some(t);
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 30,
+            },
+        )
+        .unwrap();
+        assert!(pixel(&b, 2, 15)[1] > 200, "the painted slot (green)");
+        let gap = pixel(&b, 15, 15);
+        assert!(
+            gap[0] > 100 && gap[1] < 50,
+            "the base (dark red) in its gap: {gap:?}"
+        );
     }
 
     #[test]
