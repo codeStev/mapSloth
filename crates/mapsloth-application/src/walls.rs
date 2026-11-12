@@ -11,7 +11,7 @@ use mapsloth_domain::{
     id::{PathId, WallId},
     opaque::Opaque,
     path::Path,
-    scene::Scene,
+    scene::{ContentHash, Scene},
     wall::{Blocking, Wall, closest_on_segment},
 };
 
@@ -103,6 +103,17 @@ pub fn add_wall(
     points: &[WallSnap],
     blocks: Blocking,
 ) -> Result<WallId, CommandError> {
+    add_styled_wall(editor, ids, points, blocks, None)
+}
+
+/// [`add_wall`] drawn with the wall texture `style` (ADR-0042).
+pub fn add_styled_wall(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    points: &[WallSnap],
+    blocks: Blocking,
+    style: Option<ContentHash>,
+) -> Result<WallId, CommandError> {
     let id = WallId(ids.next_id());
     let level = editor.scene().level.id;
     let mut path: Vec<Point> = Vec::new();
@@ -155,7 +166,7 @@ pub fn add_wall(
             points: path,
             blocks,
             levels: vec![level],
-            style: None,
+            style,
             opaque: Opaque::default(),
         },
         at: None,
@@ -283,6 +294,24 @@ pub fn set_blocking(
     editor.execute(&SetWallCommand { wall })
 }
 
+/// Draws wall `id` with the wall texture `style` (`None`: invisible). One undo step.
+pub fn set_style(
+    editor: &mut SceneEditor,
+    id: WallId,
+    style: Option<ContentHash>,
+) -> Result<(), CommandError> {
+    let mut wall = editor
+        .scene()
+        .wall(id)
+        .cloned()
+        .ok_or(CommandError::UnknownWall(id))?;
+    if wall.style == style {
+        return Ok(());
+    }
+    wall.style = style;
+    editor.execute(&SetWallCommand { wall })
+}
+
 /// Removes wall `id` and its doors (one undo step).
 pub fn remove_wall(editor: &mut SceneEditor, id: WallId) -> Result<(), CommandError> {
     let mut commands: Vec<Box<dyn Command>> = editor
@@ -404,7 +433,7 @@ pub fn level_art(scene: &Scene, assets: &dyn AssetLookup) -> Vec<Path> {
 mod tests {
     use std::sync::Arc;
 
-    use mapsloth_domain::{door::DoorKind, scene::ContentHash};
+    use mapsloth_domain::door::DoorKind;
 
     use super::*;
     use crate::{
