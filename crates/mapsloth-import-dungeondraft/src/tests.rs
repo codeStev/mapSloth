@@ -333,6 +333,25 @@ fn files_that_are_no_maps_are_rejected() {
 }
 
 #[test]
+fn an_upper_level_with_a_copy_of_the_ground_terrain_gets_none() {
+    let mut map = map();
+    let levels = map["world"]["levels"].as_object_mut().unwrap();
+    let ground = levels["0"].clone();
+    levels.insert("1".into(), ground.clone());
+    levels["0"]["label"] = json!("Ground");
+    levels["1"]["label"] = json!("Roofs");
+    let mut ids = SequentialIdGenerator::default();
+    let Imported { scene, .. } = convert(&map, "Village", &mut ids, &Library).unwrap();
+    assert!(scene.terrain.is_some(), "the ground keeps it");
+    let roofs = scene
+        .other_levels
+        .iter()
+        .find(|l| l.info.name == "Roofs")
+        .unwrap();
+    assert!(roofs.terrain.is_none(), "the copy upstairs is dropped");
+}
+
+#[test]
 fn levels_get_heights_from_their_names() {
     let labels = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
     assert_eq!(
