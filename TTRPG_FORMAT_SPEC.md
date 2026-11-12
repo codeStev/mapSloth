@@ -123,7 +123,7 @@ Painted ground: four tileable textures blended by a weight map over the whole ma
 "terrain": { "slots": ["sha256-…", "sha256-…", null, null], "scales": [1, 1, 1, 1],
              "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" }
 ```
-`weights` is base64 of row-major samples, one byte per slot (summing to 255).
+`weights` is base64 of row-major samples, one byte per slot, summing to at most 255: the sum is how much the terrain covers there (255 opaque, less partly transparent, 0 transparent; ADR-0045).
 
 ### Paths
 Roads and trails: a texture running along a (smoothed) line, in draw order (ADR-0030):
