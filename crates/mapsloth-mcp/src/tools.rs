@@ -8,7 +8,7 @@ use mapsloth_application::{
     breaking,
     document::place_object,
     doors, fills,
-    fluids::{self, FluidField, LiquidBrush},
+    fluids::{self, FluidField, LiquidBrush, LiquidEraser},
     layers, levels, lights, notes, paths, portals,
     ports::{AssetQuery, DecodedImage, FacetCount},
     prefabs,
@@ -1287,37 +1287,61 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Paint water, lava, swamp or acid with a soft brush along a stroke (erase=true removes it). One undo step."
+        description = "Paint water, lava, swamp or acid with a soft brush along a stroke; erase=true removes liquid there (every kind, or only `kind` if given). One undo step."
     )]
     async fn paint_liquid(&self, Parameters(p): Parameters<PaintLiquid>) -> CallToolResult {
         self.on_main(move |cx| {
-            let kind = match p.kind.as_deref().unwrap_or("water") {
-                "water" => FluidKind::Water,
-                "lava" => FluidKind::Lava,
-                "swamp" => FluidKind::Swamp,
-                "acid" => FluidKind::Acid,
-                other => return fail(format!("unknown liquid {other}")),
+            let erase = p.erase.unwrap_or(false);
+            let kind = match p.kind.as_deref() {
+                // Erasing without a kind takes every liquid.
+                None if erase => None,
+                None | Some("water") => Some(FluidKind::Water),
+                Some("lava") => Some(FluidKind::Lava),
+                Some("swamp") => Some(FluidKind::Swamp),
+                Some("acid") => Some(FluidKind::Acid),
+                Some(other) => return fail(format!("unknown liquid {other}")),
             };
             if p.points.is_empty() {
                 return fail("give at least one point");
             }
             let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
-            let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
-            cx.editor.begin_transaction("paint liquid");
+            let spacing = (radius * 0.25).max(0.1);
+            cx.editor.begin_transaction(if erase {
+                "erase liquid"
+            } else {
+                "paint liquid"
+            });
             let mut result = Ok(());
-            for at in stroke(&points_of(&p.points), (radius * 0.25).max(0.1)) {
-                let brush = LiquidBrush {
-                    center: at,
-                    radius,
-                    kind: kind.clone(),
-                    erase: p.erase.unwrap_or(false),
-                };
-                result = fluids::paint(cx.editor, cx.ids, &mut field, &brush);
-                if result.is_err() {
-                    break;
+            match kind {
+                Some(kind) => {
+                    let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
+                    for at in stroke(&points_of(&p.points), spacing) {
+                        let brush = LiquidBrush {
+                            center: at,
+                            radius,
+                            kind: kind.clone(),
+                            erase,
+                        };
+                        result = fluids::paint(cx.editor, cx.ids, &mut field, &brush);
+                        if result.is_err() {
+                            break;
+                        }
+                    }
+                }
+                None => {
+                    let mut eraser = LiquidEraser::of(cx.editor.scene());
+                    for at in stroke(&points_of(&p.points), spacing) {
+                        result = fluids::erase(cx.editor, cx.ids, &mut eraser, at, radius);
+                        if result.is_err() {
+                            break;
+                        }
+                    }
                 }
             }
-            finish(cx, result.map(|()| json!({ "painted": true })))
+            finish(
+                cx,
+                result.map(|()| json!({ "painted": !erase, "erased": erase })),
+            )
         })
         .await
     }
@@ -1632,7 +1656,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Rename a level, set its elevation and height (grid unit, e.g. ft; get_map lists them), remove its painted terrain so it is transparent where nothing else is drawn (upper levels: the ones below show through in VTTs), or remove the level (with what is only on it; the last level stays). One undo step."
+        description = "Rename a level, set its elevation and height (grid unit, e.g. ft; get_map lists them), remove its painted terrain so it is transparent where nothing else is drawn (upper levels: the ones below show through in VTTs), remove all its liquid, or remove the level (with what is only on it; the last level stays). One undo step."
     )]
     async fn edit_level(&self, Parameters(p): Parameters<EditLevel>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -1656,8 +1680,11 @@ impl MapSlothMcp {
                 && p.elevation.is_none()
                 && p.height.is_none()
                 && !p.remove_terrain.unwrap_or(false)
+                && !p.remove_liquids.unwrap_or(false)
             {
-                return fail("give new_name, elevation, height, remove_terrain or remove");
+                return fail(
+                    "give new_name, elevation, height, remove_terrain, remove_liquids or remove",
+                );
             }
             cx.editor.begin_transaction("edit level");
             let result = (|| {
@@ -1680,6 +1707,10 @@ impl MapSlothMcp {
                 if p.remove_terrain.unwrap_or(false) {
                     let had = levels::remove_terrain(cx.editor, id)?;
                     out.insert("terrain_removed".into(), json!(had));
+                }
+                if p.remove_liquids.unwrap_or(false) {
+                    let had = levels::remove_liquids(cx.editor, id)?;
+                    out.insert("liquids_removed".into(), json!(had));
                 }
                 if let Some(name) = new_name {
                     levels::rename_level(cx.editor, id, name)?;
@@ -2996,6 +3027,7 @@ pub(crate) mod tests {
                 elevation: Some(-12.0),
                 height: Some(12.0),
                 remove_terrain: None,
+                remove_liquids: None,
                 remove: None,
             }))
             .await,
@@ -3013,6 +3045,7 @@ pub(crate) mod tests {
                 elevation: None,
                 height: None,
                 remove_terrain: Some(true),
+                remove_liquids: None,
                 remove: None,
             }))
             .await,
@@ -3189,6 +3222,35 @@ pub(crate) mod tests {
         let map = json_of(&t.get_map().await);
         assert!(map["current_level"]["terrain_slots"][1].is_string());
         assert_eq!(map["current_level"]["liquid_areas"], 1);
+        // Erasing without a kind takes the lava; remove_liquids clears it.
+        json_of(
+            &t.paint_liquid(Parameters(PaintLiquid {
+                kind: None,
+                points: vec![[9.0, 10.0], [15.0, 10.0]],
+                radius: Some(3.0),
+                erase: Some(true),
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["current_level"]["liquid_areas"], 0, "erased");
+        json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        let removed = json_of(
+            &t.edit_level(Parameters(EditLevel {
+                name: "Ground floor".into(),
+                new_name: None,
+                elevation: None,
+                height: None,
+                remove_terrain: None,
+                remove_liquids: Some(true),
+                remove: None,
+            }))
+            .await,
+        );
+        assert_eq!(removed["liquids_removed"], true);
+        json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["current_level"]["liquid_areas"], 1, "both undone");
         // Each stroke is one undo step.
         let undone = json_of(&t.undo(Parameters(Steps { steps: Some(2) })).await);
         assert_eq!(undone["undone"][0], "paint liquid");
@@ -3418,6 +3480,7 @@ pub(crate) mod tests {
                 elevation: None,
                 height: None,
                 remove_terrain: None,
+                remove_liquids: None,
                 remove: None,
             }))
             .await,
@@ -3431,6 +3494,7 @@ pub(crate) mod tests {
                 elevation: None,
                 height: None,
                 remove_terrain: None,
+                remove_liquids: None,
                 remove: Some(true),
             }))
             .await,

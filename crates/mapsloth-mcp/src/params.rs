@@ -72,13 +72,14 @@ pub struct PaintTerrain {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PaintLiquid {
-    /// "water" (default), "lava", "swamp" or "acid".
+    /// "water" (default), "lava", "swamp" or "acid". Erasing without a
+    /// kind removes every liquid.
     pub kind: Option<String>,
     /// The brush stroke in cells, [[x, y], …].
     pub points: Vec<[f64; 2]>,
     /// Brush radius in cells; default 2.
     pub radius: Option<f64>,
-    /// Remove liquid instead.
+    /// Remove liquid instead (every kind unless `kind` is given).
     pub erase: Option<bool>,
 }
 
@@ -211,6 +212,8 @@ pub struct EditLevel {
     /// Remove all its painted terrain, so it is transparent where nothing
     /// else is drawn (upper levels in VTTs).
     pub remove_terrain: Option<bool>,
+    /// Remove all its liquid (water, lava, swamp, acid).
+    pub remove_liquids: Option<bool>,
     /// Remove the level with what is only on it.
     pub remove: Option<bool>,
 }
