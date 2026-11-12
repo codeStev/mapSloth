@@ -8,6 +8,7 @@ use mapsloth_application::{
     terrain::{self, Brush},
 };
 use mapsloth_domain::{
+    color::Color,
     geometry::Point,
     scene::{ContentHash, Scene},
     terrain::MAX_SLOTS,
@@ -168,6 +169,28 @@ impl Tool for TerrainTool {
         vec![self.size.outline(view)]
     }
 
+    // A palette colour paints the chosen slot (or a new one) plainly.
+    fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
+        let Some(color) = color else {
+            return Handled::Yes;
+        };
+        let slot = self.slot.min(slot_count(cx.scene()));
+        let message = match terrain::set_slot_color(cx.editor, slot, color) {
+            Ok(()) => {
+                self.slot = slot;
+                self.erase = false;
+                format!(
+                    "Slot {} is plain {} – drag on the map to paint it",
+                    slot + 1,
+                    color.to_hex()
+                )
+            }
+            Err(e) => format!("Could not set the colour: {e}"),
+        };
+        cx.say(message);
+        Handled::Yes
+    }
+
     // The picked asset is what goes into the panel: stay in this tool.
     fn asset_picked(&mut self, cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
         cx.say("Picked – drop it on a slot or use “Use picked asset for the slot”");
@@ -175,21 +198,36 @@ impl Tool for TerrainTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        let slots: Vec<Option<ContentHash>> = view
+        let (slots, colors): (Vec<Option<ContentHash>>, Vec<Option<Color>>) = view
             .scene
             .terrain
             .as_ref()
-            .map_or(vec![None], |t| t.slots.clone());
+            .map_or((vec![None], vec![None]), |t| {
+                (t.slots.clone(), t.colors.clone())
+            });
         let count = slots.len();
         let mut items: Vec<AssetItem> = slots
             .into_iter()
+            .zip(colors)
             .enumerate()
-            .map(|(i, asset)| AssetItem {
-                asset,
-                caption: format!("Slot {}{}", i + 1, if i == 0 { " · base" } else { "" }),
-                empty: "Empty – drop a texture here".into(),
-                selected: i == self.slot,
-                color: None,
+            .map(|(i, (asset, color))| {
+                let base = if i == 0 { " · base" } else { "" };
+                // A slot without a texture shows its plain colour.
+                let plain = color.filter(|_| asset.is_none());
+                AssetItem {
+                    asset,
+                    caption: match plain {
+                        Some(c) => format!("Slot {}{base} · {}", i + 1, c.to_hex()),
+                        None => format!("Slot {}{base}", i + 1),
+                    },
+                    empty: if plain.is_some() {
+                        "Plain colour".into()
+                    } else {
+                        "Empty – drop a texture or pick a colour".into()
+                    },
+                    selected: i == self.slot,
+                    color: plain,
+                }
             })
             .collect();
         // One more entry that adds a slot.
@@ -197,7 +235,7 @@ impl Tool for TerrainTool {
             items.push(AssetItem {
                 asset: None,
                 caption: "New slot".into(),
-                empty: "Drop a texture here to add a slot".into(),
+                empty: "Drop a texture or pick a colour to add a slot".into(),
                 selected: self.slot >= count,
                 color: None,
             });
@@ -206,7 +244,7 @@ impl Tool for TerrainTool {
             widgets: vec![
                 Widget::Caption("Slots: click to paint with one (Shift: slot 1)".into()),
                 Widget::Hint(
-                    "Drop a texture from the assets onto a slot to put it there, or onto New slot to add one; × removes a slot (its paint goes to the base)."
+                    "Drop a texture from the assets onto a slot to put it there, or onto New slot to add one; or click a slot and pick a palette colour to paint it in plain colour. × removes a slot (its paint goes to the base)."
                         .into(),
                 ),
                 Widget::Assets {
@@ -405,6 +443,27 @@ mod tests {
             steps,
             "one undo step"
         );
+    }
+
+    #[test]
+    fn a_palette_colour_paints_the_chosen_slot_plainly() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        // "New slot" after the base, then a colour.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::ListPick {
+                id: "slots".into(),
+                index: 1,
+            },
+        );
+        let sand = Color::rgb(220, 200, 140);
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(sand)), Handled::Yes);
+        let t = h.scene().terrain.as_ref().unwrap();
+        assert_eq!((t.slot_count(), t.colors[1]), (2, Some(sand)));
+        h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+        let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0));
+        assert!(w[1] > 0.3, "the colour slot paints: {w:?}");
     }
 
     #[test]
