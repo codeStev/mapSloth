@@ -378,26 +378,36 @@ void main() {
     // `d` becomes the distance in pixels to the polygon's edge.
     int n = int(v_clip.y);
     float fade = 1.0;
+    float crack = 0.0;
     if (n >= 3) {
         vec2 px = 2.0 * v_half_px;
         vec2 p = v_img * px;
         bool inside = false;
         float near = 1e9;
-        vec2 a = clip_point(n - 1) * px;
+        float near_crack = 1e9;
+        vec2 ia = clip_point(n - 1);
         for (int i = 0; i < n; i++) {
-            vec2 b = clip_point(i) * px;
+            vec2 ib = clip_point(i);
+            vec2 a = ia * px;
+            vec2 b = ib * px;
             if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) {
                 inside = !inside;
             }
             vec2 ab = b - a;
             float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
-            near = min(near, length(p - a - ab * t));
-            a = b;
+            float dist = length(p - a - ab * t);
+            near = min(near, dist);
+            // Edges along the image's own border aren't cracks.
+            bool border = (abs(ia.x - ib.x) < 1e-4 && (ia.x < 1e-4 || ia.x > 0.9999))
+                || (abs(ia.y - ib.y) < 1e-4 && (ia.y < 1e-4 || ia.y > 0.9999));
+            if (!border) near_crack = min(near_crack, dist);
+            ia = ib;
         }
         if (!inside) discard;
         d = min(d, near);
-        // Soft edge along the cut.
+        // Soft edge along the cut, darkened like a crack.
         fade = clamp(near + 0.5, 0.0, 1.0);
+        crack = 1.0 - smoothstep(0.0, 1.8, near_crack);
     }
     if (u_outline > 0.5) {
         // Selection: a 2.5 px outline along the inside of the object edge.
@@ -414,6 +424,7 @@ void main() {
         float m = texture(u_masks, vec3(v_uv, v_layer)).r;
         vec3 masked = v_mask.a > 0.5 ? v_mask.rgb * t.r : vec3(t.r, 0.0, 0.0);
         vec3 rgb = mix(t.rgb, masked, m);
+        rgb *= 1.0 - 0.6 * crack;
         o = vec4(rgb * t.a, t.a) * v_color * fade;
         return;
     }
