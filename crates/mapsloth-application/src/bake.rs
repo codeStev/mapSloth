@@ -15,7 +15,7 @@ use mapsloth_domain::{
     door::Door,
     fill::Fill,
     fluid::FluidKind,
-    geometry::{Point, rotate},
+    geometry::{Point, polygon_contains, rotate},
     id::LevelId,
     level::{Level, LevelInfo, on_level},
     path::Path,
@@ -818,9 +818,13 @@ fn draw_object(
         .mask_color
         .filter(|_| assets.colorable(&o.asset))
         .map(unit);
-    let corners = t.corners(assets.base_size(&o.asset));
-    let (mut min, mut max) = (corners[0], corners[0]);
-    for c in corners {
+    // A piece's outline is smaller than the whole image's rectangle.
+    let outline = o.outline(assets.base_size(&o.asset));
+    let Some(&first) = outline.first() else {
+        return;
+    };
+    let (mut min, mut max) = (first, first);
+    for c in outline {
         min = Point::new(min.x.min(c.x), min.y.min(c.y));
         max = Point::new(max.x.max(c.x), max.y.max(c.y));
     }
@@ -842,6 +846,11 @@ fn draw_object(
             }
             if t.mirror {
                 u = 1.0 - u;
+            }
+            if let Some(clip) = &o.clip
+                && !polygon_contains(clip, Point::new(u, v))
+            {
+                continue;
             }
             let mut c = sample(&image, u, v, false);
             if let Some(m) = mask {
@@ -1112,6 +1121,43 @@ mod tests {
         let mirrored_left = pixel(&b, 21, 5);
         assert!(mirrored_left[2] > 200, "mirrored: blue on the left");
         assert_eq!(pixel(&b, 35, 15), BACKGROUND);
+    }
+
+    #[test]
+    fn a_clipped_piece_draws_only_its_part() {
+        let f = fake();
+        let mut s = scene();
+        // The image's left (red) half, also when mirrored (then on the right).
+        let left_half = vec![
+            Point::new(0.0, 0.0),
+            Point::new(0.5, 0.0),
+            Point::new(0.5, 1.0),
+            Point::new(0.0, 1.0),
+        ];
+        let mut piece = object(1, 1, 0.5, 0.5);
+        piece.clip = Some(left_half.clone());
+        s.objects.push(piece);
+        let mut mirrored = object(2, 1, 1.5, 0.5);
+        mirrored.transform.mirror = true;
+        mirrored.clip = Some(left_half);
+        s.objects.push(mirrored);
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        assert!(pixel(&b, 2, 5)[0] > 200, "the red half is drawn");
+        assert_eq!(pixel(&b, 8, 5), BACKGROUND, "the blue half isn't");
+        assert_eq!(
+            pixel(&b, 12, 5),
+            BACKGROUND,
+            "mirrored: left is the blue half"
+        );
+        assert!(pixel(&b, 18, 5)[0] > 200, "mirrored: red on the right");
     }
 
     #[test]

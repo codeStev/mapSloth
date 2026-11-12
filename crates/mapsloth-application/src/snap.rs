@@ -95,14 +95,14 @@ pub struct Snapped {
     pub guides: Vec<Guide>,
 }
 
-/// Axis-aligned bounding box of an object's rotated rectangle.
+/// Axis-aligned bounding box of an object's outline (its rotated
+/// rectangle, or the clipped piece of it).
 pub fn object_bounds(o: &PlacedObject, assets: &dyn AssetLookup) -> Rect {
-    let corners = o.transform.corners(assets.base_size(&o.asset));
-    let mut rect = Rect::spanning(corners[0], corners[2]);
-    for c in corners {
-        rect = union(rect, Rect::spanning(c, c));
-    }
-    rect
+    let outline = o.outline(assets.base_size(&o.asset));
+    let first = outline.first().copied().unwrap_or(o.transform.position);
+    outline.iter().fold(Rect::spanning(first, first), |r, &c| {
+        union(r, Rect::spanning(c, c))
+    })
 }
 
 /// Bounding box of the given objects; `None` if none of them exists.

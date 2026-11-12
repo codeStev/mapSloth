@@ -10,13 +10,13 @@ use mapsloth_domain::{
     scene::{PlacedObject, Scene},
 };
 
-use crate::{editor::SceneEditor, ports::AssetLookup};
+use crate::{editor::SceneEditor, ports::AssetLookup, snap};
 
 /// Visible objects at `p`, topmost first (for picking one under another).
 pub fn objects_at(scene: &Scene, assets: &dyn AssetLookup, p: Point) -> Vec<ObjectId> {
     let mut found: Vec<ObjectId> = scene
         .visible_objects()
-        .filter(|o| o.transform.contains(assets.base_size(&o.asset), p))
+        .filter(|o| o.covers(assets.base_size(&o.asset), p))
         .map(|o| o.id)
         .collect();
     found.reverse();
@@ -37,16 +37,7 @@ pub enum Arrange {
 }
 
 fn bounds(o: &PlacedObject, assets: &dyn AssetLookup) -> Rect {
-    let corners = o.transform.corners(assets.base_size(&o.asset));
-    corners
-        .iter()
-        .skip(1)
-        .fold(Rect::spanning(corners[0], corners[0]), |r, &c| {
-            Rect::spanning(
-                Point::new(r.min.x.min(c.x), r.min.y.min(c.y)),
-                Point::new(r.max.x.max(c.x), r.max.y.max(c.y)),
-            )
-        })
+    snap::object_bounds(o, assets)
 }
 
 fn overlap(a: Rect, b: Rect) -> bool {
