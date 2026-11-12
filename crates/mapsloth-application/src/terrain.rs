@@ -4,6 +4,7 @@
 //! added and removed (ADR-0049).
 
 use mapsloth_domain::{
+    color::Color,
     command::{CommandError, PaintTerrainCommand, SetTerrainCommand, SetTerrainSlotCommand},
     geometry::Point,
     scene::{ContentHash, Scene},
@@ -56,17 +57,64 @@ pub fn set_slot(
     if slot == count {
         return add_slot(editor, texture).map(|_| ());
     }
-    let scale = editor
-        .scene()
-        .terrain
-        .as_ref()
+    let terrain = editor.scene().terrain.as_ref();
+    let scale = terrain
         .and_then(|t| t.scales.get(slot).copied())
         .unwrap_or(1.0);
+    let color = terrain.and_then(|t| t.colors.get(slot).copied().flatten());
     editor.execute(&SetTerrainSlotCommand {
         slot,
         texture,
         scale,
+        color,
     })
+}
+
+/// Paints slot `slot` with the plain colour `color` instead of a texture
+/// (ADR-0051), creating the terrain if needed; the slot after the last one
+/// is added. One undo step.
+pub fn set_slot_color(
+    editor: &mut SceneEditor,
+    slot: usize,
+    color: Color,
+) -> Result<(), CommandError> {
+    // One undo step, unless the caller groups it already.
+    let own = !editor.in_transaction();
+    if own {
+        editor.begin_transaction("terrain colour");
+    }
+    let result = (|| {
+        ensure_terrain(editor)?;
+        let count = editor
+            .scene()
+            .terrain
+            .as_ref()
+            .map_or(0, Terrain::slot_count);
+        if slot == count {
+            add_slot(editor, None)?;
+        }
+        let scale = editor
+            .scene()
+            .terrain
+            .as_ref()
+            .and_then(|t| t.scales.get(slot).copied())
+            .unwrap_or(1.0);
+        editor.execute(&SetTerrainSlotCommand {
+            slot,
+            texture: None,
+            scale,
+            color: Some(color),
+        })
+    })();
+    if own {
+        match &result {
+            Ok(()) => editor.commit_transaction(),
+            Err(_) => {
+                let _ = editor.rollback_transaction();
+            }
+        }
+    }
+    result
 }
 
 /// Adds a slot with `texture` after the others (creating the terrain if
@@ -370,6 +418,23 @@ mod tests {
             rgba: vec![0; 4],
         };
         assert_eq!(visible_part(&empty), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_slot_can_be_a_plain_colour() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let before = doc.scene().clone();
+        let red = Color::rgb(200, 30, 30);
+        set_slot_color(doc.editor_mut(), 1, red).unwrap();
+        let t = doc.scene().terrain.as_ref().unwrap();
+        assert_eq!(
+            (t.slot_count(), t.colors[1], &t.slots[1]),
+            (2, Some(red), &None)
+        );
+        assert!(t.is_used(), "a colour alone is drawn");
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene(), &before, "one undo step");
     }
 
     #[test]

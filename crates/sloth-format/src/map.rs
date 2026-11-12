@@ -482,6 +482,10 @@ pub struct TerrainDto {
     /// Texture scale per slot.
     #[serde(default)]
     pub scales: Vec<f64>,
+    /// Plain colour per slot (`#rrggbb`, or null), painted where the slot
+    /// has no texture; absent if no slot has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<Option<String>>,
     /// Weight samples per grid cell along each axis.
     pub samples_per_cell: u32,
     /// Samples along x.

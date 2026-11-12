@@ -2,7 +2,7 @@
 //! blended by a weight map (a splat map) that covers the whole scene
 //! (ADR-0028, ADR-0049).
 
-use crate::{geometry::Point, opaque::Opaque, scene::ContentHash};
+use crate::{color::Color, geometry::Point, opaque::Opaque, scene::ContentHash};
 
 /// Most terrain texture slots a terrain may have.
 pub const MAX_SLOTS: usize = 32;
@@ -18,6 +18,9 @@ pub struct Terrain {
     /// Texture scale per slot (as many as slots): 1.0 repeats the texture
     /// at its native size.
     pub scales: Vec<f64>,
+    /// Plain colour per slot (as many as slots), painted where the slot
+    /// has no texture (ADR-0051).
+    pub colors: Vec<Option<Color>>,
     /// Weight samples per grid cell along each axis.
     pub samples_per_cell: u32,
     /// Samples along x.
@@ -46,6 +49,7 @@ impl Terrain {
         Self {
             slots: vec![None; slots],
             scales: vec![1.0; slots],
+            colors: vec![None; slots],
             samples_per_cell: SAMPLES_PER_CELL,
             width,
             height,
@@ -69,6 +73,7 @@ impl Terrain {
         let mut out = Self {
             slots: self.slots.clone(),
             scales: self.scales.clone(),
+            colors: self.colors.clone(),
             samples_per_cell: spc,
             width,
             height,
@@ -85,9 +90,9 @@ impl Terrain {
         out
     }
 
-    /// Whether any slot has a texture.
+    /// Whether any slot has a texture or a colour.
     pub fn is_used(&self) -> bool {
-        self.slots.iter().any(Option::is_some)
+        self.slots.iter().any(Option::is_some) || self.colors.iter().any(Option::is_some)
     }
 
     /// The sample index of sample `(x, y)`.
@@ -117,6 +122,7 @@ impl Terrain {
         let mut out = self.clone();
         out.slots.push(texture);
         out.scales.push(scale);
+        out.colors.push(None);
         out.weights = self
             .weights
             .chunks(n)
@@ -137,6 +143,7 @@ impl Terrain {
         let mut out = self.clone();
         out.slots.remove(index);
         out.scales.remove(index);
+        out.colors.remove(index);
         out.weights = self
             .weights
             .chunks(n)

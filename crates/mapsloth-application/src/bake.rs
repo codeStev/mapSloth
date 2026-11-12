@@ -586,6 +586,17 @@ fn draw_terrain(
             Some((image, part, tile))
         })
         .collect();
+    // Slots without a texture paint their plain colour (premultiplied).
+    let colors: Vec<Option<[f32; 4]>> = t
+        .colors
+        .iter()
+        .map(|c| {
+            c.map(|c| {
+                let [r, g, b, a] = unit(c);
+                [r * a, g * a, b * a, a]
+            })
+        })
+        .collect();
     let mut weights = vec![0.0f32; t.slot_count()];
     let at = |slot: &Slot, world: Point| {
         let (image, part, tile) = slot;
@@ -612,11 +623,14 @@ fn draw_terrain(
             let mut base = [0.0f32; 4];
             let mut through = 0.0f32;
             for (i, (slot, &w)) in slots.iter().zip(&weights).enumerate() {
-                let Some(slot) = slot else { continue };
                 if w <= 0.0 && i > 0 {
                     continue;
                 }
-                let c = at(slot, world);
+                let c = match (slot, colors.get(i).copied().flatten()) {
+                    (Some(slot), _) => at(slot, world),
+                    (None, Some(color)) => color,
+                    (None, None) => continue,
+                };
                 if i == 0 {
                     base = c;
                 } else {
@@ -1526,6 +1540,30 @@ mod tests {
             gap[0] > 100 && gap[1] < 50,
             "the base (dark red) in its gap: {gap:?}"
         );
+    }
+
+    #[test]
+    fn a_colour_slot_paints_its_colour() {
+        let f = fake();
+        let mut s = scene();
+        let mut t = Terrain::with_slots(s.size, 2);
+        t.slots[0] = Some(hash(2));
+        t.colors[1] = Some(Color::rgb(0, 0, 255));
+        // The first cell (and a bit) in the colour.
+        for y in 0..=5 {
+            for x in 0..=5 {
+                let i = t.index(x, y);
+                t.sample_mut(i).copy_from_slice(&[0, 255]);
+            }
+        }
+        s.terrain = Some(t);
+        let b = bake(&s, &f, &f, BakeOptions { pixels_per_cell: 4 }).unwrap();
+        let p = pixel(&b, 1, 1);
+        assert!(
+            p[2] > 200 && p[0] < 50,
+            "blue where the colour slot is: {p:?}"
+        );
+        assert!(pixel(&b, 12, 6)[0] > 100, "the base elsewhere");
     }
 
     #[test]

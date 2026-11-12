@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::{
-    color::Appearance,
+    color::{Appearance, Color},
     door::Door,
     fill::Fill,
     fluid::Fluid,
@@ -644,6 +644,8 @@ pub struct SetTerrainSlotCommand {
     pub texture: Option<ContentHash>,
     /// Texture scale.
     pub scale: f64,
+    /// Plain colour, painted where there is no texture.
+    pub color: Option<Color>,
 }
 
 impl Command for SetTerrainSlotCommand {
@@ -657,9 +659,11 @@ impl Command for SetTerrainSlotCommand {
             slot: self.slot,
             texture: terrain.slots[self.slot].clone(),
             scale: terrain.scales[self.slot],
+            color: terrain.colors[self.slot],
         };
         terrain.slots[self.slot] = self.texture.clone();
         terrain.scales[self.slot] = self.scale;
+        terrain.colors[self.slot] = self.color;
         Ok(Box::new(previous))
     }
 
@@ -1547,6 +1551,7 @@ mod tests {
             slot: 1,
             texture: Some(texture),
             scale: 2.0,
+            color: None,
         }
         .apply(&mut s)
         .unwrap();
