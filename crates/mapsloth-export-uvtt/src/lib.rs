@@ -402,6 +402,7 @@ mod tests {
         let level = LevelBake {
             info: s.level.clone(),
             baked,
+            foreground: None,
         };
         UvttExporter.export(&s, &[level], &path).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();

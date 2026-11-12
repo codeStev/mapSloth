@@ -67,6 +67,7 @@ mod tests {
         let level = LevelBake {
             info: scene.level.clone(),
             baked: baked.clone(),
+            foreground: None,
         };
         PngExporter.export(&scene, &[level], &path).unwrap();
         let read = image::open(&path).unwrap().to_rgba8();
