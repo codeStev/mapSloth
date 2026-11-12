@@ -43,6 +43,8 @@ pub struct GlViewport {
     uploaded_vision: Option<((u64, u64), VisionKey)>,
     /// Scene state the uploaded liquid mask belongs to.
     uploaded_fluids: Option<(u64, u64)>,
+    /// Revision of the uploaded image of the levels below.
+    uploaded_underlay: Option<u64>,
     /// When rendering started, for animating liquids.
     started: Option<Instant>,
 }
@@ -58,6 +60,7 @@ impl Viewport for GlViewport {
         self.uploaded_vision = None;
         self.uploaded_terrain = None;
         self.uploaded_fluids = None;
+        self.uploaded_underlay = None;
         Ok(())
     }
 
@@ -140,6 +143,13 @@ impl Viewport for GlViewport {
                 gpu.upload_fluids(mask.as_ref().map(|(w, h, b)| (*w, *h, b.as_slice())));
                 self.uploaded_fluids = Some(frame.scene_state);
             }
+            if let Some(u) = frame.underlay
+                && self.uploaded_underlay != Some(u.revision)
+            {
+                gpu.upload_underlay(u.image);
+                self.uploaded_underlay = Some(u.revision);
+            }
+            gpu.show_underlay(frame.underlay.is_some());
             let started = *self.started.get_or_insert_with(Instant::now);
             gpu.set_time(started.elapsed().as_secs_f32());
             if self.uploaded_terrain != Some(frame.scene_state) {

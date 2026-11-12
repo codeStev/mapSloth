@@ -85,6 +85,20 @@ void main() {
 }
 "#;
 
+/// The levels below the current one, baked into one image over the map
+/// area (with the ground's full-viewport quad).
+const UNDERLAY_FS: &str = r#"
+uniform sampler2D u_underlay;
+uniform vec2 u_map_size;
+in vec2 v_world;
+out vec4 o;
+void main() {
+    if (any(lessThan(v_world, vec2(0.0))) || any(greaterThan(v_world, u_map_size))) discard;
+    vec4 c = texture(u_underlay, v_world / u_map_size);
+    o = vec4(c.rgb * c.a, c.a);
+}
+"#;
+
 /// A flat color over the viewport (with the ground's full-viewport quad).
 const SHADE_FS: &str = r#"
 uniform vec4 u_shade;
@@ -426,6 +440,11 @@ pub struct Gpu {
     fluid_mask: glow::Texture,
     fluid_uniforms: [Option<glow::UniformLocation>; 4],
     fluid_size: Option<(u32, u32)>,
+    /// The levels below (see [`UNDERLAY_FS`]); drawn while `underlay_on`.
+    underlay: Program,
+    underlay_texture: glow::Texture,
+    underlay_uniforms: [Option<glow::UniformLocation>; 2],
+    underlay_on: bool,
     time: f32,
     terrain_uniforms: TerrainUniforms,
     weights: glow::Texture,
@@ -691,6 +710,20 @@ impl Gpu {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
             gl.bind_texture(glow::TEXTURE_2D, None);
+            let underlay = compile(&gl, header, GROUND_VS, UNDERLAY_FS)?;
+            let underlay_uniforms =
+                ["u_underlay", "u_map_size"].map(|n| gl.get_uniform_location(underlay.id, n));
+            let underlay_texture = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(underlay_texture));
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
             let at = |name: &str| gl.get_uniform_location(terrain.id, name);
             let terrain_uniforms = TerrainUniforms {
                 pages: at("u_pages"),
@@ -758,6 +791,10 @@ impl Gpu {
                 fluid_mask,
                 fluid_uniforms,
                 fluid_size: None,
+                underlay,
+                underlay_texture,
+                underlay_uniforms,
+                underlay_on: false,
                 time: 0.0,
                 terrain_uniforms,
                 weights,
@@ -952,6 +989,36 @@ impl Gpu {
         self.fluid_size = Some((width, height));
     }
 
+    /// Replaces the image of the levels below (RGBA, straight alpha, over
+    /// the map area).
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_underlay(&mut self, image: &DecodedImage) {
+        let gl = &self.gl;
+        unsafe {
+            gl.bind_texture(glow::TEXTURE_2D, Some(self.underlay_texture));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                image.width as i32,
+                image.height as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&image.rgba)),
+            );
+            gl.bind_texture(glow::TEXTURE_2D, None);
+        }
+    }
+
+    /// Whether to draw the uploaded image of the levels below.
+    pub fn show_underlay(&mut self, on: bool) {
+        self.underlay_on = on;
+    }
+
     /// Animation time in seconds for the liquid surface.
     pub fn set_time(&mut self, seconds: f32) {
         self.time = seconds;
@@ -1067,6 +1134,21 @@ impl Gpu {
 
             gl.enable(glow::BLEND);
             gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            // The levels below, under everything of the current level.
+            if self.underlay_on {
+                let [texture, map_size] = &self.underlay_uniforms;
+                self.set_camera(&self.underlay, frame);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.underlay_texture));
+                gl.active_texture(glow::TEXTURE0);
+                gl.uniform_1_i32(texture.as_ref(), 2);
+                gl.uniform_2_f32(map_size.as_ref(), size.x as f32, size.y as f32);
+                gl.bind_vertex_array(Some(self.empty_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, 6);
+                gl.active_texture(glow::TEXTURE2);
+                gl.bind_texture(glow::TEXTURE_2D, None);
+                gl.active_texture(glow::TEXTURE0);
+            }
             if self.mips_dirty {
                 for texture in [self.pages, self.masks] {
                     gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
@@ -1216,6 +1298,8 @@ impl Gpu {
             gl.delete_buffer(self.wall_vbo);
             gl.delete_program(self.fluid.id);
             gl.delete_texture(self.fluid_mask);
+            gl.delete_program(self.underlay.id);
+            gl.delete_texture(self.underlay_texture);
             gl.delete_texture(self.weights);
             gl.delete_program(self.shade.id);
             gl.delete_vertex_array(self.vision_vao);

@@ -465,6 +465,7 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
     );
     let mut changed = Settings {
         light_preview: false,
+        levels_below: false,
         color: String::new(),
         ..loaded
     };

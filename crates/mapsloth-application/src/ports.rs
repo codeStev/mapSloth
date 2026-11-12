@@ -160,6 +160,17 @@ pub struct ViewportFrame<'a> {
     /// Viewport rectangle in physical pixels: x, y (from the bottom-left of
     /// the window, OpenGL convention), width, height.
     pub rect_px: [i32; 4],
+    /// The levels below the current one, drawn under it; `None` = none.
+    pub underlay: Option<Underlay<'a>>,
+}
+
+/// An image of the levels below the current one, covering the map area.
+#[derive(Debug, Clone, Copy)]
+pub struct Underlay<'a> {
+    /// RGBA, straight alpha.
+    pub image: &'a DecodedImage,
+    /// Changes whenever the image changes.
+    pub revision: u64,
 }
 
 /// Draws the map (implemented by `mapsloth-render`). The UI owns the GPU
