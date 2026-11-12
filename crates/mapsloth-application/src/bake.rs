@@ -14,7 +14,7 @@ use mapsloth_domain::{
     id::LevelId,
     level::LevelInfo,
     path::Path,
-    scene::{ContentHash, PLACEHOLDER_SIZE, PlacedObject, Scene},
+    scene::{ContentHash, LayerKind, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
 };
 
@@ -22,7 +22,7 @@ use crate::{
     fluids::FluidField,
     paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
-    terrain,
+    terrain, walls,
 };
 
 /// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
@@ -332,9 +332,22 @@ fn bake_on(
         draw_path(&mut canvas, path, assets, &mut images, ppc);
     }
     draw_fluids(&mut canvas, scene, ppc);
+    // Wall art goes above the objects and below Overhead (ADR-0042).
+    let mut walls = Some(walls::level_art(scene, assets));
     for object in scene.visible_objects() {
+        let above = scene
+            .layer(object.layer)
+            .is_some_and(|l| matches!(l.kind, LayerKind::Overhead | LayerKind::Gm));
+        if above && let Some(art) = walls.take() {
+            for piece in &art {
+                draw_path(&mut canvas, piece, assets, &mut images, ppc);
+            }
+        }
         let opacity = scene.layer(object.layer).map_or(1.0, |l| l.opacity) as f32;
         draw_object(&mut canvas, object, assets, &mut images, ppc, opacity);
+    }
+    for piece in walls.iter().flatten() {
+        draw_path(&mut canvas, piece, assets, &mut images, ppc);
     }
     Ok(Baked {
         image: DecodedImage {
@@ -417,6 +430,16 @@ fn draw_path(
     let y0 = ((min.y - half) * ppc).floor().max(0.0) as u32;
     let y1 = (((max.y + half) * ppc).ceil().min(canvas.height as f64)).max(0.0) as u32;
     let fade = path.fade.clamp(0.01, 1.0) as f32;
+    let length: f64 = line
+        .windows(2)
+        .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
+        .sum();
+    // Whether `p` lies past the open end at `end` (coming from `from`): open
+    // strips end square, like the editor draws them.
+    let past = |p: Point, end: Point, from: Point| {
+        (p.x - end.x) * (end.x - from.x) + (p.y - end.y) * (end.y - from.y) > 0.0
+    };
+    let n = line.len();
     for y in y0..y1 {
         for x in x0..x1 {
             let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
@@ -424,6 +447,13 @@ fn draw_path(
                 continue;
             };
             if d > half {
+                continue;
+            }
+            if !path.closed
+                && n >= 2
+                && ((along <= 1e-9 && past(p, line[0], line[1]))
+                    || (along >= length - 1e-9 && past(p, line[n - 1], line[n - 2])))
+            {
                 continue;
             }
             let across = (0.5 - side * d / path.width).clamp(0.0, 1.0);
@@ -896,6 +926,51 @@ mod tests {
             (120..=136).contains(&right[0]) && right[2] < 10,
             "slot 1 on the right: {right:?}"
         );
+    }
+
+    #[test]
+    fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
+        use mapsloth_domain::{
+            door::{Door, DoorKind, DoorState},
+            id::{DoorId, WallId},
+            wall::{Blocking, Wall},
+        };
+        let f = fake();
+        let mut s = scene();
+        // A 2 × 2 px red-and-blue object right under the wall.
+        s.objects.push(object(1, 2, 0.5, 1.0));
+        s.walls.push(Wall {
+            id: WallId(1),
+            points: vec![Point::new(0.0, 1.0), Point::new(4.0, 1.0)],
+            blocks: Blocking::WALL,
+            levels: Vec::new(),
+            style: Some(hash(1)),
+            opaque: Opaque::default(),
+        });
+        s.doors.push(Door {
+            id: DoorId(1),
+            wall: WallId(1),
+            segment: 0,
+            span: (0.5, 0.75),
+            kind: DoorKind::Door,
+            state: DoorState::Closed,
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        // The object has no blue; the wall texture does.
+        let on_wall = pixel(&b, 5, 10);
+        assert!(on_wall[2] > 50, "the wall covers the object: {on_wall:?}");
+        assert_eq!(pixel(&b, 25, 10), BACKGROUND, "the door gap stays open");
+        assert_ne!(pixel(&b, 35, 10), BACKGROUND, "wall again after the door");
+        assert_eq!(pixel(&b, 25, 2), BACKGROUND, "nothing beside the wall");
     }
 
     #[test]
