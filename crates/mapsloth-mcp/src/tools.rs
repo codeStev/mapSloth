@@ -4,7 +4,7 @@
 //! 32-digit hex strings the tools return.
 
 use mapsloth_application::{
-    bake::{BakeOptions, bake, bake_levels},
+    bake::{BakeOptions, bake, bake_levels, bake_levels_split},
     document::place_object,
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
@@ -2110,7 +2110,12 @@ impl MapSlothMcp {
                 let options = BakeOptions {
                     pixels_per_cell: ppc,
                 };
-                let levels = match bake_levels(&scene, &facts, ports.images.as_ref(), options) {
+                let bake = if exporter.split_overhead() {
+                    bake_levels_split
+                } else {
+                    bake_levels
+                };
+                let levels = match bake(&scene, &facts, ports.images.as_ref(), options) {
                     Ok(levels) => levels,
                     Err(e) => return fail(e.to_string()),
                 };
