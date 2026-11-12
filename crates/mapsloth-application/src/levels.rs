@@ -3,13 +3,14 @@
 
 use mapsloth_domain::{
     command::{
-        AddLevelCommand, Command, CommandError, CompositeCommand, RemoveDoorCommand,
-        RemoveLevelCommand, RemoveLightCommand, RemoveNoteCommand, RemovePortalCommand,
-        RemoveWallCommand, SetLevelInfoCommand, SetLightCommand, SetNoteCommand, SetPortalCommand,
-        SetWallCommand, SwitchLevelCommand,
+        AddFillCommand, AddLayerCommand, AddLevelCommand, AddPathCommand, Command, CommandError,
+        CompositeCommand, PlaceObjectCommand, RemoveDoorCommand, RemoveFillCommand,
+        RemoveLevelCommand, RemoveLightCommand, RemoveNoteCommand, RemoveObjectCommand,
+        RemovePathCommand, RemovePortalCommand, RemoveWallCommand, SetLevelInfoCommand,
+        SetLightCommand, SetNoteCommand, SetPortalCommand, SetWallCommand, SwitchLevelCommand,
     },
-    id::{LayerId, LevelId},
-    level::{Level, LevelInfo},
+    id::{FillId, LayerId, LevelId, LightId, ObjectId, PathId, WallId},
+    level::{Level, LevelInfo, on_level},
     opaque::Opaque,
     portal::Target,
     scene::{Layer, LayerKind, Scene},
@@ -207,19 +208,170 @@ pub fn remove_level(editor: &mut SceneEditor, id: LevelId) -> Result<(), Command
     })
 }
 
+/// What moves to another level: art of the current level (objects,
+/// fills, paths) and map-wide elements on it (walls with their doors,
+/// lights).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Moving {
+    /// Objects.
+    pub objects: Vec<ObjectId>,
+    /// Floor fills.
+    pub fills: Vec<FillId>,
+    /// Paths.
+    pub paths: Vec<PathId>,
+    /// Walls (their doors go along).
+    pub walls: Vec<WallId>,
+    /// Lights.
+    pub lights: Vec<LightId>,
+}
+
+/// `levels` with the current level `from` replaced by `to` (an element on
+/// every level goes to `to` only).
+fn relevel(levels: &[LevelId], from: LevelId, to: LevelId) -> Vec<LevelId> {
+    if levels.is_empty() {
+        return vec![to];
+    }
+    let mut out: Vec<LevelId> = Vec::with_capacity(levels.len());
+    for l in levels.iter().map(|&l| if l == from { to } else { l }) {
+        if !out.contains(&l) {
+            out.push(l);
+        }
+    }
+    out
+}
+
+/// Where art from layer `layer` of the current level goes on level `to`
+/// with layers `target`: the layer with the same name and role, else a new
+/// copy of it (added to `added`, positioned like the original).
+fn target_layer(
+    scene: &Scene,
+    layer: LayerId,
+    target: &[Layer],
+    added: &mut Vec<(LayerId, Layer, usize)>,
+    ids: &mut dyn IdGenerator,
+) -> Result<LayerId, CommandError> {
+    if let Some((_, l, _)) = added.iter().find(|(from, _, _)| *from == layer) {
+        return Ok(l.id);
+    }
+    let source = scene
+        .layer(layer)
+        .ok_or(CommandError::UnknownLayer(layer))?;
+    let found = target
+        .iter()
+        .find(|l| l.kind == source.kind && l.name == source.name);
+    if let Some(l) = found {
+        return Ok(l.id);
+    }
+    let mut copy = source.clone();
+    copy.id = LayerId(ids.next_id());
+    let at = scene
+        .layers
+        .iter()
+        .position(|l| l.id == layer)
+        .unwrap_or(0)
+        .min(target.len() + added.len());
+    let id = copy.id;
+    added.push((layer, copy, at));
+    Ok(id)
+}
+
+/// Moves `what` from the current level to level `to`, keeping ids,
+/// positions, draw order and layers (by name and role; a missing layer is
+/// added there). The current level stays current. One undo step; returns
+/// how many elements moved.
+pub fn move_to_level(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    what: &Moving,
+    to: LevelId,
+) -> Result<usize, CommandError> {
+    let scene = editor.scene();
+    let from = scene.level.id;
+    if from == to {
+        return Ok(0);
+    }
+    let target = scene
+        .other_levels
+        .iter()
+        .find(|l| l.info.id == to)
+        .ok_or(CommandError::UnknownLevel(to))?;
+    let mut added: Vec<(LayerId, Layer, usize)> = Vec::new();
+    let mut leave: Vec<Box<dyn Command>> = Vec::new();
+    let mut arrive: Vec<Box<dyn Command>> = Vec::new();
+    for o in scene
+        .objects
+        .iter()
+        .filter(|o| what.objects.contains(&o.id))
+    {
+        let mut object = o.clone();
+        object.layer = target_layer(scene, o.layer, &target.layers, &mut added, ids)?;
+        leave.push(Box::new(RemoveObjectCommand { id: o.id }));
+        arrive.push(Box::new(PlaceObjectCommand::on_top(object)));
+    }
+    for f in scene.fills.iter().filter(|f| what.fills.contains(&f.id)) {
+        let mut fill = f.clone();
+        fill.layer = target_layer(scene, f.layer, &target.layers, &mut added, ids)?;
+        leave.push(Box::new(RemoveFillCommand { id: f.id }));
+        arrive.push(Box::new(AddFillCommand { fill, at: None }));
+    }
+    for p in scene.paths.iter().filter(|p| what.paths.contains(&p.id)) {
+        leave.push(Box::new(RemovePathCommand { id: p.id }));
+        arrive.push(Box::new(AddPathCommand {
+            path: p.clone(),
+            at: None,
+        }));
+    }
+    let mut shared: Vec<Box<dyn Command>> = Vec::new();
+    for w in scene
+        .walls
+        .iter()
+        .filter(|w| what.walls.contains(&w.id) && on_level(&w.levels, from))
+    {
+        let mut wall = w.clone();
+        wall.levels = relevel(&w.levels, from, to);
+        shared.push(Box::new(SetWallCommand { wall }));
+    }
+    for l in scene
+        .lights
+        .iter()
+        .filter(|l| what.lights.contains(&l.id) && on_level(&l.levels, from))
+    {
+        let mut light = l.clone();
+        light.levels = relevel(&l.levels, from, to);
+        shared.push(Box::new(SetLightCommand { light }));
+    }
+    let moved = arrive.len() + shared.len();
+    if moved == 0 {
+        return Ok(0);
+    }
+    let mut commands = leave;
+    commands.extend(shared);
+    commands.push(Box::new(SwitchLevelCommand { to }));
+    for (_, layer, at) in added {
+        commands.push(Box::new(AddLayerCommand { layer, at }));
+    }
+    commands.extend(arrive);
+    commands.push(Box::new(SwitchLevelCommand { to: from }));
+    editor.execute(&CompositeCommand {
+        label: "move to level",
+        commands,
+    })?;
+    Ok(moved)
+}
+
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::{
         color::Appearance,
-        geometry::{Point, Rect},
+        geometry::{Point, Rect, Transform},
         scene::ContentHash,
         wall::Blocking,
     };
 
     use super::*;
     use crate::{
-        document::{Document, new_scene},
-        portals,
+        document::{Document, new_scene, place_object},
+        layers, portals,
         ports::SequentialIdGenerator,
         walls::{self, WallSnap},
     };
@@ -310,6 +462,70 @@ mod tests {
             assert_eq!(order, [ground, first, second], "after switching to {to:?}");
             assert_eq!(doc.scene().level.id, to);
         }
+    }
+
+    #[test]
+    fn selected_art_and_walls_move_to_another_level_in_one_step() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
+        let upper = add_level(doc.editor_mut(), &mut ids, "Upper floor").unwrap();
+        switch_level(doc.editor_mut(), ground).unwrap();
+        let objects = doc.object_layer().unwrap();
+        let rugs = layers::add_layer(doc.editor_mut(), &mut ids, "Rugs", LayerKind::Objects, None)
+            .unwrap();
+        let mut place = |doc: &mut Document, layer, x| {
+            let t = Transform::at(Point::new(x, 1.0));
+            place_object(
+                doc.editor_mut(),
+                &mut ids,
+                layer,
+                asset(),
+                t,
+                Appearance::default(),
+            )
+            .unwrap()
+        };
+        let chair = place(&mut doc, objects, 1.0);
+        let rug = place(&mut doc, rugs, 2.0);
+        let stays = place(&mut doc, objects, 3.0);
+        wall(&mut doc, &mut ids, 1.0);
+        let wall_id = doc.scene().walls[0].id;
+        let before = doc.scene().clone();
+
+        let what = Moving {
+            objects: vec![chair, rug],
+            walls: vec![wall_id],
+            ..Moving::default()
+        };
+        assert_eq!(
+            move_to_level(doc.editor_mut(), &mut ids, &what, upper).unwrap(),
+            3
+        );
+        let scene = doc.scene();
+        assert_eq!(scene.level.id, ground, "the current level stays");
+        let left: Vec<ObjectId> = scene.objects.iter().map(|o| o.id).collect();
+        assert_eq!(left, [stays]);
+        assert_eq!(scene.level_walls().count(), 0);
+        assert_eq!(scene.walls[0].levels, [upper]);
+
+        switch_level(doc.editor_mut(), upper).unwrap();
+        let scene = doc.scene();
+        let up: Vec<ObjectId> = scene.objects.iter().map(|o| o.id).collect();
+        assert_eq!(up, [chair, rug], "ids and order kept");
+        let layer_of = |id| {
+            let l = scene.object(id).unwrap().layer;
+            scene.layer(l).unwrap().name.clone()
+        };
+        assert_eq!(layer_of(chair), "Objects", "the same-named layer up there");
+        assert_eq!(layer_of(rug), "Rugs", "a missing layer is added");
+        assert_eq!(scene.level_walls().count(), 1);
+
+        switch_level(doc.editor_mut(), ground).unwrap();
+        doc.editor_mut().undo().unwrap();
+        doc.editor_mut().undo().unwrap();
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene(), &before, "one undo step");
     }
 
     #[test]
