@@ -103,14 +103,21 @@ pub fn wall_instances(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::new();
     for wall in scene.level_walls() {
         let [r, g, b] = wall_color(wall.blocks);
-        let color = [r, g, b, 1.0];
+        // A drawn wall (ADR-0042) shows its art: only a thin, faint line
+        // marks its logical course.
+        let (width, alpha) = if wall.style.is_some() {
+            (WALL_WIDTH * 0.35, 0.55)
+        } else {
+            (WALL_WIDTH, 1.0)
+        };
+        let color = [r * alpha, g * alpha, b * alpha, alpha];
         for (a, z) in wall.segments() {
             let (dx, dy) = (z.x - a.x, z.y - a.y);
             let len = dx.hypot(dy);
             push_quad(
                 &mut out,
                 [(a.x + z.x) / 2.0, (a.y + z.y) / 2.0],
-                [(len + WALL_WIDTH) / 2.0, WALL_WIDTH / 2.0],
+                [(len + width) / 2.0, width / 2.0],
                 dy.atan2(dx),
                 color,
             );
