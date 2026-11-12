@@ -66,6 +66,13 @@ pub fn show(ui: &MainWindow, s: &State) {
         .collect();
     ui.set_level_names(ModelRc::new(VecModel::from(names)));
     ui.set_level_index(scene.level_index as i32);
+    // Offer a level other than the current one to move the selection to.
+    let count = scene.levels().len() as i32;
+    let pick = ui.get_move_level_index();
+    if count > 1 && (pick == scene.level_index as i32 || !(0..count).contains(&pick)) {
+        let above = scene.level_index as i32 + 1;
+        ui.set_move_level_index(if above < count { above } else { above - 2 });
+    }
     ui.set_level_name(scene.level.name.as_str().into());
 }
 
@@ -123,6 +130,49 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         s.status = match levels::add_level(document.editor_mut(), services.ids.as_mut(), &name) {
             Ok(_) => format!("Added {name} above – walls and lights stay on their own levels"),
             Err(e) => format!("Could not add a level: {e}"),
+        };
+    }));
+    ui.on_selection_to_level(with_state(ui, state, |_, s, index: i32| {
+        let Some(level) = usize::try_from(index)
+            .ok()
+            .and_then(|i| s.document.scene().levels().get(i).map(|l| (*l).clone()))
+        else {
+            return;
+        };
+        let what = levels::Moving {
+            objects: s.selection.ids().to_vec(),
+            fills: s.selection.fill().into_iter().collect(),
+            paths: s.selection.path().into_iter().collect(),
+            walls: s.selection.wall().into_iter().collect(),
+            lights: s.selection.light().into_iter().collect(),
+        };
+        if what == levels::Moving::default() {
+            s.status = "Select objects, a floor, path, wall or light first".into();
+            return;
+        }
+        if level.id == s.document.scene().level.id {
+            s.status = format!("Already on {}", level.name);
+            return;
+        }
+        let State {
+            services,
+            document,
+            selection,
+            ..
+        } = s;
+        s.status = match levels::move_to_level(
+            document.editor_mut(),
+            services.ids.as_mut(),
+            &what,
+            level.id,
+        ) {
+            Ok(n) => {
+                // What was selected is on the other level now.
+                selection.clear();
+                selection.clear_element();
+                format!("Moved {n} to {}", level.name)
+            }
+            Err(e) => format!("Could not move to the level: {e}"),
         };
     }));
     ui.on_level_removed(action(ui, state, |_, s| {
