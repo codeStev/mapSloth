@@ -22,6 +22,10 @@ pub struct Brush {
     pub slot: usize,
     /// 0..=1: how far one dab moves the weights at the center.
     pub strength: f64,
+    /// Erases instead: lowers every slot's weight, so the terrain gets
+    /// transparent (weights summing to less than full let what's below
+    /// show through); `slot` is ignored.
+    pub erase: bool,
 }
 
 /// Creates terrain for the whole map if there is none yet (one undo step).
@@ -99,7 +103,11 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
             let t = 1.0 - d;
             let f = (t * t * (3.0 - 2.0 * t) * brush.strength).clamp(0.0, 1.0);
             let w = &mut patch.weights[(row * patch.width + col) as usize];
-            *w = blend(*w, brush.slot, f);
+            *w = if brush.erase {
+                w.map(|v| (f64::from(v) * (1.0 - f)).round() as u8)
+            } else {
+                blend(*w, brush.slot, f)
+            };
         }
     }
     Some(patch)
@@ -121,6 +129,9 @@ fn blend(w: [u8; SLOTS], slot: usize, f: f64) -> [u8; SLOTS] {
 
 /// Paints one dab (within a transaction: part of the stroke).
 pub fn paint(editor: &mut SceneEditor, brush: Brush) -> Result<(), CommandError> {
+    if brush.erase && editor.scene().terrain.is_none() {
+        return Ok(());
+    }
     ensure_terrain(editor)?;
     let Some(patch) = editor.scene().terrain.as_ref().and_then(|t| dab(t, brush)) else {
         return Ok(());
@@ -190,6 +201,7 @@ mod tests {
                 radius: 1.0,
                 slot: 1,
                 strength: 1.0,
+                erase: false,
             };
             paint(editor, brush).unwrap();
         }
@@ -219,6 +231,7 @@ mod tests {
             radius: 1.0,
             slot: 1,
             strength: 1.0,
+            erase: false,
         };
         assert!(dab(&t, brush).is_none());
     }

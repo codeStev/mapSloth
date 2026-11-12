@@ -1,7 +1,12 @@
 //! The Terrain tool: paint the terrain's four texture slots with a soft
-//! brush (ADR-0028); Shift paints slot 1, the base. A drag is one undo step.
+//! brush (ADR-0028); Shift paints slot 1, the base. The eraser makes the
+//! terrain transparent (levels below show through), and the level's whole
+//! terrain can be removed. A drag is one undo step.
 
-use mapsloth_application::terrain::{self, Brush};
+use mapsloth_application::{
+    levels,
+    terrain::{self, Brush},
+};
 use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
 use mapsloth_plugin_api::{
     AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
@@ -23,6 +28,8 @@ pub struct TerrainTool {
     slot: usize,
     /// How far one dab moves the weights, within [`STRENGTH`].
     strength: f64,
+    /// Erases to transparency instead of painting a slot.
+    erase: bool,
     /// The stroke in progress: last dab and whether Shift was held at its start.
     stroke: Option<(Point, bool)>,
 }
@@ -33,6 +40,7 @@ impl Default for TerrainTool {
             size: BrushSize::default(),
             slot: 0,
             strength: 0.35,
+            erase: false,
             stroke: None,
         }
     }
@@ -45,6 +53,7 @@ impl TerrainTool {
             radius: self.size.radius,
             slot: if base { 0 } else { self.slot },
             strength: self.strength,
+            erase: self.erase && !base,
         };
         if let Err(e) = terrain::paint(cx.editor, brush) {
             cx.say(format!("Could not paint: {e}"));
@@ -131,7 +140,11 @@ impl Tool for TerrainTool {
             PointerPhase::Release => {
                 if self.stroke.take().is_some() {
                     cx.editor.commit_transaction();
-                    cx.say("Painted terrain");
+                    cx.say(if self.erase {
+                        "Erased terrain"
+                    } else {
+                        "Painted terrain"
+                    });
                 }
             }
             PointerPhase::Hover => {}
@@ -175,6 +188,14 @@ impl Tool for TerrainTool {
                     label: "Use picked asset for the slot".into(),
                     enabled: view.picked_asset.is_some(),
                 },
+                Widget::Menu {
+                    id: "mode".into(),
+                    options: vec![
+                        "Paint the chosen slot".into(),
+                        "Erase (transparent)".into(),
+                    ],
+                    selected: usize::from(self.erase),
+                },
                 Widget::Slider {
                     id: "strength".into(),
                     label: format!("Strength: {:.0} %", self.strength * 100.0),
@@ -183,6 +204,15 @@ impl Tool for TerrainTool {
                     value: self.strength,
                 },
                 self.size.slider(),
+                Widget::Hint(
+                    "Erased or removed terrain is transparent: on upper levels the levels below show through in VTTs."
+                        .into(),
+                ),
+                Widget::Button {
+                    id: "remove".into(),
+                    label: "Remove all terrain on this level".into(),
+                    enabled: view.scene.terrain.is_some(),
+                },
             ],
         }
     }
@@ -191,6 +221,24 @@ impl Tool for TerrainTool {
         match event {
             PanelEvent::ListPick { id, index } if id == "slots" && *index < SLOTS => {
                 self.slot = *index;
+                self.erase = false;
+            }
+            PanelEvent::Menu { id, index } if id == "mode" => {
+                self.erase = *index == 1;
+                cx.say(if self.erase {
+                    "Drag to erase: the terrain gets transparent, lower levels show through in VTTs"
+                } else {
+                    "Drag to paint the chosen slot"
+                });
+            }
+            PanelEvent::Button { id } if id == "remove" => {
+                let level = cx.editor.scene().level.id;
+                let message = match levels::remove_terrain(cx.editor, level) {
+                    Ok(true) => "Removed this level's terrain – it is transparent now",
+                    Ok(false) => "This level has no terrain",
+                    Err(_) => "Could not remove the terrain",
+                };
+                cx.say(message);
             }
             PanelEvent::Drop {
                 id,
@@ -242,6 +290,43 @@ mod tests {
 
     fn texture(c: char) -> ContentHash {
         ContentHash::parse(&format!("sha256-{}", c.to_string().repeat(64))).unwrap()
+    }
+
+    #[test]
+    fn the_eraser_makes_terrain_transparent_and_remove_drops_it() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        h.drag_from(&mut tool, (2.0, 2.0), (3.0, 2.0));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "mode".into(),
+                index: 1,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "strength".into(),
+                value: 1.0,
+            },
+        );
+        h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+        let t = h.scene().terrain.as_ref().unwrap();
+        let erased: f32 = weights_at(t, Point::new(6.5, 5.0)).iter().sum();
+        assert!(erased < 0.05, "transparent: {erased}");
+        let kept: f32 = weights_at(t, Point::new(1.0, 9.0)).iter().sum();
+        assert!(kept > 0.99, "untouched stays covered: {kept}");
+
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "remove".into(),
+            },
+        );
+        assert!(h.scene().terrain.is_none());
+        assert!(h.editor.undo().unwrap());
+        assert!(h.scene().terrain.is_some(), "one undo step");
     }
 
     #[test]
