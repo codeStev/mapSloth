@@ -5,6 +5,7 @@
 
 use mapsloth_application::{
     bake::{BakeOptions, bake, bake_levels, bake_levels_split},
+    breaking,
     document::place_object,
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
@@ -608,7 +609,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Objects on the current level, bottom to top: id, asset hash and name, centre (cells), rotation, scale and layer."
+        description = "Objects on the current level, bottom to top: id, asset hash and name, centre (cells), rotation, scale, layer and whether it is a broken piece."
     )]
     async fn list_objects(&self, Parameters(p): Parameters<ListObjects>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -628,6 +629,8 @@ impl MapSlothMcp {
                         "rotation": o.transform.rotation,
                         "scale": [o.transform.scale.x, o.transform.scale.y],
                         "layer": scene.layer(o.layer).map(|l| l.name.clone()),
+                        // A broken piece shows only part of its asset.
+                        "piece": o.clip.is_some(),
                     })
                 })
                 .collect();
@@ -888,6 +891,47 @@ impl MapSlothMcp {
             };
             match selection::recolor_selection(cx.editor, &selection, cx.assets, color) {
                 Ok(n) => ok(json!({ "recolored": n })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Break an object into jagged pieces: around impact points (radial and ring cracks, small shards near the impact) or along a crack line. Pieces stay in place; each is a normal object (the same asset cut to a polygon) you can move, turn or delete. One undo step."
+    )]
+    async fn break_object(&self, Parameters(p): Parameters<BreakObject>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => ObjectId(id),
+                Err(e) => return fail(e),
+            };
+            let cut = match (p.impacts, p.line) {
+                (Some(points), None) if !points.is_empty() => {
+                    breaking::Cut::Impacts(points_of(&points))
+                }
+                (None, Some(points)) if points.len() >= 2 => {
+                    breaking::Cut::Line(points_of(&points))
+                }
+                _ => {
+                    return fail("give either impacts (at least one point) or line (at least two)");
+                }
+            };
+            let options = breaking::BreakOptions {
+                pieces: p.pieces.unwrap_or(8).clamp(3, 40),
+                roughness: p.roughness.unwrap_or(0.5).clamp(0.0, 1.0),
+                seed: p.seed.unwrap_or(1),
+            };
+            match breaking::break_object(cx.editor, cx.ids, cx.assets, id, &cut, options) {
+                Ok(pieces) if pieces.is_empty() => {
+                    fail("the cut doesn't split the object (impacts or line must lie on it)")
+                }
+                Ok(pieces) => {
+                    cx.selection.retain_visible(cx.editor.scene());
+                    ok(json!({
+                        "pieces": pieces.iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
+                    }))
+                }
                 Err(e) => fail(e.to_string()),
             }
         })
@@ -2707,6 +2751,7 @@ pub(crate) mod tests {
                 "add_note",
                 "add_portal",
                 "asset_overview",
+                "break_object",
                 "delete_elements",
                 "delete_objects",
                 "draw_path",
@@ -2975,6 +3020,65 @@ pub(crate) mod tests {
         assert_eq!(removed["terrain_removed"], true);
         let map = json_of(&t.get_map().await);
         assert!(map["current_level"]["terrain_slots"].is_null());
+    }
+
+    #[tokio::test]
+    async fn an_object_breaks_into_pieces_and_undo_mends_it() {
+        let t = tools();
+        let placed = json_of(
+            &t.place_object(Parameters(PlaceObject {
+                asset: hash().as_str().into(),
+                x: 3.0,
+                y: 3.0,
+                rotation: None,
+                scale: Some(2.0),
+                color: None,
+                layer: None,
+                on_wall: None,
+            }))
+            .await,
+        );
+        let id = placed["id"].as_str().unwrap().to_string();
+        let broken = json_of(
+            &t.break_object(Parameters(BreakObject {
+                id: id.clone(),
+                impacts: None,
+                line: Some(vec![[2.0, 2.2], [4.0, 3.8]]),
+                pieces: Some(4),
+                roughness: None,
+                seed: None,
+            }))
+            .await,
+        );
+        let pieces = broken["pieces"].as_array().unwrap().len();
+        assert!(pieces >= 2, "{broken}");
+        let list = || async {
+            json_of(
+                &t.list_objects(Parameters(ListObjects {
+                    offset: None,
+                    limit: None,
+                }))
+                .await,
+            )
+        };
+        let objects = list().await;
+        assert_eq!(objects["total"], pieces);
+        assert_eq!(objects["objects"][0]["piece"], true);
+        let missed = t
+            .break_object(Parameters(BreakObject {
+                id: objects["objects"][0]["id"].as_str().unwrap().into(),
+                impacts: Some(vec![[30.0, 30.0]]),
+                line: None,
+                pieces: None,
+                roughness: None,
+                seed: None,
+            }))
+            .await;
+        assert_eq!(missed.is_error, Some(true), "an impact off the piece");
+        json_of(&t.undo(Parameters(Steps { steps: None })).await);
+        let mended = list().await;
+        assert_eq!(mended["total"], 1);
+        assert_eq!(mended["objects"][0]["id"], id.as_str());
     }
 
     #[tokio::test]

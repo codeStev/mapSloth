@@ -422,3 +422,21 @@ pub struct MoveToLayer {
     /// Floor fills to move (their ids).
     pub fills: Option<Vec<String>>,
 }
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct BreakObject {
+    /// The object to break (its id).
+    pub id: String,
+    /// Impact points in cells, [[x, y], …]: cracks radiate from them, small
+    /// shards near them. Give these or `line`.
+    pub impacts: Option<Vec<[f64; 2]>>,
+    /// A crack line in cells, [[x, y], …] (at least two points) to split
+    /// the object along, with a few branch cracks.
+    pub line: Option<Vec<[f64; 2]>>,
+    /// Roughly how many pieces, 3 to 40; default 8.
+    pub pieces: Option<u32>,
+    /// 0 to 1: how jagged the cracks are; default 0.5.
+    pub roughness: Option<f64>,
+    /// Pattern seed; another value gives another crack pattern; default 1.
+    pub seed: Option<u64>,
+}
