@@ -62,3 +62,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0048](0048-wall-thickness.md) | Wall thickness | Accepted |
 | [0049](0049-any-number-of-terrain-slots.md) | Any number of terrain slots | Accepted |
 | [0050](0050-objects-as-terrain-textures.md) | Objects as terrain textures | Proposed |
+| [0051](0051-plain-colour-terrain-slots.md) | Plain colour terrain slots | Proposed |
