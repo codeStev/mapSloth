@@ -331,3 +331,18 @@ fn files_that_are_no_maps_are_rejected() {
         Err(ImportError::Invalid(_))
     ));
 }
+
+#[test]
+fn levels_get_heights_from_their_names() {
+    let labels = |names: &[&str]| -> Vec<String> { names.iter().map(|n| n.to_string()).collect() };
+    assert_eq!(
+        elevations(&labels(&["Underground", "Roofs", "Ground"])),
+        [-10.0, 10.0, 0.0]
+    );
+    assert_eq!(
+        elevations(&labels(&["Cellar", "House", "Attic"])),
+        [-10.0, 0.0, 10.0],
+        "without a ground name: the first level not below ground"
+    );
+    assert_eq!(elevations(&labels(&["Level 1", "Level 2"])), [0.0, 10.0]);
+}
