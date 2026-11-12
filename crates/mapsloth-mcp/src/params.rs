@@ -8,6 +8,8 @@ use serde::Deserialize;
 pub struct AddLevel {
     /// The new level's name.
     pub name: String,
+    /// Add it below the current level (a cellar) instead of above; default false.
+    pub below: Option<bool>,
     /// Switch to it afterwards; default true.
     pub switch_to: Option<bool>,
 }
@@ -63,6 +65,9 @@ pub struct PaintTerrain {
     pub radius: Option<f64>,
     /// 0.05 to 1: how much one dab covers; default 0.35.
     pub strength: Option<f64>,
+    /// Erase instead of painting: the terrain gets transparent there (the
+    /// levels below show through in VTTs); `slot` is ignored.
+    pub erase: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -199,6 +204,13 @@ pub struct EditLevel {
     pub name: String,
     /// Its new name.
     pub new_name: Option<String>,
+    /// Elevation of its floor, in the grid's unit (e.g. ft; negative below ground).
+    pub elevation: Option<f64>,
+    /// Height up to the next floor, in the grid's unit (above 0).
+    pub height: Option<f64>,
+    /// Remove all its painted terrain, so it is transparent where nothing
+    /// else is drawn (upper levels in VTTs).
+    pub remove_terrain: Option<bool>,
     /// Remove the level with what is only on it.
     pub remove: Option<bool>,
 }
