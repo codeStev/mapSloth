@@ -1,7 +1,8 @@
-//! The Liquid tool: paint water, lava, swamp or acid with a soft brush;
-//! Shift erases. A drag is one undo step.
+//! The Liquid tool: paint water, lava, swamp or acid with a soft brush, or
+//! erase any liquid (the Mode menu; Shift flips it for one drag); a button
+//! removes all liquid of the level. A drag is one undo step.
 
-use mapsloth_application::fluids::{self, FluidField, LiquidBrush};
+use mapsloth_application::fluids::{self, FluidField, LiquidBrush, LiquidEraser};
 use mapsloth_domain::{fluid::FluidKind, geometry::Point};
 use mapsloth_plugin_api::{
     Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
@@ -13,34 +14,50 @@ use crate::brush::{self, BrushSize};
 /// Names of [`FluidKind::BUILT_IN`] in menu order.
 const NAMES: [&str; 4] = ["Water", "Lava", "Swamp", "Acid"];
 
-/// A stroke in progress: the kind's field and the last dab.
+/// What a stroke does, with the fields it works on.
+#[derive(Debug)]
+enum Work {
+    /// Paints `kind` (its field).
+    Paint { field: FluidField, kind: FluidKind },
+    /// Erases every liquid.
+    Erase(LiquidEraser),
+}
+
+/// A stroke in progress and its last dab.
 #[derive(Debug)]
 struct Stroke {
-    field: FluidField,
-    kind: FluidKind,
-    erase: bool,
+    work: Work,
     last: Point,
 }
 
-/// Paints liquids.
+/// Paints and erases liquids.
 #[derive(Debug, Default)]
 pub struct LiquidTool {
     size: BrushSize,
     /// Index into [`FluidKind::BUILT_IN`].
     kind: usize,
+    /// The Mode menu: erase instead of paint.
+    erase: bool,
     stroke: Option<Stroke>,
 }
 
 impl LiquidTool {
     fn dab(&self, cx: &mut ToolContext, stroke: &mut Stroke, at: Point) {
-        let brush = LiquidBrush {
-            center: at,
-            radius: self.size.radius,
-            kind: stroke.kind.clone(),
-            erase: stroke.erase,
+        let radius = self.size.radius;
+        let result = match &mut stroke.work {
+            Work::Paint { field, kind } => {
+                let brush = LiquidBrush {
+                    center: at,
+                    radius,
+                    kind: kind.clone(),
+                    erase: false,
+                };
+                fluids::paint(cx.editor, cx.ids, field, &brush)
+            }
+            Work::Erase(eraser) => fluids::erase(cx.editor, cx.ids, eraser, at, radius),
         };
-        if let Err(e) = fluids::paint(cx.editor, cx.ids, &mut stroke.field, &brush) {
-            cx.say(format!("Could not paint the liquid: {e}"));
+        if let Err(e) = result {
+            cx.say(format!("Could not change the liquid: {e}"));
         }
     }
 }
@@ -59,7 +76,7 @@ impl Tool for LiquidTool {
     }
 
     fn hint(&self) -> &str {
-        "Drag to paint the liquid; Shift erases. [ and ] change the brush size."
+        "Drag to paint the liquid, or erase in Erase mode (Shift: the other one). [ and ] change the brush size."
     }
 
     fn cursor(&self) -> Cursor {
@@ -93,17 +110,29 @@ impl Tool for LiquidTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                let kind = FluidKind::BUILT_IN
-                    .get(self.kind)
-                    .cloned()
-                    .unwrap_or(FluidKind::Water);
+                // Shift flips the mode for this drag.
+                let erase = self.erase != event.modifiers.shift;
+                let work = if erase {
+                    Work::Erase(LiquidEraser::of(cx.scene()))
+                } else {
+                    let kind = FluidKind::BUILT_IN
+                        .get(self.kind)
+                        .cloned()
+                        .unwrap_or(FluidKind::Water);
+                    Work::Paint {
+                        field: FluidField::of_kind(cx.scene(), &kind),
+                        kind,
+                    }
+                };
                 let mut stroke = Stroke {
-                    field: FluidField::of_kind(cx.scene(), &kind),
-                    kind,
-                    erase: event.modifiers.shift,
+                    work,
                     last: event.world,
                 };
-                cx.editor.begin_transaction("paint liquid");
+                cx.editor.begin_transaction(if erase {
+                    "erase liquid"
+                } else {
+                    "paint liquid"
+                });
                 self.dab(cx, &mut stroke, event.world);
                 self.stroke = Some(stroke);
             }
@@ -122,9 +151,12 @@ impl Tool for LiquidTool {
                 self.stroke = Some(stroke);
             }
             PointerPhase::Release => {
-                if self.stroke.take().is_some() {
+                if let Some(stroke) = self.stroke.take() {
                     cx.editor.commit_transaction();
-                    cx.say("Painted liquid – Shift-drag erases");
+                    cx.say(match stroke.work {
+                        Work::Paint { .. } => "Painted liquid – Shift-drag erases",
+                        Work::Erase(_) => "Erased liquid",
+                    });
                 }
             }
             PointerPhase::Hover => {}
@@ -135,24 +167,48 @@ impl Tool for LiquidTool {
         vec![self.size.outline(view)]
     }
 
-    fn panel(&self, _view: &ToolView) -> Panel {
+    fn panel(&self, view: &ToolView) -> Panel {
         Panel {
             widgets: vec![
                 Widget::Caption("Liquid".into()),
+                Widget::Menu {
+                    id: "mode".into(),
+                    options: vec!["Paint".into(), "Erase (any liquid)".into()],
+                    selected: usize::from(self.erase),
+                },
                 Widget::Menu {
                     id: "kind".into(),
                     options: NAMES.iter().map(|n| n.to_string()).collect(),
                     selected: self.kind,
                 },
                 self.size.slider(),
+                Widget::Hint("Shift-drag does the other mode.".into()),
+                Widget::Button {
+                    id: "remove".into(),
+                    label: "Remove all liquid on this level".into(),
+                    enabled: !view.scene.fluids.is_empty(),
+                },
             ],
         }
     }
 
-    fn panel_event(&mut self, _cx: &mut ToolContext, event: &PanelEvent) {
+    fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
         match event {
+            PanelEvent::Menu { id, index } if id == "mode" => {
+                self.erase = *index == 1;
+            }
             PanelEvent::Menu { id, index } if id == "kind" && *index < NAMES.len() => {
+                // Choosing a liquid means painting it.
                 self.kind = *index;
+                self.erase = false;
+            }
+            PanelEvent::Button { id } if id == "remove" => {
+                let message = match fluids::remove_all(cx.editor) {
+                    Ok(true) => "Removed all liquid on this level",
+                    Ok(false) => "This level has no liquid",
+                    Err(_) => "Could not remove the liquid",
+                };
+                cx.say(message);
             }
             PanelEvent::Slider { id, value } => {
                 self.size.slid(id, *value);
@@ -165,6 +221,7 @@ impl Tool for LiquidTool {
         let mut s = ToolSettings::new();
         self.size.save(&mut s);
         s.insert("kind".into(), self.kind.to_string());
+        s.insert("erase".into(), self.erase.to_string());
         s
     }
 
@@ -173,6 +230,7 @@ impl Tool for LiquidTool {
         if let Some(i) = brush::option(&NAMES, settings, "kind") {
             self.kind = i;
         }
+        self.erase = settings.get("erase").is_some_and(|v| v == "true");
     }
 }
 
@@ -200,9 +258,63 @@ mod tests {
             h.drag_from(&mut tool, (4.0, 5.0), (11.0, 5.0));
         }
         assert!(h.scene().fluids.is_empty(), "erased");
-        for _ in 0..4 {
-            assert!(h.editor.undo().unwrap());
-        }
+        assert!(h.editor.undo().unwrap());
+        assert!(!h.scene().fluids.is_empty(), "undo brings it back");
+        // Drags that erased nothing left no empty undo steps behind.
+        while h.editor.undo().unwrap() {}
         assert!(h.scene().fluids.is_empty(), "each drag was one step");
+    }
+
+    #[test]
+    fn erase_mode_takes_any_liquid_and_the_button_clears_the_level() {
+        let mut h = Harness::new();
+        let mut tool = LiquidTool::default();
+        // Lava on the left, water on the right.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "kind".into(),
+                index: 1,
+            },
+        );
+        h.drag_from(&mut tool, (4.0, 5.0), (6.0, 5.0));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "kind".into(),
+                index: 0,
+            },
+        );
+        h.drag_from(&mut tool, (10.0, 5.0), (12.0, 5.0));
+        assert_eq!(h.scene().fluids.len(), 2);
+        let painted = h.scene().clone();
+
+        // Water is chosen, but the eraser takes the lava too.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "mode".into(),
+                index: 1,
+            },
+        );
+        for _ in 0..3 {
+            h.drag_from(&mut tool, (3.0, 5.0), (7.0, 5.0));
+        }
+        assert!(h.scene().fluids.iter().all(|f| f.kind == FluidKind::Water));
+        assert_eq!(h.scene().fluids.len(), 1);
+
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "remove".into(),
+            },
+        );
+        assert!(h.scene().fluids.is_empty());
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().fluids.len(), 1, "one undo step");
+        for _ in 0..3 {
+            h.editor.undo().unwrap();
+        }
+        assert_eq!(h.scene(), &painted);
     }
 }
