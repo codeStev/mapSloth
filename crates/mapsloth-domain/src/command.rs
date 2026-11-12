@@ -1273,6 +1273,7 @@ mod tests {
             points: vec![Point::new(0.0, 0.0), Point::new(3.0, 0.0)],
             blocks: Blocking::WALL,
             levels: Vec::new(),
+            style: None,
             opaque: Default::default(),
         }
     }

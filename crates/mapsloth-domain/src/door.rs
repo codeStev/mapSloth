@@ -94,6 +94,7 @@ mod tests {
             ],
             blocks: Blocking::WALL,
             levels: Vec::new(),
+            style: None,
             opaque: Opaque::default(),
         };
         let door = Door {

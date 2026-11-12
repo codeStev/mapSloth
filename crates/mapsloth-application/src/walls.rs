@@ -154,6 +154,7 @@ pub fn add_wall(
             points: path,
             blocks,
             levels: vec![level],
+            style: None,
             opaque: Opaque::default(),
         },
         at: None,

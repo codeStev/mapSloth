@@ -4,6 +4,7 @@ use crate::{
     geometry::Point,
     id::{LevelId, WallId},
     opaque::Opaque,
+    scene::ContentHash,
 };
 
 /// How much a wall blocks one sense.
@@ -78,7 +79,9 @@ pub struct Wall {
     pub blocks: Blocking,
     /// Levels it is on (empty = every level).
     pub levels: Vec<LevelId>,
-    /// File content not modeled by the domain (e.g. `oneWay`, `height`, `style`).
+    /// The wall texture it is drawn with (ADR-0042); `None`: invisible.
+    pub style: Option<ContentHash>,
+    /// File content not modeled by the domain (e.g. `oneWay`, `height`).
     pub opaque: Opaque,
 }
 
@@ -127,6 +130,7 @@ mod tests {
             ],
             blocks: Blocking::WALL,
             levels: Vec::new(),
+            style: None,
             opaque: Opaque::default(),
         };
         assert_eq!(wall.segments().count(), 2);
