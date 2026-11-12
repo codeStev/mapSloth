@@ -1,6 +1,6 @@
 # 0042. Wall art: walls drawn with wall textures
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 
 ## Context
