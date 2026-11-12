@@ -333,15 +333,15 @@ fn files_that_are_no_maps_are_rejected() {
 }
 
 #[test]
-fn an_upper_level_with_a_copy_of_the_ground_terrain_gets_none() {
-    let mut map = map();
-    let levels = map["world"]["levels"].as_object_mut().unwrap();
+fn upper_levels_without_their_own_painted_terrain_get_none() {
+    let mut copied = map();
+    let levels = copied["world"]["levels"].as_object_mut().unwrap();
     let ground = levels["0"].clone();
     levels.insert("1".into(), ground.clone());
     levels["0"]["label"] = json!("Ground");
     levels["1"]["label"] = json!("Roofs");
     let mut ids = SequentialIdGenerator::default();
-    let Imported { scene, .. } = convert(&map, "Village", &mut ids, &Library).unwrap();
+    let Imported { scene, .. } = convert(&copied, "Village", &mut ids, &Library).unwrap();
     assert!(scene.terrain.is_some(), "the ground keeps it");
     let roofs = scene
         .other_levels
@@ -349,6 +349,28 @@ fn an_upper_level_with_a_copy_of_the_ground_terrain_gets_none() {
         .find(|l| l.info.name == "Roofs")
         .unwrap();
     assert!(roofs.terrain.is_none(), "the copy upstairs is dropped");
+
+    // Unpainted terrain (Dungeondraft's default on a new level) too.
+    let mut fresh = map();
+    let levels = fresh["world"]["levels"].as_object_mut().unwrap();
+    let mut upper = levels["0"].clone();
+    upper["label"] = json!("Upstairs");
+    upper["terrain"]["splat"] = json!(format!(
+        "PoolByteArray( {} )",
+        ["255, 0, 0, 0"; 8].join(", ")
+    ));
+    levels.insert("1".into(), upper);
+    levels["0"]["label"] = json!("Ground");
+    let Imported { scene, .. } = convert(&fresh, "Village", &mut ids, &Library).unwrap();
+    let upstairs = scene
+        .other_levels
+        .iter()
+        .find(|l| l.info.name == "Upstairs")
+        .unwrap();
+    assert!(
+        upstairs.terrain.is_none(),
+        "unpainted terrain upstairs is no floor"
+    );
 }
 
 #[test]

@@ -136,6 +136,19 @@ fn node_transform(node: &Value) -> impl Fn(Point) -> Point {
     }
 }
 
+/// Whether a Dungeondraft terrain is the same everywhere (never painted).
+fn unpainted(terrain: &Value) -> bool {
+    ["splat", "splat2"].iter().all(|key| {
+        let weights = terrain
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(bytes)
+            .unwrap_or_default();
+        let first = weights.get(..4);
+        weights.chunks(4).all(|w| Some(w) == first)
+    })
+}
+
 /// Height of an imported level, in the grid's unit.
 const LEVEL_HEIGHT: f64 = 10.0;
 
@@ -249,15 +262,16 @@ pub fn convert(
         walls(&mut part, level, ids, &mut assets);
         patterns(&mut part, level, ids, &mut assets, &map);
         roofs(&mut part, level, ids, &mut assets, map.roofs);
-        // A level above the ground with the ground's very terrain carries a
-        // copy (Dungeondraft enables terrain on every level); drawn, it
-        // would cover the levels below it in a VTT.
+        // Dungeondraft enables terrain on every level: above the ground, an
+        // unpainted one (the same everywhere) or a copy of the ground's is
+        // no floor and would cover the levels below it in a VTT.
         let copied = elevations[index] > 0.0
-            && elevations
-                .iter()
-                .position(|e| *e == 0.0)
-                .map(|g| &levels[level_keys[g].as_str()])
-                .is_some_and(|ground| ground.get("terrain") == level.get("terrain"));
+            && (level.get("terrain").is_some_and(unpainted)
+                || elevations
+                    .iter()
+                    .position(|e| *e == 0.0)
+                    .map(|g| &levels[level_keys[g].as_str()])
+                    .is_some_and(|ground| ground.get("terrain") == level.get("terrain")));
         if !copied {
             terrain(&mut part, level, &mut assets);
         }
