@@ -8,8 +8,9 @@ use mapsloth_domain::{
         RemoveWallCommand, SetDoorCommand, SetWallCommand,
     },
     geometry::Point,
-    id::WallId,
+    id::{PathId, WallId},
     opaque::Opaque,
+    path::Path,
     scene::Scene,
     wall::{Blocking, Wall, closest_on_segment},
 };
@@ -17,7 +18,7 @@ use mapsloth_domain::{
 use crate::{
     doors,
     editor::SceneEditor,
-    ports::IdGenerator,
+    ports::{AssetLookup, IdGenerator},
     snap::{SnapMode, snap_point_on},
 };
 
@@ -324,12 +325,91 @@ pub fn reshape_wall(
     })
 }
 
+/// The strips wall `wall` is drawn with, as paths of its texture (ADR-0042):
+/// cut at doors (also doors of walls lying on it), as thick as the texture
+/// is high, with free ends extended by half that so meeting walls close.
+/// Empty for walls without a style.
+pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
+    let Some(texture) = &wall.style else {
+        return Vec::new();
+    };
+    let thickness = assets.base_size(texture).y.max(0.05);
+    // Pieces between door gaps: points and whether each end is free.
+    let mut pieces: Vec<(Vec<Point>, bool, bool)> = Vec::new();
+    let mut current = vec![wall.points[0]];
+    let mut free_start = true;
+    for (i, (a, b)) in wall.segments().enumerate() {
+        let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        let mut done = 0.0;
+        for gap in doors::gaps(scene, wall, i) {
+            let (g0, g1) = gap.span;
+            if g1 <= done {
+                continue;
+            }
+            current.push(at(g0.max(done)));
+            pieces.push((std::mem::take(&mut current), free_start, false));
+            current.push(at(g1));
+            free_start = false;
+            done = g1;
+        }
+        current.push(b);
+    }
+    pieces.push((current, free_start, true));
+    let half = thickness / 2.0;
+    pieces
+        .into_iter()
+        .filter_map(|(mut points, free_start, free_end)| {
+            points.dedup_by(|p, q| distance(*p, *q) < 1e-9);
+            if points.len() < 2 {
+                return None;
+            }
+            let extend = |end: Point, from: Point| {
+                let l = distance(end, from).max(1e-9);
+                Point::new(
+                    end.x + (end.x - from.x) / l * half,
+                    end.y + (end.y - from.y) / l * half,
+                )
+            };
+            let n = points.len();
+            if free_start {
+                points[0] = extend(points[0], points[1]);
+            }
+            if free_end {
+                points[n - 1] = extend(points[n - 1], points[n - 2]);
+            }
+            Some(Path {
+                id: PathId(wall.id.0),
+                points,
+                width: thickness,
+                texture: texture.clone(),
+                closed: false,
+                smooth: false,
+                fade: 0.0,
+                opaque: Opaque::default(),
+            })
+        })
+        .collect()
+}
+
+/// The strips of every wall on the current level that has a style, in wall
+/// order (drawn above objects, ADR-0042).
+pub fn level_art(scene: &Scene, assets: &dyn AssetLookup) -> Vec<Path> {
+    scene
+        .level_walls()
+        .flat_map(|w| art(scene, assets, w))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use mapsloth_domain::{door::DoorKind, scene::ContentHash};
+
     use super::*;
     use crate::{
         document::{Document, new_scene},
-        ports::SequentialIdGenerator,
+        ports::{DecodedImage, SequentialIdGenerator},
     };
 
     fn grid(x: f64, y: f64) -> WallSnap {
@@ -470,5 +550,64 @@ mod tests {
             Blocking::WALL,
         );
         assert!(matches!(err, Err(CommandError::DegenerateWall(_))));
+    }
+
+    /// Wall textures half a cell thick.
+    struct Thin;
+
+    impl AssetLookup for Thin {
+        fn base_size(&self, _: &ContentHash) -> Point {
+            Point::new(8.0, 0.5)
+        }
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+            None
+        }
+        fn colorable(&self, _: &ContentHash) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn wall_art_is_cut_at_doors_and_closes_at_free_ends() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let points = [grid(0.0, 0.0), grid(8.0, 0.0), grid(8.0, 2.0)];
+        let id = add_wall(doc.editor_mut(), &mut ids, &points, Blocking::WALL).unwrap();
+        let texture = ContentHash::parse(&format!("sha256-{}", "7".repeat(64))).unwrap();
+        let scene = doc.scene();
+        assert!(
+            art(scene, &Thin, scene.wall(id).unwrap()).is_empty(),
+            "no style, no art"
+        );
+        let mut wall = scene.wall(id).unwrap().clone();
+        wall.style = Some(texture.clone());
+        doc.editor_mut().execute(&SetWallCommand { wall }).unwrap();
+        doors::place_door(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(4.0, 0.0),
+            0.5,
+            2.0,
+            DoorKind::Door,
+        )
+        .unwrap();
+        let scene = doc.scene();
+        let pieces = art(scene, &Thin, scene.wall(id).unwrap());
+        assert_eq!(pieces.len(), 2, "split at the door");
+        assert_eq!(
+            pieces[0].points,
+            [Point::new(-0.25, 0.0), Point::new(3.0, 0.0)]
+        );
+        assert_eq!(
+            pieces[1].points,
+            [
+                Point::new(5.0, 0.0),
+                Point::new(8.0, 0.0),
+                Point::new(8.0, 2.25)
+            ],
+            "the corner stays mitred, the free end grows by half the thickness"
+        );
+        assert_eq!((pieces[1].width, &pieces[1].texture), (0.5, &texture));
+        assert_eq!(level_art(scene, &Thin).len(), 2);
     }
 }
