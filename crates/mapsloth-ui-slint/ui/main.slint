@@ -403,6 +403,19 @@ export component MainWindow inherits Window {
     callback level-renamed(string);
     callback layer-visible-toggled(string);
     callback layer-targeted(string);
+    // The highlighted (target) layer: its name, role and opacity (ADR-0043).
+    in-out property <string> layer-name;
+    in-out property <int> layer-kind-index;
+    in-out property <float> layer-opacity: 1;
+    in property <bool> can-remove-layer;
+    callback layer-added();
+    callback layer-removed();
+    // +1: up (drawn later), -1: down.
+    callback layer-moved(int);
+    callback layer-renamed(string);
+    callback layer-kind-changed(int);
+    callback layer-opacity-done(float);
+    callback selection-to-layer();
     // Export: resolution (index into the menu), start, and the outcome.
     in-out property <int> export-resolution: 2;
     callback export-map();
@@ -1111,7 +1124,7 @@ export component MainWindow inherits Window {
                             }
                             Text { text: "Layers"; color: white; font-weight: 700; }
                             Text {
-                                text: "Click a layer to put new objects on it. The checkbox shows or hides it.";
+                                text: "Top layers are drawn over lower ones. Click a layer to put new objects on it and edit it below; the checkbox shows or hides it.";
                                 color: #8a8a8a;
                                 font-size: 11px;
                                 wrap: word-wrap;
@@ -1137,6 +1150,36 @@ export component MainWindow inherits Window {
                                         horizontal-stretch: 1;
                                     }
                                     Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "+"; clicked => { root.layer-added(); keys.focus(); } }
+                                Button { text: "−"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
+                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
+                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
+                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
+                            }
+                            LineEdit {
+                                text <=> root.layer-name;
+                                placeholder-text: "Layer name (Enter renames)";
+                                accepted(text) => { root.layer-renamed(text); keys.focus(); }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+                                    current-index <=> root.layer-kind-index;
+                                    selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
+                                }
+                                Text { text: "Opacity"; color: #ddd; vertical-alignment: center; }
+                                Slider {
+                                    width: 80px;
+                                    minimum: 0;
+                                    maximum: 1;
+                                    value <=> root.layer-opacity;
+                                    released(v) => { root.layer-opacity-done(v); keys.focus(); }
                                 }
                             }
                         }
