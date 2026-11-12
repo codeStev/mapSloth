@@ -109,6 +109,30 @@ fn cells(p: Point) -> Point {
     Point::new(p.x / ASSET_PIXELS_PER_CELL, p.y / ASSET_PIXELS_PER_CELL)
 }
 
+/// The placement of a Dungeondraft shape node (patterns, roofs): its
+/// points are local to it, moved by `position`, scaled by `scale` and turned
+/// by `shape_rotation` (radians), like a Godot `Node2D`.
+fn node_transform(node: &Value) -> impl Fn(Point) -> Point {
+    let read = |key: &str| node.get(key).and_then(Value::as_str).and_then(vector);
+    let position = read("position").unwrap_or_default();
+    let scale = read("scale").unwrap_or(Point::new(1.0, 1.0));
+    let angle = node
+        .get("shape_rotation")
+        .and_then(|v| {
+            v.as_f64()
+                .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .unwrap_or(0.0);
+    let (sin, cos) = angle.sin_cos();
+    move |p: Point| {
+        let (x, y) = (p.x * scale.x, p.y * scale.y);
+        Point::new(
+            position.x + x * cos - y * sin,
+            position.y + x * sin + y * cos,
+        )
+    }
+}
+
 fn invalid(what: &str) -> ImportError {
     ImportError::Invalid(format!("missing or unreadable {what}"))
 }
@@ -494,13 +518,14 @@ fn patterns(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets:
         else {
             continue;
         };
+        let place = node_transform(p);
         let polygon: Vec<Point> = p
             .get("points")
             .and_then(Value::as_str)
             .map(points)
             .unwrap_or_default()
             .into_iter()
-            .map(cells)
+            .map(|q| cells(place(q)))
             .collect();
         if polygon.len() < 3 {
             continue;

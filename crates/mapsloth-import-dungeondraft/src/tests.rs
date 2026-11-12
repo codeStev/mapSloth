@@ -107,6 +107,11 @@ fn level() -> Value {
             ]
         }],
         "patterns": [{ "points": "PoolVector2Array( 0, 0, 512, 0, 512, 256 )", "color": "ffffffff",
+                       "texture": "res://packs/FA1/textures/tilesets/Stone.webp" },
+                     // Moved, stretched and turned like a Godot node.
+                     { "points": "PoolVector2Array( 512, 0, 768, 0, 768, 256 )", "color": "ffffffff",
+                       "position": "Vector2( -256, 0 )", "scale": "Vector2( 1, 2 )",
+                       "shape_rotation": "0",
                        "texture": "res://packs/FA1/textures/tilesets/Stone.webp" }],
         "terrain": { "enabled": true, "texture_1": "res://packs/FA1/textures/terrain/Grass.png",
                      "texture_2": "res://textures/terrain/terrain_dirt.png",
@@ -207,6 +212,15 @@ fn floors_terrain_water_and_lights_come_along() {
     let Imported { scene, .. } = import();
     assert_eq!(scene.fills[0].polygon.len(), 3);
     assert_eq!(scene.fills[0].tint, None, "white means untinted");
+    assert_eq!(
+        scene.fills[1].polygon,
+        [
+            Point::new(1.0, 0.0),
+            Point::new(2.0, 0.0),
+            Point::new(2.0, 2.0)
+        ],
+        "position, scale and rotation of the pattern node apply"
+    );
     let t = scene.terrain.as_ref().unwrap();
     assert_eq!(t.slots[0], Some(hash(5)));
     assert_eq!(
