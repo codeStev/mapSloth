@@ -6,7 +6,7 @@ use mapsloth_domain::{
     fluid::FluidKind,
     geometry::Point,
     path::Path,
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, Layer, Scene},
 };
 
 use crate::instances::{Slot, placeholder_color};
@@ -19,12 +19,16 @@ pub const FLOATS_PER_VERTEX: usize = 13;
 /// Vertex data (triangles) for every fill on a visible layer, bottom to top.
 pub fn fill_vertices(
     scene: &Scene,
+    layer: &Layer,
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
     let mut out = Vec::new();
-    for fill in scene.visible_fills() {
-        let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
+    if !layer.visible {
+        return out;
+    }
+    for fill in scene.fills.iter().filter(|f| f.layer == layer.id) {
+        let opacity = layer.opacity as f32;
         let base = assets.base_size(&fill.texture);
         let tile = [
             (base.x * fill.scale).max(0.01) as f32,
@@ -275,7 +279,7 @@ mod tests {
             tint: None,
             opaque: Default::default(),
         });
-        let data = fill_vertices(&scene, &NoAssets, &|_| None);
+        let data = fill_vertices(&scene, &scene.layers[0], &NoAssets, &|_| None);
         assert_eq!(data.len(), 12 * FLOATS_PER_VERTEX);
         assert_eq!(
             &data[6..9],
@@ -283,6 +287,6 @@ mod tests {
             "tile = base × scale, no texture"
         );
         scene.layers[0].visible = false;
-        assert!(fill_vertices(&scene, &NoAssets, &|_| None).is_empty());
+        assert!(fill_vertices(&scene, &scene.layers[0], &NoAssets, &|_| None).is_empty());
     }
 }

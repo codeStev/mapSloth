@@ -18,13 +18,13 @@ use mapsloth_domain::{
     id::LevelId,
     level::LevelInfo,
     path::Path,
-    scene::{ContentHash, LayerKind, PLACEHOLDER_SIZE, PlacedObject, Scene},
+    scene::{ContentHash, Layer, PLACEHOLDER_SIZE, PlacedObject, Scene},
     terrain::{SLOTS, Terrain},
 };
 
 use crate::{
     fluids::FluidField,
-    paths,
+    layers, paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain, walls,
 };
@@ -328,30 +328,40 @@ fn bake_on(
     if let Some(terrain) = terrain::drawn(scene) {
         draw_terrain(&mut canvas, terrain, assets, &mut images, ppc);
     }
-    for fill in scene.visible_fills() {
-        let opacity = scene.layer(fill.layer).map_or(1.0, |l| l.opacity) as f32;
-        draw_fill(&mut canvas, fill, assets, &mut images, ppc, opacity);
+    // Layer by layer (ADR-0043): each its fills, then its objects.
+    let plan = layers::draw_plan(scene);
+    let walls = walls::level_art(scene, assets);
+    let draw_layer = |canvas: &mut Canvas, images: &mut Images, layer: &Layer| {
+        if !layer.visible {
+            return;
+        }
+        let opacity = layer.opacity as f32;
+        for fill in scene.fills.iter().filter(|f| f.layer == layer.id) {
+            draw_fill(canvas, fill, assets, images, ppc, opacity);
+        }
+        for object in scene.objects.iter().filter(|o| o.layer == layer.id) {
+            draw_object(canvas, object, assets, images, ppc, opacity);
+        }
+    };
+    for layer in &scene.layers[..plan.ground] {
+        draw_layer(&mut canvas, &mut images, layer);
     }
     for path in &scene.paths {
         draw_path(&mut canvas, path, assets, &mut images, ppc);
     }
     draw_fluids(&mut canvas, scene, ppc);
-    // Wall art goes above the objects and below Overhead (ADR-0042).
-    let mut walls = Some(walls::level_art(scene, assets));
-    for object in scene.visible_objects() {
-        let above = scene
-            .layer(object.layer)
-            .is_some_and(|l| matches!(l.kind, LayerKind::Overhead | LayerKind::Gm));
-        if above && let Some(art) = walls.take() {
-            for piece in &art {
+    for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
+        if i == plan.walls_before {
+            for piece in &walls {
                 draw_path(&mut canvas, piece, assets, &mut images, ppc);
             }
         }
-        let opacity = scene.layer(object.layer).map_or(1.0, |l| l.opacity) as f32;
-        draw_object(&mut canvas, object, assets, &mut images, ppc, opacity);
+        draw_layer(&mut canvas, &mut images, layer);
     }
-    for piece in walls.iter().flatten() {
-        draw_path(&mut canvas, piece, assets, &mut images, ppc);
+    if plan.walls_before >= scene.layers.len() {
+        for piece in &walls {
+            draw_path(&mut canvas, piece, assets, &mut images, ppc);
+        }
     }
     Ok(Baked {
         image: DecodedImage {
@@ -977,6 +987,57 @@ mod tests {
         assert_eq!(pixel(&b, 25, 10), BACKGROUND, "the door gap stays open");
         assert_ne!(pixel(&b, 35, 10), BACKGROUND, "wall again after the door");
         assert_eq!(pixel(&b, 25, 2), BACKGROUND, "nothing beside the wall");
+    }
+
+    #[test]
+    fn layers_are_drawn_in_order_with_fills_on_any_layer() {
+        use mapsloth_domain::{fill::Fill, id::FillId};
+        let f = fake();
+        let mut s = scene();
+        s.layers
+            .push(Layer::new(LayerId(3), "Roofs", LayerKind::Overhead));
+        // A mask-red object below, a red-and-blue roof fill above it.
+        s.objects.push(object(1, 2, 1.0, 1.0));
+        s.fills.push(Fill {
+            id: FillId(1),
+            layer: LayerId(3),
+            polygon: vec![
+                Point::new(0.0, 0.0),
+                Point::new(2.0, 0.0),
+                Point::new(2.0, 2.0),
+                Point::new(0.0, 2.0),
+            ],
+            texture: hash(1),
+            scale: 1.0,
+            tint: None,
+            opaque: Opaque::default(),
+        });
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        let p = pixel(&b, 12, 10);
+        assert!(
+            p[2] > 200 || p[0] > 200,
+            "the roof covers the object: {p:?}"
+        );
+        assert_ne!(p, [128, 0, 0, 255]);
+        s.layers[2].visible = false;
+        let b = bake(
+            &s,
+            &f,
+            &f,
+            BakeOptions {
+                pixels_per_cell: 10,
+            },
+        )
+        .unwrap();
+        assert_eq!(pixel(&b, 12, 10)[2], 0, "hidden roofs show the object");
     }
 
     #[test]

@@ -17,6 +17,7 @@ use std::{
 };
 
 use mapsloth_application::{
+    layers,
     ports::{Viewport, ViewportFrame},
     walls,
 };
@@ -101,20 +102,32 @@ impl Viewport for GlViewport {
             let state = (frame.scene_state, self.atlas.revision());
             if self.uploaded != Some(state) {
                 let atlas = &self.atlas;
-                let (lower, mut upper) =
-                    instances::object_instances_by_height(frame.scene, frame.assets, &|h| {
-                        atlas.get(h)
-                    });
-                upper.extend(instances::wall_instances(frame.scene));
-                upper.extend(instances::door_instances(frame.scene));
-                upper.extend(instances::light_markers(frame.scene));
+                let plan = layers::draw_plan(frame.scene);
+                let data: Vec<(Vec<f32>, Vec<f32>)> = frame
+                    .scene
+                    .layers
+                    .iter()
+                    .map(|layer| {
+                        (
+                            fills::fill_vertices(frame.scene, layer, frame.assets, &|h| {
+                                atlas.get(h)
+                            }),
+                            instances::object_instances(frame.scene, layer, frame.assets, &|h| {
+                                atlas.get(h)
+                            }),
+                        )
+                    })
+                    .collect();
+                if let Err(e) = gpu.upload_layers(&data, plan.ground, plan.walls_before) {
+                    eprintln!("mapsloth: layer buffers: {e}");
+                }
+                let mut marks = instances::wall_instances(frame.scene);
+                marks.extend(instances::door_instances(frame.scene));
+                marks.extend(instances::light_markers(frame.scene));
+                gpu.upload_marks(&marks);
                 gpu.upload_lights(&lights::light_vertices(frame.scene));
-                gpu.upload_objects(&lower, &upper);
                 let walls = walls::level_art(frame.scene, frame.assets);
                 gpu.upload_walls(&fills::strip_vertices(&walls, frame.assets, &|h| {
-                    atlas.get(h)
-                }));
-                gpu.upload_fills(&fills::fill_vertices(frame.scene, frame.assets, &|h| {
                     atlas.get(h)
                 }));
                 gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {

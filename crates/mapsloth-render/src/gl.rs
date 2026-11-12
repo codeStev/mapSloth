@@ -440,20 +440,21 @@ pub struct Gpu {
     light_vbo: glow::Buffer,
     light_count: i32,
     fill_pages: Option<glow::UniformLocation>,
-    fill_vao: glow::VertexArray,
-    fill_vbo: glow::Buffer,
-    fill_count: i32,
+    /// Fills and objects per layer, in draw order (ADR-0043).
+    layers: Vec<LayerBuffers>,
+    /// How many of `layers` hold data this frame.
+    layer_count: usize,
+    /// Layers drawn below paths, liquids and the grid.
+    ground_layers: usize,
+    /// The layer wall art is drawn below.
+    walls_before: usize,
     objects: Program,
     outline: Option<glow::UniformLocation>,
     empty_vao: glow::VertexArray,
-    object_vao: glow::VertexArray,
-    object_vbo: glow::Buffer,
-    object_count: i32,
-    /// Objects above the wall art (Overhead and later layers) and the
-    /// editor marks on top.
-    upper_vao: glow::VertexArray,
-    upper_vbo: glow::Buffer,
-    upper_count: i32,
+    /// The editor's marks on top of everything (wall lines, doors, lights).
+    marks_vao: glow::VertexArray,
+    marks_vbo: glow::Buffer,
+    marks_count: i32,
     selection_vao: glow::VertexArray,
     selection_vbo: glow::Buffer,
     selection_count: i32,
@@ -491,6 +492,16 @@ unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Resul
             id: program,
         })
     }
+}
+
+/// One layer's fill vertices and object instances.
+struct LayerBuffers {
+    fill_vao: glow::VertexArray,
+    fill_vbo: glow::Buffer,
+    fill_count: i32,
+    object_vao: glow::VertexArray,
+    object_vbo: glow::Buffer,
+    object_count: i32,
 }
 
 unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
@@ -715,12 +726,10 @@ impl Gpu {
                 &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24)],
             )?;
             let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
-            let (fill_vao, fill_vbo) = vertex_buffer(&gl)?;
 
             let outline = gl.get_uniform_location(objects.id, "u_outline");
             let empty_vao = gl.create_vertex_array()?;
-            let (object_vao, object_vbo) = instance_buffer(&gl)?;
-            let (upper_vao, upper_vbo) = instance_buffer(&gl)?;
+            let (marks_vao, marks_vbo) = instance_buffer(&gl)?;
             let (selection_vao, selection_vbo) = instance_buffer(&gl)?;
             let pages_uniform = gl.get_uniform_location(objects.id, "u_pages");
             let masks_uniform = gl.get_uniform_location(objects.id, "u_masks");
@@ -763,18 +772,16 @@ impl Gpu {
                 light_vbo,
                 light_count: 0,
                 fill_pages,
-                fill_vao,
-                fill_vbo,
-                fill_count: 0,
+                layers: Vec::new(),
+                layer_count: 0,
+                ground_layers: 0,
+                walls_before: 0,
                 objects,
                 outline,
                 empty_vao,
-                object_vao,
-                object_vbo,
-                object_count: 0,
-                upper_vao,
-                upper_vbo,
-                upper_count: 0,
+                marks_vao,
+                marks_vbo,
+                marks_count: 0,
                 selection_vao,
                 selection_vbo,
                 selection_count: 0,
@@ -787,25 +794,93 @@ impl Gpu {
         }
     }
 
-    /// Objects below the wall art (`lower`) and above it with the editor
-    /// marks (`upper`).
+    /// Each layer's fill vertices and object instances, bottom first, and
+    /// where the ground ends and wall art goes (`layers::draw_plan`).
     ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_objects(&mut self, lower: &[f32], upper: &[f32]) {
-        unsafe {
-            upload(&self.gl, self.object_vbo, lower);
-            upload(&self.gl, self.upper_vbo, upper);
+    pub unsafe fn upload_layers(
+        &mut self,
+        layers: &[(Vec<f32>, Vec<f32>)],
+        ground: usize,
+        walls_before: usize,
+    ) -> Result<(), String> {
+        while self.layers.len() < layers.len() {
+            // SAFETY: the context is current (caller's contract).
+            let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
+            let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
+            self.layers.push(LayerBuffers {
+                fill_vao,
+                fill_vbo,
+                fill_count: 0,
+                object_vao,
+                object_vbo,
+                object_count: 0,
+            });
         }
-        self.object_count = (lower.len() / FLOATS_PER_OBJECT) as i32;
-        self.upper_count = (upper.len() / FLOATS_PER_OBJECT) as i32;
+        for (buffers, (fills, objects)) in self.layers.iter_mut().zip(layers) {
+            unsafe {
+                upload(&self.gl, buffers.fill_vbo, fills);
+                upload(&self.gl, buffers.object_vbo, objects);
+            }
+            buffers.fill_count = (fills.len() / FLOATS_PER_VERTEX) as i32;
+            buffers.object_count = (objects.len() / FLOATS_PER_OBJECT) as i32;
+        }
+        self.layer_count = layers.len();
+        self.ground_layers = ground.min(layers.len());
+        self.walls_before = walls_before.min(layers.len());
+        Ok(())
     }
 
+    /// The editor's marks, drawn on top (object instance layout).
+    ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_fills(&mut self, data: &[f32]) {
-        unsafe { upload(&self.gl, self.fill_vbo, data) };
-        self.fill_count = (data.len() / FLOATS_PER_VERTEX) as i32;
+    pub unsafe fn upload_marks(&mut self, data: &[f32]) {
+        unsafe { upload(&self.gl, self.marks_vbo, data) };
+        self.marks_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+    }
+
+    /// Draws layers `range`: each its fills, then its objects; wall art
+    /// just before layer `walls_before`.
+    fn draw_layers(&self, frame: &ViewportFrame, range: std::ops::Range<usize>) {
+        let gl = &self.gl;
+        // SAFETY: only called from `draw`, with the context current.
+        unsafe {
+            for i in range {
+                if i == self.walls_before {
+                    self.draw_walls(frame);
+                }
+                let b = &self.layers[i];
+                if b.fill_count > 0 {
+                    self.set_camera(&self.fills, frame);
+                    gl.uniform_1_i32(self.fill_pages.as_ref(), 0);
+                    gl.bind_vertex_array(Some(b.fill_vao));
+                    gl.draw_arrays(glow::TRIANGLES, 0, b.fill_count);
+                }
+                if b.object_count > 0 {
+                    self.set_camera(&self.objects, frame);
+                    gl.uniform_1_f32(self.outline.as_ref(), 0.0);
+                    gl.bind_vertex_array(Some(b.object_vao));
+                    gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, b.object_count);
+                }
+            }
+        }
+    }
+
+    /// Wall art (ADR-0042).
+    fn draw_walls(&self, frame: &ViewportFrame) {
+        if self.wall_count == 0 {
+            return;
+        }
+        let gl = &self.gl;
+        // SAFETY: only called from `draw`, with the context current.
+        unsafe {
+            self.set_camera(&self.paths, frame);
+            gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+            gl.bind_vertex_array(Some(self.wall_vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+        }
     }
 
     /// Replaces the terrain weight map (RGBA, one byte per slot).
@@ -1022,12 +1097,16 @@ impl Gpu {
                 gl.bind_texture(glow::TEXTURE_2D, None);
                 gl.active_texture(glow::TEXTURE0);
             }
-            if self.fill_count > 0 {
-                self.set_camera(&self.fills, frame);
-                gl.uniform_1_i32(self.fill_pages.as_ref(), 0);
-                gl.bind_vertex_array(Some(self.fill_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, self.fill_count);
-            }
+            // The objects' textures stay bound for every layer.
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
+            self.set_camera(&self.objects, frame);
+            gl.uniform_1_i32(self.masks_uniform.as_ref(), 1);
+            gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
+            // Floor layers, then paths, liquids and the grid (ADR-0043).
+            self.draw_layers(frame, 0..self.ground_layers);
             if self.path_count > 0 {
                 self.set_camera(&self.paths, frame);
                 gl.uniform_1_i32(self.path_pages.as_ref(), 0);
@@ -1055,28 +1134,14 @@ impl Gpu {
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
 
+            // The other layers, wall art below the first Overhead/GM one.
+            self.draw_layers(frame, self.ground_layers..self.layer_count);
+            if self.walls_before >= self.layer_count {
+                self.draw_walls(frame);
+            }
             self.set_camera(&self.objects, frame);
-            gl.active_texture(glow::TEXTURE1);
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
-            gl.uniform_1_i32(self.masks_uniform.as_ref(), 1);
-            gl.active_texture(glow::TEXTURE0);
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
-            gl.uniform_1_i32(self.pages_uniform.as_ref(), 0);
-            if self.object_count > 0 {
-                gl.uniform_1_f32(self.outline.as_ref(), 0.0);
-                gl.bind_vertex_array(Some(self.object_vao));
-                gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, self.object_count);
-            }
-            // Wall art above the objects, below Overhead (ADR-0042).
-            if self.wall_count > 0 {
-                self.set_camera(&self.paths, frame);
-                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
-                gl.bind_vertex_array(Some(self.wall_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
-                self.set_camera(&self.objects, frame);
-            }
             for (vao, count, outline) in [
-                (self.upper_vao, self.upper_count, 0.0),
+                (self.marks_vao, self.marks_count, 0.0),
                 (self.selection_vao, self.selection_count, 1.0),
             ] {
                 if count > 0 {
@@ -1157,13 +1222,15 @@ impl Gpu {
             gl.delete_buffer(self.vision_vbo);
             gl.delete_vertex_array(self.light_vao);
             gl.delete_buffer(self.light_vbo);
-            gl.delete_vertex_array(self.fill_vao);
-            gl.delete_buffer(self.fill_vbo);
+            for b in &self.layers {
+                gl.delete_vertex_array(b.fill_vao);
+                gl.delete_buffer(b.fill_vbo);
+                gl.delete_vertex_array(b.object_vao);
+                gl.delete_buffer(b.object_vbo);
+            }
             gl.delete_vertex_array(self.empty_vao);
-            gl.delete_vertex_array(self.object_vao);
-            gl.delete_buffer(self.object_vbo);
-            gl.delete_vertex_array(self.upper_vao);
-            gl.delete_buffer(self.upper_vbo);
+            gl.delete_vertex_array(self.marks_vao);
+            gl.delete_buffer(self.marks_vbo);
             gl.delete_vertex_array(self.selection_vao);
             gl.delete_buffer(self.selection_vbo);
             gl.delete_texture(self.pages);

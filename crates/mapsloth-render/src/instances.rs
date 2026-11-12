@@ -7,7 +7,7 @@ use mapsloth_domain::{
     color::Color,
     door::{DoorKind, DoorState},
     id::ObjectId,
-    scene::{ContentHash, LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, Layer, PlacedObject, Scene},
     wall::Blocking,
 };
 
@@ -28,39 +28,19 @@ pub struct Slot {
     pub layer: f32,
 }
 
-/// Instance data for every object on a visible layer, bottom to top (layers
-/// in order, objects in draw order). Objects without a texture `slot` are
-/// drawn as colored placeholders. Layer opacity is applied.
+/// Instances of the objects on `layer` (none if it is hidden), in draw order.
 pub fn object_instances(
     scene: &Scene,
+    layer: &Layer,
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
-    let (mut lower, upper) = object_instances_by_height(scene, assets, slot);
-    lower.extend(upper);
-    lower
-}
-
-/// Whether objects on `kind` layers are drawn above wall art (ADR-0042).
-fn above_walls(kind: LayerKind) -> bool {
-    matches!(kind, LayerKind::Overhead | LayerKind::Gm)
-}
-
-/// Instances of the visible objects below wall art and from the first
-/// Overhead or GM layer on (above it).
-pub fn object_instances_by_height(
-    scene: &Scene,
-    assets: &dyn AssetLookup,
-    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
-) -> (Vec<f32>, Vec<f32>) {
-    let mut lower = Vec::with_capacity(scene.objects.len() * FLOATS_PER_OBJECT);
-    let mut upper = Vec::new();
-    let mut above = false;
-    for o in scene.visible_objects() {
-        // Layers are visited in draw order: once above, the rest is too.
-        above |= scene.layer(o.layer).is_some_and(|l| above_walls(l.kind));
-        let out = if above { &mut upper } else { &mut lower };
-        let a = scene.layer(o.layer).map_or(1.0, |l| l.opacity) as f32;
+    let mut out = Vec::new();
+    if !layer.visible {
+        return out;
+    }
+    let a = layer.opacity as f32;
+    for o in scene.objects.iter().filter(|o| o.layer == layer.id) {
         match slot(&o.asset) {
             Some(s) => {
                 let [r, g, b, t] = o.appearance.tint.map_or([1.0; 4], unit);
@@ -69,7 +49,7 @@ pub fn object_instances_by_height(
                     .mask_color
                     .filter(|_| assets.colorable(&o.asset));
                 push(
-                    out,
+                    &mut out,
                     o,
                     assets,
                     [r * a * t, g * a * t, b * a * t, a * t],
@@ -80,11 +60,11 @@ pub fn object_instances_by_height(
             None => {
                 let [r, g, b] = placeholder_color(&o.asset);
                 let a = 0.9 * a;
-                push(out, o, assets, [r * a, g * a, b * a, a], None, None);
+                push(&mut out, o, assets, [r * a, g * a, b * a, a], None, None);
             }
         }
     }
-    (lower, upper)
+    out
 }
 
 /// A color as four floats in 0..=1.
@@ -328,6 +308,18 @@ mod tests {
         ContentHash::parse(&format!("sha256-{n:06x}{}", "0".repeat(58))).unwrap()
     }
 
+    /// Every layer's instances, bottom first (the draw order).
+    fn all(
+        s: &Scene,
+        assets: &dyn AssetLookup,
+        slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+    ) -> Vec<f32> {
+        s.layers
+            .iter()
+            .flat_map(|l| object_instances(s, l, assets, slot))
+            .collect()
+    }
+
     fn scene() -> Scene {
         let mut s = Scene::new(
             SceneId(1),
@@ -386,7 +378,7 @@ mod tests {
             uv_max: [1.0; 2],
             layer: 0.0,
         };
-        let data = object_instances(&s, &Sizes, &|_| Some(slot));
+        let data = all(&s, &Sizes, &|_| Some(slot));
         assert_eq!(&data[5..9], &[1.0, 0.0, 0.0, 1.0], "tinted red");
         assert_eq!(&data[14..18], &[0.0, 0.0, 1.0, 1.0], "colorable: mask on");
         assert_eq!(field(&data, 17), [1.0, 0.0, 0.0], "only colorable assets");
@@ -395,7 +387,7 @@ mod tests {
     #[test]
     fn layers_in_order_then_objects_in_order() {
         assert_eq!(
-            field(&object_instances(&scene(), &NoAssets, &|_| None), 0),
+            field(&all(&scene(), &NoAssets, &|_| None), 0),
             [2.0, 3.0, 1.0]
         );
     }
@@ -405,7 +397,7 @@ mod tests {
         let mut s = scene();
         s.layers[1].visible = false;
         s.layers[0].opacity = 0.5;
-        let data = object_instances(&s, &NoAssets, &|_| None);
+        let data = all(&s, &NoAssets, &|_| None);
         assert_eq!(field(&data, 0), [2.0, 3.0]);
         assert!((data[8] - 0.45).abs() < 1e-6, "alpha = 0.9 * layer opacity");
     }
@@ -418,7 +410,7 @@ mod tests {
             layer: 2.0,
         };
         let textured = hash(2 * 0x30_0000);
-        let data = object_instances(&scene(), &Sizes, &|h| (*h == textured).then_some(slot));
+        let data = all(&scene(), &Sizes, &|h| (*h == textured).then_some(slot));
         assert_eq!(
             field(&data, 13),
             [2.0, -1.0, -1.0],
@@ -437,7 +429,7 @@ mod tests {
             uv_max: [0.3, 0.4],
             layer: 0.0,
         };
-        let data = object_instances(&s, &NoAssets, &|_| Some(slot));
+        let data = all(&s, &NoAssets, &|_| Some(slot));
         assert_eq!((data[9], data[11]), (0.3, 0.1));
     }
 
