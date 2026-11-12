@@ -392,15 +392,20 @@ fn terrain_round_trips_with_its_weights() {
     let path = dir.path().join("terrain.slothmap");
     let repo = FileSceneRepository;
     let mut scene = repo.load(&fixture_file(dir.path())).unwrap();
-    let mut terrain = Terrain::new(scene.size);
+    // Six slots: more than the four of earlier versions.
+    let mut terrain = Terrain::with_slots(scene.size, 6);
     terrain.slots[1] = ContentHash::parse(&format!("sha256-{}", "d".repeat(64)));
+    terrain.slots[5] = ContentHash::parse(&format!("sha256-{}", "e".repeat(64)));
     terrain.scales[1] = 0.5;
-    terrain.weights[7] = [0, 200, 55, 0];
+    terrain
+        .sample_mut(7)
+        .copy_from_slice(&[0, 200, 0, 0, 0, 55]);
     scene.terrain = Some(terrain);
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
     assert_eq!(saved["terrain"]["samplesPerCell"], 4.0);
     assert!(saved["terrain"]["slots"][0].is_null());
+    assert_eq!(saved["terrain"]["slots"].as_array().unwrap().len(), 6);
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 

@@ -1,12 +1,13 @@
 //! Use case: painting terrain (Terrain tool). A brush dab moves the
-//! weights of the samples under it towards one slot, with a soft edge;
-//! weights always add up to 255.
+//! weights of the samples under it towards one slot, with a soft edge
+//! (weights add up to 255; erasing lowers them, ADR-0045). Slots can be
+//! added and removed (ADR-0049).
 
 use mapsloth_domain::{
     command::{CommandError, PaintTerrainCommand, SetTerrainCommand, SetTerrainSlotCommand},
     geometry::Point,
     scene::{ContentHash, Scene},
-    terrain::{SLOTS, Terrain, WeightPatch},
+    terrain::{Terrain, WeightPatch},
 };
 
 use crate::editor::SceneEditor;
@@ -39,13 +40,22 @@ pub fn ensure_terrain(editor: &mut SceneEditor) -> Result<(), CommandError> {
     })
 }
 
-/// Sets slot `slot`'s texture, creating the terrain if needed.
+/// Sets slot `slot`'s texture, creating the terrain if needed; the slot
+/// after the last one is added.
 pub fn set_slot(
     editor: &mut SceneEditor,
     slot: usize,
     texture: Option<ContentHash>,
 ) -> Result<(), CommandError> {
     ensure_terrain(editor)?;
+    let count = editor
+        .scene()
+        .terrain
+        .as_ref()
+        .map_or(0, Terrain::slot_count);
+    if slot == count {
+        return add_slot(editor, texture).map(|_| ());
+    }
     let scale = editor
         .scene()
         .terrain
@@ -59,10 +69,49 @@ pub fn set_slot(
     })
 }
 
+/// Adds a slot with `texture` after the others (creating the terrain if
+/// needed). One undo step; returns its index.
+pub fn add_slot(
+    editor: &mut SceneEditor,
+    texture: Option<ContentHash>,
+) -> Result<usize, CommandError> {
+    let scene = editor.scene();
+    let terrain = match &scene.terrain {
+        Some(t) => t
+            .with_slot_added(texture, 1.0)
+            .ok_or(CommandError::TerrainMismatch)?,
+        // A new terrain's first slot is the one added.
+        None => {
+            let mut t = Terrain::new(scene.size);
+            t.slots[0] = texture;
+            t
+        }
+    };
+    let index = terrain.slot_count() - 1;
+    editor.execute(&SetTerrainCommand {
+        terrain: Some(terrain),
+    })?;
+    Ok(index)
+}
+
+/// Removes slot `slot`; what was painted with it goes to the base slot.
+/// The last slot stays. One undo step.
+pub fn remove_slot(editor: &mut SceneEditor, slot: usize) -> Result<(), CommandError> {
+    let terrain = editor
+        .scene()
+        .terrain
+        .as_ref()
+        .and_then(|t| t.with_slot_removed(slot))
+        .ok_or(CommandError::TerrainMismatch)?;
+    editor.execute(&SetTerrainCommand {
+        terrain: Some(terrain),
+    })
+}
+
 /// The weights of the samples under `brush` after one dab, as a patch;
 /// `None` if the brush misses the terrain.
 pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
-    if brush.slot >= SLOTS || brush.radius <= 0.0 {
+    if brush.slot >= terrain.slot_count() || brush.radius <= 0.0 {
         return None;
     }
     let spc = terrain.samples_per_cell as f64;
@@ -89,6 +138,7 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
         y: y0,
         width: x1 - x0 + 1,
         height: y1 - y0 + 1,
+        slots: terrain.slot_count(),
         weights: Vec::new(),
     };
     patch = patch.read_from(terrain);
@@ -102,29 +152,32 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
             // Smooth falloff: full strength in the middle, soft edge.
             let t = 1.0 - d;
             let f = (t * t * (3.0 - 2.0 * t) * brush.strength).clamp(0.0, 1.0);
-            let w = &mut patch.weights[(row * patch.width + col) as usize];
-            *w = if brush.erase {
-                w.map(|v| (f64::from(v) * (1.0 - f)).round() as u8)
+            let w = patch.sample_mut((row * patch.width + col) as usize);
+            if brush.erase {
+                for v in w.iter_mut() {
+                    *v = (f64::from(*v) * (1.0 - f)).round() as u8;
+                }
             } else {
-                blend(*w, brush.slot, f)
-            };
+                blend(w, brush.slot, f);
+            }
         }
     }
     Some(patch)
 }
 
 /// Moves weights `w` towards `slot` by `f` (0..=1), keeping the sum at 255.
-fn blend(w: [u8; SLOTS], slot: usize, f: f64) -> [u8; SLOTS] {
-    let mut out = [0f64; SLOTS];
-    for (i, v) in w.iter().enumerate() {
-        out[i] = *v as f64 * (1.0 - f);
+fn blend(w: &mut [u8], slot: usize, f: f64) {
+    let mut sum = 0i32;
+    for (i, v) in w.iter_mut().enumerate() {
+        let mut x = f64::from(*v) * (1.0 - f);
+        if i == slot {
+            x += 255.0 * f;
+        }
+        *v = x.round().clamp(0.0, 255.0) as u8;
+        sum += i32::from(*v);
     }
-    out[slot] += 255.0 * f;
-    // Round, then put the rounding error on the painted slot.
-    let mut rounded = out.map(|v| v.round().clamp(0.0, 255.0) as i32);
-    let sum: i32 = rounded.iter().sum();
-    rounded[slot] = (rounded[slot] + 255 - sum).clamp(0, 255);
-    rounded.map(|v| v as u8)
+    // Put the rounding error on the painted slot.
+    w[slot] = (i32::from(w[slot]) + 255 - sum).clamp(0, 255) as u8;
 }
 
 /// Paints one dab (within a transaction: part of the stroke).
@@ -139,9 +192,16 @@ pub fn paint(editor: &mut SceneEditor, brush: Brush) -> Result<(), CommandError>
     editor.execute(&PaintTerrainCommand { patch })
 }
 
-/// Normalized weights (0..=1) of the terrain at world position `p`,
-/// bilinearly interpolated between samples.
-pub fn weights_at(terrain: &Terrain, p: Point) -> [f32; SLOTS] {
+/// Normalized weights (0..=1, one per slot) of the terrain at world
+/// position `p`, bilinearly interpolated between samples.
+pub fn weights_at(terrain: &Terrain, p: Point) -> Vec<f32> {
+    let mut out = vec![0.0; terrain.slot_count()];
+    weights_into(terrain, p, &mut out);
+    out
+}
+
+/// [`weights_at`] into `out` (one per slot), without allocating.
+pub fn weights_into(terrain: &Terrain, p: Point, out: &mut [f32]) {
     let spc = terrain.samples_per_cell as f64;
     let x = (p.x * spc).clamp(0.0, (terrain.width - 1) as f64);
     let y = (p.y * spc).clamp(0.0, (terrain.height - 1) as f64);
@@ -151,15 +211,14 @@ pub fn weights_at(terrain: &Terrain, p: Point) -> [f32; SLOTS] {
         (y0 + 1).min(terrain.height - 1),
     );
     let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
-    let w = |x, y| terrain.weights[terrain.index(x, y)].map(|v| v as f32 / 255.0);
+    let w = |x, y| terrain.sample(terrain.index(x, y));
     let (a, b, c, d) = (w(x0, y0), w(x1, y0), w(x0, y1), w(x1, y1));
-    let mut out = [0.0; SLOTS];
-    for i in 0..SLOTS {
-        let top = a[i] + (b[i] - a[i]) * fx;
-        let bottom = c[i] + (d[i] - c[i]) * fx;
-        out[i] = top + (bottom - top) * fy;
+    for (i, o) in out.iter_mut().enumerate().take(terrain.slot_count()) {
+        let v = |s: &[u8]| f32::from(s[i]) / 255.0;
+        let top = v(a) + (v(b) - v(a)) * fx;
+        let bottom = v(c) + (v(d) - v(c)) * fx;
+        *o = top + (bottom - top) * fy;
     }
-    out
 }
 
 /// Whether the scene's terrain is worth drawing.
@@ -182,10 +241,13 @@ mod tests {
     #[test]
     fn blending_keeps_the_sum() {
         for f in [0.0, 0.1, 0.37, 0.5, 0.99, 1.0] {
-            let w = blend([200, 30, 25, 0], 2, f);
+            let mut w = [200, 30, 25, 0];
+            blend(&mut w, 2, f);
             assert_eq!(w.iter().map(|v| *v as u32).sum::<u32>(), 255, "{f}: {w:?}");
         }
-        assert_eq!(blend([255, 0, 0, 0], 1, 1.0), [0, 255, 0, 0]);
+        let mut w = [255, 0, 0, 0, 0, 0];
+        blend(&mut w, 5, 1.0);
+        assert_eq!(w, [0, 0, 0, 0, 0, 255], "any number of slots");
     }
 
     #[test]
@@ -221,6 +283,39 @@ mod tests {
             1.0,
             "one undo reverts the stroke"
         );
+    }
+
+    #[test]
+    fn slots_are_added_beyond_four_and_removed() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        for slot in 0..6 {
+            set_slot(doc.editor_mut(), slot, Some(texture())).unwrap();
+        }
+        assert_eq!(doc.scene().terrain.as_ref().unwrap().slot_count(), 6);
+        let brush = Brush {
+            center: Point::new(5.0, 5.0),
+            radius: 1.0,
+            slot: 5,
+            strength: 1.0,
+            erase: false,
+        };
+        paint(doc.editor_mut(), brush).unwrap();
+        let t = doc.scene().terrain.as_ref().unwrap();
+        assert!(
+            weights_at(t, Point::new(5.0, 5.0))[5] > 0.99,
+            "slot 6 paints"
+        );
+        remove_slot(doc.editor_mut(), 5).unwrap();
+        let t = doc.scene().terrain.as_ref().unwrap();
+        assert_eq!(t.slot_count(), 5);
+        assert!(
+            weights_at(t, Point::new(5.0, 5.0))[0] > 0.99,
+            "back to the base"
+        );
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene().terrain.as_ref().unwrap().slot_count(), 6);
+        assert!(set_slot(doc.editor_mut(), 9, None).is_err(), "no gaps");
     }
 
     #[test]

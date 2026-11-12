@@ -233,12 +233,30 @@ fn floors_terrain_water_and_lights_come_along() {
         t.slots[1], None,
         "Dungeondraft's own textures aren't in packs"
     );
-    assert_eq!(t.weights[t.index(0, 0)], [255, 0, 0, 0]);
-    assert_eq!(t.weights[t.index(1, 0)], [0, 255, 0, 0]);
+    assert_eq!(t.sample(t.index(0, 0)), [255, 0, 0, 0]);
+    assert_eq!(t.sample(t.index(1, 0)), [0, 255, 0, 0]);
     assert_eq!(scene.fluids[0].holes.len(), 1, "the island");
     let light = &scene.lights[0];
     assert_eq!((light.bright, light.dim, light.intensity), (1.5, 6.0, 0.5));
     assert_eq!(light.color, Color::rgb(0x11, 0x22, 0x33));
+}
+
+#[test]
+fn eight_terrain_slots_come_along() {
+    let mut eight = map();
+    let terrain = &mut eight["world"]["levels"]["0"]["terrain"];
+    let count = terrain["splat"].as_str().unwrap().matches(',').count() + 1;
+    // The second splat map: slot 7 everywhere.
+    let second: Vec<&str> = (0..count)
+        .map(|i| if i % 4 == 2 { "255" } else { "0" })
+        .collect();
+    terrain["splat2"] = json!(format!("PoolByteArray( {} )", second.join(", ")));
+    let mut ids = SequentialIdGenerator::default();
+    let Imported { scene, .. } = convert(&eight, "Village", &mut ids, &Library).unwrap();
+    let t = scene.terrain.as_ref().unwrap();
+    assert_eq!(t.slot_count(), 8);
+    assert_eq!(t.sample(t.index(0, 0))[..4], [255, 0, 0, 0]);
+    assert_eq!(t.sample(t.index(0, 0))[4..], [0, 0, 255, 0]);
 }
 
 #[test]

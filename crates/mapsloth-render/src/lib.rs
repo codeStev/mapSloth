@@ -21,6 +21,7 @@ use mapsloth_application::{
     ports::{Viewport, ViewportFrame},
     walls,
 };
+use mapsloth_domain::terrain::MAX_SLOTS;
 
 /// Texture uploads per frame; more wait for the next frame.
 const UPLOADS_PER_FRAME: usize = 24;
@@ -159,8 +160,7 @@ impl Viewport for GlViewport {
             gpu.set_time(started.elapsed().as_secs_f32());
             if self.uploaded_terrain != Some(frame.scene_state) {
                 if let Some(t) = frame.scene.terrain.as_ref() {
-                    let rgba: Vec<u8> = t.weights.iter().flatten().copied().collect();
-                    gpu.upload_terrain_weights(t.width, t.height, &rgba);
+                    gpu.upload_terrain_weights(t.width, t.height, t.slot_count(), &t.weights);
                 }
                 self.uploaded_terrain = Some(frame.scene_state);
             }
@@ -172,14 +172,15 @@ impl Viewport for GlViewport {
                     .as_ref()
                     .filter(|t| t.is_used())
                     .map(|t| {
+                        let n = t.slot_count().min(MAX_SLOTS);
                         let mut slots = gl::TerrainSlots {
-                            uv: [0.0; 16],
-                            layer: [-1.0; 4],
-                            tile: [1.0; 8],
+                            uv: vec![0.0; n * 4],
+                            layer: vec![-1.0; n],
+                            tile: vec![1.0; n * 2],
                             samples: [t.width as f32, t.height as f32],
                             samples_per_cell: t.samples_per_cell as f32,
                         };
-                        for (i, hash) in t.slots.iter().enumerate() {
+                        for (i, hash) in t.slots.iter().enumerate().take(n) {
                             let Some(hash) = hash else { continue };
                             let base = frame.assets.base_size(hash);
                             slots.tile[i * 2] = (base.x * t.scales[i]).max(0.01) as f32;
