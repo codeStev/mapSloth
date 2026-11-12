@@ -465,6 +465,7 @@ mod tests {
         vec![LevelBake {
             info: LevelInfo::ground(),
             baked,
+            foreground: None,
         }]
     }
 
@@ -632,10 +633,12 @@ mod tests {
             LevelBake {
                 info: LevelInfo::ground(),
                 baked: baked(),
+                foreground: None,
             },
             LevelBake {
                 info: upper.clone(),
                 baked: baked(),
+                foreground: None,
             },
         ];
         let images = vec!["crypt-1.png".to_string(), "crypt-2.png".to_string()];
@@ -717,10 +720,12 @@ mod tests {
             LevelBake {
                 info: LevelInfo::ground(),
                 baked: baked(),
+                foreground: None,
             },
             LevelBake {
                 info: upper,
                 baked: baked(),
+                foreground: None,
             },
         ];
         let doc = foundry(&s, &levels, &["a.png".into(), "b.png".into()]);

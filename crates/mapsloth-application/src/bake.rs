@@ -243,8 +243,24 @@ impl AssetLookup for LibraryLookup<'_> {
 pub struct LevelBake {
     /// The level.
     pub info: LevelInfo,
-    /// Its art, baked.
+    /// Its art, baked; split bakes: what lies below the first Overhead/GM
+    /// layer (ADR-0044).
     pub baked: Baked,
+    /// Split bakes: the layers from the first Overhead/GM layer on, on a
+    /// transparent image (`None`: nothing there, or not split).
+    pub foreground: Option<Baked>,
+}
+
+/// Which part of a level a bake draws (ADR-0044).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// Everything.
+    All,
+    /// Ground, paths, liquids, the layers below the first Overhead/GM
+    /// layer and wall art.
+    Below,
+    /// The layers from the first Overhead/GM layer on.
+    Above,
 }
 
 /// `scene` seen from level `id`: that level's art in the art fields, so
@@ -269,9 +285,64 @@ pub fn bake_levels(
             Ok(LevelBake {
                 info: view.level.clone(),
                 baked: bake(&view, assets, images, options)?,
+                foreground: None,
             })
         })
         .collect()
+}
+
+/// Bakes every level, bottom first, split into a background and a
+/// foreground (ADR-0044): levels above the ground (bottom elevation above
+/// 0) are transparent where nothing is drawn, the ground and underground
+/// levels opaque; foregrounds are always transparent.
+pub fn bake_levels_split(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Vec<LevelBake>, BakeError> {
+    let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    ids.into_iter()
+        .filter_map(|id| level_view(scene, id))
+        .map(|view| {
+            let above_ground = view.level.elevation > 0.0;
+            let background = if above_ground {
+                [0, 0, 0, 0]
+            } else {
+                BACKGROUND
+            };
+            let baked = bake_on(&view, assets, images, options, background, Part::Below)?;
+            let foreground = if has_overhead_art(&view) {
+                Some(bake_on(
+                    &view,
+                    assets,
+                    images,
+                    options,
+                    [0, 0, 0, 0],
+                    Part::Above,
+                )?)
+            } else {
+                None
+            };
+            Ok(LevelBake {
+                info: view.level.clone(),
+                baked,
+                foreground,
+            })
+        })
+        .collect()
+}
+
+/// Whether any visible layer from the first Overhead/GM one on holds art.
+fn has_overhead_art(scene: &Scene) -> bool {
+    let plan = layers::draw_plan(scene);
+    scene.layers[plan.walls_before.min(scene.layers.len())..]
+        .iter()
+        .filter(|l| l.visible)
+        .any(|l| {
+            scene.objects.iter().any(|o| o.layer == l.id)
+                || scene.fills.iter().any(|f| f.layer == l.id)
+        })
 }
 
 /// Bakes `scene` at `options.pixels_per_cell`.
@@ -281,7 +352,7 @@ pub fn bake(
     images: &dyn AssetImages,
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
-    bake_on(scene, assets, images, options, BACKGROUND)
+    bake_on(scene, assets, images, options, BACKGROUND, Part::All)
 }
 
 /// Bakes `scene` onto a transparent image (previews such as prefabs).
@@ -291,7 +362,7 @@ pub fn bake_transparent(
     images: &dyn AssetImages,
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
-    bake_on(scene, assets, images, options, [0, 0, 0, 0])
+    bake_on(scene, assets, images, options, [0, 0, 0, 0], Part::All)
 }
 
 fn bake_on(
@@ -300,6 +371,7 @@ fn bake_on(
     images: &dyn AssetImages,
     options: BakeOptions,
     background: [u8; 4],
+    part: Part,
 ) -> Result<Baked, BakeError> {
     let ppc = options.pixels_per_cell.max(1) as f64;
     let (w, h) = (
@@ -325,7 +397,8 @@ fn bake_on(
         cache: HashMap::new(),
         missing: Vec::new(),
     };
-    if let Some(terrain) = terrain::drawn(scene) {
+    let (below, above) = (part != Part::Above, part != Part::Below);
+    if let Some(terrain) = terrain::drawn(scene).filter(|_| below) {
         draw_terrain(&mut canvas, terrain, assets, &mut images, ppc);
     }
     // Layer by layer (ADR-0043): each its fills, then its objects.
@@ -343,22 +416,27 @@ fn bake_on(
             draw_object(canvas, object, assets, images, ppc, opacity);
         }
     };
-    for layer in &scene.layers[..plan.ground] {
-        draw_layer(&mut canvas, &mut images, layer);
+    if below {
+        for layer in &scene.layers[..plan.ground] {
+            draw_layer(&mut canvas, &mut images, layer);
+        }
+        for path in &scene.paths {
+            draw_path(&mut canvas, path, assets, &mut images, ppc);
+        }
+        draw_fluids(&mut canvas, scene, ppc);
     }
-    for path in &scene.paths {
-        draw_path(&mut canvas, path, assets, &mut images, ppc);
-    }
-    draw_fluids(&mut canvas, scene, ppc);
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
-        if i == plan.walls_before {
+        if i == plan.walls_before && below {
             for piece in &walls {
                 draw_path(&mut canvas, piece, assets, &mut images, ppc);
             }
         }
-        draw_layer(&mut canvas, &mut images, layer);
+        // Below the first Overhead/GM layer: the background part.
+        if (i < plan.walls_before && below) || (i >= plan.walls_before && above) {
+            draw_layer(&mut canvas, &mut images, layer);
+        }
     }
-    if plan.walls_before >= scene.layers.len() {
+    if plan.walls_before >= scene.layers.len() && below {
         for piece in &walls {
             draw_path(&mut canvas, piece, assets, &mut images, ppc);
         }
@@ -1038,6 +1116,37 @@ mod tests {
         )
         .unwrap();
         assert_eq!(pixel(&b, 12, 10)[2], 0, "hidden roofs show the object");
+    }
+
+    #[test]
+    fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
+        let f = fake();
+        let mut s = scene();
+        s.layers
+            .push(Layer::new(LayerId(3), "Overhead", LayerKind::Overhead));
+        s.objects.push(object(1, 2, 0.5, 0.5));
+        let mut roof = object(2, 2, 2.5, 0.5);
+        roof.layer = LayerId(3);
+        s.objects.push(roof);
+        let options = BakeOptions {
+            pixels_per_cell: 10,
+        };
+        let levels = bake_levels_split(&s, &f, &f, options).unwrap();
+        let (back, front) = (&levels[0].baked, levels[0].foreground.as_ref().unwrap());
+        assert_ne!(
+            pixel(back, 5, 5),
+            BACKGROUND,
+            "the object is in the background"
+        );
+        assert_eq!(pixel(back, 25, 5), BACKGROUND, "the roof is not");
+        assert_eq!(pixel(front, 25, 5)[3], 255, "the roof is in the foreground");
+        assert_eq!(pixel(front, 5, 5)[3], 0, "transparent elsewhere");
+        // A level above the ground is transparent where nothing is drawn.
+        s.level.elevation = 10.0;
+        s.objects.pop();
+        let levels = bake_levels_split(&s, &f, &f, options).unwrap();
+        assert_eq!(pixel(&levels[0].baked, 35, 15)[3], 0);
+        assert!(levels[0].foreground.is_none(), "nothing overhead");
     }
 
     #[test]
