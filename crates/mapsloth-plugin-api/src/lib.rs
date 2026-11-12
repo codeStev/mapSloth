@@ -53,6 +53,13 @@ pub trait Exporter: Send + Sync {
     /// Writes `scene` with its baked levels (bottom first) to `path`, and
     /// files next to it if the format needs them (e.g. one per level).
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError>;
+
+    /// Whether the format wants each level split into a background and a
+    /// foreground (layers from the first Overhead/GM one on), levels above
+    /// the ground transparent (ADR-0044); else one opaque image per level.
+    fn split_overhead(&self) -> bool {
+        false
+    }
 }
 
 /// The file for level `index` when exporting `levels` to `path`: `path`

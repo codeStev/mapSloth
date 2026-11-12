@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use mapsloth_application::bake::{BakeOptions, LibraryLookup, bake_levels};
+use mapsloth_application::bake::{BakeOptions, LibraryLookup, bake_levels, bake_levels_split};
 use rfd::FileDialog;
 use slint::ComponentHandle;
 
@@ -57,15 +57,16 @@ fn export(ui: &MainWindow, s: &mut State) {
         let result = (|| {
             let library = open_library().map_err(|e| e.to_string())?;
             let lookup = LibraryLookup::new(library.as_ref());
-            let levels = bake_levels(
-                &scene,
-                &lookup,
-                images.as_ref(),
-                BakeOptions {
-                    pixels_per_cell: ppc,
-                },
-            )
-            .map_err(|e| e.to_string())?;
+            let options = BakeOptions {
+                pixels_per_cell: ppc,
+            };
+            let bake = if exporter.split_overhead() {
+                bake_levels_split
+            } else {
+                bake_levels
+            };
+            let levels =
+                bake(&scene, &lookup, images.as_ref(), options).map_err(|e| e.to_string())?;
             exporter
                 .export(&scene, &levels, &path)
                 .map_err(|e| e.to_string())?;
