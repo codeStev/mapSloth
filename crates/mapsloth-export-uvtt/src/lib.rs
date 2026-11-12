@@ -1,7 +1,8 @@
 //! Driven adapter: Universal VTT exporter (`.dd2vtt`, format 0.3; ADR-0027).
 //!
 //! Walls that block sight become `line_of_sight` polylines, split where
-//! doors are; doors become `portals`; lights that are on become `lights`;
+//! doors and windows are (secret doors stay wall: the format has none);
+//! doors become `portals`; lights that are on become `lights`;
 //! the baked map is embedded as a base64 PNG. Coordinates are grid units.
 
 use std::{collections::HashSet, io::Cursor, path::Path};
@@ -83,7 +84,12 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
             // not close an open door.
             let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
             let mut done = 0.0;
-            for gap in doors::gaps(scene, wall, i) {
+            // Universal VTT has no secret doors: they stay wall, so players
+            // don't find them (the GM can make them doors in the VTT).
+            let open = doors::gaps(scene, wall, i)
+                .into_iter()
+                .filter(|g| g.door.kind != DoorKind::Secret);
+            for gap in open {
                 let (g0, g1) = gap.span;
                 if g1 <= done {
                     continue;
@@ -104,8 +110,8 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
     let portals: Vec<Value> = scene
         .level_doors()
         // Windows let sight through; UVTT portals are doors, so windows are
-        // only a gap in the line of sight.
-        .filter(|d| d.kind != DoorKind::Window)
+        // only a gap in the line of sight. Secret doors stay wall.
+        .filter(|d| !matches!(d.kind, DoorKind::Window | DoorKind::Secret))
         .filter_map(|d| {
             let (a, b) = d.endpoints(scene.wall(d.wall)?)?;
             Some(json!({
@@ -361,6 +367,22 @@ mod tests {
             vec![b, a, Point::new(0.0, 4.0)],
         ];
         assert_eq!(clean(lines), [vec![a, b, c], vec![a, Point::new(0.0, 4.0)]]);
+    }
+
+    #[test]
+    fn secret_doors_stay_wall() {
+        let mut s = scene();
+        s.doors[0].kind = DoorKind::Secret;
+        let doc = uvtt(&s, 100, "");
+        assert!(
+            doc["portals"].as_array().unwrap().is_empty(),
+            "not shown as a door"
+        );
+        assert_eq!(
+            doc["line_of_sight"][0][1],
+            json!({ "x": 4.0, "y": 0.0 }),
+            "no gap where it is"
+        );
     }
 
     #[test]
