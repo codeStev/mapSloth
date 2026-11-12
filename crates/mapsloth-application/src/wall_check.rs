@@ -38,7 +38,8 @@ pub struct Overlap {
     pub from: Point,
     /// Where it ends.
     pub to: Point,
-    /// It runs over a door: the door can't let anything through.
+    /// It runs over a door (the door opens it too, see `doors::gaps`, but
+    /// it is drawn and exported as a wall where it isn't).
     pub blocks_door: bool,
     /// Both walls have doors there: left for the user to sort out.
     pub ambiguous: bool,
