@@ -1,6 +1,6 @@
 # 0046. Levels below as a baked underlay in the editor
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 - Amends: [0014](0014-own-gpu-renderer-in-native-toolkit.md) (what the renderer draws), [0032](0032-levels.md) (editing levels)
 
