@@ -56,4 +56,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0042](0042-wall-art.md) | Wall art: walls drawn with wall textures | Accepted |
 | [0043](0043-layer-system.md) | A full layer system | Accepted |
 | [0044](0044-foundry-scene-levels-in-full.md) | Foundry v14 Scene Levels in full | Proposed |
-| [0045](0045-transparent-terrain.md) | Transparent terrain | Proposed |
+| [0045](0045-transparent-terrain.md) | Transparent terrain | Accepted |

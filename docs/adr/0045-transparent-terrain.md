@@ -1,6 +1,6 @@
 # 0045. Transparent terrain
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 - Amends: [0028](0028-painted-terrain-as-splat-map.md) (weights add up to 255)
 
