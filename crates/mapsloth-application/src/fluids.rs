@@ -1,4 +1,4 @@
-//! Use case: painting liquids with a brush (Liquid tool).
+//! Use case: painting and erasing liquids with a brush (Liquid tool).
 //!
 //! Fluid areas are stored as polygons with holes (spec `fluids`). For
 //! painting, the areas of one kind become a smooth field over the map (0 =
@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use mapsloth_domain::{
-    command::{CommandError, SetFluidsCommand},
+    command::{CommandError, CompositeCommand, SetFluidsCommand},
     fluid::{Fluid, FluidKind, ring_contains},
     geometry::Point,
     id::FluidId,
@@ -357,6 +357,67 @@ pub fn paint(
     editor.execute(&SetFluidsCommand { fluids })
 }
 
+/// An eraser for every liquid on the map: the field of each kind there
+/// is, kept for a whole stroke.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiquidEraser {
+    fields: Vec<(FluidKind, FluidField)>,
+}
+
+impl LiquidEraser {
+    /// An eraser for the liquids in `scene`.
+    pub fn of(scene: &Scene) -> Self {
+        let mut kinds: Vec<FluidKind> = Vec::new();
+        for f in &scene.fluids {
+            if !kinds.contains(&f.kind) {
+                kinds.push(f.kind.clone());
+            }
+        }
+        let fields = kinds
+            .into_iter()
+            .map(|k| {
+                let field = FluidField::of_kind(scene, &k);
+                (k, field)
+            })
+            .collect();
+        Self { fields }
+    }
+}
+
+/// Erases every liquid within `radius` of `center` (a soft circle, like
+/// painting). One step per kind (within a transaction: part of the stroke).
+pub fn erase(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    eraser: &mut LiquidEraser,
+    center: Point,
+    radius: f64,
+) -> Result<(), CommandError> {
+    for (kind, field) in &mut eraser.fields {
+        let brush = LiquidBrush {
+            center,
+            radius,
+            kind: kind.clone(),
+            erase: true,
+        };
+        paint(editor, ids, field, &brush)?;
+    }
+    Ok(())
+}
+
+/// Removes all liquid of the current level. One undo step; returns whether
+/// there was any.
+pub fn remove_all(editor: &mut SceneEditor) -> Result<bool, CommandError> {
+    if editor.scene().fluids.is_empty() {
+        return Ok(false);
+    }
+    editor.execute(&CompositeCommand {
+        label: "remove liquid",
+        commands: vec![Box::new(SetFluidsCommand { fluids: Vec::new() })],
+    })?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,5 +526,46 @@ mod tests {
 
         doc.editor_mut().undo().unwrap();
         assert!(doc.scene().fluids.is_empty(), "one undo step");
+    }
+
+    #[test]
+    fn the_eraser_takes_every_liquid_and_remove_all_clears_the_level() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        for (kind, x) in [(FluidKind::Water, 6.0), (FluidKind::Lava, 9.0)] {
+            let mut field = FluidField::of_kind(doc.scene(), &kind);
+            let brush = LiquidBrush {
+                center: Point::new(x, 10.0),
+                radius: 2.0,
+                kind,
+                erase: false,
+            };
+            paint(doc.editor_mut(), &mut ids, &mut field, &brush).unwrap();
+        }
+        assert_eq!(doc.scene().fluids.len(), 2);
+        let painted = doc.scene().clone();
+
+        let mut eraser = LiquidEraser::of(doc.scene());
+        doc.editor_mut().begin_transaction("erase liquid");
+        for x in [5.0, 6.0, 7.0, 8.0, 9.0, 10.0] {
+            erase(
+                doc.editor_mut(),
+                &mut ids,
+                &mut eraser,
+                Point::new(x, 10.0),
+                2.5,
+            )
+            .unwrap();
+        }
+        doc.editor_mut().commit_transaction();
+        assert!(doc.scene().fluids.is_empty(), "water and lava are gone");
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene(), &painted, "the stroke is one undo step");
+
+        assert!(remove_all(doc.editor_mut()).unwrap());
+        assert!(doc.scene().fluids.is_empty());
+        assert!(!remove_all(doc.editor_mut()).unwrap(), "nothing left");
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene(), &painted, "one undo step");
     }
 }
