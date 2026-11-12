@@ -8,6 +8,8 @@ use mapsloth_application::ports::{
 };
 use serde_json::json;
 
+use mapsloth_domain::fill::Fill;
+
 use super::*;
 
 fn hash(n: u8) -> ContentHash {
@@ -67,6 +69,7 @@ impl AssetLibrary for Library {
             ("FA1", "textures/tilesets/Stone.webp") => Some(hash(4)),
             ("FA1", "textures/terrain/Grass.png") => Some(hash(5)),
             ("FA1", "textures/walls/Stone.png") => Some(hash(6)),
+            ("FA1", "textures/roofs/Slate/tiles.png") => Some(hash(7)),
             _ => None,
         })
     }
@@ -121,7 +124,10 @@ fn level() -> Value {
             "children": [{ "polygon": "PoolVector2Array( 128, 128, 256, 128, 256, 256 )" }]
         }]}},
         "lights": [{ "position": "Vector2( 256, 128 )", "range": 6, "intensity": 0.5, "color": "ff112233" }],
-        "roofs": { "roofs": [{}] },
+        "roofs": { "shade": true, "shade_contrast": 0.5, "sun_direction": 90, "roofs": [{
+            "position": "Vector2( 0, 0 )", "rotation": 0, "scale": "Vector2( 1, 1 )",
+            "points": "PoolVector2Array( 0, 256, 512, 256 )", "width": 128, "type": 0,
+            "texture": "res://packs/FA1/textures/roofs/Slate/tiles.png" }] },
         "texts": [],
         "cave": { "bitmap": "PoolByteArray( 0, 0 )" }
     })
@@ -266,10 +272,46 @@ fn a_single_level_stays_plain() {
 }
 
 #[test]
+fn roofs_become_shaded_fills_on_their_layer() {
+    let Imported { scene, .. } = import();
+    let roofs = scene
+        .layers
+        .iter()
+        .find(|l| l.name == "Roofs")
+        .expect("a Roofs layer");
+    let fills: Vec<_> = scene.fills.iter().filter(|f| f.layer == roofs.id).collect();
+    assert_eq!(fills.len(), 2, "one per side");
+    assert!(fills.iter().all(|f| f.texture == hash(7)));
+    // The ridge runs along y = 1 from x 0 to 2; each side is half a cell.
+    let ys = |f: &Fill| {
+        f.polygon
+            .iter()
+            .map(|p| p.y)
+            .fold((f64::MAX, f64::MIN), |(a, b), y| (a.min(y), b.max(y)))
+    };
+    let mut spans: Vec<(f64, f64)> = fills.iter().map(|f| ys(f)).collect();
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(spans, [(0.5, 1.0), (1.0, 1.5)]);
+    // The sun shines down the map (90°): the upper side is in shade.
+    let upper = fills.iter().find(|f| ys(f).0 == 0.5).unwrap();
+    let lower = fills.iter().find(|f| ys(f).0 == 1.0).unwrap();
+    assert!(
+        upper.tint.is_some() && lower.tint.is_none(),
+        "{:?} {:?}",
+        upper.tint,
+        lower.tint
+    );
+    // Roofs lie above every object layer, GM on top.
+    let at = |name: &str| scene.layers.iter().position(|l| l.name == name);
+    assert_eq!(scene.layers.last().unwrap().kind, LayerKind::Gm);
+    assert!(at("Roofs") > at("Layer 100"));
+}
+
+#[test]
 fn what_isnt_imported_is_reported() {
     let Imported { warnings, .. } = import();
     let text = warnings.join("\n");
-    assert!(text.contains("1 roofs"), "{text}");
+    assert!(!text.contains("roofs"), "roofs come along: {text}");
     assert!(text.contains("assets aren't in your library"), "{text}");
     assert!(!text.contains("cave"), "an empty cave isn't mentioned");
     assert!(
