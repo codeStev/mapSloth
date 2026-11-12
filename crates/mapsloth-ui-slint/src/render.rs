@@ -5,7 +5,7 @@ use mapsloth_application::ports::ViewportFrame;
 use mapsloth_domain::geometry::Point;
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
-use crate::{MainWindow, Shared, State, files::error_dialog};
+use crate::{MainWindow, Shared, State, below, files::error_dialog};
 
 pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
     let (weak, state) = (ui.as_weak(), state.clone());
@@ -71,9 +71,11 @@ fn draw(ui: &MainWindow, s: &mut State) {
         (w * scale).round() as i32,
         (h * scale).round() as i32,
     ];
+    below::update(ui, s);
     let State {
         services,
         document,
+        below,
         selection,
         map_size,
         assets,
@@ -91,6 +93,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         light_preview: ui.get_light_preview(),
         vision_from: vision_from.filter(|_| ui.get_vision_preview()),
         rect_px,
+        underlay: below.underlay(ui.get_levels_below()),
     };
     if services.viewport.render(&frame) {
         ui.window().request_redraw();

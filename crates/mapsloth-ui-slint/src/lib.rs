@@ -5,6 +5,7 @@
 
 mod assets;
 mod autosave;
+mod below;
 mod browse;
 mod color_wheel;
 mod door;
@@ -163,6 +164,8 @@ struct State {
     autosave_seconds: u32,
     /// An export is running on a background thread.
     exporting: bool,
+    /// The levels below the current one, shown under it.
+    below: below::Below,
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
@@ -304,6 +307,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
+        below: below::Below::default(),
         autosave: AutosaveState::default(),
         autosave_seconds: 30,
         status,

@@ -13,6 +13,8 @@ pub struct Settings {
     pub snap_objects: bool,
     /// Draw the light preview.
     pub light_preview: bool,
+    /// Show the levels below an upper level under it.
+    pub levels_below: bool,
     /// Mark walls lying on other walls (in every tool).
     pub wall_check: bool,
     /// Whether the tool panel on the left is open.
@@ -39,6 +41,7 @@ impl Default for Settings {
             snap_mode: 1,
             snap_objects: true,
             light_preview: true,
+            levels_below: true,
             wall_check: true,
             tool_panel_open: true,
             export_resolution: 2,

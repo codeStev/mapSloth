@@ -14,6 +14,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_snap_mode(settings.snap_mode as i32);
     ui.set_snap_objects(settings.snap_objects);
     ui.set_light_preview(settings.light_preview);
+    ui.set_levels_below(settings.levels_below);
     ui.set_wall_check(settings.wall_check);
     ui.set_tool_panel_open(settings.tool_panel_open);
     ui.set_export_resolution(settings.export_resolution as i32);
@@ -31,6 +32,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         snap_mode: index(ui.get_snap_mode()),
         snap_objects: ui.get_snap_objects(),
         light_preview: ui.get_light_preview(),
+        levels_below: ui.get_levels_below(),
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),

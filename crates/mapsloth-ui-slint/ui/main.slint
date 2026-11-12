@@ -364,6 +364,8 @@ export component MainWindow inherits Window {
     callback resize-light(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
+    // Show the levels below an upper level under it.
+    in-out property <bool> levels-below: true;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
     in property <int> darkness-index;
     callback darkness-changed(int);
@@ -595,6 +597,7 @@ export component MainWindow inherits Window {
                             selected => { root.darkness-changed(self.current-index); keys.focus(); }
                         }
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
+                        CheckBox { text: "Levels below"; checked <=> root.levels-below; toggled => { keys.focus(); } }
                         CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
                         for svc in root.service-rows: CheckBox {
