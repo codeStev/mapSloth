@@ -51,12 +51,12 @@ impl Exporter for FoundryExporter {
                 .as_ref()
                 .map(|baked| {
                     let file = foreground_path(&background);
-                    save_png(baked, &file).map(|()| file_name(&file))
+                    save_png(baked, &file).map(|()| image_src(&file))
                 })
                 .transpose()?;
             save_png(&level.baked, &background)?;
             images.push(LevelImages {
-                background: file_name(&background),
+                background: image_src(&background),
                 foreground,
             });
         }
@@ -73,7 +73,8 @@ impl Exporter for FoundryExporter {
     }
 }
 
-/// A level's image files (names, next to the scene JSON).
+/// A level's image files, as paths in Foundry's user data (see
+/// [`image_src`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LevelImages {
     /// Drawn below tokens.
@@ -93,9 +94,20 @@ fn save_png(baked: &Baked, path: &Path) -> Result<(), ExportError> {
     .map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned())
+/// Where exports go in Foundry's user data: the export folder is copied
+/// into `Data/mapsloth/` as it is (e.g. `Data/mapsloth/village/`).
+pub const DATA_FOLDER: &str = "mapsloth";
+
+/// The path Foundry finds image `path` at once its export folder is copied
+/// into `Data/mapsloth/`: `mapsloth/<export folder>/<file>`.
+fn image_src(path: &Path) -> String {
+    let file = path
+        .file_name()
+        .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned());
+    match path.parent().and_then(Path::file_name) {
+        Some(folder) => format!("{DATA_FOLDER}/{}/{file}", folder.to_string_lossy()),
+        None => file,
+    }
 }
 
 /// `map-1-ground.png` → `map-1-ground-foreground.png`.
@@ -797,7 +809,9 @@ mod tests {
 
     #[test]
     fn foregrounds_are_written_next_to_their_level() {
-        let dir = std::env::temp_dir().join(format!("mapsloth-foundry-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("mapsloth-foundry-{}", std::process::id()));
+        // An export folder, as the export dialog makes it.
+        let dir = root.join("crypt");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("crypt.json");
         let small = || Baked {
@@ -813,13 +827,18 @@ mod tests {
         levels[0].foreground = Some(small());
         FoundryExporter.export(&scene(), &levels, &path).unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        // Found once the folder is copied into Foundry's Data/mapsloth/.
         assert_eq!(
             doc["levels"][0]["foreground"]["src"],
-            "crypt-foreground.png"
+            "mapsloth/crypt/crypt-foreground.png"
+        );
+        assert_eq!(
+            doc["levels"][0]["background"]["src"],
+            "mapsloth/crypt/crypt.png"
         );
         assert!(dir.join("crypt-foreground.png").exists());
         assert!(FoundryExporter.split_overhead());
-        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
