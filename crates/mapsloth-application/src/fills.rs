@@ -6,13 +6,13 @@ use mapsloth_domain::{
     fill::Fill,
     geometry::Point,
     id::{FillId, LayerId},
-    scene::{ContentHash, LayerKind, Scene},
+    scene::{ContentHash, Scene},
 };
 
-use crate::{editor::SceneEditor, ports::IdGenerator};
+use crate::{editor::SceneEditor, layers, ports::IdGenerator};
 
 /// Covers `polygon` with `texture` (repeated at `scale`, `tint`ed) on the
-/// bottom raster layer, on top of the existing fills. One undo step.
+/// first Floor layer, on top of the existing fills. One undo step.
 pub fn add_fill(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
@@ -21,13 +21,20 @@ pub fn add_fill(
     scale: f64,
     tint: Option<Color>,
 ) -> Result<FillId, CommandError> {
-    let layer = editor
-        .scene()
-        .layers
-        .iter()
-        .find(|l| l.kind == LayerKind::Raster)
-        .map(|l| l.id)
-        .ok_or(CommandError::UnknownLayer(LayerId(0)))?;
+    let layer = layers::fill_layer(editor.scene()).ok_or(CommandError::UnknownLayer(LayerId(0)))?;
+    add_fill_on(editor, ids, layer, texture, polygon, scale, tint)
+}
+
+/// [`add_fill`] on `layer` (any layer holds fills, ADR-0043).
+pub fn add_fill_on(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    layer: LayerId,
+    texture: ContentHash,
+    polygon: Vec<Point>,
+    scale: f64,
+    tint: Option<Color>,
+) -> Result<FillId, CommandError> {
     let id = FillId(ids.next_id());
     let fill = Fill {
         id,
