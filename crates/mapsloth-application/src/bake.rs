@@ -3,7 +3,11 @@
 //! be tested: floor fills, then objects bottom to top, with rotation,
 //! scale, mirroring, tint, recolored masks and layer opacity.
 
-use std::{collections::HashMap, fmt, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    sync::Arc,
+};
 
 use mapsloth_domain::{
     color::Color,
@@ -400,8 +404,8 @@ fn draw_terrain(
     }
 }
 
-/// Draws a path: for each pixel near it, where it lies along and across
-/// the centerline picks the texel; edges fade like on screen.
+/// Draws a path (or a wall's art): the same mitred strip triangles the
+/// editor draws, each pixel once, with the texture repeated along it.
 fn draw_path(
     canvas: &mut Canvas,
     path: &Path,
@@ -409,59 +413,61 @@ fn draw_path(
     images: &mut Images,
     ppc: f64,
 ) {
-    let line = paths::centerline(path);
-    let Some(first) = line.first().copied() else {
+    let strip = paths::strip(path);
+    if strip.is_empty() {
         return;
-    };
+    }
     let base = assets.base_size(&path.texture);
     let tile = (path.width * base.x / base.y.max(0.01)).max(0.01);
     let Some(texture) = images.get(&path.texture, (path.width.max(tile) * ppc).ceil() as u32)
     else {
         return;
     };
-    let half = path.width / 2.0;
-    let (mut min, mut max) = (first, first);
-    for p in &line {
-        min = Point::new(min.x.min(p.x), min.y.min(p.y));
-        max = Point::new(max.x.max(p.x), max.y.max(p.y));
-    }
-    let x0 = ((min.x - half) * ppc).floor().max(0.0) as u32;
-    let x1 = (((max.x + half) * ppc).ceil().min(canvas.width as f64)).max(0.0) as u32;
-    let y0 = ((min.y - half) * ppc).floor().max(0.0) as u32;
-    let y1 = (((max.y + half) * ppc).ceil().min(canvas.height as f64)).max(0.0) as u32;
     let fade = path.fade.clamp(0.01, 1.0) as f32;
-    let length: f64 = line
-        .windows(2)
-        .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
-        .sum();
-    // Whether `p` lies past the open end at `end` (coming from `from`): open
-    // strips end square, like the editor draws them.
-    let past = |p: Point, end: Point, from: Point| {
-        (p.x - end.x) * (end.x - from.x) + (p.y - end.y) * (end.y - from.y) > 0.0
-    };
-    let n = line.len();
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
-            let Some((d, along, side)) = paths::locate(&line, p) else {
-                continue;
-            };
-            if d > half {
-                continue;
+    // Where triangles meet, a pixel is drawn once.
+    let mut drawn = HashSet::new();
+    let edge = |a: Point, b: Point, p: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    for t in strip.chunks_exact(3) {
+        let [a, b, c] = [t[0].position, t[1].position, t[2].position];
+        let area = edge(a, b, c);
+        if area.abs() < 1e-12 {
+            continue;
+        }
+        let x0 = (a.x.min(b.x).min(c.x) * ppc).floor().max(0.0) as u32;
+        let x1 = ((a.x.max(b.x).max(c.x) * ppc)
+            .ceil()
+            .min(canvas.width as f64))
+        .max(0.0) as u32;
+        let y0 = (a.y.min(b.y).min(c.y) * ppc).floor().max(0.0) as u32;
+        let y1 = ((a.y.max(b.y).max(c.y) * ppc)
+            .ceil()
+            .min(canvas.height as f64))
+        .max(0.0) as u32;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
+                let (wa, wb) = (edge(b, c, p) / area, edge(c, a, p) / area);
+                let wc = 1.0 - wa - wb;
+                if wa < -1e-9 || wb < -1e-9 || wc < -1e-9 || !drawn.insert((x, y)) {
+                    continue;
+                }
+                let along = wa * t[0].along + wb * t[1].along + wc * t[2].along;
+                let across =
+                    (wa * t[0].across + wb * t[1].across + wc * t[2].across).clamp(0.0, 1.0);
+                let alpha = smoothstep(0.0, fade, (across.min(1.0 - across) * 2.0) as f32);
+                let u = (along / tile).rem_euclid(1.0);
+                let col = sample(&texture, u, across, true);
+                canvas.blend(
+                    x,
+                    y,
+                    [
+                        col[0] * alpha,
+                        col[1] * alpha,
+                        col[2] * alpha,
+                        col[3] * alpha,
+                    ],
+                );
             }
-            if !path.closed
-                && n >= 2
-                && ((along <= 1e-9 && past(p, line[0], line[1]))
-                    || (along >= length - 1e-9 && past(p, line[n - 1], line[n - 2])))
-            {
-                continue;
-            }
-            let across = (0.5 - side * d / path.width).clamp(0.0, 1.0);
-            let edge = (across.min(1.0 - across) * 2.0) as f32;
-            let a = smoothstep(0.0, fade, edge);
-            let u = (along / tile).rem_euclid(1.0);
-            let c = sample(&texture, u, across, true);
-            canvas.blend(x, y, [c[0] * a, c[1] * a, c[2] * a, c[3] * a]);
         }
     }
 }
