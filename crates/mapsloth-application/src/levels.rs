@@ -6,9 +6,9 @@ use mapsloth_domain::{
         AddFillCommand, AddLayerCommand, AddLevelCommand, AddPathCommand, Command, CommandError,
         CompositeCommand, PlaceObjectCommand, RemoveDoorCommand, RemoveFillCommand,
         RemoveLevelCommand, RemoveLightCommand, RemoveNoteCommand, RemoveObjectCommand,
-        RemovePathCommand, RemovePortalCommand, RemoveWallCommand, SetLevelInfoCommand,
-        SetLightCommand, SetNoteCommand, SetPortalCommand, SetTerrainCommand, SetWallCommand,
-        SwitchLevelCommand,
+        RemovePathCommand, RemovePortalCommand, RemoveWallCommand, SetFluidsCommand,
+        SetLevelInfoCommand, SetLightCommand, SetNoteCommand, SetPortalCommand, SetTerrainCommand,
+        SetWallCommand, SwitchLevelCommand,
     },
     id::{FillId, LayerId, LevelId, LightId, ObjectId, PathId, WallId},
     level::{Level, LevelInfo, on_level},
@@ -168,27 +168,38 @@ pub fn set_level_heights(
     editor.execute(&SetLevelInfoCommand { info })
 }
 
-/// Removes level `id`'s painted terrain, so the level is transparent where
-/// nothing else is drawn (the levels below show through in VTTs). One undo
-/// step; returns whether it had terrain.
-pub fn remove_terrain(editor: &mut SceneEditor, id: LevelId) -> Result<bool, CommandError> {
+/// What a level holds that [`clear_level`] may clear: checked on the
+/// current level (in the scene) or a stored one.
+struct Holds<H, S> {
+    here: H,
+    stored: S,
+}
+
+/// Runs `clear` on level `id` (switching there and back if it isn't the
+/// current one) if the level `holds` something to clear. One undo step
+/// labelled `label`; returns whether it ran.
+fn clear_level(
+    editor: &mut SceneEditor,
+    id: LevelId,
+    label: &'static str,
+    holds: Holds<impl Fn(&Scene) -> bool, impl Fn(&Level) -> bool>,
+    clear: Box<dyn Command>,
+) -> Result<bool, CommandError> {
     let scene = editor.scene();
     let here = scene.level.id;
     let has = if here == id {
-        scene.terrain.is_some()
+        (holds.here)(scene)
     } else {
-        scene
+        let level = scene
             .other_levels
             .iter()
             .find(|l| l.info.id == id)
-            .ok_or(CommandError::UnknownLevel(id))?
-            .terrain
-            .is_some()
+            .ok_or(CommandError::UnknownLevel(id))?;
+        (holds.stored)(level)
     };
     if !has {
         return Ok(false);
     }
-    let clear: Box<dyn Command> = Box::new(SetTerrainCommand { terrain: None });
     let commands: Vec<Box<dyn Command>> = if here == id {
         vec![clear]
     } else {
@@ -198,11 +209,39 @@ pub fn remove_terrain(editor: &mut SceneEditor, id: LevelId) -> Result<bool, Com
             Box::new(SwitchLevelCommand { to: here }),
         ]
     };
-    editor.execute(&CompositeCommand {
-        label: "remove terrain",
-        commands,
-    })?;
+    editor.execute(&CompositeCommand { label, commands })?;
     Ok(true)
+}
+
+/// Removes level `id`'s painted terrain, so the level is transparent where
+/// nothing else is drawn (the levels below show through in VTTs). One undo
+/// step; returns whether it had terrain.
+pub fn remove_terrain(editor: &mut SceneEditor, id: LevelId) -> Result<bool, CommandError> {
+    clear_level(
+        editor,
+        id,
+        "remove terrain",
+        Holds {
+            here: |s: &Scene| s.terrain.is_some(),
+            stored: |l: &Level| l.terrain.is_some(),
+        },
+        Box::new(SetTerrainCommand { terrain: None }),
+    )
+}
+
+/// Removes all liquid of level `id`. One undo step; returns whether it
+/// had any.
+pub fn remove_liquids(editor: &mut SceneEditor, id: LevelId) -> Result<bool, CommandError> {
+    clear_level(
+        editor,
+        id,
+        "remove liquid",
+        Holds {
+            here: |s: &Scene| !s.fluids.is_empty(),
+            stored: |l: &Level| !l.fluids.is_empty(),
+        },
+        Box::new(SetFluidsCommand { fluids: Vec::new() }),
+    )
 }
 
 /// Removes level `id` with what is only on it; elements on several levels
