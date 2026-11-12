@@ -584,6 +584,7 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
             blocks: Blocking::WALL,
             levels: Vec::new(),
             style,
+            thickness: None,
             opaque: Opaque::default(),
         });
     }
