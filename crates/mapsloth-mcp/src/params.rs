@@ -234,6 +234,8 @@ pub struct EditWall {
     pub points: Option<Vec<[f64; 2]>>,
     /// What it blocks: "wall", "terrain", "invisible" or "ethereal".
     pub blocks: Option<String>,
+    /// A wall texture's hash to draw it with, or "none" for a logical wall only.
+    pub texture: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

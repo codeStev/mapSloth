@@ -126,6 +126,12 @@ fn may_drop(state: DocumentState, discard: Option<bool>) -> Result<(), String> {
     Ok(())
 }
 
+/// `text` as an asset hash, if given.
+fn optional_hash(text: Option<&str>) -> Result<Option<ContentHash>, String> {
+    text.map(|t| ContentHash::parse(t).ok_or_else(|| format!("not an asset hash: {t}")))
+        .transpose()
+}
+
 fn parse_trigger(name: &str) -> Result<Trigger, String> {
     match name {
         "enter" => Ok(Trigger::Enter),
@@ -424,6 +430,9 @@ pub struct DrawWall {
     pub closed: Option<bool>,
     /// What it blocks: "wall" (default), "terrain", "invisible" or "ethereal".
     pub blocks: Option<String>,
+    /// A wall texture's hash (search_assets, category "walls") to draw it
+    /// with; none: a logical wall only (blocks, but isn't drawn).
+    pub texture: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -584,6 +593,7 @@ impl MapSlothMcp {
                             "id": id_text(w.id.0),
                             "points": w.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
                             "blocks": blocking_name(w.blocks),
+                            "texture": w.style.as_ref().map(ContentHash::as_str),
                         })
                     })
                     .collect(),
@@ -847,7 +857,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Draw a wall through points (cells); points on existing walls join them. closed=true makes a room. One undo step."
+        description = "Draw a wall through points (cells); points on existing walls join them. closed=true makes a room. With a wall texture (category \"walls\") it is also drawn on the map, else it only blocks. One undo step."
     )]
     async fn draw_wall(&self, Parameters(p): Parameters<DrawWall>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -871,7 +881,11 @@ impl MapSlothMcp {
             {
                 snaps.push(WallSnap::Vertex(first.point()));
             }
-            match walls::add_wall(cx.editor, cx.ids, &snaps, blocks) {
+            let style = match optional_hash(p.texture.as_deref()) {
+                Ok(h) => h,
+                Err(e) => return fail(e),
+            };
+            match walls::add_styled_wall(cx.editor, cx.ids, &snaps, blocks, style) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
             }
@@ -1667,6 +1681,14 @@ impl MapSlothMcp {
             if p.points.as_ref().is_some_and(|points| points.len() < 2) {
                 return fail("a wall needs at least two points");
             }
+            let style = match p.texture.as_deref() {
+                None => None,
+                Some("none") => Some(None),
+                Some(t) => match ContentHash::parse(t) {
+                    Some(h) => Some(Some(h)),
+                    None => return fail(format!("not an asset hash: {t}")),
+                },
+            };
             cx.editor.begin_transaction("edit wall");
             let mut result = Ok(());
             if let Some(points) = &p.points {
@@ -1674,6 +1696,9 @@ impl MapSlothMcp {
             }
             if let (Some(blocks), true) = (blocks, result.is_ok()) {
                 result = walls::set_blocking(cx.editor, id, blocks);
+            }
+            if let (Some(style), true) = (style, result.is_ok()) {
+                result = walls::set_style(cx.editor, id, style);
             }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
@@ -2545,6 +2570,7 @@ pub(crate) mod tests {
                 points: vec![[2.0, 2.0], [8.0, 2.0], [8.0, 6.0], [2.0, 6.0]],
                 closed: Some(true),
                 blocks: None,
+                texture: None,
             }))
             .await,
         );
@@ -2757,6 +2783,7 @@ pub(crate) mod tests {
                 points: vec![[0.0, 2.0], [6.0, 2.0]],
                 closed: None,
                 blocks: None,
+                texture: None,
             }))
             .await,
         );
@@ -3015,6 +3042,7 @@ pub(crate) mod tests {
                 points: vec![[0.0, 2.0], [6.0, 2.0]],
                 closed: None,
                 blocks: None,
+                texture: None,
             }))
             .await,
         );
@@ -3060,6 +3088,7 @@ pub(crate) mod tests {
                 points: vec![[0.0, 0.0], [4.0, 0.0]],
                 closed: None,
                 blocks: None,
+                texture: None,
             }))
             .await,
         );
@@ -3068,6 +3097,7 @@ pub(crate) mod tests {
                 id: wall["id"].as_str().unwrap().into(),
                 points: Some(vec![[0.0, 0.0], [6.0, 0.0], [6.0, 3.0]]),
                 blocks: Some("terrain".into()),
+                texture: None,
             }))
             .await,
         );
