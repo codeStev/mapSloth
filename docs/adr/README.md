@@ -53,3 +53,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Accepted |
 | [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Accepted |
 | [0041](0041-file-actions-for-service-plugins.md) | File actions for service plugins | Accepted |
+| [0042](0042-wall-art.md) | Wall art: walls drawn with wall textures | Proposed |
