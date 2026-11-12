@@ -124,7 +124,7 @@ Painted ground: tileable textures (any number of slots, up to 32) blended by a w
 "terrain": { "slots": ["sha256-…", "sha256-…", null, null], "scales": [1, 1, 1, 1],
              "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" }
 ```
-`weights` is base64 of row-major samples, one byte per slot (as many slots as `slots` lists; `scales` has one entry each), summing to at most 255: the sum is how much the terrain covers there (255 opaque, less partly transparent, 0 transparent; ADR-0045).
+`weights` is base64 of row-major samples, one byte per slot (as many slots as `slots` lists; `scales` has one entry each; optional `colors` — `"#rrggbb"` or null per slot — paints a slot without a texture in a plain colour, ADR-0051), summing to at most 255: the sum is how much the terrain covers there (255 opaque, less partly transparent, 0 transparent; ADR-0045).
 
 ### Paths
 Roads and trails: a texture running along a (smoothed) line, in draw order (ADR-0030):
