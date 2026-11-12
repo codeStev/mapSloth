@@ -4,7 +4,7 @@
 //! points, path points, door ends, notes and lights.
 
 use mapsloth_application::{
-    doors, fills, lights, notes, paths, portals,
+    arrange, doors, fills, lights, notes, paths, portals,
     selection::{self, Element, Selection},
     snap::{self, Guide},
     walls,
@@ -441,12 +441,33 @@ impl SelectTool {
             }
             Gesture::Grab {
                 id,
+                start,
                 was_selected: true,
                 ..
             } => {
-                // A plain click on an already selected object selects just it.
-                cx.selection.set([id]);
-                cx.say(selection_status(cx.selection));
+                // A plain click on the only selected object selects the one
+                // under it (round the stack); on one of several, just it.
+                let only = cx.selection.ids() == [id];
+                let view = cx.view();
+                let stack = arrange::objects_at(view.scene, view.assets, start);
+                let below = stack
+                    .iter()
+                    .position(|o| *o == id)
+                    .map(|i| stack[(i + 1) % stack.len()])
+                    .filter(|next| only && *next != id);
+                match below {
+                    Some(next) => {
+                        cx.selection.set([next]);
+                        cx.say(format!(
+                            "Object below selected ({} here) – click again for the next one; PageDown/PageUp move it back/forward",
+                            stack.len()
+                        ));
+                    }
+                    None => {
+                        cx.selection.set([id]);
+                        cx.say(selection_status(cx.selection));
+                    }
+                }
             }
             Gesture::Grab { .. } => {}
             Gesture::Scale { .. } | Gesture::Rotate { .. } => cx.editor.commit_transaction(),
@@ -521,7 +542,7 @@ impl Tool for SelectTool {
     }
 
     fn hint(&self) -> &str {
-        "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), Delete removes, Ctrl+A selects everything."
+        "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). Click a selected object again to select the one under it. R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), PageDown/PageUp one step back/forward (Shift: to the back/front), Ctrl+C/X/V copy, cut, paste, Delete removes, Ctrl+A selects everything."
     }
 
     fn keeps_objects(&self) -> bool {
@@ -650,6 +671,20 @@ mod tests {
         h.modifiers.shift = false;
         h.click(&mut tool, 15.0, 15.0);
         assert!(h.selection.is_empty(), "a click on nothing deselects");
+    }
+
+    #[test]
+    fn clicking_the_selected_object_again_selects_the_one_under_it() {
+        let mut h = Harness::new();
+        let mut tool = SelectTool::default();
+        let floor = object(&mut h, 2.5, 2.5);
+        let table = object(&mut h, 2.6, 2.5);
+        h.click(&mut tool, 2.55, 2.5);
+        assert_eq!(h.selection.ids(), &[table], "the topmost first");
+        h.click(&mut tool, 2.55, 2.5);
+        assert_eq!(h.selection.ids(), &[floor], "then the one under it");
+        h.click(&mut tool, 2.55, 2.5);
+        assert_eq!(h.selection.ids(), &[table], "round the stack");
     }
 
     #[test]
