@@ -7,7 +7,11 @@ use mapsloth_application::{
     levels,
     terrain::{self, Brush},
 };
-use mapsloth_domain::{geometry::Point, scene::ContentHash, terrain::SLOTS};
+use mapsloth_domain::{
+    geometry::Point,
+    scene::{ContentHash, Scene},
+    terrain::MAX_SLOTS,
+};
 use mapsloth_plugin_api::{
     AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool,
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
@@ -48,6 +52,10 @@ impl Default for TerrainTool {
 
 impl TerrainTool {
     fn dab(&self, cx: &mut ToolContext, at: Point, base: bool) {
+        if !base && !self.erase && self.slot >= slot_count(cx.scene()) {
+            cx.say("Drop a texture on New slot first, or pick a slot to paint with");
+            return;
+        }
         let brush = Brush {
             center: at,
             radius: self.size.radius,
@@ -73,6 +81,11 @@ impl TerrainTool {
         };
         cx.say(message);
     }
+}
+
+/// How many slots the scene's terrain has (one before there is terrain).
+fn slot_count(scene: &Scene) -> usize {
+    scene.terrain.as_ref().map_or(1, |t| t.slot_count())
 }
 
 impl Tool for TerrainTool {
@@ -162,25 +175,45 @@ impl Tool for TerrainTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        let slots = view.scene.terrain.as_ref().map(|t| t.slots.clone());
-        let items = (0..SLOTS)
-            .map(|i| AssetItem {
-                asset: slots.as_ref().and_then(|s| s[i].clone()),
+        let slots: Vec<Option<ContentHash>> = view
+            .scene
+            .terrain
+            .as_ref()
+            .map_or(vec![None], |t| t.slots.clone());
+        let count = slots.len();
+        let mut items: Vec<AssetItem> = slots
+            .into_iter()
+            .enumerate()
+            .map(|(i, asset)| AssetItem {
+                asset,
                 caption: format!("Slot {}{}", i + 1, if i == 0 { " · base" } else { "" }),
                 empty: "Empty – drop a texture here".into(),
                 selected: i == self.slot,
                 color: None,
             })
             .collect();
+        // One more entry that adds a slot.
+        if count < MAX_SLOTS {
+            items.push(AssetItem {
+                asset: None,
+                caption: "New slot".into(),
+                empty: "Drop a texture here to add a slot".into(),
+                selected: self.slot >= count,
+                color: None,
+            });
+        }
         Panel {
             widgets: vec![
                 Widget::Caption("Slots: click to paint with one (Shift: slot 1)".into()),
-                Widget::Hint("Drop a texture from the assets onto a slot to put it there.".into()),
+                Widget::Hint(
+                    "Drop a texture from the assets onto a slot to put it there, or onto New slot to add one; × removes a slot (its paint goes to the base)."
+                        .into(),
+                ),
                 Widget::Assets {
                     id: "slots".into(),
                     items,
                     empty: String::new(),
-                    removable: false,
+                    removable: true,
                     drops: Drops::Items,
                 },
                 Widget::Button {
@@ -219,9 +252,25 @@ impl Tool for TerrainTool {
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
         match event {
-            PanelEvent::ListPick { id, index } if id == "slots" && *index < SLOTS => {
+            PanelEvent::ListPick { id, index } if id == "slots" && *index < MAX_SLOTS => {
                 self.slot = *index;
                 self.erase = false;
+            }
+            PanelEvent::Remove { id, index } if id == "slots" => {
+                let count = slot_count(cx.scene());
+                if *index >= count {
+                    return;
+                }
+                let message = match terrain::remove_slot(cx.editor, *index) {
+                    Ok(()) => {
+                        if self.slot >= *index && self.slot > 0 {
+                            self.slot -= 1;
+                        }
+                        format!("Removed slot {} – its paint went to the base", index + 1)
+                    }
+                    Err(_) => "The last slot stays".to_string(),
+                };
+                cx.say(message);
             }
             PanelEvent::Menu { id, index } if id == "mode" => {
                 self.erase = *index == 1;
@@ -244,7 +293,9 @@ impl Tool for TerrainTool {
                 id,
                 index: Some(slot),
                 asset,
-            } if id == "slots" && *slot < SLOTS => self.assign(cx, *slot, asset.clone()),
+            } if id == "slots" && *slot <= slot_count(cx.scene()) => {
+                self.assign(cx, *slot, asset.clone());
+            }
             PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
                 Some(asset) => self.assign(cx, self.slot, asset),
                 None => cx.say("Pick a terrain texture in the Assets panel first"),
@@ -337,22 +388,58 @@ mod tests {
             &mut tool,
             PanelEvent::Drop {
                 id: "slots".into(),
-                index: Some(2),
+                // The base slot, then "New slot".
+                index: Some(1),
                 asset: texture('b'),
             },
         );
         let terrain = h.scene().terrain.as_ref().unwrap();
-        assert_eq!(terrain.slots[2], Some(texture('b')));
+        assert_eq!(terrain.slots[1], Some(texture('b')));
         let steps = h.editor.undo_label().map(str::to_string);
         h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
         let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0));
-        assert!(w[2] > 0.3, "slot 3 painted: {w:?}");
+        assert!(w[1] > 0.3, "slot 2 painted: {w:?}");
         assert!(h.editor.undo().unwrap());
         assert_eq!(
             h.editor.undo_label().map(str::to_string),
             steps,
             "one undo step"
         );
+    }
+
+    #[test]
+    fn slots_grow_past_four_and_shrink() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        for i in 0..6 {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Drop {
+                    id: "slots".into(),
+                    index: Some(i),
+                    asset: texture('b'),
+                },
+            );
+        }
+        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 6);
+        let panel = h.panel(&tool);
+        let entries = panel
+            .widgets
+            .iter()
+            .find_map(|w| match w {
+                Widget::Assets { items, .. } => Some(items.len()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(entries, 7, "six slots and New slot");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Remove {
+                id: "slots".into(),
+                index: 2,
+            },
+        );
+        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 5);
     }
 
     #[test]
