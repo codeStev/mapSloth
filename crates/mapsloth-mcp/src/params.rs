@@ -52,8 +52,11 @@ pub struct SetTerrainSlot {
     /// Slot number from 1 (the base that covers the map); one past the
     /// last adds a slot (up to 32).
     pub slot: usize,
-    /// A terrain texture's hash to put there.
+    /// A terrain texture's hash to put there (any asset works; see-through
+    /// parts show slot 1).
     pub texture: Option<String>,
+    /// Or a plain colour "#rrggbb" to paint with instead of a texture.
+    pub color: Option<String>,
     /// Remove the slot instead (what was painted with it goes to the base).
     pub remove: Option<bool>,
 }

@@ -392,6 +392,10 @@ fn map_info(cx: &HostContext) -> Value {
             "terrain_slots": scene.terrain.as_ref().map(|t| {
                 t.slots.iter().map(|s| s.as_ref().map(ContentHash::as_str)).collect::<Vec<_>>()
             }),
+            // Plain colours of slots without a texture.
+            "terrain_colors": scene.terrain.as_ref().map(|t| {
+                t.colors.iter().map(|c| c.map(Color::to_hex)).collect::<Vec<_>>()
+            }),
         },
         "selected_objects": cx.selection.ids().iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
         "can_undo": cx.editor.undo_label(),
@@ -1238,7 +1242,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). remove=true removes a slot instead, its paint going to the base. One undo step."
+        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). Instead of a texture a slot can be a plain colour (color). remove=true removes a slot instead, its paint going to the base. One undo step."
     )]
     async fn set_terrain_slot(&self, Parameters(p): Parameters<SetTerrainSlot>) -> CallToolResult {
         self.on_main(move |cx| {
@@ -1257,16 +1261,20 @@ impl MapSlothMcp {
                     Err(e) => fail(e.to_string()),
                 };
             }
-            let Some(text) = p.texture.as_deref() else {
-                return fail("give a texture, or remove=true");
-            };
-            let Some(texture) = ContentHash::parse(text) else {
-                return fail(format!("not an asset hash: {text}"));
-            };
-            if !(1..=(count + 1).min(MAX_SLOTS)).contains(&p.slot) {
-                return fail(format!("slot must be 1 to {}", (count + 1).min(MAX_SLOTS)));
+            let max = (count + 1).min(MAX_SLOTS);
+            if !(1..=max).contains(&p.slot) {
+                return fail(format!("slot must be 1 to {max}"));
             }
-            match terrain::set_slot(cx.editor, p.slot - 1, Some(texture)) {
+            let result = match (p.texture.as_deref(), parse_color(p.color.as_deref())) {
+                (Some(text), Ok(None)) => match ContentHash::parse(text) {
+                    Some(texture) => terrain::set_slot(cx.editor, p.slot - 1, Some(texture)),
+                    None => return fail(format!("not an asset hash: {text}")),
+                },
+                (None, Ok(Some(color))) => terrain::set_slot_color(cx.editor, p.slot - 1, color),
+                (_, Err(e)) => return fail(e),
+                _ => return fail("give a texture or a color, or remove=true"),
+            };
+            match result {
                 Ok(()) => ok(json!({ "slot": p.slot })),
                 Err(e) => fail(e.to_string()),
             }
@@ -3237,6 +3245,7 @@ pub(crate) mod tests {
             &t.set_terrain_slot(Parameters(SetTerrainSlot {
                 slot: 2,
                 texture: Some(texture),
+                color: None,
                 remove: None,
             }))
             .await,
@@ -3300,6 +3309,7 @@ pub(crate) mod tests {
             .set_terrain_slot(Parameters(SetTerrainSlot {
                 slot: 5,
                 texture: Some(hash().as_str().into()),
+                color: None,
                 remove: None,
             }))
             .await;
@@ -3310,6 +3320,7 @@ pub(crate) mod tests {
                 &t.set_terrain_slot(Parameters(SetTerrainSlot {
                     slot,
                     texture: Some(hash().as_str().into()),
+                    color: None,
                     remove: None,
                 }))
                 .await,
@@ -3327,11 +3338,24 @@ pub(crate) mod tests {
             &t.set_terrain_slot(Parameters(SetTerrainSlot {
                 slot: 6,
                 texture: None,
+                color: None,
                 remove: Some(true),
             }))
             .await,
         );
         assert_eq!(removed["slots"], 5);
+        // A plain colour slot.
+        json_of(
+            &t.set_terrain_slot(Parameters(SetTerrainSlot {
+                slot: 6,
+                texture: None,
+                color: Some("#c8b48c".into()),
+                remove: None,
+            }))
+            .await,
+        );
+        let map = json_of(&t.get_map().await);
+        assert_eq!(map["current_level"]["terrain_colors"][5], "#c8b48c");
         let fill_id = fill["id"].as_str().unwrap().to_string();
         json_of(
             &t.delete_elements(Parameters(DeleteElements {
