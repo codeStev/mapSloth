@@ -18,7 +18,7 @@ use mapsloth_domain::{
     path::Path,
     portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
-    terrain::{SLOTS, Terrain},
+    terrain::{MAX_SLOTS, Terrain},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
@@ -691,7 +691,15 @@ fn terrain(t: &TerrainDto) -> Result<Terrain> {
     let bytes = base64::decode(&t.weights)
         .ok_or_else(|| "terrain weights are not valid base64".to_string())?;
     let samples = t.width as usize * t.height as usize;
-    if bytes.len() != samples * SLOTS || t.slots.len() > SLOTS || t.samples_per_cell == 0 {
+    // One weight byte per slot per sample (ADR-0049): the bytes tell how
+    // many slots there are; `slots` and `scales` name them.
+    let count = bytes.len().checked_div(samples).unwrap_or(0);
+    if samples == 0
+        || bytes.len() != samples * count
+        || !(1..=MAX_SLOTS).contains(&count)
+        || t.slots.len() > count
+        || t.samples_per_cell == 0
+    {
         return Err(format!(
             "terrain of {} × {} samples has {} weight bytes and {} slots",
             t.width,
@@ -700,7 +708,7 @@ fn terrain(t: &TerrainDto) -> Result<Terrain> {
             t.slots.len()
         ));
     }
-    let mut slots: [Option<ContentHash>; SLOTS] = Default::default();
+    let mut slots = vec![None; count];
     for (slot, hash) in slots.iter_mut().zip(&t.slots) {
         *slot = match hash {
             Some(h) => Some(
@@ -709,7 +717,7 @@ fn terrain(t: &TerrainDto) -> Result<Terrain> {
             None => None,
         };
     }
-    let mut scales = [1.0; SLOTS];
+    let mut scales = vec![1.0; count];
     for (s, v) in scales.iter_mut().zip(&t.scales) {
         *s = *v;
     }
@@ -719,27 +727,23 @@ fn terrain(t: &TerrainDto) -> Result<Terrain> {
         samples_per_cell: t.samples_per_cell,
         width: t.width,
         height: t.height,
-        weights: bytes
-            .chunks_exact(SLOTS)
-            .map(|c| [c[0], c[1], c[2], c[3]])
-            .collect(),
+        weights: bytes,
         opaque: opaque(t.extra.clone()),
     })
 }
 
 fn terrain_dto(t: &Terrain) -> Result<TerrainDto> {
-    let bytes: Vec<u8> = t.weights.iter().flatten().copied().collect();
     Ok(TerrainDto {
         slots: t
             .slots
             .iter()
             .map(|s| s.as_ref().map(|h| h.as_str().to_string()))
             .collect(),
-        scales: t.scales.to_vec(),
+        scales: t.scales.clone(),
         samples_per_cell: t.samples_per_cell,
         width: t.width,
         height: t.height,
-        weights: base64::encode(&bytes),
+        weights: base64::encode(&t.weights),
         extra: extra(&t.opaque)?,
     })
 }

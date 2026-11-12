@@ -20,7 +20,7 @@ use mapsloth_domain::{
     level::{Level, LevelInfo, on_level},
     path::Path,
     scene::{ContentHash, Layer, PLACEHOLDER_SIZE, PlacedObject, Scene},
-    terrain::{SLOTS, Terrain},
+    terrain::Terrain,
     wall::Wall,
 };
 
@@ -569,7 +569,7 @@ fn draw_terrain(
     images: &mut Images,
     ppc: f64,
 ) {
-    let slots: Vec<Option<(Arc<DecodedImage>, Point)>> = (0..SLOTS)
+    let slots: Vec<Option<(Arc<DecodedImage>, Point)>> = (0..t.slot_count())
         .map(|i| {
             let hash = t.slots[i].as_ref()?;
             let base = assets.base_size(hash);
@@ -581,12 +581,13 @@ fn draw_terrain(
             Some((image, tile))
         })
         .collect();
+    let mut weights = vec![0.0f32; t.slot_count()];
     for y in 0..canvas.height {
         for x in 0..canvas.width {
             let world = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
-            let weights = terrain::weights_at(t, world);
+            terrain::weights_into(t, world, &mut weights);
             let mut sum = [0.0f32; 4];
-            for (slot, w) in slots.iter().zip(weights) {
+            for (slot, &w) in slots.iter().zip(&weights) {
                 let Some((image, tile)) = slot else { continue };
                 if w <= 0.0 {
                     continue;
@@ -1230,14 +1231,14 @@ mod tests {
     fn terrain_blends_its_slots_by_weight() {
         let f = fake();
         let mut s = scene();
-        let mut t = Terrain::new(s.size);
+        let mut t = Terrain::with_slots(s.size, 2);
         t.slots[0] = Some(hash(1));
         t.slots[1] = Some(hash(2));
         // Slot 1 (the dark red pixel) on the right half.
         for y in 0..t.height {
             for x in t.width / 2 + 1..t.width {
                 let i = t.index(x, y);
-                t.weights[i] = [0, 255, 0, 0];
+                t.sample_mut(i).copy_from_slice(&[0, 255]);
             }
         }
         s.terrain = Some(t);

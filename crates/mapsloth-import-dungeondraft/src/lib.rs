@@ -27,7 +27,7 @@ use mapsloth_domain::{
     light::Light,
     opaque::Opaque,
     scene::{ContentHash, Layer, LayerKind, PlacedObject, Scene},
-    terrain::{SLOTS, Terrain},
+    terrain::Terrain,
     wall::{Blocking, Wall, closest_on_segment},
 };
 use mapsloth_plugin_api::{ImportError, Imported, Importer};
@@ -841,6 +841,9 @@ fn offset(line: &[Point], by: f64) -> Vec<Point> {
         .collect()
 }
 
+/// Terrain slots per Dungeondraft splat map (`splat`, then `splat2`).
+const DD_SLOTS: usize = 4;
+
 fn terrain(scene: &mut Scene, level: &Value, assets: &mut Assets) {
     let Some(t) = level.get("terrain") else {
         return;
@@ -848,19 +851,27 @@ fn terrain(scene: &mut Scene, level: &Value, assets: &mut Assets) {
     if !t.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
         return;
     }
-    let splat = t
-        .get("splat")
-        .and_then(Value::as_str)
-        .map(bytes)
-        .unwrap_or_default();
+    let splat = |key: &str| {
+        t.get(key)
+            .and_then(Value::as_str)
+            .map(bytes)
+            .unwrap_or_default()
+    };
     let (dw, dh) = (
         (scene.size.x * 4.0).round() as usize,
         (scene.size.y * 4.0).round() as usize,
     );
-    if dw == 0 || dh == 0 || splat.len() < dw * dh * SLOTS {
+    // Four slots per splat map; maps with eight slots have a second one.
+    let samples = dw * dh;
+    let maps: Vec<Vec<u8>> = ["splat", "splat2"]
+        .iter()
+        .map(|k| splat(k))
+        .take_while(|m| samples > 0 && m.len() >= samples * DD_SLOTS)
+        .collect();
+    if maps.is_empty() {
         return;
     }
-    let mut terrain = Terrain::new(scene.size);
+    let mut terrain = Terrain::with_slots(scene.size, maps.len() * DD_SLOTS);
     for (i, slot) in terrain.slots.iter_mut().enumerate() {
         *slot = t
             .get(format!("texture_{}", i + 1))
@@ -870,9 +881,12 @@ fn terrain(scene: &mut Scene, level: &Value, assets: &mut Assets) {
     for y in 0..terrain.height {
         for x in 0..terrain.width {
             let (sx, sy) = ((x as usize).min(dw - 1), (y as usize).min(dh - 1));
-            let k = (sy * dw + sx) * SLOTS;
+            let k = (sy * dw + sx) * DD_SLOTS;
             let i = terrain.index(x, y);
-            terrain.weights[i] = [splat[k], splat[k + 1], splat[k + 2], splat[k + 3]];
+            let sample = terrain.sample_mut(i);
+            for (m, map) in maps.iter().enumerate() {
+                sample[m * DD_SLOTS..(m + 1) * DD_SLOTS].copy_from_slice(&map[k..k + DD_SLOTS]);
+            }
         }
     }
     if terrain.is_used() {

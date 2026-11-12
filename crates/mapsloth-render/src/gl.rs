@@ -4,7 +4,7 @@ use std::ffi::{CStr, c_void};
 
 use glow::HasContext;
 use mapsloth_application::ports::ViewportFrame;
-use mapsloth_domain::scene::GridKind;
+use mapsloth_domain::{scene::GridKind, terrain::MAX_SLOTS};
 
 use mapsloth_application::ports::DecodedImage;
 
@@ -109,34 +109,39 @@ void main() {
 }
 "#;
 
-/// Painted terrain: up to four tiled textures blended by a weight map,
-/// over the map area (with the ground's full-viewport quad).
+/// Painted terrain: tiled textures blended by a weight map (four slots per
+/// layer of `u_weights`, ADR-0049), over the map area (with the ground's
+/// full-viewport quad).
 const TERRAIN_FS: &str = r#"
 uniform highp sampler2DArray u_pages;
-uniform sampler2D u_weights;
+uniform highp sampler2DArray u_weights;
 uniform vec2 u_map_size;
 uniform vec2 u_samples;
 uniform float u_spc;
-uniform vec4 u_slot_uv[4];
-uniform float u_slot_layer[4];
-uniform vec2 u_slot_tile[4];
+uniform int u_slot_count;
+uniform vec4 u_slot_uv[32];
+uniform float u_slot_layer[32];
+uniform vec2 u_slot_tile[32];
 in vec2 v_world;
 out vec4 o;
 void main() {
     if (any(lessThan(v_world, vec2(0.0))) || any(greaterThan(v_world, u_map_size))) discard;
-    vec4 w = texture(u_weights, (v_world * u_spc + 0.5) / u_samples);
+    vec2 at = (v_world * u_spc + 0.5) / u_samples;
     vec2 dx = dFdx(v_world);
     vec2 dy = dFdy(v_world);
     vec4 sum = vec4(0.0);
-    for (int i = 0; i < 4; i++) {
-        if (u_slot_layer[i] < 0.0 || w[i] <= 0.0) continue;
+    vec4 w = vec4(0.0);
+    for (int i = 0; i < u_slot_count; i++) {
+        if (i % 4 == 0) w = texture(u_weights, vec3(at, float(i / 4)));
+        float weight = w[i % 4];
+        if (u_slot_layer[i] < 0.0 || weight <= 0.0) continue;
         vec2 tiles = v_world / u_slot_tile[i];
         vec2 inset = vec2(0.5 / 4096.0);
         vec2 size = u_slot_uv[i].zw;
         vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
         vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
                              dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
-        sum += w[i] * vec4(t.rgb * t.a, t.a);
+        sum += weight * vec4(t.rgb * t.a, t.a);
     }
     if (sum.a <= 0.001) discard;
     o = sum;
@@ -442,15 +447,16 @@ struct Program {
     viewport: Option<glow::UniformLocation>,
 }
 
-/// Where the terrain's slot textures are, for the terrain shader.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Where the terrain's slot textures are, for the terrain shader (at most
+/// [`MAX_SLOTS`] slots).
+#[derive(Debug, Clone, PartialEq)]
 pub struct TerrainSlots {
     /// Per slot: UV min x, y and size x, y in the texture array.
-    pub uv: [f32; 16],
+    pub uv: Vec<f32>,
     /// Per slot: texture array layer, `-1` = no texture (yet).
-    pub layer: [f32; 4],
+    pub layer: Vec<f32>,
     /// Per slot: tile size in grid units.
-    pub tile: [f32; 8],
+    pub tile: Vec<f32>,
     /// Weight samples (width, height) and samples per cell.
     pub samples: [f32; 2],
     /// Samples per grid cell.
@@ -459,6 +465,7 @@ pub struct TerrainSlots {
 
 struct TerrainUniforms {
     pages: Option<glow::UniformLocation>,
+    count: Option<glow::UniformLocation>,
     weights: Option<glow::UniformLocation>,
     map_size: Option<glow::UniformLocation>,
     samples: Option<glow::UniformLocation>,
@@ -536,6 +543,21 @@ pub struct Gpu {
     scene_clips: glow::Texture,
     selection_clips: glow::Texture,
     mips_dirty: bool,
+}
+
+/// Terrain weights with `slots` bytes per sample as RGBA layers of four
+/// slots each (missing slots of the last layer are 0), layer after layer.
+fn weight_layers(slots: usize, weights: &[u8]) -> Vec<u8> {
+    let slots = slots.max(1);
+    let samples = weights.len() / slots;
+    let layers = slots.div_ceil(4);
+    let mut out = vec![0; samples * layers * 4];
+    for (i, sample) in weights.chunks_exact(slots).enumerate() {
+        for (k, &w) in sample.iter().enumerate() {
+            out[(k / 4) * samples * 4 + i * 4 + k % 4] = w;
+        }
+    }
+    out
 }
 
 /// Texels per row of a clip texture (the object shader's `% 1024`).
@@ -830,6 +852,7 @@ impl Gpu {
             let terrain_uniforms = TerrainUniforms {
                 pages: at("u_pages"),
                 weights: at("u_weights"),
+                count: at("u_slot_count"),
                 map_size: at("u_map_size"),
                 samples: at("u_samples"),
                 spc: at("u_spc"),
@@ -838,16 +861,16 @@ impl Gpu {
                 tile: at("u_slot_tile"),
             };
             let weights = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(weights));
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
             for (name, value) in [
                 (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
                 (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
                 (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
                 (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
             ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+                gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, name, value as i32);
             }
-            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
             let shade = compile(&gl, header, GROUND_VS, SHADE_FS)?;
             let shade_color = gl.get_uniform_location(shade.id, "u_shade");
             let (vision_vao, vision_vbo) = attribute_buffer(
@@ -1031,27 +1054,37 @@ impl Gpu {
         }
     }
 
-    /// Replaces the terrain weight map (RGBA, one byte per slot).
+    /// Replaces the terrain weight map: `weights` has `slots` bytes per
+    /// sample; it is stored four slots per RGBA layer.
     ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_terrain_weights(&mut self, width: u32, height: u32, rgba: &[u8]) {
+    pub unsafe fn upload_terrain_weights(
+        &mut self,
+        width: u32,
+        height: u32,
+        slots: usize,
+        weights: &[u8],
+    ) {
+        let rgba = weight_layers(slots, weights);
+        let layers = slots.div_ceil(4).max(1);
         let gl = &self.gl;
         unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.weights));
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.weights));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
+            gl.tex_image_3d(
+                glow::TEXTURE_2D_ARRAY,
                 0,
                 glow::RGBA8 as i32,
                 width as i32,
                 height as i32,
+                layers as i32,
                 0,
                 glow::RGBA,
                 glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(rgba)),
+                glow::PixelUnpackData::Slice(Some(&rgba)),
             );
-            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
         }
     }
 
@@ -1273,24 +1306,25 @@ impl Gpu {
             // Terrain, floor fills, then the grid above them, then objects.
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
-            if let Some(t) = self.terrain_slots {
+            if let Some(t) = &self.terrain_slots {
                 let u = &self.terrain_uniforms;
                 self.set_camera(&self.terrain, frame);
                 gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.weights));
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.weights));
                 gl.active_texture(glow::TEXTURE0);
                 gl.uniform_1_i32(u.pages.as_ref(), 0);
                 gl.uniform_1_i32(u.weights.as_ref(), 2);
                 gl.uniform_2_f32(u.map_size.as_ref(), size.x as f32, size.y as f32);
                 gl.uniform_2_f32(u.samples.as_ref(), t.samples[0], t.samples[1]);
                 gl.uniform_1_f32(u.spc.as_ref(), t.samples_per_cell);
+                gl.uniform_1_i32(u.count.as_ref(), t.layer.len().min(MAX_SLOTS) as i32);
                 gl.uniform_4_f32_slice(u.uv.as_ref(), &t.uv);
                 gl.uniform_1_f32_slice(u.layer.as_ref(), &t.layer);
                 gl.uniform_2_f32_slice(u.tile.as_ref(), &t.tile);
                 gl.bind_vertex_array(Some(self.empty_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D, None);
+                gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
                 gl.active_texture(glow::TEXTURE0);
             }
             // The objects' textures stay bound for every layer.
@@ -1471,6 +1505,16 @@ mod tests {
             rgba.len(),
             (TILE * TILE * 4) as usize,
             "padded to a full slot"
+        );
+    }
+
+    #[test]
+    fn terrain_weights_go_four_slots_per_layer() {
+        // Two samples of six slots: two layers, the second half empty.
+        let weights = [1, 2, 3, 4, 5, 6, 11, 12, 13, 14, 15, 16];
+        assert_eq!(
+            weight_layers(6, &weights),
+            [1, 2, 3, 4, 11, 12, 13, 14, 5, 6, 0, 0, 15, 16, 0, 0]
         );
     }
 }

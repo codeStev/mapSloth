@@ -19,7 +19,7 @@ use crate::{
     path::Path,
     portal::Portal,
     scene::{ContentHash, Grid, Layer, PlacedObject, Scene},
-    terrain::{SLOTS, Terrain, WeightPatch},
+    terrain::{Terrain, WeightPatch},
     wall::Wall,
 };
 
@@ -638,7 +638,7 @@ impl Command for SetTerrainCommand {
 /// Sets the texture (and scale) of one terrain slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTerrainSlotCommand {
-    /// Slot index (< [`SLOTS`]).
+    /// Slot index (an existing slot).
     pub slot: usize,
     /// Texture (`None` = unused).
     pub texture: Option<ContentHash>,
@@ -651,7 +651,7 @@ impl Command for SetTerrainSlotCommand {
         let terrain = scene
             .terrain
             .as_mut()
-            .filter(|_| self.slot < SLOTS)
+            .filter(|t| self.slot < t.slot_count())
             .ok_or(CommandError::TerrainMismatch)?;
         let previous = SetTerrainSlotCommand {
             slot: self.slot,
@@ -1469,11 +1469,11 @@ mod tests {
     fn resizing_crops_and_extends_terrain_and_undo_restores_it() {
         let mut s = scene();
         s.size = Point::new(4.0, 4.0);
-        let mut terrain = Terrain::new(s.size);
+        let mut terrain = Terrain::with_slots(s.size, 4);
         let corner = terrain.index(terrain.width - 1, terrain.height - 1);
-        terrain.weights[corner] = [0, 0, 0, 255];
+        terrain.sample_mut(corner).copy_from_slice(&[0, 0, 0, 255]);
         let first = terrain.index(1, 1);
-        terrain.weights[first] = [0, 255, 0, 0];
+        terrain.sample_mut(first).copy_from_slice(&[0, 255, 0, 0]);
         s.terrain = Some(terrain);
         let before = s.clone();
 
@@ -1487,12 +1487,12 @@ mod tests {
             (2 * t.samples_per_cell + 1, 6 * t.samples_per_cell + 1)
         );
         assert_eq!(
-            t.weights[t.index(1, 1)],
+            t.sample(t.index(1, 1)),
             [0, 255, 0, 0],
             "kept at the top left"
         );
         assert_eq!(
-            t.weights[t.index(0, t.height - 1)],
+            t.sample(t.index(0, t.height - 1)),
             [255, 0, 0, 0],
             "new rows: slot 1"
         );
@@ -1537,7 +1537,7 @@ mod tests {
     fn terrain_commands_are_inverse() {
         let mut s = scene();
         let undo_create = SetTerrainCommand {
-            terrain: Some(Terrain::new(s.size)),
+            terrain: Some(Terrain::with_slots(s.size, 4)),
         }
         .apply(&mut s)
         .unwrap();
@@ -1555,10 +1555,11 @@ mod tests {
             y: 0,
             width: 1,
             height: 1,
-            weights: vec![[0, 255, 0, 0]],
+            slots: 4,
+            weights: vec![0, 255, 0, 0],
         };
         let undo_paint = PaintTerrainCommand { patch }.apply(&mut s).unwrap();
-        assert_eq!(s.terrain.as_ref().unwrap().weights[0], [0, 255, 0, 0]);
+        assert_eq!(s.terrain.as_ref().unwrap().sample(0), [0, 255, 0, 0]);
         undo_paint.apply(&mut s).unwrap();
         undo_slot.apply(&mut s).unwrap();
         assert_eq!(s, created);
@@ -1569,7 +1570,8 @@ mod tests {
             y: 0,
             width: 1,
             height: 1,
-            weights: vec![[0; 4]],
+            slots: 4,
+            weights: vec![0; 4],
         };
         assert_eq!(
             PaintTerrainCommand { patch: outside }
