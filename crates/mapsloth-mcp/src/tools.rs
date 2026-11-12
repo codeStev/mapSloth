@@ -8,7 +8,7 @@ use mapsloth_application::{
     document::place_object,
     doors, fills,
     fluids::{self, FluidField, LiquidBrush},
-    levels, lights, notes, paths, portals,
+    layers, levels, lights, notes, paths, portals,
     ports::{AssetQuery, DecodedImage, FacetCount},
     prefabs,
     scatter::{Rng, Scatter, scatter},
@@ -33,7 +33,7 @@ use mapsloth_domain::{
     },
     note::Note,
     portal::{Anchor, Target, Trigger},
-    scene::{ContentHash, GridKind, Scene},
+    scene::{ContentHash, GridKind, LayerKind, Scene},
     terrain::SLOTS,
     wall::Blocking,
 };
@@ -265,6 +265,35 @@ fn appearance(cx: &HostContext, asset: &ContentHash, color: Option<Color>) -> Ap
     }
 }
 
+/// The layers bottom first, with their roles.
+fn layer_names(scene: &Scene) -> Vec<Value> {
+    scene
+        .layers
+        .iter()
+        .map(|l| json!({ "name": l.name, "kind": format!("{:?}", l.kind) }))
+        .collect()
+}
+
+fn layer_named(scene: &Scene, name: &str) -> Option<LayerId> {
+    scene
+        .layers
+        .iter()
+        .find(|l| l.name.eq_ignore_ascii_case(name.trim()))
+        .map(|l| l.id)
+}
+
+fn layer_kind(name: &str) -> Result<LayerKind, String> {
+    match name {
+        "floor" => Ok(LayerKind::Raster),
+        "objects" => Ok(LayerKind::Objects),
+        "overhead" => Ok(LayerKind::Overhead),
+        "gm" => Ok(LayerKind::Gm),
+        other => Err(format!(
+            "unknown layer kind {other}: use floor, objects, overhead or gm"
+        )),
+    }
+}
+
 fn level_named(scene: &Scene, name: &str) -> Option<LevelId> {
     let name = name.trim();
     scene
@@ -310,10 +339,12 @@ fn map_info(cx: &HostContext) -> Value {
             "name": l.name,
             "current": l.id == scene.level.id,
         })).collect::<Vec<_>>(),
+        // Bottom first: later layers are drawn over earlier ones.
         "layers": scene.layers.iter().map(|l| json!({
             "name": l.name,
             "kind": format!("{:?}", l.kind),
             "visible": l.visible,
+            "opacity": l.opacity,
         })).collect::<Vec<_>>(),
         "current_level": {
             "objects": scene.objects.len(),
@@ -1081,7 +1112,17 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let scale = p.scale.unwrap_or(1.0);
-            match fills::add_fill(cx.editor, cx.ids, texture, polygon, scale, tint) {
+            let layer = match p.layer.as_deref() {
+                Some(name) => match layer_named(cx.editor.scene(), name) {
+                    Some(id) => id,
+                    None => return fail(format!("no layer named {name}")),
+                },
+                None => match layers::fill_layer(cx.editor.scene()) {
+                    Some(id) => id,
+                    None => return fail("the level has no layer"),
+                },
+            };
+            match fills::add_fill_on(cx.editor, cx.ids, layer, texture, polygon, scale, tint) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
             }
@@ -2099,6 +2140,103 @@ impl MapSlothMcp {
         )
         .await
     }
+    #[tool(
+        description = "Add a layer (layers are drawn bottom to top; any layer holds objects and floor fills). One undo step."
+    )]
+    async fn add_layer(&self, Parameters(p): Parameters<AddLayer>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let kind = match layer_kind(p.kind.as_deref().unwrap_or("objects")) {
+                Ok(k) => k,
+                Err(e) => return fail(e),
+            };
+            let above = match p.above.as_deref() {
+                Some(name) => match layer_named(cx.editor.scene(), name) {
+                    Some(id) => Some(id),
+                    None => return fail(format!("no layer named {name}")),
+                },
+                None => None,
+            };
+            match layers::add_layer(cx.editor, cx.ids, p.name.trim(), kind, above) {
+                Ok(_) => ok(json!({ "layers": layer_names(cx.editor.scene()) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a layer: rename it, set its role, show or hide it, set its opacity, move it up or down, or remove it (its content moves to the layer below). One undo step."
+    )]
+    async fn edit_layer(&self, Parameters(p): Parameters<EditLayer>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(id) = layer_named(cx.editor.scene(), &p.name) else {
+                return fail(format!("no layer named {}", p.name));
+            };
+            if p.remove == Some(true) {
+                return match layers::remove_layer(cx.editor, id) {
+                    Ok(_) => ok(json!({ "layers": layer_names(cx.editor.scene()) })),
+                    Err(e) => fail(e.to_string()),
+                };
+            }
+            let kind = match p.kind.as_deref().map(layer_kind).transpose() {
+                Ok(k) => k,
+                Err(e) => return fail(e),
+            };
+            cx.editor.begin_transaction("edit layer");
+            let mut result = layers::edit_layer(cx.editor, id, |l| {
+                if let Some(name) = p
+                    .new_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                {
+                    l.name = name.to_string();
+                }
+                if let Some(kind) = kind {
+                    l.kind = kind;
+                }
+                if let Some(visible) = p.visible {
+                    l.visible = visible;
+                }
+                if let Some(opacity) = p.opacity {
+                    l.opacity = opacity;
+                }
+            });
+            if let (Some(steps), true) = (p.move_by, result.is_ok()) {
+                result = layers::move_layer(cx.editor, id, steps).map(|_| ());
+            }
+            let names = layer_names(cx.editor.scene());
+            finish(cx, result.map(|()| json!({ "layers": names })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Move objects and/or floor fills onto a layer, keeping their order. One undo step."
+    )]
+    async fn move_to_layer(&self, Parameters(p): Parameters<MoveToLayer>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(layer) = layer_named(cx.editor.scene(), &p.layer) else {
+                return fail(format!("no layer named {}", p.layer));
+            };
+            let objects = match selection_of(cx.editor.scene(), &p.objects.unwrap_or_default()) {
+                Ok(s) => s.ids().to_vec(),
+                Err(e) => return fail(e),
+            };
+            let mut fills = Vec::new();
+            for text in p.fills.iter().flatten() {
+                match parse_id(text) {
+                    Ok(id) => fills.push(FillId(id)),
+                    Err(e) => return fail(e),
+                }
+            }
+            match layers::move_to_layer(cx.editor, &objects, &fills, layer) {
+                Ok(n) => ok(json!({ "moved": n })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
 }
 
 /// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
@@ -2453,6 +2591,7 @@ pub(crate) mod tests {
             [
                 "add_door",
                 "add_fill",
+                "add_layer",
                 "add_level",
                 "add_light",
                 "add_note",
@@ -2464,6 +2603,7 @@ pub(crate) mod tests {
                 "draw_wall",
                 "edit_door",
                 "edit_fill",
+                "edit_layer",
                 "edit_level",
                 "edit_light",
                 "edit_note",
@@ -2475,6 +2615,7 @@ pub(crate) mod tests {
                 "list_elements",
                 "list_objects",
                 "list_prefabs",
+                "move_to_layer",
                 "new_map",
                 "open_map",
                 "paint_liquid",
@@ -2681,6 +2822,7 @@ pub(crate) mod tests {
                 rect: Some([1.0, 1.0, 4.0, 3.0]),
                 scale: None,
                 color: None,
+                layer: None,
             }))
             .await,
         );
@@ -3131,6 +3273,7 @@ pub(crate) mod tests {
                 rect: Some([0.0, 0.0, 2.0, 2.0]),
                 scale: None,
                 color: Some("#ff0000".into()),
+                layer: None,
             }))
             .await,
         );
@@ -3314,6 +3457,104 @@ pub(crate) mod tests {
         assert_eq!(again.is_error, Some(true), "exists");
         json_of(&t.export_map(Parameters(export(out, Some(true)))).await);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn layers_are_added_edited_filled_and_removed() {
+        let t = tools();
+        let names = |m: &Value| -> Vec<String> {
+            m["layers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|l| l["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let added = json_of(
+            &t.add_layer(Parameters(AddLayer {
+                name: "Roofs".into(),
+                kind: Some("overhead".into()),
+                above: Some("Overhead".into()),
+            }))
+            .await,
+        );
+        assert_eq!(
+            names(&added),
+            ["Floor", "Objects", "Overhead", "Roofs", "GM"]
+        );
+        let fill = json_of(
+            &t.add_fill(Parameters(AddFill {
+                texture: hash().as_str().into(),
+                polygon: None,
+                rect: Some([1.0, 1.0, 2.0, 2.0]),
+                scale: None,
+                color: None,
+                layer: Some("roofs".into()),
+            }))
+            .await,
+        );
+        let edited = json_of(
+            &t.edit_layer(Parameters(EditLayer {
+                name: "Roofs".into(),
+                new_name: Some("Thatch".into()),
+                kind: None,
+                visible: None,
+                opacity: Some(0.5),
+                move_by: Some(-1),
+                remove: None,
+            }))
+            .await,
+        );
+        assert_eq!(
+            names(&edited),
+            ["Floor", "Objects", "Thatch", "Overhead", "GM"]
+        );
+        let placed = json_of(
+            &t.place_object(Parameters(PlaceObject {
+                asset: hash().as_str().into(),
+                x: 1.0,
+                y: 1.0,
+                rotation: None,
+                scale: None,
+                color: None,
+                layer: None,
+                on_wall: None,
+            }))
+            .await,
+        );
+        let moved = json_of(
+            &t.move_to_layer(Parameters(MoveToLayer {
+                layer: "Thatch".into(),
+                objects: Some(vec![placed["id"].as_str().unwrap().into()]),
+                fills: None,
+            }))
+            .await,
+        );
+        assert_eq!(moved["moved"], 1);
+        let removed = json_of(
+            &t.edit_layer(Parameters(EditLayer {
+                name: "Thatch".into(),
+                new_name: None,
+                kind: None,
+                visible: None,
+                opacity: None,
+                move_by: None,
+                remove: Some(true),
+            }))
+            .await,
+        );
+        assert_eq!(names(&removed), ["Floor", "Objects", "Overhead", "GM"]);
+        // Its content moved down onto Objects.
+        let fills = listed(&t, "fills").await;
+        assert_eq!(fills[0]["id"], fill["id"]);
+        let objects = json_of(
+            &t.list_objects(Parameters(ListObjects {
+                offset: None,
+                limit: None,
+            }))
+            .await,
+        );
+        assert_eq!(objects["objects"][0]["layer"], "Objects");
     }
 
     #[tokio::test]

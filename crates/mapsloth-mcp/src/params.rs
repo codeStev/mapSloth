@@ -30,6 +30,9 @@ pub struct AddFill {
     pub scale: Option<f64>,
     /// Tint for grey textures, "#rrggbb".
     pub color: Option<String>,
+    /// The layer (by name); default the first floor layer. Fills on upper
+    /// layers cover objects below them (e.g. roofs).
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -352,4 +355,42 @@ pub struct ExportMap {
     pub pixels_per_cell: Option<u32>,
     /// Replace an existing file; ask the user first.
     pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddLayer {
+    /// The new layer's name.
+    pub name: String,
+    /// Its role: "floor", "objects" (default), "overhead" or "gm".
+    pub kind: Option<String>,
+    /// Put it right above this layer (by name); default on top.
+    pub above: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLayer {
+    /// The layer's name.
+    pub name: String,
+    /// Its new name.
+    pub new_name: Option<String>,
+    /// Its role: "floor", "objects", "overhead" or "gm".
+    pub kind: Option<String>,
+    /// Show (true) or hide (false) it.
+    pub visible: Option<bool>,
+    /// 0 to 1.
+    pub opacity: Option<f64>,
+    /// Move it this many places up (drawn later) or down (negative).
+    pub move_by: Option<i32>,
+    /// Remove it; its objects and fills move to the layer below.
+    pub remove: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MoveToLayer {
+    /// The layer's name.
+    pub layer: String,
+    /// Objects to move (their ids).
+    pub objects: Option<Vec<String>>,
+    /// Floor fills to move (their ids).
+    pub fills: Option<Vec<String>>,
 }
