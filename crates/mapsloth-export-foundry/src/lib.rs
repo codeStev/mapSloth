@@ -13,13 +13,13 @@ use std::{
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
     bake::{Baked, LevelBake, level_view},
-    doors,
+    doors, layers,
 };
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
     geometry::{Point, Rect},
-    id::LevelId,
+    id::{LayerId, LevelId},
     portal::{Portal, Target, Trigger},
     scene::{DistanceUnit, GridKind, Scene},
     wall::{Block, Blocking},
@@ -156,6 +156,91 @@ fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value {
         "dir": 0,
     })
 }
+
+/// Upper floors as Foundry surfaces (ADR-0044): for each level above the
+/// ground that has a level below it, the floor fills on its ground layers
+/// become a Define Surface region at the top of the band below, on that
+/// level and every level from this one up, like Foundry's demo scene.
+fn surfaces(
+    levels: &[LevelBake],
+    views: &[(String, Scene)],
+    px: impl Fn(Point) -> Point,
+) -> Vec<Value> {
+    let mut sorted: Vec<&LevelBake> = levels.iter().collect();
+    sorted.sort_by(|a, b| a.info.elevation.total_cmp(&b.info.elevation));
+    let mut out = Vec::new();
+    for pair in sorted.windows(2) {
+        let (below, level) = (pair[0], pair[1]);
+        if level.info.elevation <= 0.0 {
+            continue;
+        }
+        let id = level_doc_id(level.info.id);
+        let Some((_, view)) = views.iter().find(|(l, _)| *l == id) else {
+            continue;
+        };
+        let ground = layers::draw_plan(view).ground;
+        let floor: Vec<LayerId> = view.layers[..ground].iter().map(|l| l.id).collect();
+        let shapes: Vec<Value> = view
+            .fills
+            .iter()
+            .filter(|f| floor.contains(&f.layer))
+            .map(|f| {
+                let points: Vec<f64> = f
+                    .polygon
+                    .iter()
+                    .flat_map(|p| {
+                        let q = px(*p);
+                        [q.x.round(), q.y.round()]
+                    })
+                    .collect();
+                json!({ "type": "polygon", "points": points, "hole": false })
+            })
+            .collect();
+        if shapes.is_empty() {
+            continue;
+        }
+        let on: Vec<String> = std::iter::once(below)
+            .chain(
+                sorted
+                    .iter()
+                    .copied()
+                    .filter(|l| l.info.elevation >= level.info.elevation),
+            )
+            .map(|l| level_doc_id(l.info.id))
+            .collect();
+        out.push(json!({
+            "_id": format!("{:016x}", (level.info.id.0 as u64) ^ SURFACE_ID),
+            "name": format!("Floor of {}", level.info.name),
+            "color": "#c128cc",
+            "shapes": shapes,
+            "elevation": {
+                "bottom": below.info.elevation,
+                "top": level.info.elevation,
+                "topInclusive": false,
+            },
+            "levels": on,
+            "behaviors": [{
+                "name": "Define Surface",
+                "type": "defineSurface",
+                "system": {
+                    "placement": "top",
+                    "light": true,
+                    "move": true,
+                    "sight": true,
+                    "sound": true,
+                    "occlusion": true,
+                    "exposure": true,
+                    "culling": false,
+                },
+                "disabled": false,
+            }],
+        }));
+    }
+    out
+}
+
+/// Mixed into a level's id for its surface region's id.
+const SURFACE_ID: u64 = 0x5355_5246_4143_4500;
 
 /// The levels shown from `level`: those below it down to the ground
 /// (looking down from upper floors); underground levels show none.
@@ -473,6 +558,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
             })
         })
         .collect();
+    regions.extend(surfaces(levels, &views, px));
     let scene_id = doc_id(scene.id.0);
     regions.extend(portal_regions(scene, levels, &scene_id, px, on));
     json!({
@@ -649,6 +735,61 @@ mod tests {
         s.walls.push(copy);
         let doc = foundry(&s, &one(baked()), &images());
         assert_eq!(doc["walls"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn upper_floors_become_surfaces_over_the_level_below() {
+        use mapsloth_application::{
+            document::{Document, new_scene},
+            fills, levels as levels_of,
+            ports::SequentialIdGenerator,
+        };
+        use mapsloth_domain::scene::ContentHash;
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        // Adding a level switches to it: the floor goes upstairs.
+        levels_of::add_level(doc.editor_mut(), &mut ids, "Upstairs").unwrap();
+        let square = vec![
+            Point::new(1.0, 1.0),
+            Point::new(3.0, 1.0),
+            Point::new(3.0, 3.0),
+        ];
+        let texture = ContentHash::parse(&format!("sha256-{}", "f".repeat(64))).unwrap();
+        fills::add_fill(doc.editor_mut(), &mut ids, texture, square, 1.0, None).unwrap();
+        let scene = doc.scene().clone();
+        let levels: Vec<LevelBake> = scene
+            .levels()
+            .iter()
+            .map(|info| LevelBake {
+                info: (*info).clone(),
+                baked: baked(),
+                foreground: None,
+            })
+            .collect();
+        let doc = foundry(&scene, &levels, &named(&["a.png", "b.png"]));
+        let surfaces: Vec<&Value> = doc["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["behaviors"][0]["type"] == "defineSurface")
+            .collect();
+        assert_eq!(surfaces.len(), 1);
+        let surface = surfaces[0];
+        let (ground, upper) = (&levels[0].info, &levels[1].info);
+        assert_eq!(
+            surface["elevation"],
+            json!({ "bottom": ground.elevation, "top": upper.elevation, "topInclusive": false })
+        );
+        assert_eq!(
+            surface["levels"],
+            json!([level_doc_id(ground.id), level_doc_id(upper.id)])
+        );
+        assert_eq!(surface["behaviors"][0]["system"]["placement"], "top");
+        assert_eq!(
+            surface["shapes"][0]["points"],
+            json!([100.0, 100.0, 300.0, 100.0, 300.0, 300.0]),
+            "the floor in pixels"
+        );
     }
 
     #[test]
