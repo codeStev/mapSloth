@@ -246,15 +246,12 @@ fn portal_regions(
                     && (a.rect.min.y - p.anchor.rect.min.y).abs() < 1e-6
                     && (a.rect.max.x - p.anchor.rect.max.x).abs() < 1e-6
                     && (a.rect.max.y - p.anchor.rect.max.y).abs() < 1e-6;
-                let below = p
-                    .levels
-                    .iter()
-                    .copied()
-                    .chain(a.level)
-                    .filter_map(info)
-                    .min_by(|x, y| x.elevation.total_cmp(&y.elevation));
+                let ends = || p.levels.iter().copied().chain(a.level).filter_map(info);
+                let below = ends().min_by(|x, y| x.elevation.total_cmp(&y.elevation));
+                let above = ends().max_by(|x, y| x.elevation.total_cmp(&y.elevation));
                 if let (Some(_), true, true) = (a.level, same_spot, p.bidirectional) {
-                    // Stairs: one region on both levels, in the lower one's band.
+                    // Stairs: one region on both levels, from the lower one's
+                    // bottom to the upper one's top (like Foundry's demo).
                     let mut both = start_levels;
                     for l in target_levels {
                         if !both.contains(&l) {
@@ -270,9 +267,12 @@ fn portal_regions(
                         vec![behavior(p, "changeLevel", json!({}))],
                         flags,
                     );
-                    if let (Some(b), Some(last)) = (below, out.last_mut()) {
-                        last["elevation"] =
-                            json!({ "bottom": b.elevation, "top": b.elevation + b.height });
+                    if let (Some(b), Some(t), Some(last)) = (below, above, out.last_mut()) {
+                        last["elevation"] = json!({
+                            "bottom": b.elevation,
+                            "top": t.elevation + t.height,
+                            "topInclusive": false,
+                        });
                     }
                 } else {
                     let end = doc_id(a.id.0);
@@ -859,8 +859,8 @@ mod tests {
         );
         assert_eq!(
             stairs["elevation"],
-            json!({ "bottom": 0.0, "top": 10.0 }),
-            "the lower band"
+            json!({ "bottom": 0.0, "top": 20.0, "topInclusive": false }),
+            "from the lower level's bottom to the upper one's top"
         );
         let (from, to) = (&regions[1], &regions[2]);
         let scene_id = doc["_id"].as_str().unwrap();
