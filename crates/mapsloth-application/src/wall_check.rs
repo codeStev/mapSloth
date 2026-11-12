@@ -275,6 +275,7 @@ mod tests {
             points: points.iter().map(|&(x, y)| Point::new(x, y)).collect(),
             blocks: Blocking::WALL,
             levels: Vec::new(),
+            style: None,
             opaque: Opaque::default(),
         }
     }

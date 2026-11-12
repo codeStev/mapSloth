@@ -150,7 +150,10 @@ pub struct WallDto {
     /// Ids of the levels it is on (absent = every level).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<String>,
-    /// Other fields (e.g. `oneWay`, `height`, `style`).
+    /// Content hash of the wall texture it is drawn with (absent: not drawn).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Other fields (e.g. `oneWay`, `height`).
     #[serde(flatten)]
     pub extra: Extra,
 }

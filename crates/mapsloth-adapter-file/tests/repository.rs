@@ -268,6 +268,27 @@ fn walls_are_typed_and_keep_unknown_fields() {
 }
 
 #[test]
+fn wall_styles_round_trip_and_unknown_ones_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let stone = ContentHash::parse(&format!("sha256-{}", "5".repeat(64))).unwrap();
+    scene.walls[0].style = Some(stone.clone());
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["walls"][0]["style"], stone.as_str());
+    assert_eq!(repo.load(&path).unwrap().walls[0].style, Some(stone));
+    // A style a later version writes that isn't a texture hash survives.
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    doc.walls[0].style = Some("style:castle".into());
+    write_map_file(&path, &doc).unwrap();
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.walls[0].style, None);
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["walls"][0]["style"], "style:castle");
+}
+
+#[test]
 fn doors_are_typed_and_keep_unknown_fields() {
     let dir = tempfile::tempdir().unwrap();
     let path = fixture_file(dir.path());

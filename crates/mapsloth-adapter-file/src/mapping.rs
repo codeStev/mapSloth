@@ -305,6 +305,7 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
                     sound: block(&w.blocks.sound)?,
                 },
                 levels: level_set(&w.levels)?,
+                style: w.style.as_deref().and_then(ContentHash::parse),
                 opaque: opaque(wall_extra(w)),
             })
         })
@@ -527,6 +528,7 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
                         extra: blocks_extra,
                     },
                     levels: level_texts(&w.levels),
+                    style: w.style.as_ref().map(|h| h.as_str().to_string()),
                     extra,
                 })
             })
@@ -918,6 +920,15 @@ const BLOCKS_EXTRA: &str = "blocks";
 /// [`BLOCKS_EXTRA`] (a wall has no top-level `blocks` besides the typed one).
 fn wall_extra(w: &WallDto) -> Map<String, Value> {
     let mut extra = w.extra.clone();
+    // A style that isn't a content hash (e.g. a typed style of a later
+    // version) is kept as it was.
+    if let Some(style) = w
+        .style
+        .as_deref()
+        .filter(|s| ContentHash::parse(s).is_none())
+    {
+        extra.insert("style".into(), Value::String(style.into()));
+    }
     if !w.blocks.extra.is_empty() {
         extra.insert(BLOCKS_EXTRA.into(), Value::Object(w.blocks.extra.clone()));
     }

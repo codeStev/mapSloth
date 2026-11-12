@@ -555,6 +555,7 @@ mod tests {
             points: vec![Point::new(8.0, 0.0), Point::new(0.0, 0.0)],
             blocks: Blocking::WALL,
             levels: doc.scene().walls[0].levels.clone(),
+            style: None,
             opaque: Opaque::default(),
         };
         doc.editor_mut()

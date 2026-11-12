@@ -481,6 +481,7 @@ mod tests {
             points: vec![Point::new(0.0, 0.0), Point::new(4.0, 0.0)],
             blocks: Blocking::TERRAIN,
             levels: Vec::new(),
+            style: None,
             opaque: Opaque::default(),
         });
         for (id, span, kind, state) in [
@@ -526,6 +527,7 @@ mod tests {
             points: vec![Point::new(4.0, 0.0), Point::new(0.0, 0.0)],
             blocks: Blocking::WALL,
             levels: Vec::new(),
+            style: None,
             opaque: Opaque::default(),
         });
         let doc = foundry(&s, &one(baked()), &images());
