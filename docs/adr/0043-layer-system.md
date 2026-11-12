@@ -1,6 +1,6 @@
 # 0043. A full layer system
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 
 ## Context
