@@ -181,7 +181,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         ui.set_box_visible(false);
     }));
 
-    ui.on_delete_selection(action(ui, state, |_, s| {
+    ui.on_delete_selection(action(ui, state, |ui, s| {
+        // The active tool first (e.g. taking back the Break tool's last point).
+        if hosted::key(ui, s, ToolKey::Delete) {
+            return;
+        }
         if s.selection.is_empty()
             && (portal::delete_selected(s)
                 || path::delete_selected(s)

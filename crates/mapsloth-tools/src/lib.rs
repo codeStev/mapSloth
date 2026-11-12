@@ -2,6 +2,7 @@
 //! plugin tool would be (ADR-0007, ADR-0036). No UI toolkit here: tools
 //! get input in grid units and describe their overlay and panel as data.
 
+mod breaking;
 mod brush;
 mod door;
 mod fill;
@@ -20,6 +21,7 @@ mod terrain;
 mod testing;
 mod wall;
 
+pub use breaking::BreakTool;
 pub use door::DoorTool;
 pub use fill::FillTool;
 pub use light::LightTool;
@@ -65,6 +67,7 @@ pub fn built_in(prefabs: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> 
         Box::new(PathTool::default()),
         Box::new(PortalTool::default()),
         Box::new(StampTool::new(prefabs, images)),
+        Box::new(BreakTool::default()),
     ]
 }
 
