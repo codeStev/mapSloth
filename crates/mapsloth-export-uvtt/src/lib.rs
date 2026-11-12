@@ -4,7 +4,7 @@
 //! doors are; doors become `portals`; lights that are on become `lights`;
 //! the baked map is embedded as a base64 PNG. Coordinates are grid units.
 
-use std::{io::Cursor, path::Path};
+use std::{collections::HashSet, io::Cursor, path::Path};
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
@@ -71,7 +71,7 @@ fn point(p: Point) -> Value {
 
 /// The `.dd2vtt` document for `scene`, with `image` as base64 PNG.
 pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
-    let mut line_of_sight: Vec<Value> = Vec::new();
+    let mut lines: Vec<Vec<Point>> = Vec::new();
     for wall in scene
         .level_walls()
         .filter(|w| w.blocks.sight != Block::None)
@@ -89,18 +89,18 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
                     continue;
                 }
                 current.push(at(g0.max(done)));
-                if current.len() >= 2 {
-                    line_of_sight.push(Value::Array(current.iter().copied().map(point).collect()));
-                }
+                lines.push(std::mem::take(&mut current));
                 current = vec![at(g1)];
                 done = g1;
             }
             current.push(b);
         }
-        if current.len() >= 2 {
-            line_of_sight.push(Value::Array(current.into_iter().map(point).collect()));
-        }
+        lines.push(current);
     }
+    let line_of_sight: Vec<Value> = clean(lines)
+        .into_iter()
+        .map(|line| Value::Array(line.into_iter().map(point).collect()))
+        .collect();
     let portals: Vec<Value> = scene
         .level_doors()
         // Windows let sight through; UVTT portals are doors, so windows are
@@ -148,6 +148,42 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
 }
 
 /// The ambient light color (`aarrggbb`) for a map's darkness.
+/// Wall lines without repeated points, zero-length pieces or segments
+/// written before (doubled walls), split where a segment was dropped.
+fn clean(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
+    // Segments by their ends in either order, at 1/1000 of a cell.
+    let key = |a: Point, b: Point| {
+        let k = |p: Point| ((p.x * 1000.0).round() as i64, (p.y * 1000.0).round() as i64);
+        let (a, b) = (k(a), k(b));
+        if a <= b { (a, b) } else { (b, a) }
+    };
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for line in lines {
+        let mut current: Vec<Point> = Vec::new();
+        for w in line.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if (a.x - b.x).hypot(a.y - b.y) <= 1e-6 {
+                continue;
+            }
+            if seen.insert(key(a, b)) {
+                if current.is_empty() {
+                    current.push(a);
+                }
+                current.push(b);
+            } else if current.len() >= 2 {
+                out.push(std::mem::take(&mut current));
+            } else {
+                current.clear();
+            }
+        }
+        if current.len() >= 2 {
+            out.push(current);
+        }
+    }
+    out
+}
+
 fn ambient_light(darkness: f64) -> String {
     let gray = ((1.0 - darkness.clamp(0.0, 1.0)) * 255.0).round() as u8;
     format!("ff{gray:02x}{gray:02x}{gray:02x}")
@@ -310,6 +346,21 @@ mod tests {
         });
         assert!(!through_door, "{los:?}");
         assert_eq!(doc["portals"].as_array().unwrap().len(), 1, "one door");
+    }
+
+    #[test]
+    fn wall_lines_have_no_zero_length_or_doubled_segments() {
+        let a = Point::new(0.0, 0.0);
+        let b = Point::new(4.0, 0.0);
+        let c = Point::new(4.0, 4.0);
+        let lines = vec![
+            // A door at the very start leaves a point on its own.
+            vec![a, a],
+            vec![a, b, b, c],
+            // The other room's copy of a b, then a new piece.
+            vec![b, a, Point::new(0.0, 4.0)],
+        ];
+        assert_eq!(clean(lines), [vec![a, b, c], vec![a, Point::new(0.0, 4.0)]]);
     }
 
     #[test]
