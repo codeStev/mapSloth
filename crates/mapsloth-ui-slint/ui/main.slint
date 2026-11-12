@@ -401,6 +401,9 @@ export component MainWindow inherits Window {
     callback level-added();
     callback level-removed();
     callback level-renamed(string);
+    // Moves the selection to the level at this index (the current one stays).
+    callback selection-to-level(int);
+    in-out property <int> move-level-index: -1;
     callback layer-visible-toggled(string);
     callback layer-targeted(string);
     // The highlighted (target) layer: its name, role and opacity (ADR-0043).
@@ -1110,6 +1113,17 @@ export component MainWindow inherits Window {
                                 text <=> root.level-name;
                                 placeholder-text: "Level name (Enter to rename)";
                                 accepted(text) => { root.level-renamed(text); keys.focus(); }
+                            }
+                            if root.level-names.length > 1: HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Move selection to"; color: #ddd; vertical-alignment: center; }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    min-width: 80px;
+                                    model: root.level-names;
+                                    current-index <=> root.move-level-index;
+                                }
+                                Button { text: "Move"; clicked => { root.selection-to-level(root.move-level-index); keys.focus(); } }
                             }
                             HorizontalLayout {
                                 spacing: 4px;
