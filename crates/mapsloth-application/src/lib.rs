@@ -1,5 +1,6 @@
 //! MapSloth use cases and ports (driving and driven traits).
 
+pub mod arrange;
 pub mod autosave;
 pub mod bake;
 pub mod camera;
