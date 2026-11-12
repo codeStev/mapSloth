@@ -397,6 +397,7 @@ fn terrain_round_trips_with_its_weights() {
     terrain.slots[1] = ContentHash::parse(&format!("sha256-{}", "d".repeat(64)));
     terrain.slots[5] = ContentHash::parse(&format!("sha256-{}", "e".repeat(64)));
     terrain.scales[1] = 0.5;
+    terrain.colors[3] = Some(Color::rgb(10, 20, 30));
     terrain
         .sample_mut(7)
         .copy_from_slice(&[0, 200, 0, 0, 0, 55]);
@@ -406,6 +407,7 @@ fn terrain_round_trips_with_its_weights() {
     assert_eq!(saved["terrain"]["samplesPerCell"], 4.0);
     assert!(saved["terrain"]["slots"][0].is_null());
     assert_eq!(saved["terrain"]["slots"].as_array().unwrap().len(), 6);
+    assert_eq!(saved["terrain"]["colors"][3], "#0a141e");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 

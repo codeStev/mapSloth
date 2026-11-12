@@ -122,6 +122,8 @@ uniform int u_slot_count;
 uniform vec4 u_slot_uv[32];
 uniform float u_slot_layer[32];
 uniform vec2 u_slot_tile[32];
+// Plain colour of slots without a texture (premultiplied; a = 0: none).
+uniform vec4 u_slot_color[32];
 in vec2 v_world;
 out vec4 o;
 void main() {
@@ -138,16 +140,23 @@ void main() {
     for (int i = 0; i < u_slot_count; i++) {
         if (i % 4 == 0) w = texture(u_weights, vec3(at, float(i / 4)));
         float weight = w[i % 4];
-        if (u_slot_layer[i] < 0.0 || (weight <= 0.0 && i > 0)) continue;
-        vec2 tiles = v_world / u_slot_tile[i];
-        vec2 inset = vec2(0.5 / 4096.0);
-        vec2 size = u_slot_uv[i].zw;
-        vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
-        vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
-                             dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
-        vec4 c = vec4(t.rgb * t.a, t.a);
+        if (weight <= 0.0 && i > 0) continue;
+        vec4 c;
+        if (u_slot_layer[i] >= 0.0) {
+            vec2 tiles = v_world / u_slot_tile[i];
+            vec2 inset = vec2(0.5 / 4096.0);
+            vec2 size = u_slot_uv[i].zw;
+            vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
+            vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
+                                 dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
+            c = vec4(t.rgb * t.a, t.a);
+        } else if (u_slot_color[i].a > 0.0) {
+            c = u_slot_color[i];
+        } else {
+            continue;
+        }
         if (i == 0) base = c;
-        else through += weight * (1.0 - t.a);
+        else through += weight * (1.0 - c.a);
         sum += weight * c;
     }
     sum += through * base;
@@ -469,6 +478,9 @@ pub struct TerrainSlots {
     pub layer: Vec<f32>,
     /// Per slot: tile size in grid units.
     pub tile: Vec<f32>,
+    /// Per slot: plain colour (premultiplied RGBA; alpha 0 = none), used
+    /// where the slot has no texture.
+    pub color: Vec<f32>,
     /// Weight samples (width, height) and samples per cell.
     pub samples: [f32; 2],
     /// Samples per grid cell.
@@ -485,6 +497,7 @@ struct TerrainUniforms {
     uv: Option<glow::UniformLocation>,
     layer: Option<glow::UniformLocation>,
     tile: Option<glow::UniformLocation>,
+    color: Option<glow::UniformLocation>,
 }
 
 pub struct Gpu {
@@ -871,6 +884,7 @@ impl Gpu {
                 uv: at("u_slot_uv"),
                 layer: at("u_slot_layer"),
                 tile: at("u_slot_tile"),
+                color: at("u_slot_color"),
             };
             let weights = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
@@ -1333,6 +1347,7 @@ impl Gpu {
                 gl.uniform_4_f32_slice(u.uv.as_ref(), &t.uv);
                 gl.uniform_1_f32_slice(u.layer.as_ref(), &t.layer);
                 gl.uniform_2_f32_slice(u.tile.as_ref(), &t.tile);
+                gl.uniform_4_f32_slice(u.color.as_ref(), &t.color);
                 gl.bind_vertex_array(Some(self.empty_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 gl.active_texture(glow::TEXTURE2);

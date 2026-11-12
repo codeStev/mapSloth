@@ -721,9 +721,14 @@ fn terrain(t: &TerrainDto) -> Result<Terrain> {
     for (s, v) in scales.iter_mut().zip(&t.scales) {
         *s = *v;
     }
+    let mut colors = vec![None; count];
+    for (c, v) in colors.iter_mut().zip(&t.colors) {
+        *c = v.as_deref().and_then(Color::from_hex);
+    }
     Ok(Terrain {
         slots,
         scales,
+        colors,
         samples_per_cell: t.samples_per_cell,
         width: t.width,
         height: t.height,
@@ -740,6 +745,11 @@ fn terrain_dto(t: &Terrain) -> Result<TerrainDto> {
             .map(|s| s.as_ref().map(|h| h.as_str().to_string()))
             .collect(),
         scales: t.scales.clone(),
+        colors: if t.colors.iter().any(Option::is_some) {
+            t.colors.iter().map(|c| c.map(Color::to_hex)).collect()
+        } else {
+            Vec::new()
+        },
         samples_per_cell: t.samples_per_cell,
         width: t.width,
         height: t.height,

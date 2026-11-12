@@ -195,6 +195,17 @@ impl Viewport for GlViewport {
                             uv: vec![0.0; n * 4],
                             layer: vec![-1.0; n],
                             tile: vec![1.0; n * 2],
+                            color: t
+                                .colors
+                                .iter()
+                                .take(n)
+                                .flat_map(|c| {
+                                    let [r, g, b, a] = c.map_or([0.0; 4], |c| {
+                                        [c.r, c.g, c.b, c.a].map(|v| f32::from(v) / 255.0)
+                                    });
+                                    [r * a, g * a, b * a, a]
+                                })
+                                .collect(),
                             samples: [t.width as f32, t.height as f32],
                             samples_per_cell: t.samples_per_cell as f32,
                         };
