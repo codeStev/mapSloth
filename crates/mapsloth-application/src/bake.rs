@@ -847,14 +847,22 @@ fn draw_object(
             if t.mirror {
                 u = 1.0 - u;
             }
-            if let Some(clip) = &o.clip
-                && !polygon_contains(clip, Point::new(u, v))
-            {
-                continue;
+            let mut shade = 1.0;
+            if let Some(clip) = &o.clip {
+                if !polygon_contains(clip, Point::new(u, v)) {
+                    continue;
+                }
+                // Cut edges are darkened like cracks (as in the editor).
+                let px = Point::new(size.x * ppc, size.y * ppc);
+                let d = crack_distance(clip, Point::new(u, v), px);
+                shade = 1.0 - 0.6 * (1.0 - smoothstep(0.0, 1.8, d as f32));
             }
             let mut c = sample(&image, u, v, false);
             if let Some(m) = mask {
                 c = recolor(c, m);
+            }
+            for v in &mut c[..3] {
+                *v *= shade;
             }
             let k = tint[3] * opacity;
             canvas.blend(
@@ -869,6 +877,29 @@ fn draw_object(
             );
         }
     }
+}
+
+/// Distance in pixels from `uv` to the nearest crack edge of `clip` (edges
+/// along the image's own border aren't cracks); `px` is the image's size
+/// in pixels.
+fn crack_distance(clip: &[Point], uv: Point, px: Point) -> f64 {
+    let border = |a: Point, b: Point| {
+        let on = |p: f64, q: f64| (p - q).abs() < 1e-4 && (p < 1e-4 || p > 0.9999);
+        on(a.x, b.x) || on(a.y, b.y)
+    };
+    let scaled = |p: Point| Point::new(p.x * px.x, p.y * px.y);
+    let p = scaled(uv);
+    let n = clip.len();
+    (0..n)
+        .filter(|&i| !border(clip[i], clip[(i + 1) % n]))
+        .map(|i| {
+            let (a, b) = (scaled(clip[i]), scaled(clip[(i + 1) % n]));
+            let (abx, aby) = (b.x - a.x, b.y - a.y);
+            let len2 = (abx * abx + aby * aby).max(1e-12);
+            let t = (((p.x - a.x) * abx + (p.y - a.y) * aby) / len2).clamp(0.0, 1.0);
+            (p.x - a.x - abx * t).hypot(p.y - a.y - aby * t)
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
 /// Recolors a pure-red (Dungeondraft mask) sample with `mask`, keeping its
