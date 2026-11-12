@@ -7,7 +7,8 @@ use mapsloth_domain::{
         CompositeCommand, PlaceObjectCommand, RemoveDoorCommand, RemoveFillCommand,
         RemoveLevelCommand, RemoveLightCommand, RemoveNoteCommand, RemoveObjectCommand,
         RemovePathCommand, RemovePortalCommand, RemoveWallCommand, SetLevelInfoCommand,
-        SetLightCommand, SetNoteCommand, SetPortalCommand, SetWallCommand, SwitchLevelCommand,
+        SetLightCommand, SetNoteCommand, SetPortalCommand, SetTerrainCommand, SetWallCommand,
+        SwitchLevelCommand,
     },
     id::{FillId, LayerId, LevelId, LightId, ObjectId, PathId, WallId},
     level::{Level, LevelInfo, on_level},
@@ -66,15 +67,41 @@ pub fn add_level(
     ids: &mut dyn IdGenerator,
     name: &str,
 ) -> Result<LevelId, CommandError> {
+    insert_level(editor, ids, name, false)
+}
+
+/// Adds an empty level named `name` below the current one (a cellar) and
+/// switches to it. One undo step.
+pub fn add_level_below(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    name: &str,
+) -> Result<LevelId, CommandError> {
+    insert_level(editor, ids, name, true)
+}
+
+/// A new level next to the current one, as high as it: right above it
+/// (on its ceiling) or right below it (ceiling at its floor).
+fn insert_level(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    name: &str,
+    below: bool,
+) -> Result<LevelId, CommandError> {
     let scene = editor.scene();
     let id = LevelId(ids.next_id());
-    let below = &scene.level;
+    let here = &scene.level;
+    let (elevation, at) = if below {
+        (here.elevation - here.height, scene.level_index)
+    } else {
+        (here.elevation + here.height, scene.level_index + 1)
+    };
     let level = Level {
         info: LevelInfo {
             id,
             name: name.to_string(),
-            elevation: below.elevation + below.height,
-            height: below.height,
+            elevation,
+            height: here.height,
         },
         layers: standard_layers(ids),
         objects: Vec::new(),
@@ -85,10 +112,7 @@ pub fn add_level(
         opaque: Opaque::default(),
     };
     let mut commands = pin_to_current(scene);
-    commands.push(Box::new(AddLevelCommand {
-        level,
-        at: scene.level_index + 1,
-    }));
+    commands.push(Box::new(AddLevelCommand { level, at }));
     commands.push(Box::new(SwitchLevelCommand { to: id }));
     editor.execute(&CompositeCommand {
         label: "add level",
@@ -119,6 +143,66 @@ pub fn rename_level(editor: &mut SceneEditor, id: LevelId, name: &str) -> Result
     }
     info.name = name.to_string();
     editor.execute(&SetLevelInfoCommand { info })
+}
+
+/// Sets level `id`'s floor elevation and height (in the grid's unit). The
+/// level order stays. One undo step; nothing if they didn't change.
+pub fn set_level_heights(
+    editor: &mut SceneEditor,
+    id: LevelId,
+    elevation: f64,
+    height: f64,
+) -> Result<(), CommandError> {
+    let mut info = editor
+        .scene()
+        .levels()
+        .into_iter()
+        .find(|l| l.id == id)
+        .cloned()
+        .ok_or(CommandError::UnknownLevel(id))?;
+    if info.elevation == elevation && info.height == height {
+        return Ok(());
+    }
+    info.elevation = elevation;
+    info.height = height;
+    editor.execute(&SetLevelInfoCommand { info })
+}
+
+/// Removes level `id`'s painted terrain, so the level is transparent where
+/// nothing else is drawn (the levels below show through in VTTs). One undo
+/// step; returns whether it had terrain.
+pub fn remove_terrain(editor: &mut SceneEditor, id: LevelId) -> Result<bool, CommandError> {
+    let scene = editor.scene();
+    let here = scene.level.id;
+    let has = if here == id {
+        scene.terrain.is_some()
+    } else {
+        scene
+            .other_levels
+            .iter()
+            .find(|l| l.info.id == id)
+            .ok_or(CommandError::UnknownLevel(id))?
+            .terrain
+            .is_some()
+    };
+    if !has {
+        return Ok(false);
+    }
+    let clear: Box<dyn Command> = Box::new(SetTerrainCommand { terrain: None });
+    let commands: Vec<Box<dyn Command>> = if here == id {
+        vec![clear]
+    } else {
+        vec![
+            Box::new(SwitchLevelCommand { to: id }),
+            clear,
+            Box::new(SwitchLevelCommand { to: here }),
+        ]
+    };
+    editor.execute(&CompositeCommand {
+        label: "remove terrain",
+        commands,
+    })?;
+    Ok(true)
 }
 
 /// Removes level `id` with what is only on it; elements on several levels
@@ -373,6 +457,7 @@ mod tests {
         document::{Document, new_scene, place_object},
         layers, portals,
         ports::SequentialIdGenerator,
+        terrain,
         walls::{self, WallSnap},
     };
 
@@ -526,6 +611,51 @@ mod tests {
         doc.editor_mut().undo().unwrap();
         doc.editor_mut().undo().unwrap();
         assert_eq!(doc.scene(), &before, "one undo step");
+    }
+
+    #[test]
+    fn a_cellar_goes_below_and_heights_can_be_changed() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
+        let cellar = add_level_below(doc.editor_mut(), &mut ids, "Cellar").unwrap();
+        let scene = doc.scene();
+        assert_eq!(scene.level.id, cellar, "switched to it");
+        assert_eq!(scene.level.elevation, -10.0);
+        let order: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+        assert_eq!(order, [cellar, ground], "bottom first");
+
+        set_level_heights(doc.editor_mut(), cellar, -15.0, 15.0).unwrap();
+        assert_eq!(doc.scene().level.elevation, -15.0);
+        assert_eq!(doc.scene().level.height, 15.0);
+        set_level_heights(doc.editor_mut(), ground, 0.0, 12.0).unwrap();
+        assert_eq!(doc.scene().levels()[1].height, 12.0, "also another level");
+        assert_eq!(
+            set_level_heights(doc.editor_mut(), ground, 0.0, 0.0),
+            Err(CommandError::InvalidLevelHeight(ground))
+        );
+        doc.editor_mut().undo().unwrap();
+        assert_eq!(doc.scene().levels()[1].height, 10.0);
+    }
+
+    #[test]
+    fn a_levels_terrain_can_be_removed_from_any_level() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let ground = doc.scene().level.id;
+        terrain::ensure_terrain(doc.editor_mut()).unwrap();
+        add_level(doc.editor_mut(), &mut ids, "Upper").unwrap();
+        let upper = doc.scene().level.id;
+        assert!(!remove_terrain(doc.editor_mut(), upper).unwrap());
+
+        assert!(remove_terrain(doc.editor_mut(), ground).unwrap());
+        assert_eq!(doc.scene().level.name, "Upper", "still on the upper level");
+        switch_level(doc.editor_mut(), ground).unwrap();
+        assert!(doc.scene().terrain.is_none());
+        doc.editor_mut().undo().unwrap();
+        doc.editor_mut().undo().unwrap();
+        switch_level(doc.editor_mut(), ground).unwrap();
+        assert!(doc.scene().terrain.is_some(), "one undo step");
     }
 
     #[test]

@@ -93,6 +93,8 @@ pub enum CommandError {
     DuplicateLevel(LevelId),
     /// The current level can't be removed; switch to another one first.
     CurrentLevel(LevelId),
+    /// A level's height must be above 0 and its elevation a number.
+    InvalidLevelHeight(LevelId),
     /// A map must be between 1 and [`MAX_MAP_CELLS`] cells along each side.
     InvalidMapSize,
 }
@@ -130,6 +132,9 @@ impl fmt::Display for CommandError {
             Self::UnknownLevel(id) => write!(f, "level {:032x} doesn't exist", id.0),
             Self::DuplicateLevel(id) => write!(f, "level {:032x} already exists", id.0),
             Self::CurrentLevel(_) => write!(f, "the current level can't be removed"),
+            Self::InvalidLevelHeight(_) => {
+                write!(f, "a level's height must be above 0")
+            }
             Self::InvalidMapSize => {
                 write!(f, "a map must be 1 to {MAX_MAP_CELLS} cells wide and high")
             }
@@ -1181,6 +1186,12 @@ pub struct SetLevelInfoCommand {
 
 impl Command for SetLevelInfoCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let LevelInfo {
+            elevation, height, ..
+        } = self.info;
+        if !(elevation.is_finite() && height.is_finite() && height > 0.0) {
+            return Err(CommandError::InvalidLevelHeight(self.info.id));
+        }
         let slot = if scene.level.id == self.info.id {
             &mut scene.level
         } else {
