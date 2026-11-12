@@ -62,6 +62,22 @@ pub trait Exporter: Send + Sync {
     }
 }
 
+/// Where an export to the chosen file `chosen` goes: into a folder of the
+/// file's name next to it (`exports/village.json` →
+/// `exports/village/village.json`), so each export keeps its files
+/// together. A file chosen inside such a folder already stays there.
+pub fn export_path(chosen: &Path) -> PathBuf {
+    let (Some(dir), Some(stem), Some(name)) =
+        (chosen.parent(), chosen.file_stem(), chosen.file_name())
+    else {
+        return chosen.to_path_buf();
+    };
+    if dir.file_name() == Some(stem) {
+        return chosen.to_path_buf();
+    }
+    dir.join(stem).join(name)
+}
+
 /// The file for level `index` when exporting `levels` to `path`: `path`
 /// itself for a single level, else `<stem>-<level name>.<ext>` next to it.
 pub fn level_path(path: &Path, levels: &[LevelBake], index: usize) -> PathBuf {
@@ -143,4 +159,22 @@ pub trait Importer: Send + Sync {
         ids: &mut dyn IdGenerator,
         library: &dyn AssetLibrary,
     ) -> Result<Imported, ImportError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_export_gets_a_folder_of_its_name() {
+        assert_eq!(
+            export_path(Path::new("/maps/exports/village.json")),
+            Path::new("/maps/exports/village/village.json")
+        );
+        assert_eq!(
+            export_path(Path::new("/maps/exports/village/village.json")),
+            Path::new("/maps/exports/village/village.json"),
+            "exporting again into the folder doesn't nest"
+        );
+    }
 }

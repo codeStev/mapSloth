@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use mapsloth_application::bake::{BakeOptions, LibraryLookup, bake_levels, bake_levels_split};
+use mapsloth_plugin_api::export_path;
 use rfd::FileDialog;
 use slint::ComponentHandle;
 
@@ -47,6 +48,8 @@ fn export(ui: &MainWindow, s: &mut State) {
         .ok()
         .and_then(|i| RESOLUTIONS.get(i).copied())
         .unwrap_or(100);
+    // Each export gets a folder of its own (with all its images).
+    let path = export_path(&path);
     let scene = s.document.scene().clone();
     let open_library = s.services.open_library.clone();
     let images = Arc::clone(&s.services.images);
@@ -55,6 +58,10 @@ fn export(ui: &MainWindow, s: &mut State) {
     s.status = format!("Exporting {} at {ppc} px per cell…", exporter.name());
     std::thread::spawn(move || {
         let result = (|| {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+            }
             let library = open_library().map_err(|e| e.to_string())?;
             let lookup = LibraryLookup::new(library.as_ref());
             let options = BakeOptions {
