@@ -140,11 +140,7 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
 
     // Badges with the width at narrow doors; the one "Next" showed is lit.
     let scene = s.document.scene();
-    let unit = match &scene.grid.unit {
-        DistanceUnit::Feet => "ft".to_string(),
-        DistanceUnit::Meters => "m".to_string(),
-        DistanceUnit::Other(u) => u.clone(),
-    };
+    let unit = unit_label(&scene.grid.unit);
     let badges: Vec<IssueBadge> = s
         .camera
         .map(|camera| {
@@ -224,4 +220,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_confirm(action(ui, state, |ui, s| {
         hosted::key(ui, s, ToolKey::Enter);
     }));
+}
+
+/// The short name of the grid's unit ("ft", "m", …).
+pub(crate) fn unit_label(unit: &DistanceUnit) -> String {
+    match unit {
+        DistanceUnit::Feet => "ft".to_string(),
+        DistanceUnit::Meters => "m".to_string(),
+        DistanceUnit::Other(u) => u.clone(),
+    }
 }
