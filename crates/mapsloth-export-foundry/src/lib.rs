@@ -5,11 +5,14 @@
 //! per segment (door spans become door walls), lights become ambient
 //! lights. Coordinates are pixels; light radii are in the grid's units.
 
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
-    bake::{LevelBake, level_view},
+    bake::{Baked, LevelBake, level_view},
     doors,
 };
 use mapsloth_domain::{
@@ -38,31 +41,69 @@ impl Exporter for FoundryExporter {
     }
 
     /// One Foundry v14 scene with a level per MapSloth level; each level's
-    /// image is written next to the JSON.
+    /// background and foreground images are written next to the JSON.
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
         let mut images = Vec::with_capacity(levels.len());
         for (i, level) in levels.iter().enumerate() {
-            let baked = &level.baked;
-            let image_path = level_path(&path.with_extension("png"), levels, i);
-            RgbaImage::from_raw(
-                baked.image.width,
-                baked.image.height,
-                baked.image.rgba.clone(),
-            )
-            .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
-            .save_with_format(&image_path, ImageFormat::Png)
-            .map_err(|e| ExportError::Io(format!("{}: {e}", image_path.display())))?;
-            images.push(
-                image_path
-                    .file_name()
-                    .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned()),
-            );
+            let background = level_path(&path.with_extension("png"), levels, i);
+            let foreground = level
+                .foreground
+                .as_ref()
+                .map(|baked| {
+                    let file = foreground_path(&background);
+                    save_png(baked, &file).map(|()| file_name(&file))
+                })
+                .transpose()?;
+            save_png(&level.baked, &background)?;
+            images.push(LevelImages {
+                background: file_name(&background),
+                foreground,
+            });
         }
         let document = foundry(scene, levels, &images);
         let text = serde_json::to_string_pretty(&document)
             .map_err(|e| ExportError::Encode(e.to_string()))?;
         std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
     }
+
+    /// Levels as Foundry draws them: roofs above tokens, upper floors
+    /// transparent (ADR-0044).
+    fn split_overhead(&self) -> bool {
+        true
+    }
+}
+
+/// A level's image files (names, next to the scene JSON).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelImages {
+    /// Drawn below tokens.
+    pub background: String,
+    /// Drawn above tokens (roofs, canopies), if the level has such art.
+    pub foreground: Option<String>,
+}
+
+fn save_png(baked: &Baked, path: &Path) -> Result<(), ExportError> {
+    RgbaImage::from_raw(
+        baked.image.width,
+        baked.image.height,
+        baked.image.rgba.clone(),
+    )
+    .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
+    .save_with_format(path, ImageFormat::Png)
+    .map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned())
+}
+
+/// `map-1-ground.png` → `map-1-ground-foreground.png`.
+fn foreground_path(background: &Path) -> PathBuf {
+    let stem = background
+        .file_stem()
+        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
+    background.with_file_name(format!("{stem}-foreground.png"))
 }
 
 /// Foundry's sense levels: none 0, limited 10, normal 20.
@@ -114,6 +155,29 @@ fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value {
         "ds": door_state,
         "dir": 0,
     })
+}
+
+/// The levels shown from `level`: those below it down to the ground
+/// (looking down from upper floors); underground levels show none.
+fn visible_from(levels: &[LevelBake], level: &LevelBake) -> Vec<String> {
+    if level.info.elevation < 0.0 {
+        return Vec::new();
+    }
+    levels
+        .iter()
+        .filter(|l| l.info.elevation >= 0.0 && l.info.elevation < level.info.elevation)
+        .map(|l| level_doc_id(l.info.id))
+        .collect()
+}
+
+/// The level a scene opens on: the ground (elevation 0), else the lowest
+/// one above it, else the first.
+fn initial_level(levels: &[LevelBake]) -> Option<&LevelBake> {
+    levels
+        .iter()
+        .filter(|l| l.info.elevation >= 0.0)
+        .min_by(|a, b| a.info.elevation.total_cmp(&b.info.elevation))
+        .or_else(|| levels.first())
 }
 
 /// Foundry document id (16 alphanumerics) of a level.
@@ -262,7 +326,7 @@ fn portal_regions(
 
 /// The scene data for `scene`: one Foundry level per baked level (`images`
 /// are their file names), walls, lights and regions with their levels.
-pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value {
+pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> Value {
     let Some(first) = levels.first() else {
         return Value::Null;
     };
@@ -287,7 +351,9 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
                 "_id": level_doc_id(l.info.id),
                 "name": l.info.name,
                 "elevation": { "bottom": l.info.elevation, "top": l.info.elevation + l.info.height },
-                "background": { "src": image },
+                "background": { "src": image.background },
+                "foreground": { "src": image.foreground },
+                "visibility": { "levels": visible_from(levels, l) },
                 "sort": i,
             })
         })
@@ -414,8 +480,10 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[String]) -> Value 
         "width": baked.image.width,
         "height": baked.image.height,
         "padding": 0,
-        "background": { "src": images.first().cloned().unwrap_or_default() },
+        // With levels, each level has its own images (like Foundry's demo).
+        "background": null,
         "levels": foundry_levels,
+        "initialLevel": initial_level(levels).map(|l| level_doc_id(l.info.id)),
         "grid": {
             // Foundry: gridless 0, square 1, odd-r rows 2, odd-q columns 4.
             "type": match scene.grid.kind {
@@ -469,8 +537,22 @@ mod tests {
         }]
     }
 
-    fn images() -> Vec<String> {
-        vec!["crypt.png".into()]
+    /// Levels with these background images and no foregrounds.
+    fn named(files: &[&str]) -> Vec<LevelImages> {
+        files
+            .iter()
+            .map(|f| LevelImages {
+                background: (*f).into(),
+                foreground: None,
+            })
+            .collect()
+    }
+
+    fn images() -> Vec<LevelImages> {
+        vec![LevelImages {
+            background: "crypt.png".into(),
+            foreground: None,
+        }]
     }
 
     fn baked() -> Baked {
@@ -570,11 +652,39 @@ mod tests {
     }
 
     #[test]
+    fn foregrounds_are_written_next_to_their_level() {
+        let dir = std::env::temp_dir().join(format!("mapsloth-foundry-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("crypt.json");
+        let small = || Baked {
+            image: DecodedImage {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 16],
+            },
+            pixels_per_cell: 1,
+            missing: Vec::new(),
+        };
+        let mut levels = one(small());
+        levels[0].foreground = Some(small());
+        FoundryExporter.export(&scene(), &levels, &path).unwrap();
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(
+            doc["levels"][0]["foreground"]["src"],
+            "crypt-foreground.png"
+        );
+        assert!(dir.join("crypt-foreground.png").exists());
+        assert!(FoundryExporter.split_overhead());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn scene_settings_and_lights_use_foundry_units() {
         let doc = foundry(&scene(), &one(baked()), &images());
         assert_eq!(doc["grid"]["size"], 100);
         assert_eq!(doc["grid"]["distance"], 5.0);
-        assert_eq!(doc["background"]["src"], "crypt.png");
+        assert!(doc["background"].is_null(), "levels carry the images");
+        assert_eq!(doc["levels"][0]["background"]["src"], "crypt.png");
         let light = &doc["lights"][0];
         assert_eq!(
             (light["x"].clone(), light["y"].clone()),
@@ -641,13 +751,24 @@ mod tests {
                 foreground: None,
             },
         ];
-        let images = vec!["crypt-1.png".to_string(), "crypt-2.png".to_string()];
+        let images = named(&["crypt-1.png", "crypt-2.png"]);
         let doc = foundry(&s, &levels, &images);
         let fl = doc["levels"].as_array().unwrap();
         assert_eq!(fl.len(), 2);
         assert_eq!(fl[1]["name"], "Upper floor");
         assert_eq!(fl[1]["elevation"], json!({ "bottom": 10.0, "top": 20.0 }));
         assert_eq!(fl[1]["background"]["src"], "crypt-2.png");
+        assert!(fl[1]["foreground"]["src"].is_null(), "no overhead art");
+        assert_eq!(
+            fl[1]["visibility"]["levels"],
+            json!(["0000000000000000"]),
+            "the upper floor looks down onto the ground"
+        );
+        assert_eq!(fl[0]["visibility"]["levels"], json!([]));
+        assert_eq!(
+            doc["initialLevel"], "0000000000000000",
+            "opens on the ground"
+        );
         assert_eq!(
             doc["walls"][0]["levels"],
             json!(["00000000000000ab"]),
@@ -728,7 +849,7 @@ mod tests {
                 foreground: None,
             },
         ];
-        let doc = foundry(&s, &levels, &["a.png".into(), "b.png".into()]);
+        let doc = foundry(&s, &levels, &named(&["a.png", "b.png"]));
         let regions = doc["regions"].as_array().unwrap();
         let stairs = &regions[0];
         assert_eq!(stairs["behaviors"][0]["type"], "changeLevel");
