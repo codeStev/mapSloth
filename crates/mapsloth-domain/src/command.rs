@@ -18,7 +18,7 @@ use crate::{
     note::Note,
     path::Path,
     portal::Portal,
-    scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
+    scene::{ContentHash, Grid, Layer, PlacedObject, Scene},
     terrain::{SLOTS, Terrain, WeightPatch},
     wall::Wall,
 };
@@ -41,14 +41,14 @@ pub trait Command: fmt::Debug {
 pub enum CommandError {
     /// The referenced layer doesn't exist.
     UnknownLayer(LayerId),
-    /// The layer can't hold objects (e.g. a raster layer).
-    LayerHoldsNoObjects(LayerId),
+    /// A layer with this id already exists.
+    DuplicateLayer(LayerId),
+    /// The layer still holds objects or fills, or is the last one.
+    LayerInUse(LayerId),
     /// The referenced object doesn't exist.
     UnknownObject(ObjectId),
     /// An object with this id already exists.
     DuplicateObject(ObjectId),
-    /// Fills go on raster layers only.
-    LayerHoldsNoFills(LayerId),
     /// The referenced fill doesn't exist.
     UnknownFill(FillId),
     /// A fill with this id already exists.
@@ -101,10 +101,16 @@ impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownLayer(id) => write!(f, "layer {:032x} doesn't exist", id.0),
-            Self::LayerHoldsNoObjects(id) => write!(f, "layer {:032x} can't hold objects", id.0),
+            Self::DuplicateLayer(id) => write!(f, "layer {:032x} already exists", id.0),
+            Self::LayerInUse(id) => {
+                write!(
+                    f,
+                    "layer {:032x} still holds things or is the last one",
+                    id.0
+                )
+            }
             Self::UnknownObject(id) => write!(f, "object {:032x} doesn't exist", id.0),
             Self::DuplicateObject(id) => write!(f, "object {:032x} already exists", id.0),
-            Self::LayerHoldsNoFills(id) => write!(f, "layer {:032x} can't hold fills", id.0),
             Self::UnknownFill(id) => write!(f, "fill {:032x} doesn't exist", id.0),
             Self::DuplicateFill(id) => write!(f, "fill {:032x} already exists", id.0),
             Self::DegenerateFill(id) => write!(f, "fill {:032x} has fewer than 3 points", id.0),
@@ -156,12 +162,10 @@ impl PlaceObjectCommand {
 
 impl Command for PlaceObjectCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
-        let layer = scene
+        // Any layer holds objects (ADR-0043).
+        scene
             .layer(self.object.layer)
             .ok_or(CommandError::UnknownLayer(self.object.layer))?;
-        if !layer.kind.holds_objects() {
-            return Err(CommandError::LayerHoldsNoObjects(layer.id));
-        }
         if scene.object(self.object.id).is_some() {
             return Err(CommandError::DuplicateObject(self.object.id));
         }
@@ -213,12 +217,10 @@ pub struct AddFillCommand {
 
 impl Command for AddFillCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
-        let layer = scene
+        // Any layer holds fills (ADR-0043).
+        scene
             .layer(self.fill.layer)
             .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
-        if layer.kind != LayerKind::Raster {
-            return Err(CommandError::LayerHoldsNoFills(layer.id));
-        }
         if scene.fill(self.fill.id).is_some() {
             return Err(CommandError::DuplicateFill(self.fill.id));
         }
@@ -273,12 +275,9 @@ impl Command for SetFillCommand {
         if self.fill.polygon.len() < 3 {
             return Err(CommandError::DegenerateFill(self.fill.id));
         }
-        let layer = scene
+        scene
             .layer(self.fill.layer)
             .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
-        if layer.kind != LayerKind::Raster {
-            return Err(CommandError::LayerHoldsNoFills(layer.id));
-        }
         let fill = scene
             .fills
             .iter_mut()
@@ -708,6 +707,89 @@ impl Command for SetLayerCommand {
 
     fn label(&self) -> &'static str {
         "change layer"
+    }
+}
+
+/// Adds a layer at a position in the draw order (bottom = 0).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AddLayerCommand {
+    /// The layer (its id must be new).
+    pub layer: Layer,
+    /// Its position; past the end = on top.
+    pub at: usize,
+}
+
+impl Command for AddLayerCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        if scene.layer(self.layer.id).is_some() {
+            return Err(CommandError::DuplicateLayer(self.layer.id));
+        }
+        let at = self.at.min(scene.layers.len());
+        scene.layers.insert(at, self.layer.clone());
+        Ok(Box::new(RemoveLayerCommand { id: self.layer.id }))
+    }
+
+    fn label(&self) -> &'static str {
+        "add layer"
+    }
+}
+
+/// Removes an empty layer (move its objects and fills off it first); the
+/// last layer stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoveLayerCommand {
+    /// The layer.
+    pub id: LayerId,
+}
+
+impl Command for RemoveLayerCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let at = scene
+            .layers
+            .iter()
+            .position(|l| l.id == self.id)
+            .ok_or(CommandError::UnknownLayer(self.id))?;
+        let used = scene.objects.iter().any(|o| o.layer == self.id)
+            || scene.fills.iter().any(|f| f.layer == self.id);
+        if used || scene.layers.len() < 2 {
+            return Err(CommandError::LayerInUse(self.id));
+        }
+        let layer = scene.layers.remove(at);
+        Ok(Box::new(AddLayerCommand { layer, at }))
+    }
+
+    fn label(&self) -> &'static str {
+        "remove layer"
+    }
+}
+
+/// Moves a layer to another position in the draw order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveLayerCommand {
+    /// The layer.
+    pub id: LayerId,
+    /// Its new position (bottom = 0), clamped to the layers.
+    pub to: usize,
+}
+
+impl Command for MoveLayerCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let from = scene
+            .layers
+            .iter()
+            .position(|l| l.id == self.id)
+            .ok_or(CommandError::UnknownLayer(self.id))?;
+        let layer = scene.layers.remove(from);
+        let to = self.to.min(scene.layers.len());
+        scene.layers.insert(to, layer);
+        Ok(Box::new(MoveLayerCommand {
+            id: self.id,
+            to: from,
+        }))
+    }
+
+    fn label(&self) -> &'static str {
+        "move layer"
     }
 }
 
@@ -1627,16 +1709,14 @@ mod tests {
     }
 
     #[test]
-    fn fills_need_a_raster_layer_and_three_points() {
+    fn fills_need_three_points_and_go_on_any_layer() {
         let mut s = scene();
         let on_objects = AddFillCommand {
             fill: floor_fill(1, OBJECTS),
             at: None,
         };
-        assert_eq!(
-            on_objects.apply(&mut s).unwrap_err(),
-            CommandError::LayerHoldsNoFills(OBJECTS)
-        );
+        on_objects.apply(&mut s).unwrap();
+        s.fills.clear();
         let mut line = floor_fill(2, FLOOR);
         line.polygon.pop();
         let degenerate = AddFillCommand {
@@ -1669,10 +1749,46 @@ mod tests {
         let moved = SetFillCommand {
             fill: floor_fill(1, OBJECTS),
         };
+        moved.apply(&mut s).unwrap();
+        assert_eq!(s.fills[0].layer, OBJECTS, "to another layer");
+    }
+
+    #[test]
+    fn layers_are_added_moved_and_removed_when_empty() {
+        let mut s = scene();
+        let before = s.clone();
+        let roofs = Layer::new(LayerId(7), "Roofs", LayerKind::Overhead);
+        let undo_add = AddLayerCommand {
+            layer: roofs,
+            at: 99,
+        }
+        .apply(&mut s)
+        .unwrap();
+        assert_eq!(s.layers.last().unwrap().id, LayerId(7), "on top");
+        let undo_move = MoveLayerCommand {
+            id: LayerId(7),
+            to: 0,
+        }
+        .apply(&mut s)
+        .unwrap();
+        assert_eq!(s.layers[0].id, LayerId(7));
+        undo_move.apply(&mut s).unwrap();
+        assert_eq!(s.layers.last().unwrap().id, LayerId(7));
+        PlaceObjectCommand::on_top(PlacedObject {
+            layer: LayerId(7),
+            ..object(1)
+        })
+        .apply(&mut s)
+        .unwrap();
         assert_eq!(
-            moved.apply(&mut s).unwrap_err(),
-            CommandError::LayerHoldsNoFills(OBJECTS)
+            RemoveLayerCommand { id: LayerId(7) }
+                .apply(&mut s)
+                .unwrap_err(),
+            CommandError::LayerInUse(LayerId(7))
         );
+        s.objects.clear();
+        undo_add.apply(&mut s).unwrap();
+        assert_eq!(s, before);
     }
 
     #[test]
@@ -1725,10 +1841,6 @@ mod tests {
         let mut s = scene();
         PlaceObjectCommand::on_top(object(1)).apply(&mut s).unwrap();
         let before = s.clone();
-        let on_raster = PlacedObject {
-            layer: FLOOR,
-            ..object(2)
-        };
         let unknown_layer = PlacedObject {
             layer: LayerId(99),
             ..object(3)
@@ -1737,10 +1849,6 @@ mod tests {
             (
                 Box::new(PlaceObjectCommand::on_top(object(1))),
                 CommandError::DuplicateObject(ObjectId(1)),
-            ),
-            (
-                Box::new(PlaceObjectCommand::on_top(on_raster)),
-                CommandError::LayerHoldsNoObjects(FLOOR),
             ),
             (
                 Box::new(PlaceObjectCommand::on_top(unknown_layer)),
