@@ -1,15 +1,16 @@
 //! The Wall tool: draw walls point by point, snapping to the grid and to
 //! other walls (new walls join the walls they touch); the panel sets what
-//! new walls, or the selected wall, block.
+//! new walls, or the selected wall, block and the wall texture they are
+//! drawn with (ADR-0042; a slot like the Path tool's, empty = logical only).
 
 use mapsloth_application::{
     selection::Element,
     walls::{self, WallSnap},
 };
-use mapsloth_domain::{geometry::Point, wall::Blocking};
+use mapsloth_domain::{geometry::Point, scene::ContentHash, wall::Blocking};
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
-    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
+    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush;
@@ -35,6 +36,8 @@ pub struct WallTool {
     click: Option<Click>,
     /// The cursor over the map and the modifiers held there.
     cursor: Option<(Point, Modifiers)>,
+    /// The wall texture new walls are drawn with (`None`: logical only).
+    texture: Option<ContentHash>,
 }
 
 /// `world` snapped for walls (Ctrl: grid snapping off, walls still attract).
@@ -52,7 +55,8 @@ impl WallTool {
             return;
         }
         let blocks = PRESETS[self.preset].0;
-        let message = match walls::add_wall(cx.editor, cx.ids, &points, blocks) {
+        let style = self.texture.clone();
+        let message = match walls::add_styled_wall(cx.editor, cx.ids, &points, blocks, style) {
             Ok(id) => {
                 cx.selection.set_wall(Some(id));
                 "Wall added – keep clicking for the next one".to_string()
@@ -60,6 +64,25 @@ impl WallTool {
             Err(e) => format!("Could not add the wall: {e}"),
         };
         cx.say(message);
+    }
+
+    /// Puts `texture` into the slot; with a wall selected, draws it with it.
+    fn set_texture(&mut self, cx: &mut ToolContext, texture: Option<ContentHash>) {
+        if let Some(wall) = cx.selection.wall() {
+            let result = walls::set_style(cx.editor, wall, texture.clone());
+            cx.say(match (result, texture.is_some()) {
+                (Ok(()), true) => "The selected wall is drawn with this texture".to_string(),
+                (Ok(()), false) => "The selected wall is logical only (not drawn)".to_string(),
+                (Err(e), _) => format!("Could not change the wall: {e}"),
+            });
+        } else {
+            cx.say(if texture.is_some() {
+                "New walls are drawn with this texture"
+            } else {
+                "New walls are logical only (not drawn)"
+            });
+        }
+        self.texture = texture;
     }
 
     /// A click: adds a point; the last point again finishes the wall, the
@@ -106,7 +129,7 @@ impl Tool for WallTool {
     }
 
     fn hint(&self) -> &str {
-        "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch."
+        "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw walls with it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -187,50 +210,99 @@ impl Tool for WallTool {
         let index = selected
             .and_then(|w| PRESETS.iter().position(|p| p.0 == w.blocks))
             .unwrap_or(self.preset);
-        let caption = if selected.is_some() {
-            "Selected wall blocks"
+        let (blocks, texture) = if selected.is_some() {
+            ("Selected wall blocks", "Selected wall's texture")
         } else {
-            "New walls block"
+            ("New walls block", "Wall texture")
         };
+        let shown = selected.map_or(self.texture.clone(), |w| w.style.clone());
         Panel {
             widgets: vec![
-                Widget::Caption(caption.into()),
+                Widget::Caption(blocks.into()),
                 Widget::Menu {
                     id: "blocks".into(),
                     options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
                     selected: index,
+                },
+                Widget::Caption(texture.into()),
+                Widget::Assets {
+                    id: "texture".into(),
+                    items: vec![AssetItem {
+                        asset: shown.clone(),
+                        caption: String::new(),
+                        empty: "None – logical walls only".into(),
+                        selected: false,
+                        color: None,
+                    }],
+                    empty: String::new(),
+                    removable: false,
+                    drops: Drops::Items,
+                },
+                Widget::Hint(
+                    "Click a wall texture (category \"walls\") while the Wall tool is on, or drop one here; walls are then drawn with it, as thick as it is high."
+                        .into(),
+                ),
+                Widget::Button {
+                    id: "use".into(),
+                    label: "Use picked asset".into(),
+                    enabled: view.picked_asset.is_some(),
+                },
+                Widget::Button {
+                    id: "none".into(),
+                    label: "No texture (logical only)".into(),
+                    enabled: shown.is_some(),
                 },
             ],
         }
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
-        let PanelEvent::Menu { id, index } = event else {
-            return;
-        };
-        let Some(&(blocks, _)) = PRESETS.get(*index).filter(|_| id == "blocks") else {
-            return;
-        };
-        match cx.selection.wall() {
-            Some(wall) => {
-                let result = walls::set_blocking(cx.editor, wall, blocks);
-                cx.say(match result {
-                    Ok(()) => "Wall changed".to_string(),
-                    Err(e) => format!("Could not change the wall: {e}"),
-                });
+        match event {
+            PanelEvent::Menu { id, index } if id == "blocks" => {
+                let Some(&(blocks, _)) = PRESETS.get(*index) else {
+                    return;
+                };
+                match cx.selection.wall() {
+                    Some(wall) => {
+                        let result = walls::set_blocking(cx.editor, wall, blocks);
+                        cx.say(match result {
+                            Ok(()) => "Wall changed".to_string(),
+                            Err(e) => format!("Could not change the wall: {e}"),
+                        });
+                    }
+                    None => self.preset = *index,
+                }
             }
-            None => self.preset = *index,
+            PanelEvent::Drop { id, asset, .. } if id == "texture" => {
+                self.set_texture(cx, Some(asset.clone()));
+            }
+            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
+                Some(asset) => self.set_texture(cx, Some(asset)),
+                None => cx.say("Pick a wall texture in the Assets panel first"),
+            },
+            PanelEvent::Button { id } if id == "none" => self.set_texture(cx, None),
+            _ => {}
         }
     }
 
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        self.set_texture(cx, Some(asset.clone()));
+        Handled::Yes
+    }
+
     fn settings(&self) -> ToolSettings {
-        [("blocks".to_string(), self.preset.to_string())].into()
+        let mut settings: ToolSettings = [("blocks".to_string(), self.preset.to_string())].into();
+        if let Some(texture) = &self.texture {
+            settings.insert("texture".into(), texture.as_str().into());
+        }
+        settings
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
         if let Some(i) = brush::option(&PRESETS, settings, "blocks") {
             self.preset = i;
         }
+        self.texture = settings.get("texture").and_then(|t| ContentHash::parse(t));
     }
 }
 
@@ -238,6 +310,32 @@ impl Tool for WallTool {
 mod tests {
     use super::*;
     use crate::testing::Harness;
+
+    fn stone() -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", "5".repeat(64))).unwrap()
+    }
+
+    #[test]
+    fn walls_are_drawn_with_the_texture_in_the_slot() {
+        let mut h = Harness::new();
+        let mut tool = WallTool::default();
+        assert_eq!(tool.asset_picked(&mut h.cx(), &stone()), Handled::Yes);
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        let wall = h.scene().level_walls().next().expect("a wall").clone();
+        assert_eq!(wall.style, Some(stone()));
+        // With the wall selected, the slot changes it.
+        h.selection.set_wall(Some(wall.id));
+        tool.panel_event(&mut h.cx(), &PanelEvent::Button { id: "none".into() });
+        assert_eq!(h.scene().wall(wall.id).unwrap().style, None, "logical only");
+        assert_eq!(tool.texture, None);
+        tool.asset_picked(&mut h.cx(), &stone());
+        assert_eq!(h.scene().wall(wall.id).unwrap().style, Some(stone()));
+        let mut again = WallTool::default();
+        again.restore(&tool.settings());
+        assert_eq!(again.texture, Some(stone()), "remembered");
+    }
 
     #[test]
     fn clicking_the_last_point_again_finishes_the_wall() {
