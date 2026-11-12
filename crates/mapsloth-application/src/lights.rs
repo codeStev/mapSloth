@@ -17,7 +17,7 @@ use mapsloth_domain::{
     wall::{Block, closest_on_segment},
 };
 
-use crate::{editor::SceneEditor, ports::IdGenerator};
+use crate::{doors, editor::SceneEditor, ports::IdGenerator};
 
 /// Adds a torch-like light at `position` (one undo step).
 pub fn place_light(
@@ -142,14 +142,13 @@ pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
             continue;
         }
         for (i, (a, b)) in wall.segments().enumerate() {
-            // Gaps in this segment, as sorted fraction ranges.
-            let mut gaps: Vec<(f64, f64)> = scene
-                .level_doors()
-                .filter(|d| d.wall == wall.id && d.segment == i)
-                .filter(|d| d.kind == DoorKind::Window || d.state == DoorState::Open)
-                .map(|d| d.span)
+            // Gaps in this segment (also from doors of walls lying on it),
+            // sorted fraction ranges.
+            let gaps: Vec<(f64, f64)> = doors::gaps(scene, wall, i)
+                .into_iter()
+                .filter(|g| g.door.kind == DoorKind::Window || g.door.state == DoorState::Open)
+                .map(|g| g.span)
                 .collect();
-            gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
             let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
             let mut start = 0.0;
             for (g0, g1) in gaps {

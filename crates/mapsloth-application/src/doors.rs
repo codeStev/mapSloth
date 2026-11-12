@@ -4,7 +4,7 @@ use mapsloth_domain::{
     command::{AddDoorCommand, CommandError, RemoveDoorCommand, SetDoorCommand},
     door::{Door, DoorKind, DoorState},
     geometry::Point,
-    id::DoorId,
+    id::{DoorId, LevelId},
     opaque::Opaque,
     scene::Scene,
     wall::{Wall, closest_on_segment},
@@ -26,6 +26,73 @@ fn fraction(p: Point, a: Point, b: Point) -> f64 {
         return 0.0;
     }
     (((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len2).clamp(0.0, 1.0)
+}
+
+/// How far (grid units) a door may lie off a wall's line and still open it.
+const ON_LINE: f64 = 1e-3;
+
+/// An opening in a wall segment.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Gap<'a> {
+    /// Fractions along the segment, start before end.
+    pub span: (f64, f64),
+    /// The door making it.
+    pub door: &'a Door,
+    /// Whether the door belongs to this wall (`false`: to another wall
+    /// lying on this one, e.g. the other room's copy of a shared wall).
+    pub own: bool,
+}
+
+/// The openings doors make in segment `segment` of `wall`, by start: its
+/// own doors, and doors of other walls lying on it that are on all of its
+/// levels. Without the latter, a doubled wall would block an open door.
+pub fn gaps<'a>(scene: &'a Scene, wall: &Wall, segment: usize) -> Vec<Gap<'a>> {
+    let (Some(&a), Some(&b)) = (wall.points.get(segment), wall.points.get(segment + 1)) else {
+        return Vec::new();
+    };
+    let length = (b.x - a.x).hypot(b.y - a.y);
+    if length < 1e-9 {
+        return Vec::new();
+    }
+    let off_line =
+        |p: Point| ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() / length;
+    let along =
+        |p: Point| ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (length * length);
+    let mut out: Vec<Gap> = scene
+        .doors
+        .iter()
+        .filter_map(|door| {
+            if door.wall == wall.id {
+                return (door.segment == segment).then_some(Gap {
+                    span: door.span,
+                    door,
+                    own: true,
+                });
+            }
+            let other = scene.wall(door.wall)?;
+            if !covers(&other.levels, &wall.levels) {
+                return None;
+            }
+            let (p, q) = door.endpoints(other)?;
+            if off_line(p) > ON_LINE || off_line(q) > ON_LINE {
+                return None;
+            }
+            let (s, e) = (along(p), along(q));
+            let span = (s.min(e).max(0.0), s.max(e).min(1.0));
+            (span.1 - span.0 > 1e-9).then_some(Gap {
+                span,
+                door,
+                own: false,
+            })
+        })
+        .collect();
+    out.sort_by(|x, y| x.span.0.total_cmp(&y.span.0));
+    out
+}
+
+/// Whether level set `outer` includes every level of `inner` (empty = all).
+fn covers(outer: &[LevelId], inner: &[LevelId]) -> bool {
+    outer.is_empty() || (!inner.is_empty() && inner.iter().all(|l| outer.contains(l)))
 }
 
 /// The wall segment nearest to `p` within `reach`: wall, segment index.
@@ -220,12 +287,13 @@ pub fn resize_door(editor: &mut SceneEditor, id: DoorId, width: f64) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::wall::Blocking;
+    use mapsloth_domain::{command::AddWallCommand, id::WallId, wall::Blocking};
 
     use super::*;
     use crate::{
         document::{Document, new_scene},
-        ports::SequentialIdGenerator,
+        lights,
+        ports::{IdGenerator, SequentialIdGenerator},
         walls::{self, WallSnap},
     };
 
@@ -466,5 +534,60 @@ mod tests {
             doc.scene().wall(wall).unwrap().points[1],
             Point::new(8.0, 0.0)
         );
+    }
+
+    /// `setup`'s wall plus a second wall lying on its first segment the
+    /// other way round (the next room's copy of a shared wall).
+    fn doubled() -> (Document, SequentialIdGenerator, DoorId) {
+        let (mut doc, mut ids) = setup();
+        let id = place_door(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(4.0, 0.0),
+            0.5,
+            2.0,
+            DoorKind::Door,
+        )
+        .unwrap()
+        .unwrap();
+        let copy = Wall {
+            id: WallId(ids.next_id()),
+            points: vec![Point::new(8.0, 0.0), Point::new(0.0, 0.0)],
+            blocks: Blocking::WALL,
+            levels: doc.scene().walls[0].levels.clone(),
+            opaque: Opaque::default(),
+        };
+        doc.editor_mut()
+            .execute(&AddWallCommand {
+                wall: copy,
+                at: None,
+            })
+            .unwrap();
+        (doc, ids, id)
+    }
+
+    #[test]
+    fn a_door_opens_walls_lying_on_its_own() {
+        let (doc, _, id) = doubled();
+        let scene = doc.scene();
+        let copy = scene.walls.last().unwrap();
+        let found = gaps(scene, copy, 0);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].door.id, found[0].own), (id, false));
+        assert_eq!(found[0].span, (0.375, 0.625), "x 3..5 on the reversed copy");
+        let own = gaps(scene, &scene.walls[0], 0);
+        assert!(own[0].own);
+        assert!(gaps(scene, &scene.walls[0], 1).is_empty(), "other segment");
+    }
+
+    #[test]
+    fn an_open_door_lets_light_through_a_doubled_wall() {
+        let (mut doc, _, id) = doubled();
+        edit_door(doc.editor_mut(), id, |d| d.state = DoorState::Open).unwrap();
+        let blockers = lights::light_blockers(doc.scene());
+        let through_door = blockers
+            .iter()
+            .any(|(a, b)| a.y == 0.0 && b.y == 0.0 && a.x.min(b.x) < 4.0 && a.x.max(b.x) > 4.0);
+        assert!(!through_door, "{blockers:?}");
     }
 }
