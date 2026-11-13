@@ -31,6 +31,20 @@ impl SceneRepository for FileSceneRepository {
     }
 }
 
+/// Writes `content` to `path` so that a crash in between leaves the old
+/// file or the new one, never half of it: a temporary file next to `path`
+/// is renamed over it.
+fn write_atomically(path: &Path, content: &str) -> std::io::Result<()> {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    let written = std::fs::write(&tmp, content).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
 fn error(e: FormatError) -> RepositoryError {
     match e {
         FormatError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => RepositoryError::NotFound,
