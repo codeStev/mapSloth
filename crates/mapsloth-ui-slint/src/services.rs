@@ -6,13 +6,14 @@ use std::{
     cell::OnceCell,
     collections::BTreeMap,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::{
     DocumentState, Documents, Host, HostContext, HostJob, MapJob, Service, ToolSettings,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, VecModel};
 
 use crate::{MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, with_state};
 
@@ -106,27 +107,37 @@ impl Documents for AppDocuments<'_> {
     }
 }
 
+/// How long a job waits before it tries again while the app state is in use.
+const BUSY_RETRY: Duration = Duration::from_millis(50);
+
 /// A host whose jobs run on the UI thread, then refresh the window.
 fn host(ui: &MainWindow) -> Host {
     let weak = ui.as_weak();
     Host::new(move |job| {
-        weak.upgrade_in_event_loop(move |ui| {
-            STATE.with(|state| {
-                let Some(state) = state.get() else { return };
-                // Never inside another callback: those borrow the state.
-                let Ok(mut s) = state.try_borrow_mut() else {
-                    return;
-                };
-                // An edit the user has open (a drag, typing in a panel) is
-                // finished first: the job's own undo step must not swallow
-                // it, and a failing job must not roll it back.
-                hosted::settle(&ui, &mut s);
-                run_job(&mut s, job);
-                refresh(&ui, &s);
-            });
-        })
-        .is_ok()
+        weak.upgrade_in_event_loop(move |ui| deliver(ui.as_weak(), job))
+            .is_ok()
     })
+}
+
+/// Runs `job` now, or a little later while a callback holds the state (a
+/// native dialog runs a nested event loop, for instance). The caller just
+/// waits longer; the job is dropped only if the window is gone.
+fn deliver(weak: slint::Weak<MainWindow>, job: HostJob) {
+    let Some(ui) = weak.upgrade() else { return };
+    STATE.with(|state| {
+        let Some(state) = state.get() else { return };
+        // Never inside another callback: those borrow the state.
+        let Ok(mut s) = state.try_borrow_mut() else {
+            Timer::single_shot(BUSY_RETRY, move || deliver(weak, job));
+            return;
+        };
+        // An edit the user has open (a drag, typing in a panel) is
+        // finished first: the job's own undo step must not swallow it, and
+        // a failing job must not roll it back.
+        hosted::settle(&ui, &mut s);
+        run_job(&mut s, job);
+        refresh(&ui, &s);
+    });
 }
 
 fn show(ui: &MainWindow, s: &State) {
