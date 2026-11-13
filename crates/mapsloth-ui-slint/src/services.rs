@@ -14,7 +14,7 @@ use mapsloth_plugin_api::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, files, generated::ServiceRow, refresh, with_state};
+use crate::{MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, with_state};
 
 /// Settings key under which a service's on/off state is kept.
 const ENABLED: &str = "enabled";
@@ -117,6 +117,10 @@ fn host(ui: &MainWindow) -> Host {
                 let Ok(mut s) = state.try_borrow_mut() else {
                     return;
                 };
+                // An edit the user has open (a drag, typing in a panel) is
+                // finished first: the job's own undo step must not swallow
+                // it, and a failing job must not roll it back.
+                hosted::settle(&ui, &mut s);
                 run_job(&mut s, job);
                 refresh(&ui, &s);
             });
