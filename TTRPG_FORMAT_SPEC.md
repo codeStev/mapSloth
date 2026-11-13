@@ -126,6 +126,14 @@ Painted ground: tileable textures (any number of slots, up to 32) blended by a w
 ```
 `weights` is base64 of row-major samples, one byte per slot (as many slots as `slots` lists; `scales` has one entry each; optional `colors` — `"#rrggbb"` or null per slot — paints a slot without a texture in a plain colour, ADR-0051), summing to at most 255: the sum is how much the terrain covers there (255 opaque, less partly transparent, 0 transparent; ADR-0045).
 
+### Paint on layers
+A layer may carry `paint`: a splat map exactly like `terrain` (slots, scales, colors, weights), drawn above the layer's fills and below its objects (ADR-0056). Unlike terrain it starts transparent: where nothing was painted the weights are 0, and slot 1 never shows through other slots' see-through textures. Readers that don't know `paint` keep it as an unknown layer field.
+```json
+"layers": [ { "id": "uuid", "name": "Objects", "kind": "objects",
+              "paint": { "slots": [null], "colors": ["#780000"], "scales": [1],
+                         "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" } } ]
+```
+
 ### Paths
 Roads and trails: a texture running along a (smoothed) line, in draw order (ADR-0030):
 ```json
