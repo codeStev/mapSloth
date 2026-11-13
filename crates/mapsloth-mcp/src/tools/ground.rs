@@ -1,0 +1,315 @@
+//! Floors, paths, terrain and liquids.
+
+use super::*;
+
+#[tool_router(router = ground_router, vis = "pub(super)")]
+impl MapSlothMcp {
+    #[tool(
+        description = "Cover a polygon or rectangle with a repeating floor texture (on the floor layer, under objects). One undo step."
+    )]
+    pub(super) async fn add_fill(&self, Parameters(p): Parameters<AddFill>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(texture) = ContentHash::parse(&p.texture) else {
+                return fail(format!("not an asset hash: {}", p.texture));
+            };
+            let polygon = match (p.polygon, p.rect) {
+                (Some(points), _) if points.len() >= 3 => points_of(&points),
+                (None, Some([x, y, w, h])) if w > 0.0 && h > 0.0 => {
+                    rectangle(Rect::spanning(Point::new(x, y), Point::new(x + w, y + h)))
+                }
+                _ => return fail("give a polygon of at least three points or a rect with a size"),
+            };
+            let tint = match parse_color(p.color.as_deref()) {
+                Ok(c) => c,
+                Err(e) => return fail(e),
+            };
+            let scale = p.scale.unwrap_or(1.0);
+            let layer = match p.layer.as_deref() {
+                Some(name) => match layer_named(cx.editor.scene(), name) {
+                    Some(id) => id,
+                    None => return fail(format!("no layer named {name}")),
+                },
+                None => match layers::fill_layer(cx.editor.scene()) {
+                    Some(id) => id,
+                    None => return fail("the level has no layer"),
+                },
+            };
+            match fills::add_fill_on(cx.editor, cx.ids, layer, texture, polygon, scale, tint) {
+                Ok(id) => ok(json!({ "id": id_text(id.0) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a floor fill: outline (polygon or rect), texture, scale, tint. One undo step."
+    )]
+    pub(super) async fn edit_fill(&self, Parameters(p): Parameters<EditFill>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => FillId(id),
+                Err(e) => return fail(e),
+            };
+            let polygon = match (&p.polygon, p.rect) {
+                (Some(points), _) if points.len() >= 3 => Some(points_of(points)),
+                (Some(_), _) => return fail("a fill needs at least three points"),
+                (None, Some([x, y, w, h])) if w > 0.0 && h > 0.0 => Some(rectangle(
+                    Rect::spanning(Point::new(x, y), Point::new(x + w, y + h)),
+                )),
+                (None, Some(_)) => return fail("the rect needs a size"),
+                (None, None) => None,
+            };
+            let texture = match p.texture.as_deref().map(|t| ContentHash::parse(t).ok_or(t)) {
+                None => None,
+                Some(Ok(t)) => Some(t),
+                Some(Err(t)) => return fail(format!("not an asset hash: {t}")),
+            };
+            // `Some(None)` removes the tint.
+            let tint = match p.color.as_deref() {
+                None => None,
+                Some("none") => Some(None),
+                Some(c) => match parse_color(Some(c)) {
+                    Ok(c) => Some(c),
+                    Err(e) => return fail(e),
+                },
+            };
+            let result = fills::edit_fill(cx.editor, id, |f| {
+                if let Some(polygon) = polygon {
+                    f.polygon = polygon;
+                }
+                if let Some(texture) = texture {
+                    f.texture = texture;
+                }
+                if let Some(scale) = p.scale {
+                    f.scale = scale.max(0.01);
+                }
+                if let Some(tint) = tint {
+                    f.tint = tint;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(description = "Draw a road or trail through points with a path texture. One undo step.")]
+    pub(super) async fn draw_path(&self, Parameters(p): Parameters<DrawPath>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(texture) = ContentHash::parse(&p.texture) else {
+                return fail(format!("not an asset hash: {}", p.texture));
+            };
+            if p.points.len() < 2 {
+                return fail("a path needs at least two points");
+            }
+            let width = p.width.unwrap_or(1.5);
+            match paths::add_path(cx.editor, cx.ids, points_of(&p.points), width, texture) {
+                Ok(id) => ok(json!({ "id": id_text(id.0) })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change a path: points, width, texture, smoothness, edge softness, loop. One undo step."
+    )]
+    pub(super) async fn edit_path(&self, Parameters(p): Parameters<EditPath>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match parse_id(&p.id) {
+                Ok(id) => PathId(id),
+                Err(e) => return fail(e),
+            };
+            let texture = match p.texture.as_deref().map(|t| ContentHash::parse(t).ok_or(t)) {
+                None => None,
+                Some(Ok(t)) => Some(t),
+                Some(Err(t)) => return fail(format!("not an asset hash: {t}")),
+            };
+            if p.points.as_ref().is_some_and(|points| points.len() < 2) {
+                return fail("a path needs at least two points");
+            }
+            let result = paths::edit_path(cx.editor, id, |path| {
+                if let Some(points) = &p.points {
+                    path.points = points_of(points);
+                }
+                if let Some(width) = p.width {
+                    path.width = width.max(0.1);
+                }
+                if let Some(texture) = texture {
+                    path.texture = texture;
+                }
+                if let Some(smooth) = p.smooth {
+                    path.smooth = smooth;
+                }
+                if let Some(fade) = p.fade {
+                    path.fade = fade.clamp(0.0, 1.0);
+                }
+                if let Some(closed) = p.closed {
+                    path.closed = closed;
+                }
+            });
+            match result {
+                Ok(()) => ok(json!({ "changed": p.id })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). Instead of a texture a slot can be a plain colour (color). remove=true removes a slot instead, its paint going to the base. One undo step."
+    )]
+    pub(super) async fn set_terrain_slot(
+        &self,
+        Parameters(p): Parameters<SetTerrainSlot>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let count = cx
+                .editor
+                .scene()
+                .terrain
+                .as_ref()
+                .map_or(1, |t| t.slot_count()); // without terrain, setting a slot creates the base one
+            if p.remove.unwrap_or(false) {
+                if !(1..=count).contains(&p.slot) || count < 2 {
+                    return fail(format!("there are {count} slots; the last one stays"));
+                }
+                return match terrain::remove_slot(cx.editor, p.slot - 1) {
+                    Ok(()) => ok(json!({ "removed": p.slot, "slots": count - 1 })),
+                    Err(e) => fail(e.to_string()),
+                };
+            }
+            let max = (count + 1).min(MAX_SLOTS);
+            if !(1..=max).contains(&p.slot) {
+                return fail(format!("slot must be 1 to {max}"));
+            }
+            let result = match (p.texture.as_deref(), parse_color(p.color.as_deref())) {
+                (Some(text), Ok(None)) => match ContentHash::parse(text) {
+                    Some(texture) => terrain::set_slot(cx.editor, p.slot - 1, Some(texture)),
+                    None => return fail(format!("not an asset hash: {text}")),
+                },
+                (None, Ok(Some(color))) => terrain::set_slot_color(cx.editor, p.slot - 1, color),
+                (_, Err(e)) => return fail(e),
+                _ => return fail("give a texture or a color, or remove=true"),
+            };
+            match result {
+                Ok(()) => ok(json!({ "slot": p.slot })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Paint a terrain slot (from 1) with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase the terrain to transparency (erase=true). One undo step."
+    )]
+    pub(super) async fn paint_terrain(
+        &self,
+        Parameters(p): Parameters<PaintTerrain>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let erase = p.erase.unwrap_or(false);
+            let count = cx
+                .editor
+                .scene()
+                .terrain
+                .as_ref()
+                .map_or(1, |t| t.slot_count());
+            if !erase && !(1..=count).contains(&p.slot) {
+                return fail(format!("slot must be 1 to {count}"));
+            }
+            if p.points.is_empty() {
+                return fail("give at least one point");
+            }
+            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let strength = p.strength.unwrap_or(0.35).clamp(0.05, 1.0);
+            cx.editor.begin_transaction("paint terrain");
+            let mut result = if erase {
+                Ok(())
+            } else {
+                terrain::ensure_terrain(cx.editor)
+            };
+            for at in stroke(&points_of(&p.points), radius * 0.25) {
+                if result.is_err() {
+                    break;
+                }
+                let brush = Brush {
+                    center: at,
+                    radius,
+                    slot: p.slot.saturating_sub(1).min(count - 1),
+                    strength,
+                    erase,
+                };
+                result = terrain::paint(cx.editor, brush);
+            }
+            finish(cx, result.map(|()| json!({ "painted": true })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Paint water, lava, swamp or acid with a soft brush along a stroke; erase=true removes liquid there (every kind, or only `kind` if given). One undo step."
+    )]
+    pub(super) async fn paint_liquid(
+        &self,
+        Parameters(p): Parameters<PaintLiquid>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let erase = p.erase.unwrap_or(false);
+            let kind = match p.kind.as_deref() {
+                // Erasing without a kind takes every liquid.
+                None if erase => None,
+                None | Some("water") => Some(FluidKind::Water),
+                Some("lava") => Some(FluidKind::Lava),
+                Some("swamp") => Some(FluidKind::Swamp),
+                Some("acid") => Some(FluidKind::Acid),
+                Some(other) => return fail(format!("unknown liquid {other}")),
+            };
+            if p.points.is_empty() {
+                return fail("give at least one point");
+            }
+            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let spacing = (radius * 0.25).max(0.1);
+            cx.editor.begin_transaction(if erase {
+                "erase liquid"
+            } else {
+                "paint liquid"
+            });
+            let mut result = Ok(());
+            match kind {
+                Some(kind) => {
+                    let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
+                    for at in stroke(&points_of(&p.points), spacing) {
+                        let brush = LiquidBrush {
+                            center: at,
+                            radius,
+                            kind: kind.clone(),
+                            erase,
+                        };
+                        result = fluids::paint(cx.editor, cx.ids, &mut field, &brush);
+                        if result.is_err() {
+                            break;
+                        }
+                    }
+                }
+                None => {
+                    let mut eraser = LiquidEraser::of(cx.editor.scene());
+                    for at in stroke(&points_of(&p.points), spacing) {
+                        result = fluids::erase(cx.editor, cx.ids, &mut eraser, at, radius);
+                        if result.is_err() {
+                            break;
+                        }
+                    }
+                }
+            }
+            finish(
+                cx,
+                result.map(|()| json!({ "painted": !erase, "erased": erase })),
+            )
+        })
+        .await
+    }
+}
