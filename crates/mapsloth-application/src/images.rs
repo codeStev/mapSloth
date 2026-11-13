@@ -3,6 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    panic::{self, AssertUnwindSafe},
     sync::{Arc, Condvar, Mutex},
 };
 
@@ -176,6 +177,22 @@ impl Drop for ImageCache {
     }
 }
 
+/// Decodes one image. Pack images are untrusted input: a decoder that
+/// panics on a damaged one fails that image only, instead of ending the
+/// worker and leaving the image pending forever.
+fn decode(
+    source: &dyn AssetImages,
+    hash: &ContentHash,
+    max_side: u32,
+) -> Result<DecodedImage, AssetError> {
+    panic::catch_unwind(AssertUnwindSafe(|| source.decode(hash, max_side))).unwrap_or_else(|_| {
+        Err(AssetError::Invalid(format!(
+            "{}: the image decoder failed",
+            hash.as_str()
+        )))
+    })
+}
+
 fn worker(shared: &Shared, source: &dyn AssetImages) {
     loop {
         let key = {
@@ -190,7 +207,7 @@ fn worker(shared: &Shared, source: &dyn AssetImages) {
                 q = shared.work.wait(q).unwrap();
             }
         };
-        let result = source.decode(&key.0, key.1);
+        let result = decode(source, &key.0, key.1);
         {
             // The key stays queued until `poll` takes the result over, so a
             // `get` in between doesn't decode it again.
@@ -212,7 +229,8 @@ mod tests {
 
     use super::*;
 
-    /// Fake decoder: a `side × side` image, or an error for hashes starting with `sha256-f`.
+    /// Fake decoder: a `side × side` image, an error for hashes starting
+    /// with `sha256-f`, a panic for those starting with `sha256-e`.
     #[derive(Default)]
     struct FakeImages {
         calls: AtomicUsize,
@@ -221,6 +239,7 @@ mod tests {
     impl AssetImages for FakeImages {
         fn decode(&self, hash: &ContentHash, max_side: u32) -> Result<DecodedImage, AssetError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
+            assert!(!hash.as_str().starts_with("sha256-e"), "decoder bug");
             if hash.as_str().starts_with("sha256-f") {
                 return Err(AssetError::UnknownAsset(hash.clone()));
             }
@@ -283,6 +302,22 @@ mod tests {
         ));
         cache.get(&missing, 8);
         assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_panicking_decoder_fails_that_image_and_the_worker_lives_on() {
+        let source = Arc::new(FakeImages::default());
+        let mut cache = ImageCache::new(source, 1, 1 << 20);
+        let broken = ContentHash::parse(&format!("sha256-e{}", "0".repeat(63))).unwrap();
+        assert!(matches!(
+            wait_ready(&mut cache, &broken, 8),
+            ImageState::Failed(AssetError::Invalid(_))
+        ));
+        // The only worker still decodes.
+        assert!(matches!(
+            wait_ready(&mut cache, &hash(1), 8),
+            ImageState::Ready(_)
+        ));
     }
 
     #[test]

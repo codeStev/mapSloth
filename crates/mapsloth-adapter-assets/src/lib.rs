@@ -11,7 +11,7 @@ mod sources;
 use std::{
     io::Cursor,
     path::Path,
-    sync::{Mutex, mpsc},
+    sync::{Mutex, PoisonError, mpsc},
 };
 
 use mapsloth_application::ports::{
@@ -238,7 +238,11 @@ impl AssetImageDecoder {
 
 impl AssetImages for AssetImageDecoder {
     fn decode(&self, hash: &ContentHash, max_side: u32) -> Result<DecodedImage, AssetError> {
-        let locations = index::locations(&self.conn.lock().unwrap(), hash)?;
+        // A decode that panicked on another thread leaves the connection
+        // usable (it is only read here): don't fail every later decode.
+        let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
+        let locations = index::locations(&conn, hash)?;
+        drop(conn);
         let bytes = read_asset(&locations, hash)?;
         let mut image = image::load_from_memory(&bytes)
             .map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
