@@ -25,5 +25,7 @@ pub mod selection;
 pub mod settings;
 pub mod snap;
 pub mod terrain;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 pub mod wall_check;
 pub mod walls;

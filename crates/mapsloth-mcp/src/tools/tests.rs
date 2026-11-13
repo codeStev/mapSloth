@@ -12,9 +12,10 @@ use mapsloth_application::{
     document::{Document, new_scene, new_scene_of},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
-        ImportReport, NoAssets, PackInfo, PrefabInfo, PrefabStore, RepositoryError,
-        SceneRepository, SequentialIdGenerator, TagSet,
+        ImportReport, NoAssets, PackInfo, RepositoryError, SceneRepository, SequentialIdGenerator,
+        TagSet,
     },
+    testing::MemoryPrefabStore,
 };
 use mapsloth_plugin_api::{ExportError, Exporter, HostJob};
 
@@ -132,7 +133,7 @@ fn tools() -> MapSlothMcp {
 pub(crate) fn test_ports() -> Ports {
     Ports {
         images: Arc::new(Grey),
-        prefabs: Box::new(Prefabs::default()),
+        prefabs: Box::new(MemoryPrefabStore::default()),
         exporters: vec![Arc::new(TextExporter)],
     }
 }
@@ -158,40 +159,6 @@ impl SceneRepository for MemorySceneRepository {
             .unwrap()
             .insert(path.to_path_buf(), scene.clone());
         Ok(())
-    }
-}
-
-#[derive(Default)]
-struct Prefabs(Mutex<Vec<(String, Scene)>>);
-
-impl PrefabStore for Prefabs {
-    fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
-        let mut all = self.0.lock().unwrap();
-        let key = format!("p{}", all.len());
-        all.push((key.clone(), prefab.clone()));
-        Ok(key)
-    }
-    fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
-        Ok(self
-            .0
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|(key, s)| PrefabInfo {
-                key: key.clone(),
-                name: s.name.clone(),
-            })
-            .collect())
-    }
-    fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
-        let all = self.0.lock().unwrap();
-        let found = all.iter().find(|(k, _)| k == key);
-        found
-            .map(|(_, s)| s.clone())
-            .ok_or(RepositoryError::NotFound)
-    }
-    fn remove(&self, _: &str) -> Result<(), RepositoryError> {
-        unimplemented!()
     }
 }
 

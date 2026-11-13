@@ -20,5 +20,8 @@ serde_json.workspace = true
 schemars.workspace = true
 image.workspace = true
 
+[dev-dependencies]
+mapsloth-application = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true

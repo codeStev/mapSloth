@@ -251,31 +251,8 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, collections::HashMap};
-
     use super::*;
-    use crate::ports::SequentialIdGenerator;
-
-    /// In-memory repository (a fake of the driven port).
-    #[derive(Default)]
-    struct MemorySceneRepository(RefCell<HashMap<PathBuf, Scene>>);
-
-    impl SceneRepository for MemorySceneRepository {
-        fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
-            self.0
-                .borrow()
-                .get(path)
-                .cloned()
-                .ok_or(RepositoryError::NotFound)
-        }
-
-        fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
-            self.0
-                .borrow_mut()
-                .insert(path.to_path_buf(), scene.clone());
-            Ok(())
-        }
-    }
+    use crate::{ports::SequentialIdGenerator, testing::MemorySceneRepository};
 
     fn asset() -> ContentHash {
         ContentHash::parse(&format!("sha256-{}", "e".repeat(64))).unwrap()
