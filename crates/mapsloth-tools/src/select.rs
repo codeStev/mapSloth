@@ -550,8 +550,12 @@ impl Tool for SelectTool {
         Some('1')
     }
 
+    fn group(&self) -> &str {
+        "view"
+    }
+
     fn hint(&self) -> &str {
-        "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). Click a selected object again to select the one under it. R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), PageDown/PageUp one step back/forward (Shift: to the back/front), Ctrl+C/X/V copy, cut, paste, Delete removes, Ctrl+A selects everything."
+        "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). Click a selected object again to select the one under it. O opens or closes a selected door and switches a selected light. R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), PageDown/PageUp one step back/forward (Shift: to the back/front), Ctrl+C/X/V copy, cut, paste, Delete removes, Ctrl+A selects everything."
     }
 
     fn keeps_objects(&self) -> bool {

@@ -166,6 +166,11 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
         ui.set_guide_v_visible(false);
         ui.set_guide_h_visible(false);
         if hosted::key(ui, s, ToolKey::Escape) {
+            // The rule for every tool: a second Esc leaves it.
+            if !hosted::in_select(ui) {
+                let name = hosted::tool_name(ui, s);
+                s.status = format!("{} – Esc again leaves the {name} tool", s.status);
+            }
             return;
         }
         if s.document.editor().in_transaction() {
@@ -183,8 +188,10 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
-        } else if hosted::leave(ui) {
-            s.status = "Select tool".into();
+        } else if !hosted::in_select(ui) {
+            let name = hosted::tool_name(ui, s);
+            hosted::leave(ui);
+            s.status = format!("Left the {name} tool – Select tool");
         } else {
             s.selection.clear();
             s.selection.set_fill(None);

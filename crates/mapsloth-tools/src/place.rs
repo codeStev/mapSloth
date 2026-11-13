@@ -1,12 +1,14 @@
 //! The Place tool: click to place the asset picked in the browser, snapped
 //! to the grid and to other objects; wall-mounted assets hang on walls. A
-//! preview of the asset follows the cursor where a click would put it.
+//! preview of the asset follows the cursor where a click would put it;
+//! Shift + wheel turns it by 90°, Alt + wheel freely (like the Stamp tool).
+//! The placed object is selected.
 
 use mapsloth_application::{document::place_object, snap};
 use mapsloth_domain::geometry::{Point, Transform};
 use mapsloth_plugin_api::{
-    Click, Cursor, Modifiers, Picture, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
-    ToolView,
+    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
+    PointerPhase, Shape, Tool, ToolContext, ToolView, Widget,
 };
 
 /// How far (logical pixels) beyond its back edge a wall-mounted asset
@@ -19,21 +21,70 @@ pub struct PlaceTool {
     click: Option<Click>,
     /// The cursor over the map and the modifiers held there (preview).
     cursor: Option<(Point, Modifiers)>,
+    /// Clockwise turn of new objects, in degrees.
+    rotation: f64,
 }
 
-/// Where the picked asset goes for a click at `world`, if one is picked.
-fn target(view: &ToolView, world: Point, modifiers: Modifiers) -> Option<Transform> {
-    let asset = view.picked_asset?;
-    let (transform, _) = snap::placement(
-        view.scene,
-        view.assets,
-        asset,
-        world,
-        &[],
-        view.snap(modifiers),
-        view.reach(WALL_MOUNT_REACH),
-    );
-    Some(transform)
+impl PlaceTool {
+    /// Where the picked asset goes for a click at `world`, if one is
+    /// picked: turned as set, unless it hangs on a wall (the wall turns it).
+    fn target(&self, view: &ToolView, world: Point, modifiers: Modifiers) -> Option<Transform> {
+        let asset = view.picked_asset?;
+        let (mut transform, _) = snap::placement(
+            view.scene,
+            view.assets,
+            asset,
+            world,
+            &[],
+            view.snap(modifiers),
+            view.reach(WALL_MOUNT_REACH),
+        );
+        if !view.assets.wall_mounted(asset) {
+            transform.rotation = self.rotation;
+        }
+        Some(transform)
+    }
+
+    fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
+        let turned = (self.rotation + degrees).rem_euclid(360.0);
+        // Land exactly on whole degrees after many small turns.
+        self.rotation = if (turned - turned.round()).abs() < 1e-6 {
+            turned.round() % 360.0
+        } else {
+            turned
+        };
+        cx.say(format!("New objects turned {:.0}°", self.rotation));
+    }
+
+    /// Places the picked asset where `event` is and selects it.
+    fn place(&self, cx: &mut ToolContext, event: &PointerEvent) {
+        let Some(asset) = cx.picked_asset.cloned() else {
+            cx.say("Pick an asset in the Assets panel first");
+            return;
+        };
+        let Some(layer) = cx.target_layer else {
+            cx.say("The map has no layer for objects");
+            return;
+        };
+        let view = cx.view();
+        let Some(transform) = self.target(&view, event.world, event.modifiers) else {
+            return;
+        };
+        let appearance = view.appearance(&asset);
+        let at = transform.position;
+        let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
+        let message = match result {
+            Ok(id) => {
+                cx.selection.set([id]);
+                format!(
+                    "Placed at x {:.1}, y {:.1} and selected – R turns it, Delete removes it",
+                    at.x, at.y
+                )
+            }
+            Err(e) => format!("Could not place object: {e}"),
+        };
+        cx.say(message);
+    }
 }
 
 impl Tool for PlaceTool {
@@ -46,11 +97,15 @@ impl Tool for PlaceTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('2')
+        Some('3')
+    }
+
+    fn group(&self) -> &str {
+        "objects"
     }
 
     fn hint(&self) -> &str {
-        "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: snapping on/off); wall-mounted assets hang on nearby walls."
+        "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: snapping on/off); wall-mounted assets hang on nearby walls. Shift + wheel turns it by 90°, Alt + wheel freely."
     }
 
     fn cursor(&self) -> Cursor {
@@ -61,13 +116,26 @@ impl Tool for PlaceTool {
         self.cursor = None;
     }
 
+    fn wheel(&mut self, cx: &mut ToolContext, delta: f64, modifiers: Modifiers) -> Handled {
+        if modifiers.shift {
+            self.turn(cx, if delta > 0.0 { 90.0 } else { -90.0 });
+            Handled::Yes
+        } else if modifiers.alt {
+            self.turn(cx, delta / 24.0);
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    }
+
     fn overlay(&self, view: &ToolView) -> Vec<Shape> {
         let (Some(asset), Some((cursor, modifiers))) = (view.picked_asset, self.cursor) else {
             return Vec::new();
         };
-        let (Some(transform), Some(image)) =
-            (target(view, cursor, modifiers), view.assets.texture(asset))
-        else {
+        let (Some(transform), Some(image)) = (
+            self.target(view, cursor, modifiers),
+            view.assets.texture(asset),
+        ) else {
             return Vec::new();
         };
         let base = view.assets.base_size(asset);
@@ -92,35 +160,61 @@ impl Tool for PlaceTool {
             }
             PointerPhase::Release => {
                 if self.click.take().is_some_and(|c| !c.dragged()) {
-                    place(cx, event);
+                    self.place(cx, event);
                 }
             }
             PointerPhase::Hover => {}
         }
     }
-}
 
-/// Places the picked asset where `event` is.
-fn place(cx: &mut ToolContext, event: &PointerEvent) {
-    let Some(asset) = cx.picked_asset.cloned() else {
-        cx.say("Pick an asset in the Assets panel first");
-        return;
-    };
-    let Some(layer) = cx.target_layer else {
-        cx.say("The map has no layer for objects");
-        return;
-    };
-    let view = cx.view();
-    let Some(transform) = target(&view, event.world, event.modifiers) else {
-        return;
-    };
-    let appearance = view.appearance(&asset);
-    let at = transform.position;
-    let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
-    cx.say(match result {
-        Ok(_) => format!("Placed at x {:.1}, y {:.1}", at.x, at.y),
-        Err(e) => format!("Could not place object: {e}"),
-    });
+    fn panel(&self, view: &ToolView) -> Panel {
+        let layer = view
+            .target_layer
+            .and_then(|id| view.scene.layer(id))
+            .map_or_else(|| "none".to_string(), |l| l.name.clone());
+        Panel::new(vec![
+            Widget::Caption("Next object".into()),
+            Widget::Assets {
+                id: "asset".into(),
+                items: vec![AssetItem {
+                    asset: view.picked_asset.cloned(),
+                    caption: "Picked asset".into(),
+                    empty: "Pick one on the right".into(),
+                    selected: false,
+                    color: view.color,
+                }],
+                empty: String::new(),
+                removable: false,
+                drops: Drops::None,
+            },
+            Widget::Slider {
+                id: "turn".into(),
+                label: format!("Turn: {:.0}°", self.rotation),
+                min: 0.0,
+                max: 360.0,
+                value: self.rotation,
+            },
+            Widget::Hint("Shift + wheel turns by 90°, Alt + wheel freely.".into()),
+            Widget::Button {
+                id: "unturn".into(),
+                label: "Don't turn".into(),
+                enabled: self.rotation != 0.0,
+            },
+            Widget::Hint(format!(
+                "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
+            )),
+        ])
+    }
+
+    fn panel_event(&mut self, _cx: &mut ToolContext, event: &PanelEvent) {
+        match event {
+            PanelEvent::Slider { id, value } if id == "turn" => {
+                self.rotation = value.clamp(0.0, 360.0) % 360.0;
+            }
+            PanelEvent::Button { id } if id == "unturn" => self.rotation = 0.0,
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +236,7 @@ mod tests {
         assert_eq!(objects.len(), 1);
         // A 1 × 1 placeholder fills a cell.
         assert_eq!(objects[0].transform.position, Point::new(3.5, 3.5));
+        assert_eq!(h.selection.ids(), &[objects[0].id], "selected");
         assert!(h.editor.undo().unwrap());
         assert!(h.scene().objects.is_empty());
     }
@@ -184,5 +279,24 @@ mod tests {
         h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
         h.drag_from(&mut tool, (3.0, 3.0), (6.0, 3.0));
         assert!(h.scene().objects.is_empty());
+    }
+
+    #[test]
+    fn the_wheel_turns_what_is_placed_next() {
+        let mut h = Harness::new();
+        let mut tool = PlaceTool::default();
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(tool.wheel(&mut h.cx(), 120.0, shift), Handled::Yes);
+        assert_eq!(
+            tool.wheel(&mut h.cx(), 120.0, Modifiers::default()),
+            Handled::No,
+            "zooms"
+        );
+        h.click(&mut tool, 3.0, 3.0);
+        assert_eq!(h.scene().objects[0].transform.rotation, 90.0);
     }
 }

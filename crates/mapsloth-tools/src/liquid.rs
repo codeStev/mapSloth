@@ -72,7 +72,11 @@ impl Tool for LiquidTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('l')
+        Some('9')
+    }
+
+    fn group(&self) -> &str {
+        "ground"
     }
 
     fn hint(&self) -> &str {
@@ -168,28 +172,26 @@ impl Tool for LiquidTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        Panel {
-            widgets: vec![
-                Widget::Caption("Liquid".into()),
-                Widget::Menu {
-                    id: "mode".into(),
-                    options: vec!["Paint".into(), "Erase (any liquid)".into()],
-                    selected: usize::from(self.erase),
-                },
-                Widget::Menu {
-                    id: "kind".into(),
-                    options: NAMES.iter().map(|n| n.to_string()).collect(),
-                    selected: self.kind,
-                },
-                self.size.slider(),
-                Widget::Hint("Shift-drag does the other mode.".into()),
-                Widget::Button {
-                    id: "remove".into(),
-                    label: "Remove all liquid on this level".into(),
-                    enabled: !view.scene.fluids.is_empty(),
-                },
-            ],
-        }
+        Panel::new(vec![
+            Widget::Caption("Liquid".into()),
+            Widget::Menu {
+                id: "mode".into(),
+                options: vec!["Paint".into(), "Erase (any liquid)".into()],
+                selected: usize::from(self.erase),
+            },
+            Widget::Menu {
+                id: "kind".into(),
+                options: NAMES.iter().map(|n| n.to_string()).collect(),
+                selected: self.kind,
+            },
+            self.size.slider(view),
+            Widget::Hint("Shift-drag does the other mode.".into()),
+            Widget::Button {
+                id: "remove".into(),
+                label: "Remove all liquid on this level".into(),
+                enabled: !view.scene.fluids.is_empty(),
+            },
+        ])
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {

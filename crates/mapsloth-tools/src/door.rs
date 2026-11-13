@@ -1,5 +1,6 @@
 //! The Door tool: click a wall to put a door (or window) into it, click a
-//! door to open or close it, drag a selected door's ends to resize it.
+//! door to select it (O or the panel opens and closes it), drag a selected
+//! door's ends to resize it.
 
 use mapsloth_application::{
     doors,
@@ -80,24 +81,17 @@ pub(crate) fn width_status(scene: &Scene, id: DoorId) -> String {
 }
 
 impl DoorTool {
-    /// A click: opens or closes the door there, else puts a door into the
-    /// wall there. With grid snapping on a square grid the center goes to
-    /// the middle of a cell edge, so a one-cell door fills it exactly.
+    /// A click: selects the door there (like the Light and Note tools
+    /// select theirs), else puts a door into the wall there. With grid
+    /// snapping on a square grid the center goes to the middle of a cell
+    /// edge, so a one-cell door fills it exactly.
     fn click(&self, cx: &mut ToolContext, event: &PointerEvent) {
         let world = event.world;
         let reach = cx.view().reach(WALL_REACH);
         if let Some(id) = doors::door_at(cx.scene(), world, reach) {
             cx.selection.clear();
             cx.selection.set_door(Some(id));
-            let result = doors::edit_door(cx.editor, id, |d| d.state = d.state.toggled());
-            let message = match result {
-                Ok(()) => match cx.scene().door(id).map(|d| d.state) {
-                    Some(DoorState::Open) => "Door opened – click again to close it".to_string(),
-                    _ => "Door closed – click again to open it".to_string(),
-                },
-                Err(e) => format!("Could not change the door: {e}"),
-            };
-            cx.say(message);
+            cx.say("Door selected – O opens or closes it, drag its end dots to resize, Delete removes it");
             return;
         }
         let square = cx.scene().grid.kind == GridKind::Square;
@@ -121,7 +115,7 @@ impl DoorTool {
             Ok(Some(id)) => {
                 cx.selection.clear();
                 cx.selection.set_door(Some(id));
-                "Door added – click it to open or close it".to_string()
+                "Door added – O opens or closes it".to_string()
             }
             Ok(None) => "Click on a wall to put a door into it".to_string(),
             Err(e) => format!("Could not add the door: {e}"),
@@ -129,20 +123,20 @@ impl DoorTool {
         cx.say(message);
     }
 
-    fn change_kind(&mut self, cx: &mut ToolContext, index: usize) {
-        let Some(&(kind, _)) = KINDS.get(index) else {
+    /// Opens or closes the selected door.
+    fn toggle(cx: &mut ToolContext) {
+        let Some(id) = cx.selection.door() else {
             return;
         };
-        match cx.selection.door() {
-            Some(id) => {
-                let result = doors::edit_door(cx.editor, id, |d| d.kind = kind);
-                cx.say(match result {
-                    Ok(()) => "Door changed".to_string(),
-                    Err(e) => format!("Could not change the door: {e}"),
-                });
-            }
-            None => self.kind = index,
-        }
+        let result = doors::edit_door(cx.editor, id, |d| d.state = d.state.toggled());
+        let message = match result {
+            Ok(()) => match cx.scene().door(id).map(|d| d.state) {
+                Some(DoorState::Open) => "Door opened".to_string(),
+                _ => "Door closed".to_string(),
+            },
+            Err(e) => format!("Could not change the door: {e}"),
+        };
+        cx.say(message);
     }
 }
 
@@ -156,11 +150,15 @@ impl Tool for DoorTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('6')
+        Some('d')
+    }
+
+    fn group(&self) -> &str {
+        "structure"
     }
 
     fn hint(&self) -> &str {
-        "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to open or close it; drag a selected door's end dots to resize it (Ctrl: snapping on/off)."
+        "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to select it; O opens or closes it, drag its end dots to resize it (Ctrl: snapping on/off)."
     }
 
     fn cursor(&self) -> Cursor {
@@ -232,34 +230,60 @@ impl Tool for DoorTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        let selected = view.selection.door().and_then(|id| view.scene.door(id));
-        let index = selected
-            .and_then(|d| KINDS.iter().position(|k| k.0 == d.kind))
-            .unwrap_or(self.kind);
-        Panel {
-            widgets: vec![
-                Widget::Caption(
-                    if selected.is_some() {
-                        "Selected door"
+        let kinds = || KINDS.iter().map(|k| k.1.to_string()).collect();
+        let widgets = vec![
+            Widget::Caption("New doors".into()),
+            Widget::Menu {
+                id: "kind".into(),
+                options: kinds(),
+                selected: self.kind,
+            },
+        ];
+        let mut panel = Panel::new(widgets);
+        if let Some(door) = view.selection.door().and_then(|id| view.scene.door(id)) {
+            panel.select([
+                Widget::Caption("Selected door".into()),
+                Widget::Menu {
+                    id: "sel-kind".into(),
+                    options: kinds(),
+                    selected: KINDS
+                        .iter()
+                        .position(|k| k.0 == door.kind)
+                        .unwrap_or_default(),
+                },
+                Widget::Button {
+                    id: "toggle".into(),
+                    label: if door.state == DoorState::Open {
+                        "Close it (O)"
                     } else {
-                        "New doors"
+                        "Open it (O)"
                     }
                     .into(),
-                ),
-                Widget::Menu {
-                    id: "kind".into(),
-                    options: KINDS.iter().map(|k| k.1.to_string()).collect(),
-                    selected: index,
+                    enabled: true,
                 },
-            ],
+            ]);
         }
+        panel
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
-        if let PanelEvent::Menu { id, index } = event
-            && id == "kind"
-        {
-            self.change_kind(cx, *index);
+        match event {
+            PanelEvent::Menu { id, index } if id == "kind" && *index < KINDS.len() => {
+                self.kind = *index;
+            }
+            PanelEvent::Menu { id, index } if id == "sel-kind" => {
+                let (Some(&(kind, _)), Some(door)) = (KINDS.get(*index), cx.selection.door())
+                else {
+                    return;
+                };
+                let result = doors::edit_door(cx.editor, door, |d| d.kind = kind);
+                cx.say(match result {
+                    Ok(()) => "Door changed".to_string(),
+                    Err(e) => format!("Could not change the door: {e}"),
+                });
+            }
+            PanelEvent::Button { id } if id == "toggle" => Self::toggle(cx),
+            _ => {}
         }
     }
 
@@ -318,16 +342,43 @@ mod tests {
     }
 
     #[test]
-    fn clicking_a_door_opens_and_closes_it() {
+    fn clicking_a_door_selects_it_and_the_panel_opens_and_closes_it() {
         let mut h = Harness::new();
         h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
         let mut tool = DoorTool::default();
         h.click(&mut tool, 4.5, 5.0);
         let id = only_door(&h);
+        h.selection.clear_element();
+        let steps = h.editor.undo_label().map(str::to_string);
         h.click(&mut tool, 4.5, 5.0);
-        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Open);
-        h.click(&mut tool, 4.5, 5.0);
+        assert_eq!(h.selection.door(), Some(id));
         assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
+        assert_eq!(h.editor.undo_label().map(str::to_string), steps, "no edit");
+        let toggle = PanelEvent::Button {
+            id: "toggle".into(),
+        };
+        h.panel_event(&mut tool, toggle.clone());
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Open);
+        h.panel_event(&mut tool, toggle);
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
+    }
+
+    #[test]
+    fn the_menus_set_new_doors_and_the_selected_one_apart() {
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        h.click(&mut tool, 4.5, 5.0);
+        let id = only_door(&h);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-kind".into(),
+                index: 2,
+            },
+        );
+        assert_eq!(h.scene().door(id).unwrap().kind, DoorKind::Secret);
+        assert_eq!(tool.kind, 0, "new doors unchanged");
     }
 
     #[test]

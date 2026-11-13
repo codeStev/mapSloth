@@ -1,5 +1,6 @@
 //! The Path tool: draw a road or trail point by point with the texture in
-//! the tool's slot (ADR-0030).
+//! the tool's slot (ADR-0030); the selected path's texture and width can
+//! be changed below the settings for new paths.
 
 use mapsloth_application::{paths, selection::Element, snap};
 use mapsloth_domain::{geometry::Point, scene::ContentHash};
@@ -8,17 +9,14 @@ use mapsloth_plugin_api::{
     PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::brush;
+use crate::{brush, unit};
 
-/// Widths in menu order, in grid cells.
-const WIDTHS: [(f64, &str); 6] = [
-    (0.5, "0.5 cells"),
-    (1.0, "1 cell"),
-    (1.5, "1.5 cells"),
-    (2.0, "2 cells"),
-    (3.0, "3 cells"),
-    (4.0, "4 cells"),
-];
+/// Widths of the former width menu, in grid cells (older settings).
+const OLD_WIDTHS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
+/// Range of the width slider, in grid cells.
+const WIDTH: (f64, f64) = (0.25, 6.0);
+/// The widest path that may be typed, in grid cells.
+const WIDTH_LIMIT: f64 = 40.0;
 /// How close (logical pixels) a click must be to the last point to finish.
 const REACH: f64 = 10.0;
 
@@ -29,8 +27,10 @@ pub struct PathTool {
     draft: Vec<Point>,
     /// The texture in the slot (the picked asset while empty).
     texture: Option<ContentHash>,
-    /// Index into [`WIDTHS`].
-    width: usize,
+    /// Width of new paths in grid cells.
+    width: f64,
+    /// The width slider is moving the selected path (an open transaction).
+    widening: bool,
     click: Option<Click>,
     cursor: Option<Point>,
 }
@@ -40,7 +40,8 @@ impl Default for PathTool {
         Self {
             draft: Vec::new(),
             texture: None,
-            width: 2,
+            width: 1.5,
+            widening: false,
             click: None,
             cursor: None,
         }
@@ -64,7 +65,7 @@ impl PathTool {
             cx.say("Put a texture into the Path tool's slot first (click or drop an asset)");
             return;
         };
-        let width = WIDTHS[self.width].0;
+        let width = self.width;
         let message = match paths::add_path(cx.editor, cx.ids, points, width, texture) {
             Ok(id) => {
                 cx.selection.set_path(Some(id));
@@ -90,13 +91,76 @@ impl PathTool {
             .push(point(&cx.view(), event.world, event.modifiers));
         let n = self.draft.len();
         cx.say(format!(
-            "{n} points – click the last point again or press Enter to finish, Esc to cancel"
+            "{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels"
         ));
     }
 
     fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
         self.texture = Some(asset);
-        cx.say("Paths use this texture – click points on the map");
+        cx.say("New paths use this texture – click points on the map");
+    }
+
+    fn set_selected_texture(cx: &mut ToolContext, asset: ContentHash) {
+        let Some(id) = cx.selection.path() else {
+            return;
+        };
+        let result = paths::edit_path(cx.editor, id, |p| p.texture = asset);
+        cx.say(match result {
+            Ok(()) => "The selected path uses this texture".to_string(),
+            Err(e) => format!("Could not change the path: {e}"),
+        });
+    }
+
+    /// The selected path's width moved (one undo step per drag).
+    fn set_selected_width(&mut self, cx: &mut ToolContext, value: f64) {
+        let Some(id) = cx.selection.path() else {
+            return;
+        };
+        if !self.widening {
+            cx.editor.begin_transaction("change path width");
+            self.widening = true;
+        }
+        let width = value.clamp(WIDTH.0, WIDTH_LIMIT);
+        if let Err(e) = paths::edit_path(cx.editor, id, |p| p.width = width) {
+            cx.say(format!("Could not change the path: {e}"));
+        }
+    }
+
+    fn finish_width(&mut self, cx: &mut ToolContext) {
+        if std::mem::take(&mut self.widening) {
+            cx.editor.commit_transaction();
+        }
+    }
+}
+
+/// The width widget for `width` cells.
+fn width_widget(view: &ToolView, id: &str, width: f64) -> Widget {
+    Widget::Number {
+        id: id.into(),
+        label: "Width".into(),
+        min: WIDTH.0,
+        max: WIDTH.1,
+        limit: WIDTH_LIMIT,
+        value: width,
+        scale: view.scene.grid.cell_size,
+        unit: format!("{} · {width:.2} cells", unit(view.scene)),
+    }
+}
+
+/// The texture slot widget showing `texture`.
+fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset: texture,
+            caption: "Texture".into(),
+            empty: "Empty – drop or click a texture".into(),
+            selected: false,
+            color: None,
+        }],
+        empty: String::new(),
+        removable: false,
+        drops: Drops::Items,
     }
 }
 
@@ -110,22 +174,27 @@ impl Tool for PathTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('p')
+        Some('0')
+    }
+
+    fn group(&self) -> &str {
+        "ground"
     }
 
     fn hint(&self) -> &str {
-        "Click points of a road with the picked asset as texture; click the last point again or press Enter to finish, Esc cancels (Ctrl: snapping on/off). In the Select tool, drag a selected path's points."
+        "Click points of a road with the texture in the slot; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off). In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
     }
 
-    fn keeps(&self, element: Element) -> bool {
+    fn inspects(&self, element: Element) -> bool {
         matches!(element, Element::Path(_))
     }
 
-    fn deactivate(&mut self, _cx: &mut ToolContext) {
+    fn deactivate(&mut self, cx: &mut ToolContext) {
+        self.finish_width(cx);
         self.draft.clear();
         self.click = None;
         self.cursor = None;
@@ -140,6 +209,14 @@ impl Tool for PathTool {
             ToolKey::Escape if !self.draft.is_empty() => {
                 self.draft.clear();
                 cx.say("Path cancelled");
+                Handled::Yes
+            }
+            ToolKey::Delete if !self.draft.is_empty() => {
+                self.draft.pop();
+                cx.say(match self.draft.len() {
+                    0 => "Path cancelled".to_string(),
+                    n => format!("Took a point back – {n} left"),
+                });
                 Handled::Yes
             }
             _ => Handled::No,
@@ -190,36 +267,31 @@ impl Tool for PathTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        Panel {
-            widgets: vec![
-                Widget::Caption("Texture".into()),
-                Widget::Assets {
-                    id: "texture".into(),
-                    items: vec![AssetItem {
-                        asset: self.texture.clone(),
-                        caption: String::new(),
-                        empty: "Empty – drop or click a texture".into(),
-                        selected: false,
-                        color: None,
-                    }],
-                    empty: String::new(),
-                    removable: false,
-                    drops: Drops::Items,
-                },
-                Widget::Hint("Click an asset while the Path tool is on, or drop one here.".into()),
+        let widgets = vec![
+            Widget::Caption("New paths".into()),
+            texture_slot("texture", self.texture.clone()),
+            Widget::Hint("Click an asset while the Path tool is on, or drop one here.".into()),
+            Widget::Button {
+                id: "use".into(),
+                label: "Use picked asset".into(),
+                enabled: view.picked_asset.is_some(),
+            },
+            width_widget(view, "width", self.width),
+        ];
+        let mut panel = Panel::new(widgets);
+        if let Some(path) = view.selection.path().and_then(|id| view.scene.path(id)) {
+            panel.select([
+                Widget::Caption("Selected path".into()),
+                texture_slot("sel-texture", Some(path.texture.clone())),
                 Widget::Button {
-                    id: "use".into(),
+                    id: "sel-use".into(),
                     label: "Use picked asset".into(),
                     enabled: view.picked_asset.is_some(),
                 },
-                Widget::Caption("Width".into()),
-                Widget::Menu {
-                    id: "width".into(),
-                    options: WIDTHS.iter().map(|w| w.1.to_string()).collect(),
-                    selected: self.width,
-                },
-            ],
+                width_widget(view, "sel-width", path.width),
+            ]);
         }
+        panel
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
@@ -227,13 +299,23 @@ impl Tool for PathTool {
             PanelEvent::Drop { id, asset, .. } if id == "texture" => {
                 self.set_texture(cx, asset.clone());
             }
-            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
-                Some(asset) => self.set_texture(cx, asset),
-                None => cx.say("Pick an asset in the Assets panel first"),
-            },
-            PanelEvent::Menu { id, index } if id == "width" && *index < WIDTHS.len() => {
-                self.width = *index;
+            PanelEvent::Drop { id, asset, .. } if id == "sel-texture" => {
+                Self::set_selected_texture(cx, asset.clone());
             }
+            PanelEvent::Button { id } if id == "use" || id == "sel-use" => {
+                match cx.picked_asset.cloned() {
+                    Some(asset) if id == "use" => self.set_texture(cx, asset),
+                    Some(asset) => Self::set_selected_texture(cx, asset),
+                    None => cx.say("Pick an asset in the Assets panel first"),
+                }
+            }
+            PanelEvent::Slider { id, value } if id == "width" => {
+                self.width = value.clamp(WIDTH.0, WIDTH_LIMIT);
+            }
+            PanelEvent::Slider { id, value } if id == "sel-width" => {
+                self.set_selected_width(cx, *value);
+            }
+            PanelEvent::SliderDone { id } if id == "sel-width" => self.finish_width(cx),
             _ => {}
         }
     }
@@ -244,12 +326,17 @@ impl Tool for PathTool {
     }
 
     fn settings(&self) -> ToolSettings {
-        [("width".to_string(), self.width.to_string())].into()
+        [("width-value".to_string(), self.width.to_string())].into()
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
-        if let Some(i) = brush::option(&WIDTHS, settings, "width") {
-            self.width = i;
+        let value = settings
+            .get("width-value")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+            .or_else(|| brush::option(&OLD_WIDTHS, settings, "width").map(|i| OLD_WIDTHS[i]));
+        if let Some(v) = value {
+            self.width = v.clamp(WIDTH.0, WIDTH_LIMIT);
         }
     }
 }
@@ -294,5 +381,48 @@ mod tests {
         h.click(&mut tool, 5.0, 5.0);
         assert_eq!(tool.key(&mut h.cx(), ToolKey::Enter), Handled::Yes);
         assert_eq!(h.scene().paths[0].texture, road());
+    }
+
+    #[test]
+    fn the_selected_paths_width_and_texture_change_apart_from_new_paths() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        tool.asset_picked(&mut h.cx(), &road());
+        for (x, y) in [(2.0, 2.0), (9.0, 2.0), (9.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        let id = h.selection.path().unwrap();
+        for value in [2.0, 3.0] {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Slider {
+                    id: "sel-width".into(),
+                    value,
+                },
+            );
+        }
+        h.panel_event(
+            &mut tool,
+            PanelEvent::SliderDone {
+                id: "sel-width".into(),
+            },
+        );
+        assert_eq!(h.scene().path(id).unwrap().width, 3.0);
+        assert_eq!(tool.width, 1.5, "new paths unchanged");
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().path(id).unwrap().width, 1.5, "one undo step");
+    }
+
+    #[test]
+    fn the_width_is_kept_and_the_old_menu_index_still_works() {
+        let tool = PathTool {
+            width: 2.5,
+            ..PathTool::default()
+        };
+        let mut again = PathTool::default();
+        again.restore(&tool.settings());
+        assert_eq!(again.width, 2.5);
+        again.restore(&[("width".to_string(), "4".to_string())].into());
+        assert_eq!(again.width, 3.0);
     }
 }

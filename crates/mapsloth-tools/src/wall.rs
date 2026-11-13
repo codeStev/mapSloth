@@ -46,6 +46,8 @@ pub struct WallTool {
 
 /// Range of the Thickness slider, in grid cells.
 const THICKNESS: (f64, f64) = (0.05, 1.5);
+/// The thickest wall that may be typed, in grid cells.
+const THICKNESS_LIMIT: f64 = 4.0;
 
 /// `world` snapped for walls (Ctrl: grid snapping off, walls still attract).
 fn wall_point(view: &ToolView, world: Point, modifiers: Modifiers) -> WallSnap {
@@ -54,7 +56,8 @@ fn wall_point(view: &ToolView, world: Point, modifiers: Modifiers) -> WallSnap {
 }
 
 impl WallTool {
-    /// Turns the points drawn so far into a wall.
+    /// Turns the points drawn so far into a wall; it stays selected, so the
+    /// panel's Selected wall section edits it.
     fn finish(&mut self, cx: &mut ToolContext) {
         let points = std::mem::take(&mut self.draft);
         if points.len() < 2 {
@@ -76,40 +79,41 @@ impl WallTool {
         cx.say(message);
     }
 
-    /// Puts `texture` into the slot; with a wall selected, draws it with it.
+    /// Puts `texture` into the slot for new walls.
     fn set_texture(&mut self, cx: &mut ToolContext, texture: Option<ContentHash>) {
-        if let Some(wall) = cx.selection.wall() {
-            let result = walls::set_style(cx.editor, wall, texture.clone());
-            cx.say(match (result, texture.is_some()) {
-                (Ok(()), true) => "The selected wall is drawn with this texture".to_string(),
-                (Ok(()), false) => "The selected wall is logical only (not drawn)".to_string(),
-                (Err(e), _) => format!("Could not change the wall: {e}"),
-            });
+        cx.say(if texture.is_some() {
+            "New walls are drawn with this texture"
         } else {
-            cx.say(if texture.is_some() {
-                "New walls are drawn with this texture"
-            } else {
-                "New walls are logical only (not drawn)"
-            });
-        }
+            "New walls are logical only (not drawn)"
+        });
         self.texture = texture;
     }
 
-    /// The Thickness slider moved: the selected wall (one undo step per
-    /// drag) or new walls.
-    fn set_thickness(&mut self, cx: &mut ToolContext, value: f64) {
-        let value = value.clamp(THICKNESS.0, THICKNESS.1);
-        match cx.selection.wall() {
-            Some(wall) => {
-                if !self.thickening {
-                    cx.editor.begin_transaction("change wall thickness");
-                    self.thickening = true;
-                }
-                if let Err(e) = walls::set_thickness(cx.editor, wall, Some(value)) {
-                    cx.say(format!("Could not change the wall: {e}"));
-                }
-            }
-            None => self.thickness = Some(value),
+    /// Draws the selected wall with `texture`.
+    fn set_selected_texture(cx: &mut ToolContext, texture: Option<ContentHash>) {
+        let Some(wall) = cx.selection.wall() else {
+            return;
+        };
+        let result = walls::set_style(cx.editor, wall, texture.clone());
+        cx.say(match (result, texture.is_some()) {
+            (Ok(()), true) => "The selected wall is drawn with this texture".to_string(),
+            (Ok(()), false) => "The selected wall is logical only (not drawn)".to_string(),
+            (Err(e), _) => format!("Could not change the wall: {e}"),
+        });
+    }
+
+    /// The selected wall's thickness slider moved (one undo step per drag).
+    fn set_selected_thickness(&mut self, cx: &mut ToolContext, value: f64) {
+        let Some(wall) = cx.selection.wall() else {
+            return;
+        };
+        if !self.thickening {
+            cx.editor.begin_transaction("change wall thickness");
+            self.thickening = true;
+        }
+        let value = value.clamp(THICKNESS.0, THICKNESS_LIMIT);
+        if let Err(e) = walls::set_thickness(cx.editor, wall, Some(value)) {
+            cx.say(format!("Could not change the wall: {e}"));
         }
     }
 
@@ -145,8 +149,56 @@ impl WallTool {
             .push(wall_point(&view, event.world, event.modifiers));
         let n = self.draft.len();
         cx.say(format!(
-            "{n} points – click the last point again or press Enter to finish, Esc to cancel"
+            "{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels"
         ));
+    }
+}
+
+/// The thickness widget: `own` thickness (`None`: the texture's height,
+/// `texture_height`) in the grid's unit, with cells.
+fn thickness_widget(
+    view: &ToolView,
+    id: &str,
+    own: Option<f64>,
+    texture_height: Option<f64>,
+) -> Widget {
+    let thickness = own.or(texture_height).unwrap_or(0.25);
+    let cell = view.scene.grid.cell_size;
+    Widget::Number {
+        id: id.into(),
+        label: "Thickness".into(),
+        min: THICKNESS.0,
+        max: THICKNESS.1,
+        limit: THICKNESS_LIMIT,
+        value: thickness,
+        scale: cell,
+        unit: format!(
+            "{} · {:.2} cells{}",
+            unit(view.scene),
+            thickness,
+            if own.is_none() {
+                " – the texture's"
+            } else {
+                ""
+            }
+        ),
+    }
+}
+
+/// The texture slot widget showing `texture`.
+fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset: texture,
+            caption: "Texture".into(),
+            empty: "None – logical walls only".into(),
+            selected: false,
+            color: None,
+        }],
+        empty: String::new(),
+        removable: false,
+        drops: Drops::Items,
     }
 }
 
@@ -160,11 +212,15 @@ impl Tool for WallTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('5')
+        Some('w')
+    }
+
+    fn group(&self) -> &str {
+        "structure"
     }
 
     fn hint(&self) -> &str {
-        "Click wall points; click the last point again or press Enter to finish, the first point to close a room, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw walls with it."
+        "Click wall points; click the last point again or press Enter to finish, the first point to close a room; Backspace takes a point back, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw new walls with it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -191,6 +247,14 @@ impl Tool for WallTool {
             ToolKey::Escape if !self.draft.is_empty() => {
                 self.draft.clear();
                 cx.say("Wall cancelled");
+                Handled::Yes
+            }
+            ToolKey::Delete if !self.draft.is_empty() => {
+                self.draft.pop();
+                cx.say(match self.draft.len() {
+                    0 => "Wall cancelled".to_string(),
+                    n => format!("Took a point back – {n} left"),
+                });
                 Handled::Yes
             }
             _ => Handled::No,
@@ -242,121 +306,117 @@ impl Tool for WallTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        let selected = view.selection.wall().and_then(|id| view.scene.wall(id));
-        let index = selected
-            .and_then(|w| PRESETS.iter().position(|p| p.0 == w.blocks))
-            .unwrap_or(self.preset);
-        let (blocks, texture) = if selected.is_some() {
-            ("Selected wall blocks", "Selected wall's texture")
-        } else {
-            ("New walls block", "Wall texture")
-        };
-        let shown = selected.map_or(self.texture.clone(), |w| w.style.clone());
-        // The thickness shown: the wall's (or new walls') own, else the
-        // texture's height.
-        let own = selected.map_or(self.thickness, |w| w.thickness);
-        let texture_height = shown.as_ref().map(|t| view.assets.base_size(t).y);
-        let thickness = own.or(texture_height).unwrap_or(0.25);
-        let real = thickness * view.scene.grid.cell_size;
-        let label = format!(
-            "Thickness: {:.2} cells ({real:.1} {}){}",
-            thickness,
-            unit(view.scene),
-            if own.is_none() {
-                " – the texture's"
-            } else {
-                ""
-            }
-        );
-        Panel {
-            widgets: vec![
-                Widget::Caption(blocks.into()),
+        let height = |t: &Option<ContentHash>| t.as_ref().map(|t| view.assets.base_size(t).y);
+        let widgets = vec![
+            Widget::Caption("New walls".into()),
+            Widget::Menu {
+                id: "blocks".into(),
+                options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
+                selected: self.preset,
+            },
+            texture_slot("texture", self.texture.clone()),
+            Widget::Hint(
+                "Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high."
+                    .into(),
+            ),
+            Widget::Button {
+                id: "use".into(),
+                label: "Use picked asset".into(),
+                enabled: view.picked_asset.is_some(),
+            },
+            Widget::Button {
+                id: "none".into(),
+                label: "No texture (logical only)".into(),
+                enabled: self.texture.is_some(),
+            },
+            thickness_widget(view, "thickness", self.thickness, height(&self.texture)),
+            Widget::Button {
+                id: "texture-thickness".into(),
+                label: "As thick as the texture".into(),
+                enabled: self.thickness.is_some(),
+            },
+        ];
+        let mut panel = Panel::new(widgets);
+        if let Some(wall) = view.selection.wall().and_then(|id| view.scene.wall(id)) {
+            let index = PRESETS
+                .iter()
+                .position(|p| p.0 == wall.blocks)
+                .unwrap_or_default();
+            panel.select([
+                Widget::Caption("Selected wall".into()),
                 Widget::Menu {
-                    id: "blocks".into(),
+                    id: "sel-blocks".into(),
                     options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
                     selected: index,
                 },
-                Widget::Caption(texture.into()),
-                Widget::Assets {
-                    id: "texture".into(),
-                    items: vec![AssetItem {
-                        asset: shown.clone(),
-                        caption: String::new(),
-                        empty: "None – logical walls only".into(),
-                        selected: false,
-                        color: None,
-                    }],
-                    empty: String::new(),
-                    removable: false,
-                    drops: Drops::Items,
-                },
-                Widget::Hint(
-                    "Click a wall texture (category \"walls\") while the Wall tool is on, or drop one here; walls are then drawn with it, as thick as it is high."
-                        .into(),
-                ),
+                texture_slot("sel-texture", wall.style.clone()),
                 Widget::Button {
-                    id: "use".into(),
+                    id: "sel-use".into(),
                     label: "Use picked asset".into(),
                     enabled: view.picked_asset.is_some(),
                 },
                 Widget::Button {
-                    id: "none".into(),
+                    id: "sel-none".into(),
                     label: "No texture (logical only)".into(),
-                    enabled: shown.is_some(),
+                    enabled: wall.style.is_some(),
                 },
-                Widget::Slider {
-                    id: "thickness".into(),
-                    label,
-                    min: THICKNESS.0,
-                    max: THICKNESS.1,
-                    value: thickness.clamp(THICKNESS.0, THICKNESS.1),
-                },
+                thickness_widget(view, "sel-thickness", wall.thickness, height(&wall.style)),
                 Widget::Button {
-                    id: "texture-thickness".into(),
+                    id: "sel-texture-thickness".into(),
                     label: "As thick as the texture".into(),
-                    enabled: own.is_some(),
+                    enabled: wall.thickness.is_some(),
                 },
-            ],
+            ]);
         }
+        panel
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
         match event {
-            PanelEvent::Menu { id, index } if id == "blocks" => {
-                let Some(&(blocks, _)) = PRESETS.get(*index) else {
+            PanelEvent::Menu { id, index } if id == "blocks" && *index < PRESETS.len() => {
+                self.preset = *index;
+            }
+            PanelEvent::Menu { id, index } if id == "sel-blocks" => {
+                let (Some(&(blocks, _)), Some(wall)) = (PRESETS.get(*index), cx.selection.wall())
+                else {
                     return;
                 };
-                match cx.selection.wall() {
-                    Some(wall) => {
-                        let result = walls::set_blocking(cx.editor, wall, blocks);
-                        cx.say(match result {
-                            Ok(()) => "Wall changed".to_string(),
-                            Err(e) => format!("Could not change the wall: {e}"),
-                        });
-                    }
-                    None => self.preset = *index,
-                }
+                let result = walls::set_blocking(cx.editor, wall, blocks);
+                cx.say(match result {
+                    Ok(()) => "Wall changed".to_string(),
+                    Err(e) => format!("Could not change the wall: {e}"),
+                });
             }
             PanelEvent::Drop { id, asset, .. } if id == "texture" => {
                 self.set_texture(cx, Some(asset.clone()));
             }
-            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
-                Some(asset) => self.set_texture(cx, Some(asset)),
-                None => cx.say("Pick a wall texture in the Assets panel first"),
-            },
-            PanelEvent::Button { id } if id == "none" => self.set_texture(cx, None),
-            PanelEvent::Slider { id, value } if id == "thickness" => {
-                self.set_thickness(cx, *value);
+            PanelEvent::Drop { id, asset, .. } if id == "sel-texture" => {
+                Self::set_selected_texture(cx, Some(asset.clone()));
             }
-            PanelEvent::SliderDone { id } if id == "thickness" => self.finish_thickness(cx),
-            PanelEvent::Button { id } if id == "texture-thickness" => match cx.selection.wall() {
-                Some(wall) => {
-                    if let Err(e) = walls::set_thickness(cx.editor, wall, None) {
-                        cx.say(format!("Could not change the wall: {e}"));
-                    }
+            PanelEvent::Button { id } if id == "use" || id == "sel-use" => {
+                match cx.picked_asset.cloned() {
+                    Some(asset) if id == "use" => self.set_texture(cx, Some(asset)),
+                    Some(asset) => Self::set_selected_texture(cx, Some(asset)),
+                    None => cx.say("Pick a wall texture in the Assets panel first"),
                 }
-                None => self.thickness = None,
-            },
+            }
+            PanelEvent::Button { id } if id == "none" => self.set_texture(cx, None),
+            PanelEvent::Button { id } if id == "sel-none" => Self::set_selected_texture(cx, None),
+            PanelEvent::Slider { id, value } if id == "thickness" => {
+                self.thickness = Some(value.clamp(THICKNESS.0, THICKNESS_LIMIT));
+            }
+            PanelEvent::Slider { id, value } if id == "sel-thickness" => {
+                self.set_selected_thickness(cx, *value);
+            }
+            PanelEvent::SliderDone { id } if id == "sel-thickness" => self.finish_thickness(cx),
+            PanelEvent::Button { id } if id == "texture-thickness" => self.thickness = None,
+            PanelEvent::Button { id } if id == "sel-texture-thickness" => {
+                if let Some(wall) = cx.selection.wall()
+                    && let Err(e) = walls::set_thickness(cx.editor, wall, None)
+                {
+                    cx.say(format!("Could not change the wall: {e}"));
+                }
+            }
             _ => {}
         }
     }
@@ -386,7 +446,7 @@ impl Tool for WallTool {
             .get("thickness")
             .and_then(|t| t.parse::<f64>().ok())
             .filter(|t| t.is_finite())
-            .map(|t| t.clamp(THICKNESS.0, THICKNESS.1));
+            .map(|t| t.clamp(THICKNESS.0, THICKNESS_LIMIT));
     }
 }
 
@@ -399,53 +459,57 @@ mod tests {
         ContentHash::parse(&format!("sha256-{}", "5".repeat(64))).unwrap()
     }
 
+    fn slide(h: &mut Harness, tool: &mut WallTool, id: &str, value: f64) {
+        h.panel_event(
+            tool,
+            PanelEvent::Slider {
+                id: id.into(),
+                value,
+            },
+        );
+        h.panel_event(tool, PanelEvent::SliderDone { id: id.into() });
+    }
+
     #[test]
-    fn the_thickness_slider_sets_new_walls_and_the_selected_one() {
+    fn new_walls_and_the_selected_wall_have_their_own_thickness() {
         let mut h = Harness::new();
         let mut tool = WallTool::default();
         tool.asset_picked(&mut h.cx(), &stone());
-        let slide = |h: &mut Harness, tool: &mut WallTool, value| {
-            h.panel_event(
-                tool,
-                PanelEvent::Slider {
-                    id: "thickness".into(),
-                    value,
-                },
-            );
-            h.panel_event(
-                tool,
-                PanelEvent::SliderDone {
-                    id: "thickness".into(),
-                },
-            );
-        };
-        slide(&mut h, &mut tool, 0.3);
+        slide(&mut h, &mut tool, "thickness", 0.3);
         for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
             h.click(&mut tool, x, y);
         }
         let wall = h.scene().level_walls().next().expect("a wall").clone();
         assert_eq!(wall.thickness, Some(0.3), "new walls take it");
+        assert_eq!(
+            h.selection.wall(),
+            Some(wall.id),
+            "the new wall is selected"
+        );
 
-        // With the wall selected, a drag changes it in one undo step.
-        h.selection.set_wall(Some(wall.id));
+        // The new-wall slider leaves the selected wall alone ...
+        slide(&mut h, &mut tool, "thickness", 0.6);
+        assert_eq!(h.scene().wall(wall.id).unwrap().thickness, Some(0.3));
+        // ... its own changes it, a drag in one undo step.
         h.panel_event(
             &mut tool,
             PanelEvent::Slider {
-                id: "thickness".into(),
+                id: "sel-thickness".into(),
                 value: 0.5,
             },
         );
-        slide(&mut h, &mut tool, 0.8);
+        slide(&mut h, &mut tool, "sel-thickness", 0.8);
         assert_eq!(h.scene().wall(wall.id).unwrap().thickness, Some(0.8));
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().wall(wall.id).unwrap().thickness, Some(0.3));
         h.panel_event(
             &mut tool,
             PanelEvent::Button {
-                id: "texture-thickness".into(),
+                id: "sel-texture-thickness".into(),
             },
         );
         assert_eq!(h.scene().wall(wall.id).unwrap().thickness, None);
+        assert_eq!(tool.thickness, Some(0.6));
     }
 
     #[test]
@@ -458,16 +522,45 @@ mod tests {
         }
         let wall = h.scene().level_walls().next().expect("a wall").clone();
         assert_eq!(wall.style, Some(stone()));
-        // With the wall selected, the slot changes it.
-        h.selection.set_wall(Some(wall.id));
+        // A picked texture goes to new walls, not the selected one.
         tool.panel_event(&mut h.cx(), &PanelEvent::Button { id: "none".into() });
-        assert_eq!(h.scene().wall(wall.id).unwrap().style, None, "logical only");
-        assert_eq!(tool.texture, None);
-        tool.asset_picked(&mut h.cx(), &stone());
         assert_eq!(h.scene().wall(wall.id).unwrap().style, Some(stone()));
+        assert_eq!(tool.texture, None);
+        // The selected wall's own buttons change it.
+        tool.panel_event(
+            &mut h.cx(),
+            &PanelEvent::Button {
+                id: "sel-none".into(),
+            },
+        );
+        assert_eq!(h.scene().wall(wall.id).unwrap().style, None, "logical only");
+        tool.asset_picked(&mut h.cx(), &stone());
         let mut again = WallTool::default();
         again.restore(&tool.settings());
         assert_eq!(again.texture, Some(stone()), "remembered");
+    }
+
+    #[test]
+    fn backspace_takes_the_last_point_back_and_keeps_the_previous_wall() {
+        let mut h = Harness::new();
+        let mut tool = WallTool::default();
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        h.click(&mut tool, 2.0, 6.0);
+        h.click(&mut tool, 9.0, 9.0);
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Delete), Handled::Yes);
+        assert_eq!(tool.draft.len(), 1);
+        assert_eq!(h.scene().level_walls().count(), 1, "the first wall stays");
+        h.click(&mut tool, 8.0, 6.0);
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Enter), Handled::Yes);
+        let last = h.scene().level_walls().last().unwrap();
+        assert_eq!(
+            last.points,
+            vec![Point::new(2.0, 6.0), Point::new(8.0, 6.0)]
+        );
+        // Without a draft, Delete is the host's (deleting the selection).
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Delete), Handled::No);
     }
 
     #[test]
@@ -498,21 +591,27 @@ mod tests {
     }
 
     #[test]
-    fn the_menu_sets_new_walls_or_changes_the_selected_one() {
+    fn the_menus_set_new_walls_and_the_selected_one_apart() {
         let mut h = Harness::new();
         let mut tool = WallTool::default();
-        let menu = |index| PanelEvent::Menu {
-            id: "blocks".into(),
+        let menu = |id: &str, index| PanelEvent::Menu {
+            id: id.into(),
             index,
         };
-        h.panel_event(&mut tool, menu(1));
+        h.panel_event(&mut tool, menu("blocks", 1));
         h.click(&mut tool, 2.0, 2.0);
         h.click(&mut tool, 6.0, 2.0);
         assert_eq!(tool.key(&mut h.cx(), ToolKey::Enter), Handled::Yes);
         let id = h.selection.wall().unwrap();
         assert_eq!(h.scene().wall(id).unwrap().blocks, Blocking::TERRAIN);
-        h.panel_event(&mut tool, menu(2));
-        assert_eq!(h.scene().wall(id).unwrap().blocks, Blocking::INVISIBLE);
-        assert_eq!(tool.preset, 1, "new walls unchanged");
+        h.panel_event(&mut tool, menu("blocks", 2));
+        assert_eq!(
+            h.scene().wall(id).unwrap().blocks,
+            Blocking::TERRAIN,
+            "unchanged"
+        );
+        h.panel_event(&mut tool, menu("sel-blocks", 3));
+        assert_eq!(h.scene().wall(id).unwrap().blocks, Blocking::ETHEREAL);
+        assert_eq!(tool.preset, 2, "new walls");
     }
 }

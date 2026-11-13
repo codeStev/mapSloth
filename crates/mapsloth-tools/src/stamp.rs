@@ -245,7 +245,11 @@ impl Tool for StampTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('k')
+        Some('5')
+    }
+
+    fn group(&self) -> &str {
+        "objects"
     }
 
     fn hint(&self) -> &str {
@@ -273,7 +277,7 @@ impl Tool for StampTool {
         self.picked = None;
         self.preview = None;
         self.rotation = 0.0;
-        cx.say("No prefab picked – Esc again leaves the Stamp tool");
+        cx.say("No prefab picked");
         Handled::Yes
     }
 
@@ -415,7 +419,7 @@ impl Tool for StampTool {
                 enabled: picked.is_some(),
             },
         ]);
-        Panel { widgets }
+        Panel::new(widgets)
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {

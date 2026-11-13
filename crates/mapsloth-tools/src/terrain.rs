@@ -1,7 +1,7 @@
-//! The Terrain tool: paint the terrain's four texture slots with a soft
-//! brush (ADR-0028); Shift paints slot 1, the base. The eraser makes the
-//! terrain transparent (levels below show through), and the level's whole
-//! terrain can be removed. A drag is one undo step.
+//! The Terrain tool: paint the terrain's texture slots with a soft brush
+//! (ADR-0028). The eraser makes the terrain transparent (levels below show
+//! through); Shift does the other mode for one drag, like in every brush.
+//! The level's whole terrain can be removed. A drag is one undo step.
 
 use mapsloth_application::{
     levels,
@@ -29,13 +29,13 @@ const OLD_STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
 #[derive(Debug)]
 pub struct TerrainTool {
     size: BrushSize,
-    /// The slot painted (Shift: slot 0).
+    /// The slot painted.
     slot: usize,
     /// How far one dab moves the weights, within [`STRENGTH`].
     strength: f64,
     /// Erases to transparency instead of painting a slot.
     erase: bool,
-    /// The stroke in progress: last dab and whether Shift was held at its start.
+    /// The stroke in progress: last dab and whether it erases.
     stroke: Option<(Point, bool)>,
 }
 
@@ -52,17 +52,17 @@ impl Default for TerrainTool {
 }
 
 impl TerrainTool {
-    fn dab(&self, cx: &mut ToolContext, at: Point, base: bool) {
-        if !base && !self.erase && self.slot >= slot_count(cx.scene()) {
+    fn dab(&self, cx: &mut ToolContext, at: Point, erase: bool) {
+        if !erase && self.slot >= slot_count(cx.scene()) {
             cx.say("Drop a texture on New slot first, or pick a slot to paint with");
             return;
         }
         let brush = Brush {
             center: at,
             radius: self.size.radius,
-            slot: if base { 0 } else { self.slot },
+            slot: self.slot,
             strength: self.strength,
-            erase: self.erase && !base,
+            erase,
         };
         if let Err(e) = terrain::paint(cx.editor, brush) {
             cx.say(format!("Could not paint: {e}"));
@@ -99,11 +99,15 @@ impl Tool for TerrainTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('9')
+        Some('8')
+    }
+
+    fn group(&self) -> &str {
+        "ground"
     }
 
     fn hint(&self) -> &str {
-        "Drag to paint the chosen slot; Shift paints slot 1 (the base). [ and ] change the brush size."
+        "Drag to paint the chosen slot, or erase in Erase mode (Shift: the other one). Click an asset to put it into the chosen slot. [ and ] change the brush size."
     }
 
     fn cursor(&self) -> Cursor {
@@ -137,27 +141,32 @@ impl Tool for TerrainTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                let base = event.modifiers.shift;
-                cx.editor.begin_transaction("paint terrain");
-                self.dab(cx, event.world, base);
-                self.stroke = Some((event.world, base));
+                // Shift does the other mode for this drag.
+                let erase = self.erase != event.modifiers.shift;
+                cx.editor.begin_transaction(if erase {
+                    "erase terrain"
+                } else {
+                    "paint terrain"
+                });
+                self.dab(cx, event.world, erase);
+                self.stroke = Some((event.world, erase));
             }
             PointerPhase::Drag => {
-                if let Some((last, base)) = self.stroke {
+                if let Some((last, erase)) = self.stroke {
                     let spacing = (self.size.radius * 0.25).max(0.05);
                     for p in brush::along(last, event.world, spacing) {
-                        self.dab(cx, p, base);
+                        self.dab(cx, p, erase);
                     }
-                    self.stroke = Some((event.world, base));
+                    self.stroke = Some((event.world, erase));
                 }
             }
             PointerPhase::Release => {
-                if self.stroke.take().is_some() {
+                if let Some((_, erase)) = self.stroke.take() {
                     cx.editor.commit_transaction();
-                    cx.say(if self.erase {
+                    cx.say(if erase {
                         "Erased terrain"
                     } else {
-                        "Painted terrain"
+                        "Painted terrain – Shift-drag erases"
                     });
                 }
             }
@@ -191,10 +200,22 @@ impl Tool for TerrainTool {
         Handled::Yes
     }
 
-    // The picked asset is what goes into the panel: stay in this tool.
-    fn asset_picked(&mut self, cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
-        cx.say("Picked – drop it on a slot or use “Use picked asset for the slot”");
+    // Like the Fill, Wall and Path tools: a clicked asset goes into the
+    // chosen slot (New slot: a new one).
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        let slot = self.slot.min(slot_count(cx.scene()));
+        self.assign(cx, slot, asset.clone());
+        self.erase = false;
         Handled::Yes
+    }
+
+    fn color_target(&self, view: &ToolView) -> Option<String> {
+        let count = slot_count(view.scene);
+        Some(if self.slot >= count {
+            "A colour adds a plain colour slot".into()
+        } else {
+            format!("A colour makes slot {} plain", self.slot + 1)
+        })
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
@@ -240,11 +261,10 @@ impl Tool for TerrainTool {
                 color: None,
             });
         }
-        Panel {
-            widgets: vec![
-                Widget::Caption("Slots: click to paint with one (Shift: slot 1)".into()),
+        Panel::new(vec![
+                Widget::Caption("Slots: click to paint with one".into()),
                 Widget::Hint(
-                    "Drop a texture from the assets onto a slot to put it there, or onto New slot to add one; or click a slot and pick a palette colour to paint it in plain colour. × removes a slot (its paint goes to the base)."
+                    "Click an asset to put it into the chosen slot (New slot: adds one), or drop it on a slot; a palette colour paints the chosen slot in plain colour. × removes a slot (its paint goes to the base)."
                         .into(),
                 ),
                 Widget::Assets {
@@ -267,6 +287,7 @@ impl Tool for TerrainTool {
                     ],
                     selected: usize::from(self.erase),
                 },
+                Widget::Hint("Shift-drag does the other mode.".into()),
                 Widget::Slider {
                     id: "strength".into(),
                     label: format!("Strength: {:.0} %", self.strength * 100.0),
@@ -274,7 +295,7 @@ impl Tool for TerrainTool {
                     max: STRENGTH.1,
                     value: self.strength,
                 },
-                self.size.slider(),
+                self.size.slider(view),
                 Widget::Hint(
                     "Erased or removed terrain is transparent: on upper levels the levels below show through in VTTs."
                         .into(),
@@ -284,8 +305,7 @@ impl Tool for TerrainTool {
                     label: "Remove all terrain on this level".into(),
                     enabled: view.scene.terrain.is_some(),
                 },
-            ],
-        }
+        ])
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
@@ -540,9 +560,37 @@ mod tests {
     }
 
     #[test]
-    fn picking_an_asset_keeps_the_tool() {
+    fn a_picked_asset_goes_into_the_chosen_slot_and_keeps_the_tool() {
         let mut h = Harness::new();
         let mut tool = TerrainTool::default();
+        h.panel_event(
+            &mut tool,
+            PanelEvent::ListPick {
+                id: "slots".into(),
+                index: 1,
+            },
+        );
         assert_eq!(tool.asset_picked(&mut h.cx(), &texture('a')), Handled::Yes);
+        let t = h.scene().terrain.as_ref().unwrap();
+        assert_eq!((t.slot_count(), &t.slots[1]), (2, &Some(texture('a'))));
+    }
+
+    #[test]
+    fn shift_erases_while_painting_like_every_brush() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "strength".into(),
+                value: 1.0,
+            },
+        );
+        h.drag_from(&mut tool, (2.0, 2.0), (3.0, 2.0));
+        h.modifiers.shift = true;
+        h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+        let t = h.scene().terrain.as_ref().unwrap();
+        let erased: f32 = weights_at(t, Point::new(6.5, 5.0)).iter().sum();
+        assert!(erased < 0.05, "transparent: {erased}");
     }
 }

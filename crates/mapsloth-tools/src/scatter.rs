@@ -1,5 +1,6 @@
 //! The Scatter tool: drag to scatter copies of a mix of assets with random
-//! rotation, size and mirroring onto the target layer. A drag is one undo step.
+//! rotation, size and mirroring onto the target layer; Shift-drag removes
+//! copies of them, like Shift erases in every brush. A drag is one undo step.
 
 use mapsloth_application::scatter::{self, Rng, Scatter};
 use mapsloth_domain::{
@@ -30,8 +31,8 @@ pub struct ScatterTool {
     density: usize,
     /// Seeded from the id generator on first use.
     rng: Option<Rng>,
-    /// Where the last dab of the stroke in progress was.
-    last: Option<Point>,
+    /// Where the last dab of the stroke in progress was, and whether it removes.
+    last: Option<(Point, bool)>,
 }
 
 impl Default for ScatterTool {
@@ -48,15 +49,32 @@ impl Default for ScatterTool {
 }
 
 impl ScatterTool {
-    fn dab(&mut self, cx: &mut ToolContext, at: Point) {
-        let entries: Vec<(ContentHash, Option<Color>)> = if self.mix.is_empty() {
+    /// The assets scattered: the mix, or while it is empty the picked asset.
+    fn entries(&self, cx: &ToolContext) -> Vec<(ContentHash, Option<Color>)> {
+        if self.mix.is_empty() {
             cx.picked_asset
                 .map(|h| (h.clone(), cx.color))
                 .into_iter()
                 .collect()
         } else {
             self.mix.clone()
+        }
+    }
+
+    /// Removes copies of the scattered assets under the brush.
+    fn remove(&self, cx: &mut ToolContext, at: Point) {
+        let assets: Vec<ContentHash> = self.entries(cx).into_iter().map(|(h, _)| h).collect();
+        let Some(layer) = cx.target_layer else {
+            return;
         };
+        let result = scatter::unscatter(cx.editor, layer, &assets, at, self.size.radius);
+        if let Err(e) = result {
+            cx.say(format!("Could not remove: {e}"));
+        }
+    }
+
+    fn dab(&mut self, cx: &mut ToolContext, at: Point) {
+        let entries = self.entries(cx);
         if entries.is_empty() {
             cx.say(
                 "Add assets to the Scatter list (drop them on it) or pick one in the Assets panel",
@@ -115,11 +133,15 @@ impl Tool for ScatterTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('0')
+        Some('4')
+    }
+
+    fn group(&self) -> &str {
+        "objects"
     }
 
     fn hint(&self) -> &str {
-        "Drag to scatter the picked asset with random rotation, size and mirroring. [ and ] change the brush size."
+        "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; Shift-drag removes copies of them. Click an asset to add it to the list. [ and ] change the brush size."
     }
 
     fn cursor(&self) -> Cursor {
@@ -153,22 +175,39 @@ impl Tool for ScatterTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                cx.editor.begin_transaction("scatter");
-                self.dab(cx, event.world);
-                self.last = Some(event.world);
+                // Shift removes instead, for this drag.
+                let remove = event.modifiers.shift;
+                cx.editor.begin_transaction(if remove {
+                    "remove scattered objects"
+                } else {
+                    "scatter"
+                });
+                if remove {
+                    self.remove(cx, event.world);
+                } else {
+                    self.dab(cx, event.world);
+                }
+                self.last = Some((event.world, remove));
             }
             PointerPhase::Drag => {
                 // A new dab every half cell of movement.
-                if let Some(last) = self.last
+                if let Some((last, remove)) = self.last
                     && event.world.distance(last) >= 0.5
                 {
-                    self.last = Some(event.world);
-                    self.dab(cx, event.world);
+                    self.last = Some((event.world, remove));
+                    if remove {
+                        self.remove(cx, event.world);
+                    } else {
+                        self.dab(cx, event.world);
+                    }
                 }
             }
             PointerPhase::Release => {
-                if self.last.take().is_some() {
+                if let Some((_, remove)) = self.last.take() {
                     cx.editor.commit_transaction();
+                    if remove {
+                        cx.say("Removed scattered copies");
+                    }
                 }
             }
             PointerPhase::Hover => {}
@@ -179,10 +218,18 @@ impl Tool for ScatterTool {
         vec![self.size.outline(view)]
     }
 
-    // The picked asset is what goes into the panel: stay in this tool.
-    fn asset_picked(&mut self, cx: &mut ToolContext, _asset: &ContentHash) -> Handled {
-        cx.say("Picked – drop it on the Scatter list or use “Add picked asset”");
+    // Like the Fill, Wall and Path tools: a clicked asset goes into the
+    // panel, here onto the list.
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        self.add(cx, asset.clone());
         Handled::Yes
+    }
+
+    fn color_target(&self, _view: &ToolView) -> Option<String> {
+        Some(match self.selected {
+            Some(i) => format!("A colour recolours list entry {}", i + 1),
+            None => "A colour is for assets added next".into(),
+        })
     }
 
     fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
@@ -206,34 +253,35 @@ impl Tool for ScatterTool {
                 ..AssetItem::default()
             })
             .collect();
-        Panel {
-            widgets: vec![
-                Widget::Caption("Assets (a random one per copy)".into()),
-                Widget::Assets {
-                    id: "mix".into(),
-                    items,
-                    empty: "Drop assets here – until then the picked asset is scattered.".into(),
-                    removable: true,
-                    drops: Drops::Widget,
-                },
-                Widget::Hint(
-                    "Each asset keeps its colour: click one, then a palette colour to change it."
+        Panel::new(vec![
+            Widget::Caption("Assets (a random one per copy)".into()),
+            Widget::Assets {
+                id: "mix".into(),
+                items,
+                empty:
+                    "Click or drop assets to add them – until then the picked asset is scattered."
                         .into(),
-                ),
-                Widget::Button {
-                    id: "add".into(),
-                    label: "Add picked asset".into(),
-                    enabled: view.picked_asset.is_some(),
-                },
-                Widget::Caption("Density".into()),
-                Widget::Menu {
-                    id: "density".into(),
-                    options: DENSITIES.iter().map(|d| d.1.to_string()).collect(),
-                    selected: self.density,
-                },
-                self.size.slider(),
-            ],
-        }
+                removable: true,
+                drops: Drops::Widget,
+            },
+            Widget::Hint(
+                "Each asset keeps its colour: click one, then a palette colour to change it."
+                    .into(),
+            ),
+            Widget::Button {
+                id: "add".into(),
+                label: "Add picked asset".into(),
+                enabled: view.picked_asset.is_some(),
+            },
+            Widget::Caption("Density".into()),
+            Widget::Menu {
+                id: "density".into(),
+                options: DENSITIES.iter().map(|d| d.1.to_string()).collect(),
+                selected: self.density,
+            },
+            self.size.slider(view),
+            Widget::Hint("Shift-drag removes copies of the listed assets.".into()),
+        ])
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
@@ -376,9 +424,25 @@ mod tests {
     }
 
     #[test]
-    fn picking_an_asset_keeps_the_tool() {
+    fn a_picked_asset_joins_the_list_and_keeps_the_tool() {
         let mut h = Harness::new();
         let mut tool = ScatterTool::default();
         assert_eq!(tool.asset_picked(&mut h.cx(), &asset('a')), Handled::Yes);
+        assert_eq!(tool.mix, vec![(asset('a'), None)]);
+    }
+
+    #[test]
+    fn shift_drag_removes_copies_of_the_listed_assets_in_one_step() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        tool.asset_picked(&mut h.cx(), &asset('a'));
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        let scattered = h.scene().objects.len();
+        assert!(scattered > 3);
+        h.modifiers.shift = true;
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        assert!(h.scene().objects.len() < scattered / 2, "most are gone");
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().objects.len(), scattered, "one undo step");
     }
 }
