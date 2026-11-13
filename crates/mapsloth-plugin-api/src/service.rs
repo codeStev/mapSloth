@@ -3,18 +3,19 @@
 //! work on the app's main thread between frames.
 
 use std::{
+    fmt,
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
 };
 
 use mapsloth_application::{
     editor::SceneEditor,
-    ports::{AssetImages, AssetLibrary, AssetLookup, IdGenerator},
+    ports::{AssetImages, AssetLibrary, AssetLookup, IdGenerator, RepositoryError},
     selection::Selection,
 };
 use mapsloth_domain::{color::Color, geometry::Point, id::LayerId};
 
-use crate::ToolSettings;
+use crate::{ImportError, ToolSettings};
 
 /// What a host call may use: the open map and the app's ports. Every scene
 /// change goes through the editor (commands, undoable, ADR-0006).
@@ -58,15 +59,70 @@ pub trait Documents {
 
     /// Saves the map, to `path` if given (then it is saved there from now
     /// on); returns where it was saved.
-    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String>;
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, DocumentError>;
 
     /// Opens the map at `path` (also other tools' maps the app imports),
     /// dropping the open one; returns a status line.
-    fn open(&mut self, path: &Path) -> Result<String, String>;
+    fn open(&mut self, path: &Path) -> Result<String, DocumentError>;
 
     /// Starts a new, empty map of `size` cells, dropping the open one.
-    fn new_map(&mut self, size: Point) -> Result<(), String>;
+    fn new_map(&mut self, size: Point);
 }
+
+/// Why a file action on the open map failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DocumentError {
+    /// The map was never saved and no path was given.
+    NoPath,
+    /// Reading or writing the map file failed.
+    File {
+        /// The file.
+        path: PathBuf,
+        /// What went wrong.
+        error: RepositoryError,
+    },
+    /// Importing another tool's map failed.
+    Import {
+        /// The file.
+        path: PathBuf,
+        /// What went wrong.
+        error: ImportError,
+    },
+}
+
+impl fmt::Display for DocumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoPath => f.write_str("the map has no file yet"),
+            Self::File { path, error } => write!(f, "{}: {error}", path.display()),
+            Self::Import { path, error } => write!(f, "{}: {error}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for DocumentError {}
+
+/// Why a service could not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ServiceError {
+    /// Something it needs is taken, e.g. its network port.
+    InUse(String),
+    /// Starting failed otherwise.
+    Failed(String),
+}
+
+impl fmt::Display for ServiceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InUse(what) => write!(f, "{what} is in use"),
+            Self::Failed(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for ServiceError {}
 
 /// Work on the open map.
 pub type MapJob = Box<dyn FnOnce(&mut HostContext) + Send>;
@@ -148,7 +204,7 @@ pub trait Service: Send {
 
     /// Starts the service; it reaches the map through `host`. Returns a
     /// line for the status bar (e.g. where it listens).
-    fn start(&mut self, host: Host) -> Result<String, String>;
+    fn start(&mut self, host: Host) -> Result<String, ServiceError>;
 
     /// Stops the service (it may be started again).
     fn stop(&mut self);

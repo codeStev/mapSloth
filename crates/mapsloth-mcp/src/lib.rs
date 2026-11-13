@@ -21,7 +21,7 @@ use std::{
 };
 
 use mapsloth_application::ports::{AssetImages, PrefabStore};
-use mapsloth_plugin_api::{Exporter, Host, Service, ToolSettings};
+use mapsloth_plugin_api::{Exporter, Host, Service, ServiceError, ToolSettings};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -136,7 +136,7 @@ impl Service for McpService {
         "MCP server"
     }
 
-    fn start(&mut self, host: Host) -> Result<String, String> {
+    fn start(&mut self, host: Host) -> Result<String, ServiceError> {
         if self.running.is_some() {
             return Ok(format!("MCP server running on {}", self.url()));
         }
@@ -144,7 +144,7 @@ impl Service for McpService {
         let ports = self.ports.clone();
         let (stop, stopped) = oneshot::channel();
         // The thread reports whether the port could be bound.
-        let (bound, bound_rx) = mpsc::sync_channel(1);
+        let (bound, bound_rx) = mpsc::sync_channel::<Result<(), ServiceError>>(1);
         let thread = std::thread::Builder::new()
             .name("mcp-server".into())
             .spawn(move || {
@@ -155,7 +155,7 @@ impl Service for McpService {
                 {
                     Ok(r) => r,
                     Err(e) => {
-                        let _ = bound.send(Err(e.to_string()));
+                        let _ = bound.send(Err(ServiceError::Failed(e.to_string())));
                         return;
                     }
                 };
@@ -166,14 +166,19 @@ impl Service for McpService {
                             serve(host, ports, listener, stopped).await;
                         }
                         Err(e) => {
-                            let _ = bound.send(Err(format!("port {}: {e}", addr.port())));
+                            let port = addr.port();
+                            let _ = bound.send(Err(if e.kind() == std::io::ErrorKind::AddrInUse {
+                                ServiceError::InUse(format!("port {port}"))
+                            } else {
+                                ServiceError::Failed(format!("port {port}: {e}"))
+                            }));
                         }
                     }
                 });
                 // Never wait on a call still queued for the main thread.
                 runtime.shutdown_timeout(GRACE);
             })
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| ServiceError::Failed(e.to_string()))?;
         match bound_rx.recv() {
             Ok(Ok(())) => {
                 self.running = Some(Running { stop, thread });
@@ -185,7 +190,7 @@ impl Service for McpService {
             }
             Err(_) => {
                 let _ = thread.join();
-                Err("the server thread ended".into())
+                Err(ServiceError::Failed("the server thread ended".into()))
             }
         }
     }
@@ -230,7 +235,11 @@ mod tests {
         let message = service.start(host.clone()).expect("starts");
         assert!(message.contains("127.0.0.1:47351/mcp"), "{message}");
         let mut second = self::service(47_351);
-        assert!(second.start(host.clone()).is_err(), "the port is taken");
+        assert_eq!(
+            second.start(host.clone()),
+            Err(ServiceError::InUse("port 47351".into())),
+            "the port is taken"
+        );
         service.stop();
         assert!(second.start(host).is_ok(), "free again");
     }

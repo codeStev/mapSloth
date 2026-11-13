@@ -11,7 +11,8 @@ use std::{
 
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::{
-    DocumentState, Documents, Host, HostContext, HostJob, MapJob, Service, ToolSettings,
+    DocumentError, DocumentState, Documents, Host, HostContext, HostJob, MapJob, Service,
+    ToolSettings,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, VecModel};
 
@@ -93,17 +94,16 @@ impl Documents for AppDocuments<'_> {
         }
     }
 
-    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
         files::save_to(self.0, path)
     }
 
-    fn open(&mut self, path: &Path) -> Result<String, String> {
+    fn open(&mut self, path: &Path) -> Result<String, DocumentError> {
         files::open_file(self.0, path)
     }
 
-    fn new_map(&mut self, size: Point) -> Result<(), String> {
+    fn new_map(&mut self, size: Point) {
         files::new_document(self.0, size);
-        Ok(())
     }
 }
 

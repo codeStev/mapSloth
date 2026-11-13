@@ -18,7 +18,7 @@ use std::{
 
 use mapsloth_application::{
     layers,
-    ports::{Viewport, ViewportFrame},
+    ports::{Viewport, ViewportError, ViewportFrame},
     terrain, walls,
 };
 use mapsloth_domain::scene::ContentHash;
@@ -55,10 +55,17 @@ pub struct GlViewport {
 }
 
 impl Viewport for GlViewport {
-    fn init(&mut self, get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<(), String> {
+    fn init(
+        &mut self,
+        get_proc_address: &dyn Fn(&CStr) -> *const c_void,
+    ) -> Result<(), ViewportError> {
         // SAFETY: the UI calls `init` with the window's GL context current
         // (contract of the `Viewport` port).
-        self.gpu = Some(unsafe { gl::Gpu::new(get_proc_address)? });
+        let gpu = unsafe { gl::Gpu::new(get_proc_address) }.map_err(|e| match e {
+            gl::GpuError::Shader(log) => ViewportError::Shader(log),
+            gl::GpuError::Resources(e) => ViewportError::Resources(e),
+        })?;
+        self.gpu = Some(gpu);
         self.atlas = atlas::Atlas::default();
         self.uploaded = None;
         self.uploaded_selection = None;
