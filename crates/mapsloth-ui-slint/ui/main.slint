@@ -558,6 +558,9 @@ export component MainWindow inherits Window {
                 map := Rectangle {
                     horizontal-stretch: 1;
                     vertical-stretch: 1;
+                    // Overlays (portal outlines, handles, labels) near the edge
+                    // must not spill over the toolbar or the panels.
+                    clip: true;
                     TouchArea {
                         mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
                         pointer-event(event) => {
