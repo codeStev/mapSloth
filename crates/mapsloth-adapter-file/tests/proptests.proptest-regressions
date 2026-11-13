@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5784e8159cd30ce72a454046985a1c091f3921f529e43c1e5a05b5c13e00b74a # shrinks to scene = Scene { id: SceneId(7), name: "", grid: Grid { kind: Square, cell_size: 5.0, unit: Feet }, size: Point { x: 1.0, y: 1.0 }, layers: [Layer { id: LayerId(1), name: "Floor", kind: Raster, visible: true, opacity: 1.0, opaque: Opaque("") }, Layer { id: LayerId(2), name: "Objects", kind: Objects, visible: true, opacity: 1.0, opaque: Opaque("") }], objects: [], fills: [], walls: [], doors: [], lights: [Light { id: LightId(100), position: Point { x: 0.0, y: 108.51104527354617 }, bright: 0.0, dim: 0.0, color: Color { r: 0, g: 0, b: 0, a: 0 }, intensity: 0.0, on: false, levels: [], opaque: Opaque("") }], notes: [], fluids: [], paths: [], portals: [], terrain: None, darkness: 0.0, level: LevelInfo { id: LevelId(0), name: "Ground floor", elevation: 0.0, height: 10.0 }, other_levels: [], level_index: 0, level_opaque: Opaque(""), opaque: Opaque("") }
