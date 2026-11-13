@@ -1,6 +1,6 @@
 # 0028. Painted terrain as a splat map in the map file
 
-- Status: Accepted (accepted by the project owner on 2026-11-13, after it had been implemented)
+- Status: Accepted (accepted by the project owner on 2026-11-13, after it had been implemented), amended by [0056](0056-paint-on-layers.md) (paint sheets on layers)
 - Date: 2026-11-10
 
 ## Context
