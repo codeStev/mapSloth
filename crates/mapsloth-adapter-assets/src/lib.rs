@@ -221,6 +221,22 @@ fn read_asset(
     Err(missing.unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
 }
 
+/// Longest side of an asset image that is decoded at all, the bake's
+/// limit too (ADR-0027). Pack images are foreign input: the size check
+/// happens on the header, before any pixels are allocated.
+pub const MAX_IMAGE_SIDE: u32 = 16_384;
+
+/// Decodes `bytes` with strict size limits (the `image` crate's own memory
+/// limit is a hint some decoders ignore).
+fn decode(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_SIDE);
+    limits.max_image_height = Some(MAX_IMAGE_SIDE);
+    reader.limits(limits);
+    reader.decode()
+}
+
 /// Decodes assets of the library in `dir`; safe to share between threads.
 /// Holds its own index connection, used only to look up locations.
 pub struct AssetImageDecoder {
@@ -244,8 +260,8 @@ impl AssetImages for AssetImageDecoder {
         let locations = index::locations(&conn, hash)?;
         drop(conn);
         let bytes = read_asset(&locations, hash)?;
-        let mut image = image::load_from_memory(&bytes)
-            .map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
+        let mut image =
+            decode(&bytes).map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
         if image.width().max(image.height()) > max_side {
             image = image.thumbnail(max_side, max_side);
         }
@@ -255,5 +271,50 @@ impl AssetImages for AssetImageDecoder {
             height: rgba.height(),
             rgba: rgba.into_raw(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// CRC-32 as PNG chunks use it.
+    fn crc32(bytes: &[u8]) -> u32 {
+        let mut crc = !0u32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 == 1 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    }
+
+    /// A 1 × 1 PNG whose header claims `width` × `height`.
+    fn png_claiming(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        image::RgbaImage::new(1, 1)
+            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .unwrap();
+        // Signature (8), IHDR length (4), "IHDR" (4), then width and height.
+        bytes[16..20].copy_from_slice(&width.to_be_bytes());
+        bytes[20..24].copy_from_slice(&height.to_be_bytes());
+        let crc = crc32(&bytes[12..29]);
+        bytes[29..33].copy_from_slice(&crc.to_be_bytes());
+        bytes
+    }
+
+    #[test]
+    fn images_beyond_the_size_limit_are_refused_from_their_header() {
+        assert!(decode(&png_claiming(1, 1)).is_ok());
+        let error = decode(&png_claiming(MAX_IMAGE_SIDE + 1, 4)).unwrap_err();
+        assert!(
+            matches!(error, image::ImageError::Limits(_)),
+            "refused for its size, not as broken data: {error}"
+        );
     }
 }
