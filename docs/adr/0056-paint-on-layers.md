@@ -1,29 +1,29 @@
-# 0056. Paint on layers
+# 0056. Paint sheets on layers
 
 - Status: Proposed
 - Date: 2026-11-13
 - Amends: [0028](0028-painted-terrain-as-splat-map.md) (one splat map per level)
 
 ## Context
-Painted terrain ([0028](0028-painted-terrain-as-splat-map.md), with transparency [0045](0045-transparent-terrain.md), any number of slots [0049](0049-any-number-of-terrain-slots.md), objects as textures [0050](0050-objects-as-terrain-textures.md) and plain colours [0051](0051-plain-colour-terrain-slots.md)) is one splat map per level, drawn below every layer. Mappers can't paint over things: blood, moss, dirt or scorch marks over a laid floor, over a road or over objects, or a soft colour wash over a room. Floors ([0026](0026-floor-fills-in-the-map-format.md)) and objects are always above the terrain. The project owner wants to choose the layer to paint on, with textures or plain colours and with transparency, "like terrain, but more flexible", and the same through MCP.
+Painted terrain ([0028](0028-painted-terrain-as-splat-map.md), with transparency [0045](0045-transparent-terrain.md), any number of slots [0049](0049-any-number-of-terrain-slots.md), objects as textures [0050](0050-objects-as-terrain-textures.md) and plain colours [0051](0051-plain-colour-terrain-slots.md)) is one splat map per level, drawn below every layer. Mappers can't paint over things: blood, moss, dirt or scorch marks over a laid floor, over a road or over objects, or a soft colour wash over a room. Floors ([0026](0026-floor-fills-in-the-map-format.md)) and objects are always above the terrain. The project owner wants to choose the layer to paint on, with textures or plain colours and with transparency, "like terrain, but more flexible", and the same through MCP; and to paint over specific assets where assets on the same layer overlap.
 
 ## Considered Options
-1. **A splat map per layer ("paint"), drawn in the layer's place.** The terrain's model, brush, slots and colours, reused on any layer; it starts transparent.
-2. **Paint strokes as objects** (each stroke a textured mesh in the object order). Fine-grained ordering, but many objects per stroke, no soft blending between slots, and a second painting model next to terrain.
-3. **Move the one terrain to a chosen layer.** Simple, but only one painted surface per level, so painting over floors would lose the ground below them.
+1. **Paint sheets: splat maps on layers, placed in the layer's object order.** The terrain's model, brush, slots and colours, reused; a sheet lies under all the layer's objects or right above a chosen one, so it can go over one asset and under another overlapping one on the same layer.
+2. **One paint per layer, below its objects** (an earlier draft of this ADR). Simple, but painting over one asset while an overlapping asset on the same layer stays on top needs extra layers; the project owner needs exactly that.
+3. **Paint strokes as objects** (each stroke a textured mesh in the object order). Fine-grained ordering, but many objects per stroke, no soft blending between slots, and a second painting model next to terrain.
 
 ## Decision
 Option 1.
-- **Every layer may have paint**: a splat map like the terrain (slots of textures or plain colours, weights per sample summing to at most 255, the same brush and eraser). The level's terrain stays as the ground below all layers.
-- **Where it is drawn:** above the layer's fills and below its objects. To paint over objects, paint on a layer above them. It takes the layer's visibility and opacity, and follows the layer's role in exports (e.g. on an Overhead layer it is in Foundry's foreground).
-- **Transparent by default:** new paint has all weights 0; slot 1 doesn't show through other slots' see-through textures (it does on the ground, [0050](0050-objects-as-terrain-textures.md)); removing a slot removes what it painted.
-- **Model:** `Scene::paints` (and `Level::paints`): one `Paint { layer, terrain }` per painted layer. Terrain commands name their `Surface` (`Ground` or `Layer(id)`). Removing a layer removes its paint in the same undo step; resizing the map resizes paint like terrain, new areas transparent.
-- **File format:** the layer's optional `paint` field, in the terrain's format (`TTRPG_FORMAT_SPEC.md`).
-- **Editor:** the Terrain tool's *Paint on* menu chooses the ground or a layer (remembered per map); the renderer and the CPU bake draw paint in the layer loop.
-- **MCP:** `set_terrain_slot` and `paint_terrain` take an optional `layer` (by name); `remove_paint` removes a layer's paint; `get_map` lists each layer's paint slots.
+- **Paint sheets:** a layer may hold any number of sheets. Each is a splat map like the terrain (slots of textures or plain colours, weights per sample summing to at most 255, the same brush and eraser). The level's terrain stays as the ground below all layers.
+- **Where a sheet is drawn:** above the layer's fills; among the layer's objects right above its object `above` (over it and everything below it, under the objects above it), or under all of them if it has none. A sheet whose object left the layer is drawn under all of them; deleting the object moves the sheet down to the next object below it (same undo step). A sheet follows its layer's visibility, opacity and role in exports (e.g. on an Overhead layer it is in Foundry's foreground).
+- **Transparent by default:** new sheets have all weights 0; slot 1 doesn't show through other slots' see-through textures (it does on the ground, [0050](0050-objects-as-terrain-textures.md)); removing a slot removes what it painted.
+- **Model:** `Scene::paints` (and `Level::paints`): `Paint { id, layer, above, terrain }`. Terrain commands name their `Surface` (`Ground` or `Paint(id)`); `SetPaintCommand` adds, moves and removes sheets. Removing a layer removes its sheets in the same undo step; resizing the map resizes them like terrain, new areas transparent.
+- **File format:** the layer's optional `paints` list (`id`, `above`, `terrain` in the terrain's format; `TTRPG_FORMAT_SPEC.md`).
+- **Editor:** the Terrain tool's *Paint on* menu lists the ground and, per layer, its sheet under its objects and its sheets above objects (named by asset); *New sheet above selection* makes one above the selected object, *Up* and *Down* move a sheet past one object; the overlay outlines the object a sheet lies on. The renderer draws a layer's objects in segments with the sheets between them; the CPU bake does the same.
+- **MCP:** `set_terrain_slot` and `paint_terrain` take `layer` (by name) and/or `above` (an object id) and make the sheet on first use; `remove_paint` removes one; `get_map` lists each layer's sheets with what they lie on.
 
 ## Consequences
-- Paint works over floors, paths' ground and objects of lower layers, with every terrain feature, in the editor, in exports and through MCP.
-- Each painted layer costs a weight map (like the terrain: about 4 samples per cell and slot) and one more full-map draw per frame.
-- Older versions of MapSloth keep `paint` as an unknown layer field and don't draw it.
-- Within one layer, paint is always below that layer's objects; finer ordering needs another layer.
+- Paint goes over floors, roads and objects of lower layers and, on the same layer, between overlapping objects, with every terrain feature, in the editor, in exports and through MCP.
+- Each sheet costs a weight map (like the terrain: about 4 samples per cell and slot) and one more full-map draw per frame; each sheet splits its layer's object draw call.
+- A sheet is tied to its object's place in the order: moving the object up or down (PageUp/PageDown) moves the sheet with it.
+- Older versions of MapSloth keep `paints` as an unknown layer field and don't draw it.
