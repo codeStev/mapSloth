@@ -12,14 +12,15 @@ use std::{
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
-    bake::{Baked, LevelBake, level_view},
-    doors, layers,
+    bake::{Baked, LevelBake, drawn_shapes, level_view},
+    doors, levels,
 };
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::FluidKind,
     geometry::{Point, Rect},
-    id::{LayerId, LevelId},
+    id::LevelId,
+    level::LevelInfo,
     portal::{Portal, Target, Trigger},
     scene::{DistanceUnit, GridKind, Scene},
     wall::{Block, Blocking},
@@ -169,64 +170,68 @@ fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value {
     })
 }
 
-/// Upper floors as Foundry surfaces (ADR-0044): for each level above the
-/// ground that has a level below it, the floor fills on its ground layers
-/// become a Define Surface region at the top of the band below, on that
-/// level and every level from this one up, like Foundry's demo scene.
+/// What tokens stand on, per level that lies above another on its side of
+/// the ground (ADR-0052): the drawn parts of its bake (floors, roofs, any
+/// art) become a Define Surface region at the top of the band below, on
+/// the level below and every level from this one up on that side; their
+/// edges become walls blocking only movement on this level, so tokens
+/// can't walk into the air.
 fn surfaces(
     levels: &[LevelBake],
-    views: &[(String, Scene)],
+    size: Point,
     px: impl Fn(Point) -> Point,
-) -> Vec<Value> {
-    let mut sorted: Vec<&LevelBake> = levels.iter().collect();
-    sorted.sort_by(|a, b| a.info.elevation.total_cmp(&b.info.elevation));
-    let mut out = Vec::new();
-    for pair in sorted.windows(2) {
-        let (below, level) = (pair[0], pair[1]);
-        if level.info.elevation <= 0.0 {
-            continue;
-        }
-        let id = level_doc_id(level.info.id);
-        let Some((_, view)) = views.iter().find(|(l, _)| *l == id) else {
+) -> (Vec<Value>, Vec<(Point, Point, String)>) {
+    let infos: Vec<&LevelInfo> = levels.iter().map(|l| &l.info).collect();
+    let (mut regions, mut edges) = (Vec::new(), Vec::new());
+    for level in levels {
+        let lower = levels::looks_down_on(&infos, &level.info);
+        let Some(below) = lower.last() else {
             continue;
         };
-        let ground = layers::draw_plan(view).ground;
-        let floor: Vec<LayerId> = view.layers[..ground].iter().map(|l| l.id).collect();
-        let shapes: Vec<Value> = view
-            .fills
-            .iter()
-            .filter(|f| floor.contains(&f.layer))
-            .map(|f| {
-                let points: Vec<f64> = f
-                    .polygon
-                    .iter()
-                    .flat_map(|p| {
-                        let q = px(*p);
-                        [q.x.round(), q.y.round()]
-                    })
-                    .collect();
-                json!({ "type": "polygon", "points": points, "hole": false })
-            })
-            .collect();
+        let shapes = drawn_shapes(&level.baked, size);
         if shapes.is_empty() {
             continue;
         }
-        let on: Vec<String> = std::iter::once(below)
+        let id = level_doc_id(level.info.id);
+        let ring = |r: &[Point], hole: bool| {
+            let points: Vec<f64> = r
+                .iter()
+                .flat_map(|p| {
+                    let q = px(*p);
+                    [q.x.round(), q.y.round()]
+                })
+                .collect();
+            json!({ "type": "polygon", "points": points, "hole": hole })
+        };
+        let mut region_shapes = Vec::new();
+        for (outline, holes) in &shapes {
+            region_shapes.push(ring(outline, false));
+            region_shapes.extend(holes.iter().map(|h| ring(h, true)));
+            for r in std::iter::once(outline).chain(holes) {
+                for k in 0..r.len() {
+                    edges.push((r[k], r[(k + 1) % r.len()], id.clone()));
+                }
+            }
+        }
+        let on: Vec<String> = std::iter::once(below.id)
             .chain(
-                sorted
+                infos
                     .iter()
-                    .copied()
-                    .filter(|l| l.info.elevation >= level.info.elevation),
+                    .filter(|l| {
+                        levels::below_ground(l) == levels::below_ground(&level.info)
+                            && l.elevation >= level.info.elevation
+                    })
+                    .map(|l| l.id),
             )
-            .map(|l| level_doc_id(l.info.id))
+            .map(level_doc_id)
             .collect();
-        out.push(json!({
+        regions.push(json!({
             "_id": format!("{:016x}", (level.info.id.0 as u64) ^ SURFACE_ID),
             "name": format!("Floor of {}", level.info.name),
             "color": "#c128cc",
-            "shapes": shapes,
+            "shapes": region_shapes,
             "elevation": {
-                "bottom": below.info.elevation,
+                "bottom": below.elevation,
                 "top": level.info.elevation,
                 "topInclusive": false,
             },
@@ -248,23 +253,20 @@ fn surfaces(
             }],
         }));
     }
-    out
+    (regions, edges)
 }
 
 /// Mixed into a level's id for its surface region's id.
 const SURFACE_ID: u64 = 0x5355_5246_4143_4500;
 
-/// The levels shown from `level`: every other level from the ground up
-/// (floors below through open areas, roofs and floors above), like
-/// Foundry's demo; underground levels show none.
+/// The levels shown from `level` (ADR-0052): the ones below it on its
+/// side of the ground, seen where it is see-through. Levels above the
+/// ground never show the underground, and no level shows the ones above.
 fn visible_from(levels: &[LevelBake], level: &LevelBake) -> Vec<String> {
-    if level.info.elevation < 0.0 {
-        return Vec::new();
-    }
-    levels
-        .iter()
-        .filter(|l| l.info.elevation >= 0.0 && l.info.id != level.info.id)
-        .map(|l| level_doc_id(l.info.id))
+    let infos: Vec<&LevelInfo> = levels.iter().map(|l| &l.info).collect();
+    levels::looks_down_on(&infos, &level.info)
+        .into_iter()
+        .map(|l| level_doc_id(l.id))
         .collect()
 }
 
@@ -575,7 +577,12 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
             })
         })
         .collect();
-    regions.extend(surfaces(levels, &views, px));
+    let (floors, edges) = surfaces(levels, scene.size, px);
+    regions.extend(floors);
+    // Edges of what tokens stand on block only movement, on that level.
+    for (a, b, level) in edges {
+        push_wall(wall(px(a), px(b), Blocking::INVISIBLE, None), &[level]);
+    }
     let scene_id = doc_id(scene.id.0);
     regions.extend(portal_regions(scene, levels, &scene_id, px, on));
     json!({
@@ -761,34 +768,46 @@ mod tests {
     }
 
     #[test]
-    fn upper_floors_become_surfaces_over_the_level_below() {
+    fn what_is_drawn_upstairs_becomes_a_surface_with_walls_at_its_edges() {
         use mapsloth_application::{
             document::{Document, new_scene},
-            fills, levels as levels_of,
+            levels as levels_of,
             ports::SequentialIdGenerator,
         };
-        use mapsloth_domain::scene::ContentHash;
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        // Adding a level switches to it: the floor goes upstairs.
-        levels_of::add_level(doc.editor_mut(), &mut ids, "Upstairs").unwrap();
-        let square = vec![
-            Point::new(1.0, 1.0),
-            Point::new(3.0, 1.0),
-            Point::new(3.0, 3.0),
-        ];
-        let texture = ContentHash::parse(&format!("sha256-{}", "f".repeat(64))).unwrap();
-        fills::add_fill(doc.editor_mut(), &mut ids, texture, square, 1.0, None).unwrap();
+        levels_of::add_level(doc.editor_mut(), &mut ids, "Roofs").unwrap();
         let scene = doc.scene().clone();
-        let levels: Vec<LevelBake> = scene
-            .levels()
-            .iter()
-            .map(|info| LevelBake {
-                info: (*info).clone(),
+        // Upstairs a roof is drawn at cells (1, 1)–(3, 3) of a 10 × 8 map;
+        // the rest is see-through.
+        let (w, h) = (1000u32, 800u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 100..300 {
+            for x in 100..300 {
+                rgba[((y * w + x) * 4 + 3) as usize] = 255;
+            }
+        }
+        let roof = Baked {
+            image: DecodedImage {
+                width: w,
+                height: h,
+                rgba,
+            },
+            ..baked()
+        };
+        let infos = scene.levels();
+        let levels = vec![
+            LevelBake {
+                info: infos[0].clone(),
                 baked: baked(),
                 foreground: None,
-            })
-            .collect();
+            },
+            LevelBake {
+                info: infos[1].clone(),
+                baked: roof,
+                foreground: None,
+            },
+        ];
         let doc = foundry(&scene, &levels, &named(&["a.png", "b.png"]));
         let surfaces: Vec<&Value> = doc["regions"]
             .as_array()
@@ -808,11 +827,28 @@ mod tests {
             json!([level_doc_id(ground.id), level_doc_id(upper.id)])
         );
         assert_eq!(surface["behaviors"][0]["system"]["placement"], "top");
-        assert_eq!(
-            surface["shapes"][0]["points"],
-            json!([100.0, 100.0, 300.0, 100.0, 300.0, 300.0]),
-            "the floor in pixels"
+        let points: Vec<f64> = surface["shapes"][0]["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
+        let (lo, hi) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+        assert!(
+            (lo - 100.0).abs() <= 15.0 && (hi - 300.0).abs() <= 15.0,
+            "{lo}..{hi}"
         );
+        // Its edges stop movement upstairs only; sight passes.
+        let edges: Vec<&Value> = doc["walls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|w| w["levels"] == json!([level_doc_id(upper.id)]))
+            .collect();
+        assert!(edges.len() >= 4, "{} edge walls", edges.len());
+        assert!(edges.iter().all(|w| w["move"] == 20 && w["sight"] == 0));
     }
 
     #[test]
@@ -941,8 +977,8 @@ mod tests {
         );
         assert_eq!(
             fl[0]["visibility"]["levels"],
-            json!(["00000000000000ab"]),
-            "and the ground shows the floor above (roofs)"
+            json!([]),
+            "the ground doesn't show what is above it (ADR-0052)"
         );
         assert_eq!(
             doc["initialLevel"], "0000000000000000",
