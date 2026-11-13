@@ -42,6 +42,17 @@ pub struct SnapSettings {
     pub threshold: f64,
 }
 
+/// Where a new asset goes (see [`place`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Placement {
+    /// Position and turn.
+    pub transform: Transform,
+    /// The guides to show.
+    pub guides: Vec<Guide>,
+    /// It hangs on a wall, which sets its turn.
+    pub on_wall: bool,
+}
+
 /// Where a new `asset` goes when put down at `at`: hung flush on a wall
 /// if it is wall-mounted, snapping is on and a wall is within `wall_reach`
 /// of its back edge; else centered at `at` and snapped (ignoring the
@@ -55,6 +66,20 @@ pub fn placement(
     settings: SnapSettings,
     wall_reach: f64,
 ) -> (Transform, Vec<Guide>) {
+    let p = place(scene, assets, asset, at, exclude, settings, wall_reach);
+    (p.transform, p.guides)
+}
+
+/// [`placement`], also telling whether the asset hangs on a wall.
+pub fn place(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    asset: &ContentHash,
+    at: Point,
+    exclude: &[ObjectId],
+    settings: SnapSettings,
+    wall_reach: f64,
+) -> Placement {
     let size = assets.base_size(asset);
     let snapping = settings.mode != SnapMode::Off || settings.objects;
     if snapping
@@ -62,11 +87,15 @@ pub fn placement(
         && let Some((position, rotation)) =
             walls::hang_on_wall(scene, at, size, size.y / 2.0 + wall_reach)
     {
-        let t = Transform {
+        let transform = Transform {
             rotation,
             ..Transform::at(position)
         };
-        return (t, Vec::new());
+        return Placement {
+            transform,
+            guides: Vec::new(),
+            on_wall: true,
+        };
     }
     let rect = Rect::spanning(
         Point::new(at.x - size.x / 2.0, at.y - size.y / 2.0),
@@ -74,7 +103,11 @@ pub fn placement(
     );
     let snapped = snap(scene, assets, exclude, rect, settings);
     let position = Point::new(at.x + snapped.delta.x, at.y + snapped.delta.y);
-    (Transform::at(position), snapped.guides)
+    Placement {
+        transform: Transform::at(position),
+        guides: snapped.guides,
+        on_wall: false,
+    }
 }
 
 /// An alignment guide shown while object snapping is active.
