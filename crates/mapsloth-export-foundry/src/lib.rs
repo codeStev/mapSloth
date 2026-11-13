@@ -629,7 +629,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::{bake::Baked, ports::DecodedImage};
+    use mapsloth_application::{bake::Baked, ports::DecodedImage, testing::assert_golden};
     use mapsloth_domain::{
         fluid::Fluid,
         id::{AnchorId, DoorId, FluidId, LightId, PortalId, SceneId, WallId},
@@ -715,6 +715,30 @@ mod tests {
         s.lights
             .push(Light::torch(LightId(1), Point::new(2.0, 2.0)));
         s
+    }
+
+    /// The whole scene document, against `tests/golden/foundry-scene.json`
+    /// (docs/testing-strategy.md, "Export").
+    #[test]
+    fn the_scene_document_matches_the_golden_file() {
+        let mut s = scene();
+        s.fluids.push(Fluid {
+            id: FluidId(1),
+            kind: FluidKind::Water,
+            polygon: vec![
+                Point::new(6.0, 4.0),
+                Point::new(9.0, 4.0),
+                Point::new(9.0, 7.0),
+            ],
+            holes: Vec::new(),
+            depth: 1.0,
+            flow: None,
+            gameplay: FluidKind::Water.default_gameplay(),
+            opaque: Opaque::default(),
+        });
+        let doc = foundry(&s, &one(baked()), &images());
+        let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
+        assert_golden(Path::new("tests/golden/foundry-scene.json"), &text);
     }
 
     #[test]

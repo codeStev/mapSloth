@@ -219,7 +219,7 @@ pub fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::ports::DecodedImage;
+    use mapsloth_application::{ports::DecodedImage, testing::assert_golden};
     use mapsloth_domain::{
         door::Door,
         id::{DoorId, LightId, SceneId, WallId},
@@ -285,6 +285,15 @@ mod tests {
         off.on = false;
         s.lights.push(off);
         s
+    }
+
+    /// The whole document, against `tests/golden/uvtt.dd2vtt`
+    /// (docs/testing-strategy.md, "Export").
+    #[test]
+    fn the_document_matches_the_golden_file() {
+        let doc = uvtt(&scene(), 100, "aW1hZ2U=");
+        let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
+        assert_golden(Path::new("tests/golden/uvtt.dd2vtt"), &text);
     }
 
     #[test]
