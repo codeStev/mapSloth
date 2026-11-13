@@ -75,6 +75,24 @@ struct Assets<'a> {
 }
 
 impl Assets<'_> {
+    /// Warnings about assets that were left out.
+    fn warn(&self, warnings: &mut Vec<String>) {
+        if !self.built_in.is_empty() {
+            warnings.push(format!(
+                "{} of Dungeondraft's built-in assets were left out (they aren't in any pack)",
+                self.built_in.len()
+            ));
+        }
+        if !self.missing.is_empty() {
+            warnings.push(format!(
+                "{} assets aren't in your library (import their packs first)",
+                self.missing.len()
+            ));
+        }
+    }
+}
+
+impl Assets<'_> {
     fn find(&mut self, reference: &str) -> Option<ContentHash> {
         let Some(rest) = reference.strip_prefix("res://packs/") else {
             if !reference.is_empty() && !self.built_in.iter().any(|b| b == reference) {
@@ -222,6 +240,7 @@ pub fn convert(
     if level_keys.is_empty() {
         return Err(invalid("levels"));
     }
+    let levels: Vec<&Value> = level_keys.iter().map(|k| &levels[k.as_str()]).collect();
 
     let size = Point::new(
         world.get("width").and_then(Value::as_f64).unwrap_or(30.0),
@@ -235,90 +254,41 @@ pub fn convert(
         missing: Vec::new(),
         built_in: Vec::new(),
     };
-    let mut warnings = Vec::new();
-    let several = level_keys.len() > 1;
-    let labels: Vec<String> = level_keys
-        .iter()
-        .enumerate()
-        .map(|(index, key)| {
-            levels[key.as_str()]
-                .get("label")
-                .and_then(Value::as_str)
-                .filter(|l| !l.trim().is_empty())
-                .map_or_else(|| format!("Level {}", index + 1), str::to_string)
-        })
-        .collect();
+    let several = levels.len() > 1;
+    let labels = level_labels(&levels);
     let elevations = elevations(&labels);
+    let ground_terrain = elevations
+        .iter()
+        .position(|e| *e == 0.0)
+        .and_then(|g| levels[g].get("terrain"));
     let mut converted = Vec::new();
-    let mut skipped = [0usize; 3];
-    let mut caves = 0;
-    for (index, key) in level_keys.iter().enumerate() {
-        let level = &levels[key.as_str()];
+    let mut left_out = LeftOut::default();
+    for (index, level) in levels.iter().enumerate() {
         // Each Dungeondraft level becomes a MapSloth level with its own art.
-        let mut part = new_scene(ids);
-        part.size = size;
-        let map = layers(&mut part, level, ids);
-        objects(&mut part, level, ids, &mut assets, &map);
-        walls(&mut part, level, ids, &mut assets);
-        patterns(&mut part, level, ids, &mut assets, &map);
-        roofs(&mut part, level, ids, &mut assets, map.roofs);
-        // Dungeondraft enables terrain on every level: above the ground, an
-        // unpainted one (the same everywhere) or a copy of the ground's is
-        // no floor and would cover the levels below it in a VTT.
-        let copied = elevations[index] > 0.0
-            && (level.get("terrain").is_some_and(unpainted)
-                || elevations
-                    .iter()
-                    .position(|e| *e == 0.0)
-                    .map(|g| &levels[level_keys[g].as_str()])
-                    .is_some_and(|ground| ground.get("terrain") == level.get("terrain")));
-        if !copied {
-            terrain(&mut part, level, &mut assets);
-        }
-        water(&mut part, level, ids);
-        lights(&mut part, level, ids);
+        let elevation = elevations[index];
+        let mut part = level_art(level, size, elevation, ground_terrain, ids, &mut assets);
         // The ground keeps the ground's id (single-level maps stay plain).
-        let id = if elevations[index] == 0.0 {
-            LevelInfo::ground().id
+        let info = if !several {
+            LevelInfo::ground()
         } else {
-            LevelId(ids.next_id())
-        };
-        let label = labels[index].clone();
-        // A single level stays plain (no level sets, default name).
-        let on: Vec<LevelId> = if several { vec![id] } else { Vec::new() };
-        for mut w in std::mem::take(&mut part.walls) {
-            w.levels = on.clone();
-            scene.walls.push(w);
-        }
-        scene.doors.append(&mut part.doors);
-        for mut l in std::mem::take(&mut part.lights) {
-            l.levels = on.clone();
-            scene.lights.push(l);
-        }
-        let mut art = part.take_current_level();
-        art.info = if several {
             LevelInfo {
-                id,
-                name: label,
-                elevation: elevations[index],
+                id: if elevation == 0.0 {
+                    LevelInfo::ground().id
+                } else {
+                    LevelId(ids.next_id())
+                },
+                name: labels[index].clone(),
+                elevation,
                 height: LEVEL_HEIGHT,
             }
-        } else {
-            LevelInfo::ground()
         };
+        // A single level stays plain (no level sets).
+        let on: Vec<LevelId> = if several { vec![info.id] } else { Vec::new() };
+        move_map_wide(&mut part, &mut scene, &on);
+        let mut art = part.take_current_level();
+        art.info = info;
         converted.push(art);
-
-        for (slot, key) in ["texts", "paths", "portals"].into_iter().enumerate() {
-            skipped[slot] += level.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-        }
-        if level
-            .get("cave")
-            .and_then(|c| c.get("bitmap"))
-            .and_then(Value::as_str)
-            .is_some_and(|b| bytes(b).iter().any(|v| *v != 0))
-        {
-            caves += 1;
-        }
+        left_out.count(level);
     }
     // Bottom first; the ground is the current level.
     converted.sort_by(|a, b| a.info.elevation.total_cmp(&b.info.elevation));
@@ -331,46 +301,128 @@ pub fn convert(
     scene.other_levels = converted;
     scene.level_index = ground;
 
-    // Dungeondraft maps often stack walls (doors still open through them,
-    // but the doubled walls are untidy).
+    let mut warnings: Vec<String> = stacked_walls(&scene).into_iter().collect();
+    left_out.warn(&mut warnings);
+    assets.warn(&mut warnings);
+    Ok(Imported { scene, warnings })
+}
+
+/// The levels' names: their label, else `Level <n>`.
+fn level_labels(levels: &[&Value]) -> Vec<String> {
+    levels
+        .iter()
+        .enumerate()
+        .map(|(index, level)| {
+            level
+                .get("label")
+                .and_then(Value::as_str)
+                .filter(|l| !l.trim().is_empty())
+                .map_or_else(|| format!("Level {}", index + 1), str::to_string)
+        })
+        .collect()
+}
+
+/// One Dungeondraft level's art as a scene of its own (map-wide elements
+/// still in it).
+fn level_art(
+    level: &Value,
+    size: Point,
+    elevation: f64,
+    ground_terrain: Option<&Value>,
+    ids: &mut dyn IdGenerator,
+    assets: &mut Assets,
+) -> Scene {
+    let mut part = new_scene(ids);
+    part.size = size;
+    let map = layers(&mut part, level, ids);
+    objects(&mut part, level, ids, assets, &map);
+    walls(&mut part, level, ids, assets);
+    patterns(&mut part, level, ids, assets, &map);
+    roofs(&mut part, level, ids, assets, map.roofs);
+    // Dungeondraft enables terrain on every level: above the ground, an
+    // unpainted one (the same everywhere) or a copy of the ground's is
+    // no floor and would cover the levels below it in a VTT.
+    let copied = elevation > 0.0
+        && (level.get("terrain").is_some_and(unpainted)
+            || ground_terrain.is_some_and(|t| level.get("terrain") == Some(t)));
+    if !copied {
+        terrain(&mut part, level, assets);
+    }
+    water(&mut part, level, ids);
+    lights(&mut part, level, ids);
+    part
+}
+
+/// Moves `part`'s walls, doors and lights (map-wide, ADR-0032) into
+/// `scene`, on levels `on`.
+fn move_map_wide(part: &mut Scene, scene: &mut Scene, on: &[LevelId]) {
+    for mut w in std::mem::take(&mut part.walls) {
+        w.levels = on.to_vec();
+        scene.walls.push(w);
+    }
+    scene.doors.append(&mut part.doors);
+    for mut l in std::mem::take(&mut part.lights) {
+        l.levels = on.to_vec();
+        scene.lights.push(l);
+    }
+}
+
+/// Dungeondraft maps often stack walls (doors still open through them,
+/// but the doubled walls are untidy).
+fn stacked_walls(scene: &Scene) -> Option<String> {
     let (mut stacked, mut over_doors) = (0, 0);
     for info in scene.levels() {
-        if let Some(view) = level_view(&scene, info.id) {
+        if let Some(view) = level_view(scene, info.id) {
             let found = wall_check::overlaps(&view);
             stacked += found.len();
             over_doors += found.iter().filter(|o| o.blocks_door).count();
         }
     }
-    if stacked > 0 {
-        warnings.push(format!(
+    (stacked > 0).then(|| {
+        format!(
             "{stacked} walls lie on top of other walls ({over_doors} across doors) – Wall tool: Fix overlaps tidies them"
-        ));
-    }
+        )
+    })
+}
 
-    for (count, what) in skipped
-        .into_iter()
-        .zip(["texts", "paths", "free-standing portals"])
-    {
-        if count > 0 {
-            warnings.push(format!("{count} {what} not imported yet"));
+/// What the import doesn't take over yet, counted over the levels.
+#[derive(Default)]
+struct LeftOut {
+    /// Texts, paths and free-standing portals.
+    elements: [usize; 3],
+    /// Levels with a painted cave.
+    caves: usize,
+}
+
+impl LeftOut {
+    fn count(&mut self, level: &Value) {
+        for (slot, key) in ["texts", "paths", "portals"].into_iter().enumerate() {
+            self.elements[slot] += level.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+        }
+        if level
+            .get("cave")
+            .and_then(|c| c.get("bitmap"))
+            .and_then(Value::as_str)
+            .is_some_and(|b| bytes(b).iter().any(|v| *v != 0))
+        {
+            self.caves += 1;
         }
     }
-    if caves > 0 {
-        warnings.push("Caves were not imported".into());
+
+    fn warn(&self, warnings: &mut Vec<String>) {
+        for (count, what) in
+            self.elements
+                .into_iter()
+                .zip(["texts", "paths", "free-standing portals"])
+        {
+            if count > 0 {
+                warnings.push(format!("{count} {what} not imported yet"));
+            }
+        }
+        if self.caves > 0 {
+            warnings.push("Caves were not imported".into());
+        }
     }
-    if !assets.built_in.is_empty() {
-        warnings.push(format!(
-            "{} of Dungeondraft's built-in assets were left out (they aren't in any pack)",
-            assets.built_in.len()
-        ));
-    }
-    if !assets.missing.is_empty() {
-        warnings.push(format!(
-            "{} assets aren't in your library (import their packs first)",
-            assets.missing.len()
-        ));
-    }
-    Ok(Imported { scene, warnings })
 }
 
 /// Dungeondraft's layer number from 700 ("Above Walls") on: above wall art.
