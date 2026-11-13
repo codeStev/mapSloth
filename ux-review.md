@@ -196,7 +196,7 @@ user guide's new section *How every tool works*.
 
 | # | Fix |
 |---|---|
-| U1 | File, Edit and View menus hold the file actions and the rarer view toggles; the toolbar rows scroll sideways in a narrow window; the side panel's Map section scrolls. Minimum window size now 311 × 623 px; checked at 1366 × 768 (status bar visible, all 15 tools in row 1). The status line shows the start of long texts. |
+| U1 | File and View drop-down menus (in the app's own look, at the start of row 2) hold the file actions and the rarer view toggles; the toolbar rows scroll sideways in a narrow window; the side panel's Map section scrolls. Minimum window size now 311 × 623 px; checked at 1366 × 768 (status bar visible, all 15 tools in row 1). The status line shows the start of long texts. |
 | U2 | Wall, Fill and Path take Backspace/Delete while drawing: the last point goes back ("Took a point back – n left"); the previous element stays. |
 | U3 | Panels show *New …* settings first and a *Selected …* section below; the new-wall settings never change the selected wall. In the Select tool only the *Selected …* section shows (`Panel::selected_from`). |
 | U4 | Break's dead right-click branch is gone; Backspace takes points back, as everywhere; guide corrected. |

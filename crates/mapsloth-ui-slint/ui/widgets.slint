@@ -99,3 +99,45 @@ export component Caption inherits Text {
     color: #ddd;
     font-size: 12px;
 }
+
+// An entry of a drop-down menu in the toolbar (File, View), in the app's
+// own look; `checkable` entries show a tick while `checked`.
+export component MenuEntry inherits Rectangle {
+    in property <string> text;
+    in property <string> shortcut;
+    in property <bool> enabled: true;
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback activated();
+    height: 26px;
+    border-radius: 3px;
+    background: touch.has-hover && root.enabled ? #4a3f8c : transparent;
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.activated(); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            width: 14px;
+            text: root.checkable && root.checked ? "✓" : "";
+            color: white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? #ddd : #777;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text { text: root.shortcut; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+    }
+}
+
+// A separator line between groups of menu entries.
+export component MenuLine inherits Rectangle {
+    height: 1px;
+    background: #44464a;
+}
