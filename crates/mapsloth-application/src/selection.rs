@@ -6,16 +6,19 @@ use std::{cmp::Reverse, collections::HashSet};
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
-        Command, CommandError, CompositeCommand, RemoveObjectCommand, SetAppearanceCommand,
-        SetPaintCommand, TransformObjectCommand,
+        Command, CommandError, CompositeCommand, PlaceObjectCommand, RemoveObjectCommand,
+        SetAppearanceCommand, SetPaintCommand, TransformObjectCommand,
     },
     geometry::{Point, Rect, Transform, rotate},
     id::{DoorId, FillId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
-    scene::Scene,
+    scene::{PlacedObject, Scene},
     terrain::Paint,
 };
 
-use crate::{editor::SceneEditor, ports::AssetLookup};
+use crate::{
+    editor::SceneEditor,
+    ports::{AssetLookup, IdGenerator},
+};
 
 /// A selected map element other than an object. At most one is selected
 /// at a time; it can be selected together with objects (Shift).
@@ -412,6 +415,50 @@ pub fn delete_selection(
     Ok(())
 }
 
+/// Copies objects `objects` moved by `offset`, each on its object's layer
+/// and right above the topmost original (keeping their order among
+/// themselves). One undo step; returns the copies' ids in that order.
+pub fn duplicate(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    objects: &[ObjectId],
+    offset: Point,
+) -> Result<Vec<ObjectId>, CommandError> {
+    let scene = editor.scene();
+    let mut originals: Vec<(usize, &PlacedObject)> = objects
+        .iter()
+        .map(|id| {
+            scene
+                .object_index(*id)
+                .and_then(|i| scene.objects.get(i).map(|o| (i, o)))
+                .ok_or(CommandError::UnknownObject(*id))
+        })
+        .collect::<Result<_, _>>()?;
+    originals.sort_by_key(|(i, _)| *i);
+    originals.dedup_by_key(|(i, _)| *i);
+    let above = originals.last().map_or(0, |(i, _)| i + 1);
+    let mut copies = Vec::with_capacity(originals.len());
+    let commands: Vec<Box<dyn Command>> = originals
+        .iter()
+        .enumerate()
+        .map(|(n, (_, o))| {
+            let mut copy = (*o).clone();
+            copy.id = ObjectId(ids.next_id());
+            copy.transform.position = Point::new(
+                o.transform.position.x + offset.x,
+                o.transform.position.y + offset.y,
+            );
+            copies.push(copy.id);
+            Box::new(PlaceObjectCommand {
+                object: copy,
+                at: Some(above + n),
+            }) as Box<dyn Command>
+        })
+        .collect();
+    run(editor, "duplicate objects", commands)?;
+    Ok(copies)
+}
+
 /// Center of the selected objects' positions (bounding box of the centers).
 pub fn center(scene: &Scene, selection: &Selection) -> Point {
     let positions: Vec<Point> = selection
@@ -462,7 +509,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::ports::{DecodedImage, NoAssets};
+    use crate::ports::{DecodedImage, NoAssets, SequentialIdGenerator};
 
     const OBJECTS: LayerId = LayerId(1);
     const OVERHEAD: LayerId = LayerId(2);
@@ -734,6 +781,38 @@ mod tests {
         assert_eq!(editor.undo_label(), Some("recolor objects"));
         editor.undo().unwrap();
         assert_eq!(editor.scene(), &start);
+    }
+
+    #[test]
+    fn duplicates_keep_their_layers_and_lie_right_above_the_originals() {
+        let mut editor = editor_with(&[
+            (1, OBJECTS, 1.0, 1.0),
+            (2, OVERHEAD, 2.0, 1.0),
+            (3, OBJECTS, 3.0, 1.0),
+        ]);
+        let mut ids = SequentialIdGenerator::default();
+        // Past the ids the objects above use.
+        for _ in 0..10 {
+            ids.next_id();
+        }
+        let copies = duplicate(
+            &mut editor,
+            &mut ids,
+            &[ObjectId(2), ObjectId(1)],
+            Point::new(0.0, 2.0),
+        )
+        .unwrap();
+        let scene = editor.scene();
+        let order: Vec<ObjectId> = scene.objects.iter().map(|o| o.id).collect();
+        assert_eq!(order[..2], [ObjectId(1), ObjectId(2)]);
+        assert_eq!(order[2..4], copies[..], "right above the topmost original");
+        let copy = scene.object(copies[1]).unwrap();
+        assert_eq!(
+            (copy.layer, copy.transform.position),
+            (OVERHEAD, Point::new(2.0, 3.0))
+        );
+        assert!(editor.undo().unwrap());
+        assert_eq!(editor.scene().objects.len(), 3, "one undo step");
     }
 
     #[test]
