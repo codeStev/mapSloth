@@ -18,7 +18,7 @@ use mapsloth_domain::{
     path::Path,
     portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
-    terrain::{MAX_SLOTS, Terrain},
+    terrain::{MAX_SLOTS, Paint, Terrain},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::{Map, Value, json};
@@ -241,6 +241,17 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
     let doors = doc.doors.iter().map(door).collect::<Result<Vec<_>>>()?;
     let lights = doc.lights.iter().map(light).collect::<Result<Vec<_>>>()?;
     let notes = doc.notes.iter().map(note).collect::<Result<Vec<_>>>()?;
+    let paints = doc
+        .layers
+        .iter()
+        .filter_map(|l| l.paint.as_ref().map(|p| (l, p)))
+        .map(|(l, p)| {
+            Ok(Paint {
+                layer: LayerId(id(&l.id, "layer")?),
+                terrain: terrain(p)?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let terrain = doc.terrain.as_ref().map(terrain).transpose()?;
     let fluids = doc.fluids.iter().map(fluid).collect::<Result<Vec<_>>>()?;
     let paths = doc.paths.iter().map(path).collect::<Result<Vec<_>>>()?;
@@ -259,6 +270,7 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
     scene.lights = lights;
     scene.notes = notes;
     scene.terrain = terrain;
+    scene.paints = paints;
     scene.fluids = fluids;
     scene.paths = paths;
     scene.portals = portals;
@@ -299,7 +311,11 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
             height: scene.size.y,
             extra: scene_part(scene, "bounds")?,
         },
-        layers: scene.layers.iter().map(layer_dto).collect::<Result<_>>()?,
+        layers: scene
+            .layers
+            .iter()
+            .map(|l| layer_dto(l, scene.paint(l.id)))
+            .collect::<Result<_>>()?,
         objects: scene
             .objects
             .iter()
@@ -492,7 +508,7 @@ fn path(p: &PathDto) -> Result<Path> {
     })
 }
 
-fn layer_dto(l: &Layer) -> Result<LayerDto> {
+fn layer_dto(l: &Layer, paint: Option<&Terrain>) -> Result<LayerDto> {
     Ok(LayerDto {
         id: uuid(l.id.0),
         name: l.name.clone(),
@@ -506,6 +522,7 @@ fn layer_dto(l: &Layer) -> Result<LayerDto> {
         .into(),
         visible: l.visible,
         opacity: l.opacity,
+        paint: paint.map(terrain_dto).transpose()?,
         extra: extra(&l.opaque)?,
     })
 }

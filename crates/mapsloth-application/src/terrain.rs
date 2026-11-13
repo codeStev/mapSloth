@@ -1,14 +1,17 @@
 //! Use case: painting terrain (Terrain tool). A brush dab moves the
 //! weights of the samples under it towards one slot, with a soft edge
 //! (weights add up to 255; erasing lowers them, ADR-0045). Slots can be
-//! added and removed (ADR-0049).
+//! added and removed (ADR-0049). Every use case works on a [`Surface`]:
+//! the level's ground terrain or a layer's paint, which starts transparent
+//! and loses what a removed slot painted (ADR-0056).
 
 use mapsloth_domain::{
     color::Color,
     command::{CommandError, PaintTerrainCommand, SetTerrainCommand, SetTerrainSlotCommand},
     geometry::Point,
+    id::LayerId,
     scene::{ContentHash, Scene},
-    terrain::{Terrain, WeightPatch},
+    terrain::{Surface, Terrain, WeightPatch},
 };
 
 use crate::{editor::SceneEditor, ports::DecodedImage};
@@ -30,39 +33,51 @@ pub struct Brush {
     pub erase: bool,
 }
 
-/// Creates terrain for the whole map if there is none yet (one undo step).
-pub fn ensure_terrain(editor: &mut SceneEditor) -> Result<(), CommandError> {
-    if editor.scene().terrain.is_some() {
+/// A new splat map for `surface`: the ground starts covered by its first
+/// slot, a layer's paint transparent.
+fn fresh(scene: &Scene, surface: Surface) -> Terrain {
+    match surface {
+        Surface::Ground => Terrain::new(scene.size),
+        Surface::Layer(_) => Terrain::transparent(scene.size),
+    }
+}
+
+/// Creates the splat map of `surface` for the whole map if there is none
+/// yet (one undo step).
+pub fn ensure_terrain(editor: &mut SceneEditor, surface: Surface) -> Result<(), CommandError> {
+    if editor.scene().surface(surface).is_some() {
         return Ok(());
     }
-    let terrain = Terrain::new(editor.scene().size);
+    let terrain = fresh(editor.scene(), surface);
     editor.execute(&SetTerrainCommand {
+        surface,
         terrain: Some(terrain),
     })
 }
 
-/// Sets slot `slot`'s texture, creating the terrain if needed; the slot
+/// Sets slot `slot`'s texture, creating the splat map if needed; the slot
 /// after the last one is added.
 pub fn set_slot(
     editor: &mut SceneEditor,
+    surface: Surface,
     slot: usize,
     texture: Option<ContentHash>,
 ) -> Result<(), CommandError> {
-    ensure_terrain(editor)?;
+    ensure_terrain(editor, surface)?;
     let count = editor
         .scene()
-        .terrain
-        .as_ref()
+        .surface(surface)
         .map_or(0, Terrain::slot_count);
     if slot == count {
-        return add_slot(editor, texture).map(|_| ());
+        return add_slot(editor, surface, texture).map(|_| ());
     }
-    let terrain = editor.scene().terrain.as_ref();
+    let terrain = editor.scene().surface(surface);
     let scale = terrain
         .and_then(|t| t.scales.get(slot).copied())
         .unwrap_or(1.0);
     let color = terrain.and_then(|t| t.colors.get(slot).copied().flatten());
     editor.execute(&SetTerrainSlotCommand {
+        surface,
         slot,
         texture,
         scale,
@@ -71,10 +86,11 @@ pub fn set_slot(
 }
 
 /// Paints slot `slot` with the plain colour `color` instead of a texture
-/// (ADR-0051), creating the terrain if needed; the slot after the last one
-/// is added. One undo step.
+/// (ADR-0051), creating the splat map if needed; the slot after the last
+/// one is added. One undo step.
 pub fn set_slot_color(
     editor: &mut SceneEditor,
+    surface: Surface,
     slot: usize,
     color: Color,
 ) -> Result<(), CommandError> {
@@ -84,22 +100,21 @@ pub fn set_slot_color(
         editor.begin_transaction("terrain colour");
     }
     let result = (|| {
-        ensure_terrain(editor)?;
+        ensure_terrain(editor, surface)?;
         let count = editor
             .scene()
-            .terrain
-            .as_ref()
+            .surface(surface)
             .map_or(0, Terrain::slot_count);
         if slot == count {
-            add_slot(editor, None)?;
+            add_slot(editor, surface, None)?;
         }
         let scale = editor
             .scene()
-            .terrain
-            .as_ref()
+            .surface(surface)
             .and_then(|t| t.scales.get(slot).copied())
             .unwrap_or(1.0);
         editor.execute(&SetTerrainSlotCommand {
+            surface,
             slot,
             texture: None,
             scale,
@@ -117,43 +132,64 @@ pub fn set_slot_color(
     result
 }
 
-/// Adds a slot with `texture` after the others (creating the terrain if
+/// Adds a slot with `texture` after the others (creating the splat map if
 /// needed). One undo step; returns its index.
 pub fn add_slot(
     editor: &mut SceneEditor,
+    surface: Surface,
     texture: Option<ContentHash>,
 ) -> Result<usize, CommandError> {
     let scene = editor.scene();
-    let terrain = match &scene.terrain {
+    let terrain = match scene.surface(surface) {
         Some(t) => t
             .with_slot_added(texture, 1.0)
             .ok_or(CommandError::TerrainMismatch)?,
-        // A new terrain's first slot is the one added.
+        // A new splat map's first slot is the one added.
         None => {
-            let mut t = Terrain::new(scene.size);
+            let mut t = fresh(scene, surface);
             t.slots[0] = texture;
             t
         }
     };
     let index = terrain.slot_count() - 1;
     editor.execute(&SetTerrainCommand {
+        surface,
         terrain: Some(terrain),
     })?;
     Ok(index)
 }
 
-/// Removes slot `slot`; what was painted with it goes to the base slot.
-/// The last slot stays. One undo step.
-pub fn remove_slot(editor: &mut SceneEditor, slot: usize) -> Result<(), CommandError> {
+/// Removes slot `slot`: on the ground what was painted with it goes to the
+/// base slot, on a layer it disappears. The last slot stays. One undo step.
+pub fn remove_slot(
+    editor: &mut SceneEditor,
+    surface: Surface,
+    slot: usize,
+) -> Result<(), CommandError> {
     let terrain = editor
         .scene()
-        .terrain
-        .as_ref()
-        .and_then(|t| t.with_slot_removed(slot))
+        .surface(surface)
+        .and_then(|t| match surface {
+            Surface::Ground => t.with_slot_removed(slot),
+            Surface::Layer(_) => t.with_slot_dropped(slot),
+        })
         .ok_or(CommandError::TerrainMismatch)?;
     editor.execute(&SetTerrainCommand {
+        surface,
         terrain: Some(terrain),
     })
+}
+
+/// Removes the paint on layer `layer` (one undo step); `false` if it has none.
+pub fn remove_paint(editor: &mut SceneEditor, layer: LayerId) -> Result<bool, CommandError> {
+    if editor.scene().paint(layer).is_none() {
+        return Ok(false);
+    }
+    editor.execute(&SetTerrainCommand {
+        surface: Surface::Layer(layer),
+        terrain: None,
+    })?;
+    Ok(true)
 }
 
 /// The weights of the samples under `brush` after one dab, as a patch;
@@ -228,16 +264,16 @@ fn blend(w: &mut [u8], slot: usize, f: f64) {
     w[slot] = (i32::from(w[slot]) + 255 - sum).clamp(0, 255) as u8;
 }
 
-/// Paints one dab (within a transaction: part of the stroke).
-pub fn paint(editor: &mut SceneEditor, brush: Brush) -> Result<(), CommandError> {
-    if brush.erase && editor.scene().terrain.is_none() {
+/// Paints one dab on `surface` (within a transaction: part of the stroke).
+pub fn paint(editor: &mut SceneEditor, surface: Surface, brush: Brush) -> Result<(), CommandError> {
+    if brush.erase && editor.scene().surface(surface).is_none() {
         return Ok(());
     }
-    ensure_terrain(editor)?;
-    let Some(patch) = editor.scene().terrain.as_ref().and_then(|t| dab(t, brush)) else {
+    ensure_terrain(editor, surface)?;
+    let Some(patch) = editor.scene().surface(surface).and_then(|t| dab(t, brush)) else {
         return Ok(());
     };
-    editor.execute(&PaintTerrainCommand { patch })
+    editor.execute(&PaintTerrainCommand { surface, patch })
 }
 
 /// Normalized weights (0..=1, one per slot) of the terrain at world
@@ -305,6 +341,11 @@ pub fn drawn(scene: &Scene) -> Option<&Terrain> {
     scene.terrain.as_ref().filter(|t| t.is_used())
 }
 
+/// The paint on layer `layer`, if it is worth drawing.
+pub fn drawn_paint(scene: &Scene, layer: LayerId) -> Option<&Terrain> {
+    scene.paint(layer).filter(|t| t.is_used())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -333,7 +374,7 @@ mod tests {
     fn a_stroke_paints_softly_and_is_one_undo_step() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        set_slot(doc.editor_mut(), 1, Some(texture())).unwrap();
+        set_slot(doc.editor_mut(), Surface::Ground, 1, Some(texture())).unwrap();
         let editor = doc.editor_mut();
         editor.begin_transaction("paint terrain");
         for x in [5.0, 5.5, 6.0] {
@@ -344,7 +385,7 @@ mod tests {
                 strength: 1.0,
                 erase: false,
             };
-            paint(editor, brush).unwrap();
+            paint(editor, Surface::Ground, brush).unwrap();
         }
         editor.commit_transaction();
         let t = doc.scene().terrain.as_ref().unwrap();
@@ -369,7 +410,7 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         for slot in 0..6 {
-            set_slot(doc.editor_mut(), slot, Some(texture())).unwrap();
+            set_slot(doc.editor_mut(), Surface::Ground, slot, Some(texture())).unwrap();
         }
         assert_eq!(doc.scene().terrain.as_ref().unwrap().slot_count(), 6);
         let brush = Brush {
@@ -379,13 +420,13 @@ mod tests {
             strength: 1.0,
             erase: false,
         };
-        paint(doc.editor_mut(), brush).unwrap();
+        paint(doc.editor_mut(), Surface::Ground, brush).unwrap();
         let t = doc.scene().terrain.as_ref().unwrap();
         assert!(
             weights_at(t, Point::new(5.0, 5.0))[5] > 0.99,
             "slot 6 paints"
         );
-        remove_slot(doc.editor_mut(), 5).unwrap();
+        remove_slot(doc.editor_mut(), Surface::Ground, 5).unwrap();
         let t = doc.scene().terrain.as_ref().unwrap();
         assert_eq!(t.slot_count(), 5);
         assert!(
@@ -394,7 +435,10 @@ mod tests {
         );
         doc.editor_mut().undo().unwrap();
         assert_eq!(doc.scene().terrain.as_ref().unwrap().slot_count(), 6);
-        assert!(set_slot(doc.editor_mut(), 9, None).is_err(), "no gaps");
+        assert!(
+            set_slot(doc.editor_mut(), Surface::Ground, 9, None).is_err(),
+            "no gaps"
+        );
     }
 
     #[test]
@@ -426,7 +470,7 @@ mod tests {
         let mut doc = Document::new(new_scene(&mut ids));
         let before = doc.scene().clone();
         let red = Color::rgb(200, 30, 30);
-        set_slot_color(doc.editor_mut(), 1, red).unwrap();
+        set_slot_color(doc.editor_mut(), Surface::Ground, 1, red).unwrap();
         let t = doc.scene().terrain.as_ref().unwrap();
         assert_eq!(
             (t.slot_count(), t.colors[1], &t.slots[1]),

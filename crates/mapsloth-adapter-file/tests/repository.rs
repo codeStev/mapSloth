@@ -17,7 +17,7 @@ use mapsloth_domain::{
     id::{LayerId, ObjectId, SceneId, WallId},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
-    terrain::Terrain,
+    terrain::{Paint, Terrain},
     wall::{Block, Blocking, Wall},
 };
 use serde_json::Value;
@@ -409,6 +409,31 @@ fn terrain_round_trips_with_its_weights() {
     assert!(saved["terrain"]["slots"][0].is_null());
     assert_eq!(saved["terrain"]["slots"].as_array().unwrap().len(), 6);
     assert_eq!(saved["terrain"]["colors"][3], "#0a141e");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn layer_paint_round_trips_inside_its_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("paint.slothmap");
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&fixture_file(dir.path())).unwrap();
+    let layer = scene.layers.last().unwrap().id;
+    let mut paint = Terrain::transparent(scene.size);
+    paint.colors[0] = Some(Color::rgb(120, 0, 0));
+    paint.sample_mut(3).copy_from_slice(&[180]);
+    scene.paints.push(Paint {
+        layer,
+        terrain: paint,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let layers = saved["layers"].as_array().unwrap();
+    assert_eq!(layers.last().unwrap()["paint"]["colors"][0], "#780000");
+    assert!(
+        layers[0].get("paint").is_none(),
+        "only painted layers carry it"
+    );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 

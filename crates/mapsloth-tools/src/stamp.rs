@@ -71,6 +71,7 @@ fn preview(prefab: &Scene, assets: &dyn AssetLookup, images: &dyn AssetImages) -
     }
     view.size = size;
     view.terrain = None;
+    view.paints.clear();
     let ppc = (PREVIEW_SIDE / size.x.max(size.y).max(0.1)).clamp(8.0, 96.0) as u32;
     let options = BakeOptions {
         pixels_per_cell: ppc,

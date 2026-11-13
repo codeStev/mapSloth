@@ -2,17 +2,28 @@
 
 use super::*;
 
-/// Replaces the whole terrain (create, remove, change slots).
+/// Replaces the whole terrain or a layer's paint (create, remove, change slots).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTerrainCommand {
+    /// The ground terrain or a layer's paint.
+    pub surface: Surface,
     /// The new terrain; `None` removes it.
     pub terrain: Option<Terrain>,
 }
 
 impl Command for SetTerrainCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
-        let previous = std::mem::replace(&mut scene.terrain, self.terrain.clone());
-        Ok(Box::new(SetTerrainCommand { terrain: previous }))
+        if let Surface::Layer(id) = self.surface
+            && self.terrain.is_some()
+            && scene.layer(id).is_none()
+        {
+            return Err(CommandError::UnknownLayer(id));
+        }
+        let previous = scene.replace_surface(self.surface, self.terrain.clone());
+        Ok(Box::new(SetTerrainCommand {
+            surface: self.surface,
+            terrain: previous,
+        }))
     }
 
     fn label(&self) -> &'static str {
@@ -23,6 +34,8 @@ impl Command for SetTerrainCommand {
 /// Sets the texture (and scale) of one terrain slot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetTerrainSlotCommand {
+    /// The ground terrain or a layer's paint.
+    pub surface: Surface,
     /// Slot index (an existing slot).
     pub slot: usize,
     /// Texture (`None` = unused).
@@ -36,11 +49,11 @@ pub struct SetTerrainSlotCommand {
 impl Command for SetTerrainSlotCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
         let terrain = scene
-            .terrain
-            .as_mut()
+            .surface_mut(self.surface)
             .filter(|t| self.slot < t.slot_count())
             .ok_or(CommandError::TerrainMismatch)?;
         let previous = SetTerrainSlotCommand {
+            surface: self.surface,
             slot: self.slot,
             texture: terrain.slots[self.slot].clone(),
             scale: terrain.scales[self.slot],
@@ -60,6 +73,8 @@ impl Command for SetTerrainSlotCommand {
 /// Writes a block of terrain weights (a brush stroke).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaintTerrainCommand {
+    /// The ground terrain or a layer's paint.
+    pub surface: Surface,
     /// The weights to write.
     pub patch: WeightPatch,
 }
@@ -67,13 +82,15 @@ pub struct PaintTerrainCommand {
 impl Command for PaintTerrainCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
         let terrain = scene
-            .terrain
-            .as_mut()
+            .surface_mut(self.surface)
             .filter(|t| self.patch.fits(t))
             .ok_or(CommandError::TerrainMismatch)?;
         let previous = self.patch.read_from(terrain);
         self.patch.write_to(terrain);
-        Ok(Box::new(PaintTerrainCommand { patch: previous }))
+        Ok(Box::new(PaintTerrainCommand {
+            surface: self.surface,
+            patch: previous,
+        }))
     }
 
     fn label(&self) -> &'static str {

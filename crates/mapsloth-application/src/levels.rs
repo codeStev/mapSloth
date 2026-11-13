@@ -15,6 +15,7 @@ use mapsloth_domain::{
     opaque::Opaque,
     portal::Target,
     scene::{Layer, LayerKind, Scene},
+    terrain::Surface,
 };
 
 use crate::{editor::SceneEditor, ports::IdGenerator};
@@ -136,6 +137,7 @@ fn insert_level(
         objects: Vec::new(),
         fills: Vec::new(),
         terrain: None,
+        paints: Vec::new(),
         fluids: Vec::new(),
         paths: Vec::new(),
         opaque: Opaque::default(),
@@ -254,7 +256,10 @@ pub fn remove_terrain(editor: &mut SceneEditor, id: LevelId) -> Result<bool, Com
             here: |s: &Scene| s.terrain.is_some(),
             stored: |l: &Level| l.terrain.is_some(),
         },
-        Box::new(SetTerrainCommand { terrain: None }),
+        Box::new(SetTerrainCommand {
+            surface: Surface::Ground,
+            terrain: None,
+        }),
     )
 }
 
@@ -711,7 +716,7 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let ground = doc.scene().level.id;
-        terrain::ensure_terrain(doc.editor_mut()).unwrap();
+        terrain::ensure_terrain(doc.editor_mut(), Surface::Ground).unwrap();
         add_level(doc.editor_mut(), &mut ids, "Upper").unwrap();
         let upper = doc.scene().level.id;
         assert!(!remove_terrain(doc.editor_mut(), upper).unwrap());

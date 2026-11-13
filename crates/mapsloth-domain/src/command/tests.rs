@@ -230,6 +230,7 @@ fn layer_changes_are_inverse() {
 fn terrain_commands_are_inverse() {
     let mut s = scene();
     let undo_create = SetTerrainCommand {
+        surface: Surface::Ground,
         terrain: Some(Terrain::with_slots(s.size, 4)),
     }
     .apply(&mut s)
@@ -237,6 +238,7 @@ fn terrain_commands_are_inverse() {
     let created = s.clone();
     let texture = ContentHash::parse(&format!("sha256-{}", "c".repeat(64))).unwrap();
     let undo_slot = SetTerrainSlotCommand {
+        surface: Surface::Ground,
         slot: 1,
         texture: Some(texture),
         scale: 2.0,
@@ -252,7 +254,12 @@ fn terrain_commands_are_inverse() {
         slots: 4,
         weights: vec![0, 255, 0, 0],
     };
-    let undo_paint = PaintTerrainCommand { patch }.apply(&mut s).unwrap();
+    let undo_paint = PaintTerrainCommand {
+        surface: Surface::Ground,
+        patch,
+    }
+    .apply(&mut s)
+    .unwrap();
     assert_eq!(s.terrain.as_ref().unwrap().sample(0), [0, 255, 0, 0]);
     undo_paint.apply(&mut s).unwrap();
     undo_slot.apply(&mut s).unwrap();
@@ -268,10 +275,65 @@ fn terrain_commands_are_inverse() {
         weights: vec![0; 4],
     };
     assert_eq!(
-        PaintTerrainCommand { patch: outside }
-            .apply(&mut s)
-            .unwrap_err(),
+        PaintTerrainCommand {
+            surface: Surface::Ground,
+            patch: outside
+        }
+        .apply(&mut s)
+        .unwrap_err(),
         CommandError::TerrainMismatch
+    );
+}
+
+#[test]
+fn layer_paint_is_its_own_transparent_surface_and_blocks_removing_the_layer() {
+    let mut s = scene();
+    let layer = s.layers[0].id;
+    let paint = Surface::Layer(layer);
+    let undo = SetTerrainCommand {
+        surface: paint,
+        terrain: Some(Terrain::transparent(s.size)),
+    }
+    .apply(&mut s)
+    .unwrap();
+    assert!(s.terrain.is_none(), "the ground is untouched");
+    assert_eq!(s.surface(paint).unwrap().sample(0), [0], "transparent");
+    PaintTerrainCommand {
+        surface: paint,
+        patch: WeightPatch {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            slots: 1,
+            weights: vec![200],
+        },
+    }
+    .apply(&mut s)
+    .unwrap();
+    assert_eq!(s.paint(layer).unwrap().sample(0), [200]);
+    if s.layers.len() > 1 {
+        assert_eq!(
+            RemoveLayerCommand { id: layer }.apply(&mut s).unwrap_err(),
+            CommandError::LayerInUse(layer)
+        );
+    }
+    // Growing the map keeps paint transparent where it is new.
+    let size = Point::new(s.size.x + 2.0, s.size.y);
+    let undo_resize = ResizeMapCommand::to(size).apply(&mut s).unwrap();
+    let t = s.paint(layer).unwrap();
+    assert_eq!(t.sample(t.index(t.width - 1, 0)), [0]);
+    undo_resize.apply(&mut s).unwrap();
+    undo.apply(&mut s).unwrap();
+    assert!(s.paints.is_empty());
+    assert_eq!(
+        SetTerrainCommand {
+            surface: Surface::Layer(LayerId(999)),
+            terrain: Some(Terrain::transparent(s.size)),
+        }
+        .apply(&mut s)
+        .unwrap_err(),
+        CommandError::UnknownLayer(LayerId(999))
     );
 }
 

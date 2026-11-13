@@ -16,7 +16,7 @@ use crate::{
     opaque::Opaque,
     path::Path,
     portal::{Portal, Target},
-    terrain::Terrain,
+    terrain::{Paint, Surface, Terrain},
     wall::Wall,
 };
 
@@ -216,6 +216,8 @@ pub struct Scene {
     pub portals: Vec<Portal>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
+    /// Paint on the layers (at most one per layer, ADR-0056).
+    pub paints: Vec<Paint>,
     /// How dark the map is without its lights: 0 = daylight, 1 = night
     /// (spec `ambient.darkness`; VTTs only show lights in the dark).
     pub darkness: f64,
@@ -256,6 +258,7 @@ impl Scene {
             paths: Vec::new(),
             portals: Vec::new(),
             terrain: None,
+            paints: Vec::new(),
             darkness: 0.0,
             level: LevelInfo::ground(),
             other_levels: Vec::new(),
@@ -263,6 +266,62 @@ impl Scene {
             level_opaque: Opaque::default(),
             opaque: Opaque::default(),
         }
+    }
+
+    /// The splat map on `surface`, if painted.
+    pub fn surface(&self, surface: Surface) -> Option<&Terrain> {
+        match surface {
+            Surface::Ground => self.terrain.as_ref(),
+            Surface::Layer(id) => self
+                .paints
+                .iter()
+                .find(|p| p.layer == id)
+                .map(|p| &p.terrain),
+        }
+    }
+
+    /// The splat map on `surface`, to change it.
+    pub fn surface_mut(&mut self, surface: Surface) -> Option<&mut Terrain> {
+        match surface {
+            Surface::Ground => self.terrain.as_mut(),
+            Surface::Layer(id) => self
+                .paints
+                .iter_mut()
+                .find(|p| p.layer == id)
+                .map(|p| &mut p.terrain),
+        }
+    }
+
+    /// Puts `terrain` on `surface` (`None` removes it); returns what was there.
+    pub fn replace_surface(
+        &mut self,
+        surface: Surface,
+        terrain: Option<Terrain>,
+    ) -> Option<Terrain> {
+        match surface {
+            Surface::Ground => std::mem::replace(&mut self.terrain, terrain),
+            Surface::Layer(layer) => {
+                let at = self.paints.iter().position(|p| p.layer == layer);
+                let previous = at.map(|i| self.paints.remove(i).terrain);
+                if let Some(terrain) = terrain {
+                    // Keep the layers' order, so files and undo stay stable.
+                    let order = |id: LayerId| self.layers.iter().position(|l| l.id == id);
+                    let i = self
+                        .paints
+                        .iter()
+                        .position(|p| order(p.layer) > order(layer))
+                        .unwrap_or(self.paints.len());
+                    self.paints
+                        .insert(at.unwrap_or(i), Paint { layer, terrain });
+                }
+                previous
+            }
+        }
+    }
+
+    /// The paint on layer `id`, if any.
+    pub fn paint(&self, id: LayerId) -> Option<&Terrain> {
+        self.surface(Surface::Layer(id))
     }
 
     /// The layer with `id`, if any.
@@ -346,6 +405,7 @@ impl Scene {
             objects: std::mem::take(&mut self.objects),
             fills: std::mem::take(&mut self.fills),
             terrain: self.terrain.take(),
+            paints: std::mem::take(&mut self.paints),
             fluids: std::mem::take(&mut self.fluids),
             paths: std::mem::take(&mut self.paths),
             opaque: std::mem::take(&mut self.level_opaque),
@@ -359,6 +419,7 @@ impl Scene {
         self.objects = level.objects;
         self.fills = level.fills;
         self.terrain = level.terrain;
+        self.paints = level.paints;
         self.fluids = level.fluids;
         self.paths = level.paths;
         self.level_opaque = level.opaque;

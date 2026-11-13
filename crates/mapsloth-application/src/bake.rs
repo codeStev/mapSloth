@@ -551,9 +551,10 @@ fn draw_scene(
 ) {
     let (below, above) = (part != Part::Above, part != Part::Below);
     if let Some(terrain) = terrain::drawn(scene).filter(|_| below) {
-        draw_terrain(canvas, terrain, assets, images, ppc);
+        draw_terrain(canvas, terrain, assets, images, ppc, Splat::Ground);
     }
-    // Layer by layer (ADR-0043): each its fills, then its objects.
+    // Layer by layer (ADR-0043): each its fills, its paint (ADR-0056),
+    // then its objects.
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
     let draw_layer = |canvas: &mut Canvas, images: &mut Images, layer: &Layer| {
@@ -563,6 +564,9 @@ fn draw_scene(
         let opacity = layer.opacity as f32;
         for fill in scene.fills.iter().filter(|f| f.layer == layer.id) {
             draw_fill(canvas, fill, assets, images, ppc, opacity);
+        }
+        if let Some(paint) = terrain::drawn_paint(scene, layer.id) {
+            draw_terrain(canvas, paint, assets, images, ppc, Splat::Paint(opacity));
         }
         for object in scene.objects.iter().filter(|o| o.layer == layer.id) {
             draw_object(canvas, object, assets, images, ppc, opacity);
@@ -595,14 +599,28 @@ fn draw_scene(
     }
 }
 
-/// Blends the terrain's slot textures by their weights over the map.
+/// Which splat map is drawn.
+#[derive(Clone, Copy)]
+enum Splat {
+    /// The ground terrain: the base slot shows through see-through textures.
+    Ground,
+    /// A layer's paint at the layer's opacity: only what was painted shows.
+    Paint(f32),
+}
+
+/// Blends the splat map's slot textures by their weights over the map.
 fn draw_terrain(
     canvas: &mut Canvas,
     t: &Terrain,
     assets: &dyn AssetLookup,
     images: &mut Images,
     ppc: f64,
+    splat: Splat,
 ) {
+    let (show_base, opacity) = match splat {
+        Splat::Ground => (1.0f32, 1.0f32),
+        Splat::Paint(opacity) => (0.0, opacity),
+    };
     // Per slot: the image, its visible part (objects lose their transparent
     // border) and the size one tile of that part covers.
     type Slot = (Arc<DecodedImage>, [f64; 4], Point);
@@ -675,9 +693,11 @@ fn draw_terrain(
                 }
             }
             for k in 0..4 {
-                sum[k] += base[k] * through;
+                sum[k] = (sum[k] + base[k] * through * show_base) * opacity;
             }
-            canvas.blend(x, y, sum);
+            if sum[3] > 0.0 {
+                canvas.blend(x, y, sum);
+            }
         }
     }
 }
