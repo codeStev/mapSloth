@@ -585,11 +585,25 @@ fn weight_layers(slots: usize, weights: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Whether `data` holds the `width × height × depth` texels of
+/// `bytes_per_texel` that a texture upload reads. GL reads that many bytes
+/// from the pointer whatever the slice's length, so every upload of data
+/// it didn't size itself checks first.
+fn holds(data: &[u8], width: u32, height: u32, depth: usize, bytes_per_texel: usize) -> bool {
+    (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(depth))
+        .and_then(|n| n.checked_mul(bytes_per_texel))
+        .is_some_and(|needed| data.len() >= needed)
+}
+
 /// Texels per row of a clip texture (the object shader's `% 1024`).
 const CLIP_ROW: usize = 1024;
 
 /// A texture holding clip polygon vertices, one RG32F texel each.
 unsafe fn clip_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    // SAFETY: the GL context is current (this function's contract); creates and configures a
+    // texture, reads no client memory.
     unsafe {
         let texture = gl.create_texture()?;
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
@@ -614,6 +628,8 @@ unsafe fn upload_clips(gl: &glow::Context, texture: glow::Texture, data: &[f32])
     let mut padded = data.to_vec();
     padded.resize(width * rows * 2, 0.0);
     let bytes: Vec<u8> = padded.iter().flat_map(|f| f.to_ne_bytes()).collect();
+    // SAFETY: the GL context is current (this function's contract); `bytes` holds exactly the
+    // `width × rows` RG32F texels (8 bytes each) GL reads, padded above.
     unsafe {
         gl.bind_texture(glow::TEXTURE_2D, Some(texture));
         gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
@@ -654,6 +670,8 @@ unsafe fn compile(
     vs: &str,
     fs: &str,
 ) -> Result<Program, GpuError> {
+    // SAFETY: the GL context is current (this function's contract); uses only the objects
+    // created here, sources are Rust strings.
     unsafe {
         let program = gl.create_program()?;
         for (kind, src) in [
@@ -694,6 +712,8 @@ struct LayerBuffers {
 
 unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
     let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
+    // SAFETY: the GL context is current (this function's contract); `buffer_data_u8_slice`
+    // copies exactly `bytes.len()` bytes.
     unsafe {
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
         gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &bytes, glow::DYNAMIC_DRAW);
@@ -704,6 +724,8 @@ unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
 /// A texture array of [`PAGES`] layers of [`PAGE`]², with mip levels down
 /// to 8 px per slot.
 unsafe fn texture_array(gl: &glow::Context, format: u32) -> Result<glow::Texture, String> {
+    // SAFETY: the GL context is current (this function's contract); allocates storage, reads
+    // no client memory.
     unsafe {
         let texture = gl.create_texture()?;
         gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
@@ -764,6 +786,8 @@ unsafe fn attribute_buffer(
     floats: usize,
     attributes: &[(u32, i32, i32)],
 ) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    // SAFETY: the GL context is current (this function's contract); creates a buffer and
+    // describes its layout, reads no client memory.
     unsafe {
         let vao = gl.create_vertex_array()?;
         let vbo = gl.create_buffer()?;
@@ -782,6 +806,8 @@ unsafe fn attribute_buffer(
 
 /// A vertex array reading per-vertex fill data from a new buffer.
 unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    // SAFETY: the GL context is current (this function's contract); creates a buffer and
+    // describes its layout, reads no client memory.
     unsafe {
         let vao = gl.create_vertex_array()?;
         let vbo = gl.create_buffer()?;
@@ -807,6 +833,8 @@ unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::
 
 /// A vertex array reading per-instance object data from a new buffer.
 unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
+    // SAFETY: the GL context is current (this function's contract); creates a buffer and
+    // describes its layout, reads no client memory.
     unsafe {
         let vao = gl.create_vertex_array()?;
         let vbo = gl.create_buffer()?;
@@ -838,6 +866,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn new(get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<Self, GpuError> {
+        // SAFETY: the caller made the context current (this function's contract) and
+        // `get_proc_address` resolves its functions.
         unsafe {
             let gl = glow::Context::from_loader_function_cstr(|name| get_proc_address(name));
             let header = if gl.version().is_embedded {
@@ -1026,6 +1056,7 @@ impl Gpu {
         while self.layers.len() < layers.len() {
             // SAFETY: the context is current (caller's contract).
             let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
+            // SAFETY: the context is current (caller's contract).
             let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
             self.layers.push(LayerBuffers {
                 fill_vao,
@@ -1037,6 +1068,8 @@ impl Gpu {
             });
         }
         for (buffers, (fills, objects)) in self.layers.iter_mut().zip(layers) {
+            // SAFETY: the GL context is current (this function's contract); `upload` copies
+            // exactly the slices given.
             unsafe {
                 upload(&self.gl, buffers.fill_vbo, fills);
                 upload(&self.gl, buffers.object_vbo, objects);
@@ -1055,6 +1088,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_marks(&mut self, data: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` copies
+        // exactly `data`.
         unsafe { upload(&self.gl, self.marks_vbo, data) };
         self.marks_count = (data.len() / FLOATS_PER_OBJECT) as i32;
     }
@@ -1115,7 +1150,13 @@ impl Gpu {
     ) {
         let rgba = weight_layers(slots, weights);
         let layers = slots.div_ceil(4).max(1);
+        if !holds(&rgba, width, height, layers, 4) {
+            debug_assert!(false, "terrain weights don't match {width} × {height}");
+            return;
+        }
         let gl = &self.gl;
+        // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
+        // hold the `width × height × layers` RGBA texels GL reads.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.weights));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
@@ -1138,6 +1179,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_paths(&mut self, data: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` copies
+        // exactly `data`.
         unsafe { upload(&self.gl, self.path_vbo, data) };
         self.path_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
     }
@@ -1147,6 +1190,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_walls(&mut self, data: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` copies
+        // exactly `data`.
         unsafe { upload(&self.gl, self.wall_vbo, data) };
         self.wall_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
     }
@@ -1160,7 +1205,14 @@ impl Gpu {
             self.fluid_size = None;
             return;
         };
+        if !holds(rgba, width, height, 1, 4) {
+            debug_assert!(false, "liquid mask doesn't match {width} × {height}");
+            self.fluid_size = None;
+            return;
+        }
         let gl = &self.gl;
+        // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
+        // hold the `width × height` RGBA texels GL reads.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(self.fluid_mask));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
@@ -1186,7 +1238,13 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_underlay(&mut self, image: &DecodedImage) {
+        if !holds(&image.rgba, image.width, image.height, 1, 4) {
+            debug_assert!(false, "underlay image is shorter than its size");
+            return;
+        }
         let gl = &self.gl;
+        // SAFETY: the GL context is current (this function's contract); `image.rgba` was
+        // checked to hold the `width × height` RGBA texels GL reads.
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(self.underlay_texture));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
@@ -1225,6 +1283,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_vision(&mut self, data: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` copies
+        // exactly `data`.
         unsafe { upload(&self.gl, self.vision_vbo, data) };
         self.vision_count = (data.len() / FLOATS_PER_LIGHT_VERTEX) as i32;
     }
@@ -1232,6 +1292,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_lights(&mut self, data: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` copies
+        // exactly `data`.
         unsafe { upload(&self.gl, self.light_vbo, data) };
         self.light_count = (data.len() / FLOATS_PER_LIGHT_VERTEX) as i32;
     }
@@ -1239,6 +1301,8 @@ impl Gpu {
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_selection(&mut self, data: &[f32], clips: &[f32]) {
+        // SAFETY: the GL context is current (this function's contract); `upload` and
+        // `upload_clips` copy exactly the slices given.
         unsafe {
             upload(&self.gl, self.selection_vbo, data);
             upload_clips(&self.gl, self.selection_clips, clips);
@@ -1255,6 +1319,8 @@ impl Gpu {
         let (x, y, layer) = atlas::origin(slot);
         let (rgba, mask) = split_masks(image);
         let gl = &self.gl;
+        // SAFETY: the GL context is current (this function's contract); `split_masks` pads
+        // both images to the `TILE × TILE` texels GL reads.
         unsafe {
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             for (texture, format, data) in [
@@ -1304,6 +1370,9 @@ impl Gpu {
     pub unsafe fn draw(&mut self, frame: &ViewportFrame) {
         let gl = &self.gl;
         let [x, y, w, h] = frame.rect_px;
+        // SAFETY: the GL context is current (this function's contract); draws only from
+        // buffers and textures this `Gpu` created, with vertex counts taken from the uploaded
+        // data's lengths.
         unsafe {
             gl.viewport(x, y, w, h);
             gl.enable(glow::SCISSOR_TEST);
@@ -1490,6 +1559,8 @@ impl Gpu {
     /// The GL context must be current.
     pub unsafe fn delete(self) {
         let gl = &self.gl;
+        // SAFETY: the GL context is current (this function's contract); deletes only objects
+        // this `Gpu` created, and `self` is consumed, so none is used again.
         unsafe {
             gl.delete_program(self.ground.id);
             gl.delete_program(self.objects.id);
@@ -1533,6 +1604,17 @@ impl Gpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texture_data_is_checked_against_what_gl_reads() {
+        assert!(holds(&[0; 16], 2, 2, 1, 4));
+        assert!(holds(&[0; 32], 2, 2, 2, 4), "two layers");
+        assert!(!holds(&[0; 15], 2, 2, 1, 4), "one byte short");
+        assert!(
+            !holds(&[0; 4], u32::MAX, u32::MAX, usize::MAX, 4),
+            "no overflow"
+        );
+    }
 
     #[test]
     fn pure_red_becomes_gray_with_mask() {

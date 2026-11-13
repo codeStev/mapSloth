@@ -82,3 +82,5 @@ missing_docs = "warn"
 all = { level = "warn", priority = -1 }
 # cargo-pup checks `use` declarations only; force cross-crate paths through `use` (ADR-0017).
 absolute_paths = "warn"
+# Every `unsafe` block says why it is sound (only the renderer has any).
+undocumented_unsafe_blocks = "warn"
