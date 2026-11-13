@@ -63,3 +63,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0049](0049-any-number-of-terrain-slots.md) | Any number of terrain slots | Accepted |
 | [0050](0050-objects-as-terrain-textures.md) | Objects as terrain textures | Accepted |
 | [0051](0051-plain-colour-terrain-slots.md) | Plain colour terrain slots | Accepted |
+| [0052](0052-looking-down-and-standing-on-upper-levels.md) | Looking down and standing on upper levels | Proposed |
