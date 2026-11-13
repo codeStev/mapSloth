@@ -18,11 +18,13 @@ use std::{
 
 use mapsloth_application::{
     layers,
-    ports::{Viewport, ViewportError, ViewportFrame},
+    ports::{AssetLookup, Viewport, ViewportError, ViewportFrame},
     terrain, walls,
 };
-use mapsloth_domain::scene::ContentHash;
-use mapsloth_domain::terrain::MAX_SLOTS;
+use mapsloth_domain::{
+    scene::ContentHash,
+    terrain::{MAX_SLOTS, Terrain},
+};
 
 /// Texture uploads per frame; more wait for the next frame.
 const UPLOADS_PER_FRAME: usize = 24;
@@ -80,79 +82,13 @@ impl Viewport for GlViewport {
         let Some(gpu) = self.gpu.as_mut() else {
             return false;
         };
-        // Stream in textures of visible assets, within a per-frame budget.
-        self.atlas.begin_frame();
-        let mut seen = HashSet::new();
-        let (mut uploads, mut more) = (0, false);
-        let terrain_textures = frame
-            .scene
-            .terrain
-            .iter()
-            .flat_map(|t| t.slots.iter().flatten());
-        let fill_textures = terrain_textures
-            .chain(frame.scene.visible_fills().map(|f| &f.texture))
-            .chain(frame.scene.paths.iter().map(|p| &p.texture))
-            .chain(frame.scene.level_walls().filter_map(|w| w.style.as_ref()));
-        let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
-        for hash in fill_textures.chain(object_assets) {
-            if !seen.insert(hash) || self.atlas.touch(hash).is_some() {
-                continue;
-            }
-            let Some(image) = frame.assets.texture(hash) else {
-                continue;
-            };
-            if uploads == UPLOADS_PER_FRAME {
-                more = true;
-                continue;
-            }
-            if let Some(slot) = self.atlas.allocate(hash.clone(), image.width, image.height) {
-                // SAFETY: the context is current during `render`.
-                unsafe { gpu.upload_tile(slot, &image) };
-                uploads += 1;
-            }
-        }
-
-        // SAFETY: as above.
+        // SAFETY: the UI calls `render` with the context current (contract
+        // of the `Viewport` port); everything below only draws with it.
         unsafe {
+            let more = stream_textures(&mut self.atlas, gpu, frame);
             let state = (frame.scene_state, self.atlas.revision());
             if self.uploaded != Some(state) {
-                let atlas = &self.atlas;
-                let plan = layers::draw_plan(frame.scene);
-                let mut clips = Vec::new();
-                let data: Vec<(Vec<f32>, Vec<f32>)> = frame
-                    .scene
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        (
-                            fills::fill_vertices(frame.scene, layer, frame.assets, &|h| {
-                                atlas.get(h)
-                            }),
-                            instances::object_instances(
-                                frame.scene,
-                                layer,
-                                frame.assets,
-                                &|h| atlas.get(h),
-                                &mut clips,
-                            ),
-                        )
-                    })
-                    .collect();
-                if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
-                    eprintln!("mapsloth: layer buffers: {e}");
-                }
-                let mut marks = instances::wall_instances(frame.scene);
-                marks.extend(instances::door_instances(frame.scene));
-                marks.extend(instances::light_markers(frame.scene));
-                gpu.upload_marks(&marks);
-                gpu.upload_lights(&lights::light_vertices(frame.scene));
-                let walls = walls::level_art(frame.scene, frame.assets);
-                gpu.upload_walls(&fills::strip_vertices(&walls, frame.assets, &|h| {
-                    atlas.get(h)
-                }));
-                gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {
-                    atlas.get(h)
-                }));
+                upload_scene(gpu, &self.atlas, frame);
                 self.uploaded = Some(state);
             }
             if self.uploaded_fluids != Some(frame.scene_state) {
@@ -175,67 +111,14 @@ impl Viewport for GlViewport {
                 }
                 self.uploaded_terrain = Some(frame.scene_state);
             }
-            for hash in frame
-                .scene
-                .terrain
-                .iter()
-                .flat_map(|t| t.slots.iter().flatten())
-            {
-                if !self.visible_parts.contains_key(hash)
-                    && let Some(image) = frame.assets.texture(hash)
-                {
-                    self.visible_parts
-                        .insert(hash.clone(), terrain::visible_part(&image));
-                }
-            }
-            let atlas = &self.atlas;
-            let parts = &self.visible_parts;
+            remember_visible_parts(&mut self.visible_parts, frame);
             gpu.set_terrain(
                 frame
                     .scene
                     .terrain
                     .as_ref()
                     .filter(|t| t.is_used())
-                    .map(|t| {
-                        let n = t.slot_count().min(MAX_SLOTS);
-                        let mut slots = gl::TerrainSlots {
-                            uv: vec![0.0; n * 4],
-                            layer: vec![-1.0; n],
-                            tile: vec![1.0; n * 2],
-                            color: t
-                                .colors
-                                .iter()
-                                .take(n)
-                                .flat_map(|c| {
-                                    let [r, g, b, a] = c.map_or([0.0; 4], |c| {
-                                        [c.r, c.g, c.b, c.a].map(|v| f32::from(v) / 255.0)
-                                    });
-                                    [r * a, g * a, b * a, a]
-                                })
-                                .collect(),
-                            samples: [t.width as f32, t.height as f32],
-                            samples_per_cell: t.samples_per_cell as f32,
-                        };
-                        for (i, hash) in t.slots.iter().enumerate().take(n) {
-                            let Some(hash) = hash else { continue };
-                            let base = frame.assets.base_size(hash);
-                            let part = parts.get(hash).copied().unwrap_or([0.0, 0.0, 1.0, 1.0]);
-                            let (pw, ph) = (part[2] - part[0], part[3] - part[1]);
-                            slots.tile[i * 2] = (base.x * pw * t.scales[i]).max(0.01) as f32;
-                            slots.tile[i * 2 + 1] = (base.y * ph * t.scales[i]).max(0.01) as f32;
-                            if let Some(s) = atlas.get(hash) {
-                                let size = [s.uv_max[0] - s.uv_min[0], s.uv_max[1] - s.uv_min[1]];
-                                slots.uv[i * 4..i * 4 + 4].copy_from_slice(&[
-                                    s.uv_min[0] + size[0] * part[0] as f32,
-                                    s.uv_min[1] + size[1] * part[1] as f32,
-                                    size[0] * pw as f32,
-                                    size[1] * ph as f32,
-                                ]);
-                                slots.layer[i] = s.layer;
-                            }
-                        }
-                        slots
-                    }),
+                    .map(|t| terrain_slots(t, frame.assets, &self.atlas, &self.visible_parts)),
             );
             let vision_key = frame.vision_from.map(|p| (p.x.to_bits(), p.y.to_bits()));
             if self.uploaded_vision != Some((frame.scene_state, vision_key)) {
@@ -259,9 +142,9 @@ impl Viewport for GlViewport {
                 self.uploaded_selection = Some(selection_state);
             }
             gpu.draw(frame);
+            // Liquids are animated: keep drawing while there are any.
+            more || !frame.scene.fluids.is_empty()
         }
-        // Liquids are animated: keep drawing while there are any.
-        more || !frame.scene.fluids.is_empty()
     }
 
     fn release(&mut self) {
@@ -269,5 +152,206 @@ impl Viewport for GlViewport {
             // SAFETY: called while the context is still current.
             unsafe { gpu.delete() };
         }
+    }
+}
+
+/// Streams in textures of visible assets, within a per-frame budget.
+/// Returns `true` if more are waiting.
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn stream_textures(
+    atlas: &mut atlas::Atlas,
+    gpu: &mut gl::Gpu,
+    frame: &ViewportFrame,
+) -> bool {
+    atlas.begin_frame();
+    let mut seen = HashSet::new();
+    let (mut uploads, mut more) = (0, false);
+    let terrain_textures = frame
+        .scene
+        .terrain
+        .iter()
+        .flat_map(|t| t.slots.iter().flatten());
+    let fill_textures = terrain_textures
+        .chain(frame.scene.visible_fills().map(|f| &f.texture))
+        .chain(frame.scene.paths.iter().map(|p| &p.texture))
+        .chain(frame.scene.level_walls().filter_map(|w| w.style.as_ref()));
+    let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
+    for hash in fill_textures.chain(object_assets) {
+        if !seen.insert(hash) || atlas.touch(hash).is_some() {
+            continue;
+        }
+        let Some(image) = frame.assets.texture(hash) else {
+            continue;
+        };
+        if uploads == UPLOADS_PER_FRAME {
+            more = true;
+            continue;
+        }
+        if let Some(slot) = atlas.allocate(hash.clone(), image.width, image.height) {
+            // SAFETY: the context is current (this function's contract).
+            unsafe { gpu.upload_tile(slot, &image) };
+            uploads += 1;
+        }
+    }
+    more
+}
+
+/// Uploads what changes with the scene or the atlas: layers (fills and
+/// objects), marks, lights, wall art and paths.
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFrame) {
+    let plan = layers::draw_plan(frame.scene);
+    let mut clips = Vec::new();
+    let data: Vec<(Vec<f32>, Vec<f32>)> = frame
+        .scene
+        .layers
+        .iter()
+        .map(|layer| {
+            (
+                fills::fill_vertices(frame.scene, layer, frame.assets, &|h| atlas.get(h)),
+                instances::object_instances(
+                    frame.scene,
+                    layer,
+                    frame.assets,
+                    &|h| atlas.get(h),
+                    &mut clips,
+                ),
+            )
+        })
+        .collect();
+    let mut marks = instances::wall_instances(frame.scene);
+    marks.extend(instances::door_instances(frame.scene));
+    marks.extend(instances::light_markers(frame.scene));
+    let walls = walls::level_art(frame.scene, frame.assets);
+    // SAFETY: the context is current (this function's contract).
+    unsafe {
+        if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
+            eprintln!("mapsloth: layer buffers: {e}");
+        }
+        gpu.upload_marks(&marks);
+        gpu.upload_lights(&lights::light_vertices(frame.scene));
+        gpu.upload_walls(&fills::strip_vertices(&walls, frame.assets, &|h| {
+            atlas.get(h)
+        }));
+        gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {
+            atlas.get(h)
+        }));
+    }
+}
+
+/// Measures the visible part of terrain slot textures not seen before
+/// (objects used as terrain lose their transparent border, ADR-0050).
+fn remember_visible_parts(parts: &mut HashMap<ContentHash, [f64; 4]>, frame: &ViewportFrame) {
+    for hash in frame
+        .scene
+        .terrain
+        .iter()
+        .flat_map(|t| t.slots.iter().flatten())
+    {
+        if !parts.contains_key(hash)
+            && let Some(image) = frame.assets.texture(hash)
+        {
+            parts.insert(hash.clone(), terrain::visible_part(&image));
+        }
+    }
+}
+
+/// Where each terrain slot's texture is in the atlas, how large it tiles
+/// and its plain colour (premultiplied); slots without an uploaded texture
+/// get layer -1 and show their colour.
+fn terrain_slots(
+    t: &Terrain,
+    assets: &dyn AssetLookup,
+    atlas: &atlas::Atlas,
+    parts: &HashMap<ContentHash, [f64; 4]>,
+) -> gl::TerrainSlots {
+    let n = t.slot_count().min(MAX_SLOTS);
+    let mut slots = gl::TerrainSlots {
+        uv: vec![0.0; n * 4],
+        layer: vec![-1.0; n],
+        tile: vec![1.0; n * 2],
+        color: t
+            .colors
+            .iter()
+            .take(n)
+            .flat_map(|c| {
+                let [r, g, b, a] = c.map_or([0.0; 4], |c| {
+                    [c.r, c.g, c.b, c.a].map(|v| f32::from(v) / 255.0)
+                });
+                [r * a, g * a, b * a, a]
+            })
+            .collect(),
+        samples: [t.width as f32, t.height as f32],
+        samples_per_cell: t.samples_per_cell as f32,
+    };
+    for (i, hash) in t.slots.iter().enumerate().take(n) {
+        let Some(hash) = hash else { continue };
+        let base = assets.base_size(hash);
+        let part = parts.get(hash).copied().unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let (pw, ph) = (part[2] - part[0], part[3] - part[1]);
+        slots.tile[i * 2] = (base.x * pw * t.scales[i]).max(0.01) as f32;
+        slots.tile[i * 2 + 1] = (base.y * ph * t.scales[i]).max(0.01) as f32;
+        if let Some(s) = atlas.get(hash) {
+            let size = [s.uv_max[0] - s.uv_min[0], s.uv_max[1] - s.uv_min[1]];
+            slots.uv[i * 4..i * 4 + 4].copy_from_slice(&[
+                s.uv_min[0] + size[0] * part[0] as f32,
+                s.uv_min[1] + size[1] * part[1] as f32,
+                size[0] * pw as f32,
+                size[1] * ph as f32,
+            ]);
+            slots.layer[i] = s.layer;
+        }
+    }
+    slots
+}
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_application::ports::NoAssets;
+    use mapsloth_domain::{color::Color, geometry::Point};
+
+    use super::*;
+
+    #[test]
+    fn terrain_slots_place_uploaded_textures_and_fall_back_to_colours() {
+        let texture = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        let mut t = Terrain::with_slots(Point::new(4.0, 2.0), 3);
+        t.slots[0] = Some(texture.clone());
+        t.scales[0] = 2.0;
+        t.colors[2] = Some(Color {
+            r: 255,
+            g: 0,
+            b: 0,
+            a: 128,
+        });
+        let mut atlas = atlas::Atlas::default();
+        atlas.allocate(texture.clone(), 64, 64).unwrap();
+        // The texture's visible part is its left half.
+        let parts = HashMap::from([(texture.clone(), [0.0, 0.0, 0.5, 1.0])]);
+
+        let slots = terrain_slots(&t, &NoAssets, &atlas, &parts);
+        let s = atlas.get(&texture).unwrap();
+        assert_eq!(
+            slots.layer,
+            [s.layer, -1.0, -1.0],
+            "only slot 0 is uploaded"
+        );
+        let width = s.uv_max[0] - s.uv_min[0];
+        assert_eq!(slots.uv[0..2], [s.uv_min[0], s.uv_min[1]]);
+        assert_eq!(slots.uv[2], width * 0.5, "the visible half");
+        let base = NoAssets.base_size(&texture);
+        assert_eq!(
+            slots.tile[0..2],
+            [(base.x * 0.5 * 2.0) as f32, (base.y * 2.0) as f32],
+            "visible size times scale"
+        );
+        let a = 128.0 / 255.0;
+        assert_eq!(slots.color[8..12], [a, 0.0, 0.0, a], "premultiplied");
+        assert_eq!(slots.color[0..4], [0.0; 4], "no colour");
+        assert_eq!(slots.samples, [t.width as f32, t.height as f32]);
     }
 }
