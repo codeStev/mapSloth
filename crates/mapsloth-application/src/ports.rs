@@ -179,7 +179,10 @@ pub struct Underlay<'a> {
 /// The context hand-off is OpenGL-specific by design (ADR-0014).
 pub trait Viewport {
     /// The GPU context exists. `get_proc_address` resolves OpenGL functions.
-    fn init(&mut self, get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<(), String>;
+    fn init(
+        &mut self,
+        get_proc_address: &dyn Fn(&CStr) -> *const c_void,
+    ) -> Result<(), ViewportError>;
 
     /// Draws one frame into `frame.rect_px` of the current framebuffer.
     /// Returns `true` if another frame is needed soon (e.g. more textures
@@ -189,6 +192,28 @@ pub trait Viewport {
     /// The GPU context is about to go away; release GPU resources.
     fn release(&mut self);
 }
+
+/// Why the map renderer could not be set up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ViewportError {
+    /// A shader did not compile or link: the graphics driver lacks a
+    /// feature the renderer needs (driver log attached).
+    Shader(String),
+    /// Creating GPU resources (buffers, textures) failed.
+    Resources(String),
+}
+
+impl fmt::Display for ViewportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shader(log) => write!(f, "the graphics driver rejected a shader: {log}"),
+            Self::Resources(e) => write!(f, "could not create GPU resources: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ViewportError {}
 
 /// An imported asset pack (or folder of images).
 #[derive(Debug, Clone, PartialEq, Eq)]

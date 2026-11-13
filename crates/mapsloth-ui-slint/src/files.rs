@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use mapsloth_application::document::{Document, SaveError, new_scene_of};
 use mapsloth_domain::geometry::Point;
-use mapsloth_plugin_api::Importer;
+use mapsloth_plugin_api::{DocumentError, Importer};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
@@ -53,7 +53,7 @@ fn ask_to_save(state: &mut State) -> bool {
 }
 
 /// Saves the document, to `path` if given; returns where it was saved.
-pub fn save_to(state: &mut State, path: Option<&Path>) -> Result<PathBuf, String> {
+pub fn save_to(state: &mut State, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
     let State {
         services,
         document,
@@ -62,10 +62,18 @@ pub fn save_to(state: &mut State, path: Option<&Path>) -> Result<PathBuf, String
     } = state;
     let repo = services.repository.as_ref();
     match path {
-        Some(path) => document.save_as(repo, path).map_err(|e| e.to_string())?,
+        Some(path) => document
+            .save_as(repo, path)
+            .map_err(|error| DocumentError::File {
+                path: path.to_path_buf(),
+                error,
+            })?,
         None => document.save(repo).map_err(|e| match e {
-            SaveError::Repository(e) => e.to_string(),
-            SaveError::NoPath => "the map has no file yet".into(),
+            SaveError::Repository(error) => DocumentError::File {
+                path: document.path().map(Path::to_path_buf).unwrap_or_default(),
+                error,
+            },
+            SaveError::NoPath => DocumentError::NoPath,
         })?,
     }
     let saved = document.path().map(Path::to_path_buf).unwrap_or_default();
@@ -94,7 +102,7 @@ fn save(state: &mut State, ask_path: bool) -> bool {
     match save_to(state, path.as_deref()) {
         Ok(_) => true,
         Err(e) => {
-            error_dialog("Could not save map", &e);
+            error_dialog("Could not save map", &e.to_string());
             false
         }
     }
@@ -102,7 +110,7 @@ fn save(state: &mut State, ask_path: bool) -> bool {
 
 /// Opens the map at `path`, with an importer if its extension is another
 /// tool's; returns a status line. The open map is dropped without asking.
-pub fn open_file(s: &mut State, path: &Path) -> Result<String, String> {
+pub fn open_file(s: &mut State, path: &Path) -> Result<String, DocumentError> {
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
@@ -116,8 +124,12 @@ pub fn open_file(s: &mut State, path: &Path) -> Result<String, String> {
     if let Some(importer) = importer {
         return import_map(s, importer.as_ref(), path);
     }
-    let doc = Document::open(s.services.repository.as_ref(), path)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let doc = Document::open(s.services.repository.as_ref(), path).map_err(|error| {
+        DocumentError::File {
+            path: path.to_path_buf(),
+            error,
+        }
+    })?;
     s.set_document(doc);
     s.status = format!("Opened {}", path.display());
     Ok(s.status.clone())
@@ -125,14 +137,21 @@ pub fn open_file(s: &mut State, path: &Path) -> Result<String, String> {
 
 /// Opens a map from another tool as a new, unsaved map; what couldn't be
 /// taken over goes to the status line.
-fn import_map(s: &mut State, importer: &dyn Importer, path: &Path) -> Result<String, String> {
+fn import_map(
+    s: &mut State,
+    importer: &dyn Importer,
+    path: &Path,
+) -> Result<String, DocumentError> {
     let State {
         services, assets, ..
     } = s;
     let library = assets.library.borrow();
     let result = importer.import(path, services.ids.as_mut(), library.as_ref());
     drop(library);
-    let imported = result.map_err(|e| format!("{}: {e}", path.display()))?;
+    let imported = result.map_err(|error| DocumentError::Import {
+        path: path.to_path_buf(),
+        error,
+    })?;
     s.set_document(Document::recovered(imported.scene, None));
     let notes = if imported.warnings.is_empty() {
         String::new()
@@ -170,7 +189,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             return;
         };
         if let Err(e) = open_file(s, &path) {
-            error_dialog("Could not open map", &e);
+            error_dialog("Could not open map", &e.to_string());
         }
     }));
     ui.on_save_map(action(ui, state, |_, s| {

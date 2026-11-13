@@ -132,7 +132,7 @@ impl MapSlothMcp {
             }
             match d.save(path.as_deref()) {
                 Ok(saved) => ok(json!({ "saved": saved })),
-                Err(e) => fail(e),
+                Err(e) => fail(e.to_string()),
             }
         })
         .await
@@ -152,7 +152,7 @@ impl MapSlothMcp {
             }
             match d.open(&path) {
                 Ok(status) => ok(json!({ "opened": path, "status": status })),
-                Err(e) => fail(e),
+                Err(e) => fail(e.to_string()),
             }
         })
         .await
@@ -169,10 +169,8 @@ impl MapSlothMcp {
             if let Err(e) = may_drop(d.state(), p.discard_changes) {
                 return fail(e);
             }
-            match d.new_map(Point::new(p.width, p.height)) {
-                Ok(()) => ok(json!({ "size_cells": [p.width, p.height] })),
-                Err(e) => fail(e),
-            }
+            d.new_map(Point::new(p.width, p.height));
+            ok(json!({ "size_cells": [p.width, p.height] }))
         })
         .await
     }

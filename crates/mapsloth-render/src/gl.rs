@@ -632,7 +632,28 @@ unsafe fn upload_clips(gl: &glow::Context, texture: glow::Texture, data: &[f32])
     }
 }
 
-unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Result<Program, String> {
+/// Why setting up the GPU failed (mapped to the port's `ViewportError`).
+#[derive(Debug)]
+pub enum GpuError {
+    /// A shader did not compile or link.
+    Shader(String),
+    /// Creating a buffer, texture or program failed.
+    Resources(String),
+}
+
+impl From<String> for GpuError {
+    /// glow reports resource creation failures as strings.
+    fn from(e: String) -> Self {
+        Self::Resources(e)
+    }
+}
+
+unsafe fn compile(
+    gl: &glow::Context,
+    header: &str,
+    vs: &str,
+    fs: &str,
+) -> Result<Program, GpuError> {
     unsafe {
         let program = gl.create_program()?;
         for (kind, src) in [
@@ -643,14 +664,14 @@ unsafe fn compile(gl: &glow::Context, header: &str, vs: &str, fs: &str) -> Resul
             gl.shader_source(shader, &format!("{header}{src}"));
             gl.compile_shader(shader);
             if !gl.get_shader_compile_status(shader) {
-                return Err(format!("shader: {}", gl.get_shader_info_log(shader)));
+                return Err(GpuError::Shader(gl.get_shader_info_log(shader)));
             }
             gl.attach_shader(program, shader);
             gl.delete_shader(shader);
         }
         gl.link_program(program);
         if !gl.get_program_link_status(program) {
-            return Err(format!("program: {}", gl.get_program_info_log(program)));
+            return Err(GpuError::Shader(gl.get_program_info_log(program)));
         }
         Ok(Program {
             center: gl.get_uniform_location(program, "u_center"),
@@ -816,7 +837,7 @@ unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow
 impl Gpu {
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn new(get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<Self, String> {
+    pub unsafe fn new(get_proc_address: &dyn Fn(&CStr) -> *const c_void) -> Result<Self, GpuError> {
         unsafe {
             let gl = glow::Context::from_loader_function_cstr(|name| get_proc_address(name));
             let header = if gl.version().is_embedded {

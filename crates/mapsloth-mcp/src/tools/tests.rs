@@ -17,7 +17,7 @@ use mapsloth_application::{
     },
     testing::MemoryPrefabStore,
 };
-use mapsloth_plugin_api::{ExportError, Exporter, HostJob};
+use mapsloth_plugin_api::{DocumentError, ExportError, Exporter, HostJob};
 
 use super::*;
 
@@ -192,26 +192,33 @@ impl Documents for Files<'_> {
             dirty: self.document.is_dirty(),
         }
     }
-    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
         match path {
-            Some(p) => self
-                .document
-                .save_as(self.repository, p)
-                .map_err(|e| e.to_string())?,
+            Some(p) => {
+                self.document
+                    .save_as(self.repository, p)
+                    .map_err(|error| DocumentError::File {
+                        path: p.to_path_buf(),
+                        error,
+                    })?
+            }
             None => self
                 .document
                 .save(self.repository)
-                .map_err(|_| "no path".to_string())?,
+                .map_err(|_| DocumentError::NoPath)?,
         }
         Ok(self.document.path().unwrap().to_path_buf())
     }
-    fn open(&mut self, path: &Path) -> Result<String, String> {
-        *self.document = Document::open(self.repository, path).map_err(|e| e.to_string())?;
+    fn open(&mut self, path: &Path) -> Result<String, DocumentError> {
+        *self.document =
+            Document::open(self.repository, path).map_err(|error| DocumentError::File {
+                path: path.to_path_buf(),
+                error,
+            })?;
         Ok("opened".into())
     }
-    fn new_map(&mut self, size: Point) -> Result<(), String> {
+    fn new_map(&mut self, size: Point) {
         *self.document = Document::new(new_scene_of(self.ids, size));
-        Ok(())
     }
 }
 
