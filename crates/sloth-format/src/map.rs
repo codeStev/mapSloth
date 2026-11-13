@@ -332,6 +332,9 @@ pub struct FlowDto {
     pub dir: [f64; 2],
     /// Speed in grid units per second.
     pub speed: f64,
+    /// Other fields.
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 /// One entry of `portals`: from anchor `a` to `b`.

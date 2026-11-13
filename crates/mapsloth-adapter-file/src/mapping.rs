@@ -403,6 +403,7 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
                 flow: f.flow.as_ref().map(|fl| Flow {
                     direction: Point::new(fl.dir[0], fl.dir[1]),
                     speed: fl.speed,
+                    opaque: opaque(fl.extra.clone()),
                 }),
                 gameplay: f.gameplay.clone(),
                 opaque: opaque(f.extra.clone()),
@@ -622,10 +623,17 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
                         FluidKind::Custom(name) => name.clone(),
                     },
                     depth: f.depth,
-                    flow: f.flow.map(|fl| FlowDto {
-                        dir: [fl.direction.x, fl.direction.y],
-                        speed: fl.speed,
-                    }),
+                    flow: f
+                        .flow
+                        .as_ref()
+                        .map(|fl| {
+                            Ok::<_, String>(FlowDto {
+                                dir: [fl.direction.x, fl.direction.y],
+                                speed: fl.speed,
+                                extra: extra(&fl.opaque)?,
+                            })
+                        })
+                        .transpose()?,
                     gameplay: f.gameplay.clone(),
                     extra: extra(&f.opaque)?,
                 })

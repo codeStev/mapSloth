@@ -569,7 +569,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
                 "flags": { "mapsloth": {
                     "gameplay": f.gameplay,
                     "depth": f.depth,
-                    "flow": f.flow.map(|fl| json!({
+                    "flow": f.flow.as_ref().map(|fl| json!({
                         "dir": [fl.direction.x, fl.direction.y],
                         "speed": fl.speed,
                     })),
