@@ -379,7 +379,8 @@ pub trait AssetLibrary {
     /// false`). Informational only: imports are never refused (ADR-0031).
     fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError>;
 
-    /// Assets matching `query`, ordered by name.
+    /// Assets matching `query`: with search words, most relevant first;
+    /// without, ordered by name.
     fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError>;
 
     /// Number of assets matching `query` (ignoring offset and limit).
