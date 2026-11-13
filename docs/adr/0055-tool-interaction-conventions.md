@@ -1,6 +1,6 @@
 # 0055. Tool interaction conventions
 
-- Status: Proposed
+- Status: Accepted (agreed with the project owner on 2026-11-13)
 - Date: 2026-11-13
 - Amends: [0036](0036-tool-interface.md) (adds to the `Tool` interface)
 
@@ -17,7 +17,7 @@ Every tool follows these rules; new tools (built-in or plugin) too.
 - **Shift in a brush** does the other thing for one drag: erase instead of paint, paint instead of erase; Scatter removes copies of its assets.
 - **Shift / Alt + wheel** turn what a tool is about to put down (90° steps / freely).
 - **Clicking an asset** in the browser puts it into the tool's slot (the texture for new elements, the chosen terrain slot, the Scatter list); tools without a slot leave it to the host, which switches to Place.
-- **The target layer** is the one place that decides where new objects and floors go; a tool that offers a layer choice shows and sets the target layer.
+- **Layers for new elements:** new objects go on the target layer (the Layers list). New floors go on the first Floor layer unless the Fill tool's Layer menu picks another for this map: floors belong on the ground, and a user who never touches layers gets them there.
 - **Text and number fields apply on Enter and when they lose the focus.** Lengths are shown in the grid's unit, with cells next to them.
 - **Tool shortcuts follow the toolbar order** of the groups (view, objects, ground, structure, notes): digits first, then letters.
 
@@ -27,7 +27,6 @@ To make these possible, the plugin API gains:
 - `Panel::selected_from` (with `Panel::new`, `Panel::select`, `Panel::inspected`): where the "Selected …" section starts.
 - `Tool::group`: the toolbar group; the host separates groups.
 - `Tool::color_target`: what a palette pick does in the tool right now, shown under the palette.
-- `ToolContext::target_layer` may be changed by a tool; the host makes the new layer the target everywhere.
 - `TextDone` is also sent when a changed single-line field loses the focus.
 
 ## Consequences
@@ -36,5 +35,5 @@ To make these possible, the plugin API gains:
 - Fill, Path and Light gained a "Selected …" section, Light and Portal settings for new elements; Portal's label and trigger moved from the side panel into its tool panel (linking to other maps stays in the side panel, as it needs the file dialog).
 - Tool shortcuts changed (e.g. Place 3, Wall W, Door D); users of older versions must relearn them. Settings of the Path tool's old width menu are still read.
 - The Break tool's right-click (documented, never reachable) is gone; Backspace does the same as in every drawing tool.
-- Fills go on the target layer, which is an Objects layer unless the user picks a Floor layer; before, the Fill tool had its own default (the first Floor layer).
+- Objects and floors keep separate layer defaults (the target layer, the first Floor layer); the Fill tool's menu says so.
 - Plugin tools written against 0036 keep compiling except where they build `Panel` with a struct literal; `Panel::new` replaces it.

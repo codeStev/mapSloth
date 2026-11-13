@@ -1,6 +1,6 @@
 # 0036. The `Tool` interface: built-in tools as plugins
 
-- Status: Accepted (decided by the project owner on 2026-11-11)
+- Status: Accepted (decided by the project owner on 2026-11-11), amended by [0055](0055-tool-interaction-conventions.md) (tool interaction conventions)
 - Date: 2026-11-11
 
 ## Context
