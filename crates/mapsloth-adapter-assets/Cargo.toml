@@ -19,8 +19,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-image = { workspace = true, features = ["png"] }
-sha2.workspace = true
 
 [lints]
 workspace = true
