@@ -1,6 +1,6 @@
 # 0033. Portals between levels and their Foundry v14 regions
 
-- Status: Proposed
+- Status: Accepted (accepted by the project owner on 2026-11-13, after it had been implemented)
 - Date: 2026-11-10
 
 ## Context

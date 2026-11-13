@@ -37,18 +37,18 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0023](0023-asset-store-indexes-packs-in-place.md) | The asset store indexes packs in place | Accepted |
 | [0024](0024-rusqlite-for-the-asset-index.md) | `rusqlite` for the asset index | Accepted |
 | [0025](0025-image-for-decoding-assets.md) | `image` for decoding assets | Accepted |
-| [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Proposed |
-| [0027](0027-cpu-baking-and-exporters.md) | Baking on the CPU, exporters as plugin-API adapters | Proposed |
-| [0028](0028-painted-terrain-as-splat-map.md) | Painted terrain as a splat map in the map file | Proposed |
-| [0029](0029-autosave-with-recovery-copies.md) | Autosave with recovery copies | Proposed |
-| [0030](0030-paths-in-the-map-format.md) | Paths in the map format | Proposed |
+| [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Accepted |
+| [0027](0027-cpu-baking-and-exporters.md) | Baking on the CPU, exporters as plugin-API adapters | Accepted |
+| [0028](0028-painted-terrain-as-splat-map.md) | Painted terrain as a splat map in the map file | Accepted |
+| [0029](0029-autosave-with-recovery-copies.md) | Autosave with recovery copies | Accepted |
+| [0030](0030-paths-in-the-map-format.md) | Paths in the map format | Accepted |
 | [0031](0031-pack-reading-wishes-are-informational.md) | Pack authors' reading wishes are shown, not enforced | Accepted |
 | [0032](0032-levels.md) | Levels: per-level art, map-wide VTT elements with level sets | Accepted |
-| [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Proposed |
-| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Proposed |
+| [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Accepted |
+| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Accepted |
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
 | [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
-| [0037](0037-release-packaging.md) | Release packages and publishing | Proposed |
+| [0037](0037-release-packaging.md) | Release packages and publishing | Accepted |
 | [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Accepted |
 | [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Accepted |
 | [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Accepted |

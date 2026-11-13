@@ -12,9 +12,9 @@ the user work or crashes the app: undo and transactions, file I/O, parsers of
 foreign files, the MCP service, worker threads (section E), and closed several
 findings the first pass had left open.
 
-**Totals:** 45 findings: 20 solved, 4 solved in part, 12 open, 9 observations
-that need no action. Three of the open points are the owner's call: A4 (ADR-0002
-wording), A5 (accept ADR-0053) and A7 (eight ADRs still *Proposed*). The
+**Totals:** 45 findings: 21 solved, 4 solved in part, 11 open, 9 observations
+that need no action. Two of the open points are the owner's call: A4 (ADR-0002
+wording) and A5 (accept ADR-0053). The
 largest open work items are B12 (long functions), B8 (one 1445-line Slint
 file), C5/C6 (MCP and UI test coverage) and E6 (the bridge may run a tool
 twice).
@@ -47,7 +47,7 @@ the code and the documents against each other.
 | A4 | **Pixel rule is stated wrongly in three places.** ADR-0002, `overview.md` and `CLAUDE.md` say "pixels only in `mapsloth-render` and exporters", but ADR-0027 deliberately puts the CPU bake with `pixels_per_cell` into `mapsloth-application::bake`, the `Viewport` port carries `rect_px`, and the plugin API converts a pixel reach via zoom. `overview.md` and `CLAUDE.md` now name the exceptions and cite ADR-0027. ADR-0002 is accepted and therefore untouched; if the owner wants the rule itself restated, that is a superseding ADR. | ✅ docs `597eb95`; 🔲 ADR-0002 wording |
 | A5 | **Serialization rule is stated wrongly.** ADR-0020 ("only `sloth-format` and `mapsloth-adapter-file` use serde") was amended by ADR-0038 for `mapsloth-mcp`, but `mapsloth-adapter-assets` (Dungeondraft pack metadata), the three exporters and the Dungeondraft importer also use `serde`/`serde_json` without any ADR mentioning it. The code matches the ADL (core free of serde; adapters may use it) and that is the sensible rule, so `CLAUDE.md` now states it that way. | ✅ `597eb95`; ADR-0053 written as *Proposed* (`e4495fe`); 🔲 the owner accepts or rejects it |
 | A6 | **MCP dependencies declared outside the workspace manifest.** `rmcp`, `tokio`, `axum`, `schemars` were the only libraries pinned in a crate manifest instead of `[workspace.dependencies]` with an ADR comment like every other dependency. Moved. | ✅ `b776bbb` |
-| A7 | **Eight ADRs are still `Proposed` although long implemented and shipped**: 0026 (fills), 0027 (bake/exporters), 0028 (terrain), 0029 (autosave), 0030 (paths), 0033 (portals between levels), 0034 (prefabs), 0037 (release packaging). `CLAUDE.md` carries "(proposed)" markers for them. ADR-0001 defines `Proposed → Accepted`; accepting is the owner's call (as done for 0052 in `c82cd22`). | 🔲 owner decision |
+| A7 | **Eight ADRs are still `Proposed` although long implemented and shipped**: 0026 (fills), 0027 (bake/exporters), 0028 (terrain), 0029 (autosave), 0030 (paths), 0033 (portals between levels), 0034 (prefabs), 0037 (release packaging). `CLAUDE.md` carries "(proposed)" markers for them. ADR-0001 defines `Proposed → Accepted`; accepting is the owner's call (as done for 0052 in `c82cd22`). | ✅ accepted by the owner on 2026-11-13 (status lines, ADR index and `CLAUDE.md` updated) |
 | A8 | `hexagonal.adl` classes `mapsloth_tools` as an **Adapter**, `external-libraries.adl` as **Core**. Both are intended (tools are pure, but they sit outside the application like adapters) and the lints are consistent; the terminology is not. `overview.md` now says so. | ✅ `aee1399` |
 | A9 | `Services` (the container of all ports) is defined in the UI adapter `mapsloth-ui-slint`, filled by `mapsloth-app`. The composition root still does the wiring, so the rule of ADR-0002 holds; the type living in an adapter is a pragmatic choice because the UI owns the event loop. | ℹ️ |
 | A10 | `FlowDto` is the only DTO in `sloth-format` without `#[serde(flatten)] extra`, so unknown keys inside `fluids[].flow` are dropped on round trip, contrary to ADR-0020's "every DTO keeps unknown fields". `FlowDto` has `extra` now and the domain's `Flow` an `Opaque` (it is no longer `Copy`); the round-trip test covers it. | ✅ `a44f963` |
