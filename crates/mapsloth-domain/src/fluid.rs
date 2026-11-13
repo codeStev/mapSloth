@@ -34,12 +34,14 @@ impl FluidKind {
 }
 
 /// Flow of a fluid.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Flow {
     /// Direction (not necessarily normalized).
     pub direction: Point,
     /// Speed in grid units per second.
     pub speed: f64,
+    /// File content not modeled by the domain.
+    pub opaque: Opaque,
 }
 
 /// One connected area of fluid.

@@ -422,7 +422,7 @@ fn fluids_round_trip_with_holes_flow_and_unknown_fields() {
         "holes": [[[3, 2], [5, 2], [5, 4]]],
         "type": "quicksilver",
         "depth": 2.5,
-        "flow": { "dir": [1, 0], "speed": 0.3 },
+        "flow": { "dir": [1, 0], "speed": 0.3, "turbulence": 2 },
         "gameplay": ["swim"],
         "level": 0
     }))
@@ -433,7 +433,7 @@ fn fluids_round_trip_with_holes_flow_and_unknown_fields() {
     let scene = repo.load(&path).unwrap();
     let f = &scene.fluids[0];
     assert_eq!(f.holes[0].len(), 3);
-    assert_eq!(f.flow.unwrap().speed, 0.3);
+    assert_eq!(f.flow.as_ref().unwrap().speed, 0.3);
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
     assert_eq!(
@@ -441,6 +441,10 @@ fn fluids_round_trip_with_holes_flow_and_unknown_fields() {
         "custom kinds keep their name"
     );
     assert_eq!(saved["fluids"][0]["level"], 0.0, "unknown fields kept");
+    assert_eq!(
+        saved["fluids"][0]["flow"]["turbulence"], 2.0,
+        "unknown fields of the flow kept"
+    );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
