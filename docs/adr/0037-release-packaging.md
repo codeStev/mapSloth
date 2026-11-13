@@ -1,6 +1,6 @@
 # 0037. Release packages and publishing
 
-- Status: Proposed
+- Status: Accepted (accepted by the project owner on 2026-11-13, after it had been implemented)
 - Date: 2026-11-11
 
 ## Context

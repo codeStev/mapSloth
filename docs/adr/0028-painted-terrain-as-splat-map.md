@@ -1,6 +1,6 @@
 # 0028. Painted terrain as a splat map in the map file
 
-- Status: Proposed (written during an autonomous run; please review)
+- Status: Accepted (accepted by the project owner on 2026-11-13, after it had been implemented)
 - Date: 2026-11-10
 
 ## Context
