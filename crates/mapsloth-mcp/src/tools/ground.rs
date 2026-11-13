@@ -239,24 +239,30 @@ impl MapSlothMcp {
                 return done(cx, Err(format!("slot must be 1 to {count}")));
             }
             let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
-            let strength = p.strength.unwrap_or(0.35).clamp(0.05, 1.0);
+            let strength = p.strength.unwrap_or(1.0).clamp(0.05, 1.0);
             let mut result = if erase {
                 Ok(())
             } else {
                 terrain::ensure_terrain(cx.editor, surface)
             };
-            for at in stroke(&points_of(&p.points), radius * 0.25) {
-                if result.is_err() {
-                    break;
-                }
-                let brush = Brush {
-                    center: at,
+            // One stroke: each spot covered by its strongest dab, so the
+            // stroke has round ends whatever the dab spacing.
+            let mut brush_stroke = terrain::Stroke::new(
+                surface,
+                Brush {
+                    center: Point::default(),
                     radius,
                     slot: p.slot.saturating_sub(1).min(count - 1),
                     strength,
                     erase,
-                };
-                result = terrain::paint(cx.editor, surface, brush);
+                    hardness: p.hardness.unwrap_or(terrain::HARDNESS).clamp(0.0, 1.0),
+                },
+            );
+            for at in stroke(&points_of(&p.points), radius * 0.1) {
+                if result.is_err() {
+                    break;
+                }
+                result = brush_stroke.dab(cx.editor, at);
             }
             finish(cx, result.map(|()| json!({ "painted": true })))
         })

@@ -26,10 +26,8 @@ use mapsloth_plugin_api::{
 
 use crate::brush::{self, BrushSize};
 
-/// Range of the brush strength: how far one dab moves the weights.
+/// Range of the brush strength: how much one stroke covers.
 const STRENGTH: (f64, f64) = (0.05, 1.0);
-/// Strengths of the former Soft/Medium/Strong menu (older settings).
-const OLD_STRENGTHS: [f64; 3] = [0.15, 0.35, 0.8];
 
 /// Paints terrain.
 #[derive(Debug)]
@@ -37,12 +35,14 @@ pub struct TerrainTool {
     size: BrushSize,
     /// The slot painted.
     slot: usize,
-    /// How far one dab moves the weights, within [`STRENGTH`].
+    /// How much one stroke covers, within [`STRENGTH`].
     strength: f64,
+    /// How much of the brush radius is fully covered (0..=1).
+    hardness: f64,
     /// Erases to transparency instead of painting a slot.
     erase: bool,
-    /// The stroke in progress: last dab, whether it erases, what it paints.
-    stroke: Option<(Point, bool, Surface)>,
+    /// The stroke in progress and its last dab.
+    stroke: Option<(Point, terrain::Stroke)>,
     /// What is painted and the map it was chosen in (`None`, another map
     /// or gone: the ground terrain).
     target: Option<(SceneId, Target)>,
@@ -64,7 +64,8 @@ impl Default for TerrainTool {
         Self {
             size: BrushSize::default(),
             slot: 0,
-            strength: 0.35,
+            strength: 1.0,
+            hardness: terrain::HARDNESS,
             erase: false,
             stroke: None,
             target: None,
@@ -132,19 +133,23 @@ impl TerrainTool {
         cx.say(message);
     }
 
-    fn dab(&self, cx: &mut ToolContext, surface: Surface, at: Point, erase: bool) {
-        if !erase && self.slot >= slot_count(cx.scene(), Some(surface)) {
-            cx.say("Drop a texture on New slot first, or pick a slot to paint with");
-            return;
-        }
-        let brush = Brush {
-            center: at,
-            radius: self.size.radius,
-            slot: self.slot,
-            strength: self.strength,
-            erase,
-        };
-        if let Err(e) = terrain::paint(cx.editor, surface, brush) {
+    /// A stroke of the tool's brush on `surface`.
+    fn stroke(&self, surface: Surface, erase: bool) -> terrain::Stroke {
+        terrain::Stroke::new(
+            surface,
+            Brush {
+                center: Point::default(),
+                radius: self.size.radius,
+                slot: self.slot,
+                strength: self.strength,
+                erase,
+                hardness: self.hardness,
+            },
+        )
+    }
+
+    fn dab(cx: &mut ToolContext, stroke: &mut terrain::Stroke, at: Point) {
+        if let Err(e) = stroke.dab(cx.editor, at) {
             cx.say(format!("Could not paint: {e}"));
         }
     }
@@ -275,20 +280,28 @@ impl Tool for TerrainTool {
                         return;
                     }
                 };
-                self.dab(cx, surface, event.world, erase);
-                self.stroke = Some((event.world, erase, surface));
+                if !erase && self.slot >= slot_count(cx.scene(), Some(surface)) {
+                    let _ = cx.editor.rollback_transaction();
+                    cx.say("Drop a texture on New slot first, or pick a slot to paint with");
+                    return;
+                }
+                let mut stroke = self.stroke(surface, erase);
+                Self::dab(cx, &mut stroke, event.world);
+                self.stroke = Some((event.world, stroke));
             }
             PointerPhase::Drag => {
-                if let Some((last, erase, surface)) = self.stroke {
-                    let spacing = (self.size.radius * 0.25).max(0.05);
+                if let Some((last, mut stroke)) = self.stroke.take() {
+                    // Dabs close together: within a stroke they don't add up.
+                    let spacing = (self.size.radius * 0.1).max(0.02);
                     for p in brush::along(last, event.world, spacing) {
-                        self.dab(cx, surface, p, erase);
+                        Self::dab(cx, &mut stroke, p);
                     }
-                    self.stroke = Some((event.world, erase, surface));
+                    self.stroke = Some((event.world, stroke));
                 }
             }
             PointerPhase::Release => {
-                if let Some((_, erase, _)) = self.stroke.take() {
+                if let Some((_, stroke)) = self.stroke.take() {
+                    let erase = stroke.erases();
                     cx.editor.commit_transaction();
                     cx.say(if erase {
                         "Erased terrain"
@@ -483,8 +496,15 @@ impl Tool for TerrainTool {
                 },
                 Widget::Hint("Shift-drag does the other mode.".into()),
                 Widget::Slider {
+                    id: "hardness".into(),
+                    label: format!("Hardness: {:.0} % (soft edge outside)", self.hardness * 100.0),
+                    min: 0.0,
+                    max: 1.0,
+                    value: self.hardness,
+                },
+                Widget::Slider {
                     id: "strength".into(),
-                    label: format!("Strength: {:.0} %", self.strength * 100.0),
+                    label: format!("Strength: {:.0} % per stroke", self.strength * 100.0),
                     min: STRENGTH.0,
                     max: STRENGTH.1,
                     value: self.strength,
@@ -618,6 +638,9 @@ impl Tool for TerrainTool {
             PanelEvent::Slider { id, value } if id == "strength" => {
                 self.strength = value.clamp(STRENGTH.0, STRENGTH.1);
             }
+            PanelEvent::Slider { id, value } if id == "hardness" => {
+                self.hardness = value.clamp(0.0, 1.0);
+            }
             PanelEvent::Slider { id, value } => {
                 self.size.slid(id, *value);
             }
@@ -628,21 +651,26 @@ impl Tool for TerrainTool {
     fn settings(&self) -> ToolSettings {
         let mut s = ToolSettings::new();
         self.size.save(&mut s);
-        s.insert("strength-value".into(), self.strength.to_string());
+        // "cover": strength per stroke (older "strength" values were per
+        // dab, which adds up within a stroke, so they aren't taken over).
+        s.insert("cover".into(), self.strength.to_string());
+        s.insert("hardness".into(), self.hardness.to_string());
         s
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
         self.size.restore(settings);
-        let value = settings
-            .get("strength-value")
-            .and_then(|v| v.parse::<f64>().ok())
-            .filter(|v| v.is_finite())
-            .or_else(|| {
-                brush::option(&OLD_STRENGTHS, settings, "strength").map(|i| OLD_STRENGTHS[i])
-            });
-        if let Some(v) = value {
+        let get = |key: &str| {
+            settings
+                .get(key)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        if let Some(v) = get("cover") {
             self.strength = v.clamp(STRENGTH.0, STRENGTH.1);
+        }
+        if let Some(v) = get("hardness") {
+            self.hardness = v.clamp(0.0, 1.0);
         }
     }
 }
@@ -799,9 +827,10 @@ mod tests {
     }
 
     #[test]
-    fn strength_and_size_are_kept_between_sessions() {
+    fn strength_hardness_and_size_are_kept_between_sessions() {
         let tool = TerrainTool {
             strength: 0.6,
+            hardness: 0.8,
             size: BrushSize {
                 radius: 5.0,
                 cursor: None,
@@ -810,11 +839,14 @@ mod tests {
         };
         let mut restored = TerrainTool::default();
         restored.restore(&tool.settings());
-        assert_eq!((restored.strength, restored.size.radius), (0.6, 5.0));
-        // The former menu's index still works.
+        assert_eq!(
+            (restored.strength, restored.hardness, restored.size.radius),
+            (0.6, 0.8, 5.0)
+        );
+        // Older per-dab strengths aren't per-stroke ones: the default stays.
         let mut old = TerrainTool::default();
-        old.restore(&[("strength".to_string(), "2".to_string())].into());
-        assert_eq!(old.strength, 0.8);
+        old.restore(&[("strength-value".to_string(), "0.35".to_string())].into());
+        assert_eq!(old.strength, 1.0);
     }
 
     #[test]
