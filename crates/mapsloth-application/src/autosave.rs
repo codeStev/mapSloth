@@ -79,11 +79,7 @@ pub fn restore(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        cell::RefCell,
-        collections::BTreeMap,
-        path::{Path, PathBuf},
-    };
+    use std::path::Path;
 
     use mapsloth_domain::{
         color::Appearance,
@@ -95,53 +91,8 @@ mod tests {
     use crate::{
         document::new_scene,
         ports::{SceneRepository, SequentialIdGenerator},
+        testing::MemoryRecoveryStore,
     };
-
-    /// In-memory recovery store (a fake of the driven port).
-    #[derive(Default)]
-    struct Memory {
-        copies: RefCell<BTreeMap<String, (Option<PathBuf>, Scene)>>,
-        writes: RefCell<usize>,
-    }
-
-    impl RecoveryStore for Memory {
-        fn store(
-            &self,
-            key: &str,
-            original: Option<&Path>,
-            scene: &Scene,
-        ) -> Result<(), RepositoryError> {
-            *self.writes.borrow_mut() += 1;
-            self.copies
-                .borrow_mut()
-                .insert(key.into(), (original.map(Path::to_path_buf), scene.clone()));
-            Ok(())
-        }
-        fn list(&self) -> Result<Vec<Recovery>, RepositoryError> {
-            Ok(self
-                .copies
-                .borrow()
-                .iter()
-                .map(|(k, (o, s))| Recovery {
-                    key: k.clone(),
-                    name: s.name.clone(),
-                    original: o.clone(),
-                    saved_at: 0,
-                })
-                .collect())
-        }
-        fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
-            self.copies
-                .borrow()
-                .get(key)
-                .map(|(_, s)| s.clone())
-                .ok_or(RepositoryError::NotFound)
-        }
-        fn remove(&self, key: &str) -> Result<(), RepositoryError> {
-            self.copies.borrow_mut().remove(key);
-            Ok(())
-        }
-    }
 
     /// A repository that accepts every save (only the document state matters).
     struct DiscardSceneRepository;
@@ -165,12 +116,12 @@ mod tests {
     fn only_unsaved_changes_are_kept_and_only_once() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        let (store, mut autosave) = (Memory::default(), Autosave::default());
+        let (store, mut autosave) = (MemoryRecoveryStore::default(), Autosave::default());
         assert!(!autosave.tick(&doc, &store).unwrap(), "nothing to keep");
         edit(&mut doc, &mut ids);
         assert!(autosave.tick(&doc, &store).unwrap());
         assert!(!autosave.tick(&doc, &store).unwrap(), "unchanged since");
-        assert_eq!(*store.writes.borrow(), 1);
+        assert_eq!(store.writes(), 1);
         edit(&mut doc, &mut ids);
         assert!(autosave.tick(&doc, &store).unwrap());
 
@@ -184,7 +135,7 @@ mod tests {
     fn restored_documents_are_unsaved_and_keep_their_file() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        let (store, mut autosave) = (Memory::default(), Autosave::default());
+        let (store, mut autosave) = (MemoryRecoveryStore::default(), Autosave::default());
         edit(&mut doc, &mut ids);
         store
             .store(

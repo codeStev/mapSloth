@@ -12,6 +12,10 @@ repository.workspace = true
 mapsloth-domain.workspace = true
 i_overlay.workspace = true
 
+[features]
+# In-memory fakes and contract tests of the storage ports, for other crates' tests.
+test-support = []
+
 [dev-dependencies]
 proptest.workspace = true
 

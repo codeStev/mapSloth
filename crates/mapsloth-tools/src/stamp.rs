@@ -444,11 +444,10 @@ impl Tool for StampTool {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
-
     use mapsloth_application::{
         document::place_object,
-        ports::{AssetError, DecodedImage, RepositoryError},
+        ports::{AssetError, DecodedImage},
+        testing::MemoryPrefabStore,
     };
     use mapsloth_domain::{
         geometry::Transform,
@@ -458,40 +457,6 @@ mod tests {
 
     use super::*;
     use crate::testing::Harness;
-
-    /// Prefabs in memory.
-    #[derive(Clone, Default)]
-    struct Memory(Rc<RefCell<BTreeMap<String, Scene>>>);
-
-    impl PrefabStore for Memory {
-        fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
-            let key = format!("{:x}", prefab.id.0);
-            self.0.borrow_mut().insert(key.clone(), prefab.clone());
-            Ok(key)
-        }
-        fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
-            Ok(self
-                .0
-                .borrow()
-                .iter()
-                .map(|(key, p)| PrefabInfo {
-                    key: key.clone(),
-                    name: p.name.clone(),
-                })
-                .collect())
-        }
-        fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
-            self.0
-                .borrow()
-                .get(key)
-                .cloned()
-                .ok_or(RepositoryError::NotFound)
-        }
-        fn remove(&self, key: &str) -> Result<(), RepositoryError> {
-            self.0.borrow_mut().remove(key);
-            Ok(())
-        }
-    }
 
     /// Every asset is a grey square.
     struct Grey;
@@ -506,7 +471,7 @@ mod tests {
         }
     }
 
-    fn tool(store: &Memory) -> StampTool {
+    fn tool(store: &MemoryPrefabStore) -> StampTool {
         StampTool::new(Box::new(store.clone()), Arc::new(Grey))
     }
 
@@ -526,7 +491,7 @@ mod tests {
 
     #[test]
     fn the_selection_becomes_a_prefab_that_stamps_in_one_step() {
-        let store = Memory::default();
+        let store = MemoryPrefabStore::default();
         let mut h = Harness::new();
         let mut tool = tool(&store);
         let id = with_object(&mut h, 2.5, 2.5);
@@ -551,7 +516,7 @@ mod tests {
 
     #[test]
     fn shift_wheel_turns_by_quarters_and_esc_drops_the_pick() {
-        let store = Memory::default();
+        let store = MemoryPrefabStore::default();
         let mut h = Harness::new();
         let mut tool = tool(&store);
         let shift = Modifiers {
@@ -573,7 +538,7 @@ mod tests {
 
     #[test]
     fn without_a_selection_nothing_is_saved() {
-        let store = Memory::default();
+        let store = MemoryPrefabStore::default();
         let mut h = Harness::new();
         let mut tool = tool(&store);
         h.panel_event(&mut tool, PanelEvent::Button { id: "save".into() });

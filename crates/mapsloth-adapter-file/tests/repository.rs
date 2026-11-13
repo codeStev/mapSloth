@@ -7,6 +7,7 @@ use mapsloth_adapter_file::FileSceneRepository;
 use mapsloth_application::{
     editor::SceneEditor,
     ports::{RepositoryError, SceneRepository},
+    testing,
 };
 use mapsloth_domain::{
     color::Color,
@@ -638,4 +639,27 @@ fn levels_round_trip_with_their_art_and_level_sets() {
     let back = repo.load(&path).unwrap();
     repo.save(&back, &path).unwrap();
     assert_eq!(repo.load(&path).unwrap(), back);
+}
+
+// The contracts of the storage ports, shared with the in-memory fakes
+// (docs/testing-strategy.md, "Adapter contracts").
+
+#[test]
+fn the_file_scene_repository_keeps_the_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    testing::scene_repository_contract(&FileSceneRepository, dir.path());
+}
+
+#[test]
+fn the_file_recovery_store_keeps_the_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = mapsloth_adapter_file::FileRecoveryStore::new(dir.path().join("recovery"));
+    testing::recovery_store_contract(&store);
+}
+
+#[test]
+fn the_file_prefab_store_keeps_the_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = mapsloth_adapter_file::FilePrefabStore::new(dir.path().join("prefabs"));
+    testing::prefab_store_contract(&store);
 }

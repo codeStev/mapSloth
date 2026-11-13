@@ -13,5 +13,8 @@ mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 mapsloth-plugin-api.workspace = true
 
+[dev-dependencies]
+mapsloth-application = { workspace = true, features = ["test-support"] }
+
 [lints]
 workspace = true
