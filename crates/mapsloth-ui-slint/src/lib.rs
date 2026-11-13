@@ -52,7 +52,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{LayerId, LevelId, PortalId},
+    id::{LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
@@ -137,8 +137,6 @@ struct State {
     service_list: Vec<services::Hosted>,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
-    /// The portal whose label the panel shows.
-    shown_portal: Cell<Option<PortalId>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
@@ -296,7 +294,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         service_list: services::hosted(service_plugins),
         selected_asset: None,
         vision_from: None,
-        shown_portal: Cell::new(None),
         link_choice: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
@@ -361,6 +358,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_importing(state.importing);
     ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
     color_wheel::show_current(ui, state.color);
+    ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     ui.set_selected_asset(
         state
             .selected_asset

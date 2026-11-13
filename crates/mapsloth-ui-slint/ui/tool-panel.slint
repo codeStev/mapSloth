@@ -19,6 +19,8 @@ export component ToolPanel inherits Rectangle {
     callback button(string);
     callback text(string, string);
     callback text-done(string, string);
+    // A value typed into a number widget (in the unit shown).
+    callback number(string, string);
     callback list-pick(string, int);
     callback remove(string, int);
     // Where a widget taking dropped assets is: row, window x, y, width, height.
@@ -70,13 +72,51 @@ export component ToolPanel inherits Rectangle {
                     spacing: 4px;
                     if w.label != "" && w.label != w.placeholder: Text { text: w.label; color: #ddd; vertical-alignment: center; }
                     LineEdit {
+                        // Typed since the last Enter: leaving the field applies it too.
+                        property <bool> dirty;
                         min-width: 40px;
                         horizontal-stretch: 1;
                         text <=> w.text;
                         placeholder-text: w.placeholder;
-                        edited(text) => { root.text(w.id, text); }
-                        accepted(text) => { root.text-done(w.id, text); root.done(); }
+                        edited(text) => { self.dirty = true; root.text(w.id, text); }
+                        accepted(text) => { self.dirty = false; root.text-done(w.id, text); root.done(); }
+                        changed has-focus => {
+                            if (!self.has-focus && self.dirty) {
+                                self.dirty = false;
+                                root.text-done(w.id, self.text);
+                            }
+                        }
                     }
+                }
+                if w.kind == 10: VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: w.label; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Slider {
+                            horizontal-stretch: 1;
+                            minimum: w.min;
+                            maximum: w.max;
+                            value <=> w.value;
+                            changed(v) => { root.slider(w.id, v); }
+                            released => { root.slider-done(w.id); root.done(); }
+                        }
+                        LineEdit {
+                            property <bool> dirty;
+                            width: 56px;
+                            input-type: decimal;
+                            text <=> w.text;
+                            edited => { self.dirty = true; }
+                            accepted(text) => { self.dirty = false; root.number(w.id, text); root.done(); }
+                            changed has-focus => {
+                                if (!self.has-focus && self.dirty) {
+                                    self.dirty = false;
+                                    root.number(w.id, self.text);
+                                }
+                            }
+                        }
+                    }
+                    if w.placeholder != "": Hint { text: w.placeholder; }
                 }
                 if w.kind == 6: VerticalLayout {
                     spacing: 2px;

@@ -9,7 +9,7 @@ use mapsloth_domain::{
     geometry::{Point, Rect},
     id::{AnchorId, PortalId},
     level::on_level,
-    portal::{Anchor, Target, Trigger},
+    portal::{Anchor, Target},
     scene::Scene,
 };
 use rfd::FileDialog;
@@ -21,9 +21,6 @@ use crate::{
     generated::PortalMarker,
     with_state,
 };
-
-/// Triggers in the order of the panel's menu.
-const TRIGGERS: [Trigger; 3] = [Trigger::Enter, Trigger::Interact, Trigger::Gm];
 
 /// Another map loaded to pick a link target from.
 pub struct LinkChoice {
@@ -126,14 +123,7 @@ pub fn show(ui: &MainWindow, s: &State) {
         .and_then(|id| s.document.scene().portal(id));
     ui.set_portal_selected(portal.is_some());
     if let Some(p) = portal {
-        if s.shown_portal.get() != Some(p.id) {
-            s.shown_portal.set(Some(p.id));
-            ui.set_portal_label(p.label.as_str().into());
-        }
-        ui.set_portal_trigger(TRIGGERS.iter().position(|t| *t == p.trigger).unwrap_or(0) as i32);
         ui.set_portal_target(describe(s.document.scene(), &p.target).into());
-    } else {
-        s.shown_portal.set(None);
     }
     let choices: Vec<SharedString> = s
         .link_choice
@@ -293,36 +283,7 @@ fn follow(s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_portal_label_accepted(with_state(ui, state, |_, s, text: SharedString| {
-        if let Some(id) = s.selection.portal() {
-            let label = text.to_string();
-            if let Err(e) = portals::edit_portal(s.document.editor_mut(), id, |p| p.label = label) {
-                s.status = format!("Could not rename the portal: {e}");
-            }
-        }
-    }));
-    ui.on_portal_trigger_changed(with_state(ui, state, |_, s, index: i32| {
-        let (Some(id), Some(trigger)) = (
-            s.selection.portal(),
-            usize::try_from(index)
-                .ok()
-                .and_then(|i| TRIGGERS.get(i).copied()),
-        ) else {
-            return;
-        };
-        if let Err(e) = portals::edit_portal(s.document.editor_mut(), id, |p| p.trigger = trigger) {
-            s.status = format!("Could not change the portal: {e}");
-        }
-    }));
     ui.on_portal_choose_map(action(ui, state, |_, s| choose_map(s)));
     ui.on_portal_link(with_state(ui, state, |_, s, index: i32| link(s, index)));
     ui.on_portal_follow(action(ui, state, |_, s| follow(s)));
-    ui.on_portal_unlink(action(ui, state, |_, s| {
-        if let Some(id) = s.selection.portal()
-            && let Err(e) =
-                portals::edit_portal(s.document.editor_mut(), id, |p| p.target = Target::None)
-        {
-            s.status = format!("Could not unlink the portal: {e}");
-        }
-    }));
 }

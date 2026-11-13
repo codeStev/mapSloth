@@ -9,8 +9,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{geometry::Point, id::ObjectId, scene::PlacedObject};
 use mapsloth_plugin_api::{
-    Button, Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
-    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 /// Range of the Pieces slider.
@@ -126,11 +126,6 @@ impl BreakTool {
     }
 
     fn clicked(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
-        if event.button == Button::Right {
-            self.points.pop();
-            self.update(&cx.view());
-            return;
-        }
         let p = event.world;
         let hit = arrange::objects_at(cx.editor.scene(), cx.assets, p)
             .first()
@@ -157,7 +152,7 @@ impl BreakTool {
                 self.points.push(p);
                 if self.mode == Mode::Impacts {
                     cx.say(
-                        "Enter breaks it; another click adds an impact; right-click takes one back",
+                        "Enter breaks it; another click adds an impact; Backspace takes one back",
                     );
                 }
             }
@@ -176,11 +171,15 @@ impl Tool for BreakTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('B')
+        Some('6')
+    }
+
+    fn group(&self) -> &str {
+        "objects"
     }
 
     fn hint(&self) -> &str {
-        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Esc starts over."
+        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over."
     }
 
     fn cursor(&self) -> Cursor {
@@ -303,8 +302,7 @@ impl Tool for BreakTool {
             (Some(_), 0) => "That doesn't split it yet.".to_string(),
             (Some(_), n) => format!("Breaks into {n} pieces (Enter)."),
         };
-        Panel {
-            widgets: vec![
+        Panel::new(vec![
                 Widget::Caption("Break".into()),
                 Widget::Menu {
                     id: "mode".into(),
@@ -337,11 +335,10 @@ impl Tool for BreakTool {
                     enabled: pieces > 0,
                 },
                 Widget::Hint(
-                    "Right-click or Delete takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool."
+                    "Backspace takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool."
                         .into(),
                 ),
-            ],
-        }
+        ])
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {

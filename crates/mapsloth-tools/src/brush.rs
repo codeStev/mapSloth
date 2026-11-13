@@ -35,17 +35,17 @@ impl BrushSize {
         Handled::Yes
     }
 
-    /// The size slider for the tool panel (id `radius`).
-    pub fn slider(&self) -> Widget {
-        Widget::Slider {
+    /// The size widget for the tool panel (id `radius`), in the grid's unit.
+    pub fn slider(&self, view: &ToolView) -> Widget {
+        Widget::Number {
             id: "radius".into(),
-            label: format!(
-                "Brush radius: {} cells ([ and ])",
-                (self.radius * 100.0).round() / 100.0
-            ),
+            label: "Brush radius ([ and ])".into(),
             min: MIN_BRUSH,
             max: MAX_BRUSH,
+            limit: MAX_BRUSH,
             value: self.radius,
+            scale: view.scene.grid.cell_size,
+            unit: format!("{} · {:.2} cells", crate::unit(view.scene), self.radius),
         }
     }
 

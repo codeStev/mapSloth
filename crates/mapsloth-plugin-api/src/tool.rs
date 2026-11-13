@@ -57,8 +57,9 @@ pub enum PointerPhase {
     Hover,
 }
 
-/// A pointer event on the map. Tools get the left button; the host pans
-/// with the right and middle buttons.
+/// A pointer event on the map. Tools get the left button only; the host
+/// pans with the right and middle buttons (a tool's way to take a point
+/// back is [`ToolKey::Delete`], Backspace).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PointerEvent {
     /// What happened.
@@ -80,7 +81,7 @@ pub enum ToolKey {
     Enter,
     /// Esc: cancel what is being drawn.
     Escape,
-    /// Delete or Backspace.
+    /// Delete or Backspace: in a draft, takes the last point back.
     Delete,
     /// A character key without Ctrl.
     Char(char),
@@ -233,7 +234,9 @@ pub struct ToolContext<'a> {
     pub picked_asset: Option<&'a ContentHash>,
     /// The palette color; `None` keeps assets' own colors.
     pub color: Option<Color>,
-    /// The layer new objects go on (`None`: the map has no object layer).
+    /// The layer new objects and fills go on (`None`: the map has no
+    /// layer). A tool may set another one; the host then makes it the
+    /// target layer everywhere (the side panel's Layers list).
     pub target_layer: Option<LayerId>,
     /// The status bar message; tools say what happened or went wrong.
     pub status: &'a mut String,
@@ -403,6 +406,30 @@ pub enum Widget {
         /// Current position.
         value: f64,
     },
+    /// A number, e.g. a length: a slider plus a field to type the value.
+    /// The value is in the tool's own unit (grid cells for lengths); the
+    /// host shows and takes it multiplied by `scale`, followed by `unit`
+    /// (e.g. feet: `scale` = the cell size). Dragging sends
+    /// [`PanelEvent::Slider`] and [`PanelEvent::SliderDone`]; a typed value
+    /// (Enter or leaving the field) sends both at once.
+    Number {
+        /// Names the number in events.
+        id: String,
+        /// Shown above it.
+        label: String,
+        /// The slider's left end.
+        min: f64,
+        /// The slider's right end (typed values may go beyond it, up to `limit`).
+        max: f64,
+        /// The largest value that may be typed.
+        limit: f64,
+        /// Current value.
+        value: f64,
+        /// Shown value per tool value (1: as it is).
+        scale: f64,
+        /// Shown after the value, e.g. `ft (0.25 cells)`.
+        unit: String,
+    },
     /// A push button.
     Button {
         /// Names the button in events.
@@ -413,7 +440,8 @@ pub enum Widget {
         enabled: bool,
     },
     /// A text field. Single-line fields send [`PanelEvent::TextDone`] on
-    /// Enter; every change sends [`PanelEvent::Text`].
+    /// Enter and when they lose the focus after a change; every change
+    /// sends [`PanelEvent::Text`].
     TextField {
         /// Names the field in events.
         id: String,
@@ -501,9 +529,36 @@ pub struct AssetItem {
 pub struct Panel {
     /// The controls.
     pub widgets: Vec<Widget>,
+    /// Where the section editing the selected element starts (`None`:
+    /// there is none). Panels show settings for new elements first and
+    /// this section below them; the Select tool shows only this section
+    /// (see [`Tool::inspects`]).
+    pub selected_from: Option<usize>,
 }
 
 impl Panel {
+    /// A panel of `widgets` without a section for the selection.
+    pub fn new(widgets: Vec<Widget>) -> Self {
+        Self {
+            widgets,
+            selected_from: None,
+        }
+    }
+
+    /// Adds `widgets` as the section editing the selected element.
+    pub fn select(&mut self, widgets: impl IntoIterator<Item = Widget>) {
+        self.selected_from = Some(self.widgets.len());
+        self.widgets.extend(widgets);
+    }
+
+    /// What the Select tool shows: the selection's section if there is one.
+    pub fn inspected(mut self) -> Self {
+        if let Some(from) = self.selected_from.take() {
+            self.widgets.drain(..from.min(self.widgets.len()));
+        }
+        self
+    }
+
     /// Whether the panel has no controls.
     pub fn is_empty(&self) -> bool {
         self.widgets.is_empty()
@@ -544,7 +599,7 @@ pub enum PanelEvent {
         /// Its new text.
         text: String,
     },
-    /// Enter in single-line field `id`.
+    /// Enter in single-line field `id`, or it lost the focus after a change.
     TextDone {
         /// The field.
         id: String,
@@ -591,6 +646,12 @@ pub trait Tool {
     /// The key that switches to the tool.
     fn shortcut(&self) -> Option<char> {
         None
+    }
+
+    /// The toolbar group the tool belongs to (e.g. `ground`); the toolbar
+    /// separates tools of different groups. Empty: no group.
+    fn group(&self) -> &str {
+        ""
     }
 
     /// How the tool works, for the status bar.
@@ -666,6 +727,14 @@ pub trait Tool {
         Handled::No
     }
 
+    /// What picking a palette colour does right now, shown next to the
+    /// palette (e.g. `Colours slot 2`), if the tool uses picked colours
+    /// itself; `None`: the host's rule (recolours the selection, and is
+    /// the colour of new objects).
+    fn color_target(&self, _view: &ToolView) -> Option<String> {
+        None
+    }
+
     /// An asset was picked in the asset browser while the tool is active.
     /// [`Handled::Yes`]: the tool works with it and stays active;
     /// [`Handled::No`]: the host switches to placing it.
@@ -700,6 +769,17 @@ mod tests {
         assert!(click.moved(Point::new(20.0, 10.0)));
         // Moving back doesn't make it a click again.
         assert!(click.moved(Point::new(10.0, 10.0)));
+    }
+
+    #[test]
+    fn the_select_tool_sees_only_the_selections_section() {
+        let mut panel = Panel::new(vec![Widget::Caption("New walls".into())]);
+        assert_eq!(panel.clone().inspected(), panel, "no section: all of it");
+        panel.select([Widget::Caption("Selected wall".into())]);
+        assert_eq!(
+            panel.inspected().widgets,
+            vec![Widget::Caption("Selected wall".into())]
+        );
     }
 
     #[test]

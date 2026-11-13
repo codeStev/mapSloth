@@ -21,7 +21,11 @@ impl Tool for PanTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('3')
+        Some('2')
+    }
+
+    fn group(&self) -> &str {
+        "view"
     }
 
     fn hint(&self) -> &str {

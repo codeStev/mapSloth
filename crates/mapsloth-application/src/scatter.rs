@@ -5,7 +5,7 @@ use std::f64::consts::TAU;
 
 use mapsloth_domain::{
     color::Appearance,
-    command::CommandError,
+    command::{Command, CommandError, CompositeCommand, RemoveObjectCommand},
     geometry::{Point, Transform},
     id::LayerId,
     scene::ContentHash,
@@ -110,6 +110,36 @@ pub fn scatter(
         placed += 1;
     }
     Ok(placed)
+}
+
+/// Removes the copies of `assets` on `layer` whose center lies within
+/// `radius` of `center` (the Scatter brush with Shift). Returns how many it
+/// removed. Within a transaction, a drag is one undo step.
+pub fn unscatter(
+    editor: &mut SceneEditor,
+    layer: LayerId,
+    assets: &[ContentHash],
+    center: Point,
+    radius: f64,
+) -> Result<usize, CommandError> {
+    let scene = editor.scene();
+    // Highest index first, so undo puts each one back at its old position.
+    let commands: Vec<Box<dyn Command>> = scene
+        .objects
+        .iter()
+        .rev()
+        .filter(|o| o.layer == layer && assets.contains(&o.asset))
+        .filter(|o| o.transform.position.distance(center) <= radius)
+        .map(|o| Box::new(RemoveObjectCommand { id: o.id }) as Box<dyn Command>)
+        .collect();
+    let n = commands.len();
+    if n > 0 {
+        editor.execute(&CompositeCommand {
+            label: "remove scattered objects",
+            commands,
+        })?;
+    }
+    Ok(n)
 }
 
 #[cfg(test)]

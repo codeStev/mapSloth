@@ -3,8 +3,9 @@
 // A service plugin in the toolbar and whether it runs (ADR-0038).
 export struct ServiceRow { id: string, name: string, on: bool }
 
-// A tool in the toolbar: its id and its button text (plugin API, ADR-0036).
-export struct ToolButton { id: string, label: string }
+// A tool in the toolbar: its id, its button text and whether a gap
+// separates it from the tool before (another group; plugin API, ADR-0036).
+export struct ToolButton { id: string, label: string, gap: bool }
 
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
@@ -14,7 +15,8 @@ export struct PanelAsset { image: image, name: string, caption: string, filled: 
 
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
-// 6 multi-line text, 7 list, 8 assets, 9 image. `drop-hover`: an asset dragged
+// 6 multi-line text, 7 list, 8 assets, 9 image, 10 number (slider plus a
+// field: `text` the shown value, `placeholder` its unit). `drop-hover`: an asset dragged
 // from the browser is over the widget (-1) or over entry n (assets only;
 // -2: neither).
 export struct PanelWidget {

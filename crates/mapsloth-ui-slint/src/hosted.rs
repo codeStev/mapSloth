@@ -154,6 +154,11 @@ fn with_context<R>(
         status,
     };
     let result = f(hosted.tools[index].as_mut(), &mut cx);
+    // A tool chose another layer for new things: it is the target everywhere.
+    let retarget = cx.target_layer.filter(|l| Some(*l) != target_layer);
+    if let Some(layer) = retarget {
+        document.set_target_layer(layer);
+    }
     if fitted || view_camera != Camera::default() {
         *camera = Some(view_camera);
     }
@@ -323,6 +328,37 @@ pub fn leave(ui: &MainWindow) -> bool {
     true
 }
 
+/// Whether the Select tool is active.
+pub fn in_select(ui: &MainWindow) -> bool {
+    ui.get_tool() == SELECT
+}
+
+/// The active tool's name, e.g. `Wall`.
+pub fn tool_name(ui: &MainWindow, s: &State) -> String {
+    s.hosted
+        .index(&ui.get_tool())
+        .map_or_else(String::new, |i| s.hosted.tools[i].name().to_string())
+}
+
+/// What picking a palette colour does now, for the line under the palette.
+pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
+    let own = s
+        .hosted
+        .index(&ui.get_tool())
+        .and_then(|i| view(ui, s, i, |tool, v| tool.color_target(v)).flatten());
+    if let Some(text) = own {
+        return text;
+    }
+    if s.selection.light().is_some() {
+        return "A colour recolours the selected light".into();
+    }
+    match s.selection.ids().len() {
+        0 => "A colour is for new objects".into(),
+        1 => "A colour recolours the selected object and new ones".into(),
+        n => format!("A colour recolours the {n} selected objects and new ones"),
+    }
+}
+
 /// Whether the active tool's pointer is a brush.
 pub fn is_brush(ui: &MainWindow, s: &State) -> bool {
     s.hosted
@@ -456,6 +492,24 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
             row.label = label.into();
             (row.min, row.max, row.value) = (*min as f32, *max as f32, *value as f32);
         }
+        Widget::Number {
+            id,
+            label,
+            min,
+            max,
+            value,
+            scale,
+            unit,
+            ..
+        } => {
+            row.kind = 10;
+            row.id = id.into();
+            row.label = label.into();
+            row.text = number(*value * *scale).into();
+            row.placeholder = unit.into();
+            (row.min, row.max) = (*min as f32, *max as f32);
+            row.value = value.clamp(*min, *max) as f32;
+        }
         Widget::Button { id, label, enabled } => {
             row.kind = 4;
             row.id = id.into();
@@ -538,12 +592,39 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
     (row, ready)
 }
 
+/// `v` with at most two decimals and none needless (`2.5`, `40`).
+fn number(v: f64) -> String {
+    let rounded = (v * 100.0).round() / 100.0;
+    format!("{}", rounded + 0.0)
+}
+
+/// A value typed into number widget `id`: `Some(value)` in the tool's
+/// unit, within the widget's range, if `text` is a number.
+fn typed_number(s: &State, id: &str, text: &str) -> Option<f64> {
+    let typed = text.trim().replace(',', ".").parse::<f64>().ok()?;
+    let shown = s.hosted.shown.borrow();
+    shown.1.iter().flatten().find_map(|w| match w {
+        Widget::Number {
+            id: wid,
+            min,
+            limit,
+            scale,
+            ..
+        } if wid == id && typed.is_finite() => {
+            let value = typed / scale.abs().max(f64::EPSILON);
+            Some(value.clamp(*min, limit.max(*min)))
+        }
+        _ => None,
+    })
+}
+
 /// The id of a widget, if it has one.
 fn widget_id(w: &Widget) -> Option<&str> {
     match w {
         Widget::Caption(_) | Widget::Hint(_) | Widget::Image { .. } => None,
         Widget::Menu { id, .. }
         | Widget::Slider { id, .. }
+        | Widget::Number { id, .. }
         | Widget::Button { id, .. }
         | Widget::TextField { id, .. }
         | Widget::Assets { id, .. }
@@ -555,8 +636,14 @@ fn widget_id(w: &Widget) -> Option<&str> {
 /// that changed (so focus and cursors stay).
 fn show_panel(ui: &MainWindow, s: &State) {
     let target = panel_tool(ui, s);
+    // The Select tool shows only the part editing the selected element.
     let panel = target
-        .and_then(|(i, _)| view(ui, s, i, |tool, view| tool.panel(view)))
+        .and_then(|(i, inspects)| {
+            view(ui, s, i, |tool, view| {
+                let panel = tool.panel(view);
+                if inspects { panel.inspected() } else { panel }
+            })
+        })
         .unwrap_or_default();
     ui.set_tool_widgets_inspect(target.is_some_and(|(_, inspects)| inspects));
     let hosted = &s.hosted;
@@ -911,17 +998,19 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 fn connect_toolbar(ui: &MainWindow, state: &Shared) {
     {
         let s = state.borrow();
-        let buttons: Vec<ToolButton> = s
-            .hosted
-            .tools
+        let tools = &s.hosted.tools;
+        let buttons: Vec<ToolButton> = tools
             .iter()
-            .map(|t| ToolButton {
+            .enumerate()
+            .map(|(i, t)| ToolButton {
                 id: t.id().into(),
                 label: match t.shortcut() {
                     Some(key) => format!("{} {}", t.name(), key.to_uppercase()),
                     None => t.name().to_string(),
                 }
                 .into(),
+                // A gap before the first tool of each group.
+                gap: i > 0 && tools[i - 1].group() != t.group(),
             })
             .collect();
         ui.set_tool_buttons(ModelRc::new(VecModel::from(buttons)));
@@ -1076,6 +1165,36 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
         },
     );
     ui.on_tool_text_done(move |id, t| done((id, t)));
+    let typed = with_state(
+        ui,
+        state,
+        |ui, s, (id, text): (SharedString, SharedString)| {
+            let id = id.to_string();
+            match typed_number(s, &id, &text) {
+                Some(value) => {
+                    panel_event(
+                        ui,
+                        s,
+                        PanelEvent::Slider {
+                            id: id.clone(),
+                            value,
+                        },
+                    );
+                    panel_event(ui, s, PanelEvent::SliderDone { id });
+                }
+                None => {
+                    s.status = "Enter a number".into();
+                    // Show the tool's value again.
+                    for w in s.hosted.shown.borrow_mut().1.iter_mut() {
+                        if w.as_ref().and_then(widget_id) == Some(id.as_str()) {
+                            *w = None;
+                        }
+                    }
+                }
+            }
+        },
+    );
+    ui.on_tool_number(move |id, t| typed((id, t)));
     let pick = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(

@@ -1,17 +1,23 @@
-//! The Light tool: click to place a light, drag lights to move them, edit
-//! the selected light's radii and scale every light on the level.
+//! The Light tool: click to place a light, drag lights to move them. The
+//! panel sets the radii and colour of new lights, edits the selected
+//! light's radii, switches it on or off, and scales every light on the level.
 
 use mapsloth_application::{lights, selection::Element};
-use mapsloth_domain::{id::LightId, light::Light};
+use mapsloth_domain::{color::Color, geometry::Point, id::LightId, light::Light};
 use mapsloth_plugin_api::{
     Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolView, Widget,
+    ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{half_cell_point, unit};
 
 /// How close (logical pixels) a press must be to a light to grab it.
 pub const LIGHT_REACH: f64 = 10.0;
+
+/// Slider ranges of the radii in grid cells; typed values may go to the limit.
+const BRIGHT: (f64, f64) = (0.0, 20.0);
+const DIM: (f64, f64) = (0.5, 40.0);
+const RADIUS_LIMIT: f64 = 400.0;
 
 /// What the pointer is doing between press and release.
 #[derive(Debug)]
@@ -24,7 +30,7 @@ enum Gesture {
 }
 
 /// Places, moves and edits lights.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct LightTool {
     gesture: Option<Gesture>,
     /// The level's lights when the scale-all slider started moving (the
@@ -32,42 +38,101 @@ pub struct LightTool {
     scale_base: Option<Vec<Light>>,
     /// Position of the scale-all slider (2^value is the factor).
     scale: f64,
+    /// Bright and dim radius of new lights, in grid cells.
+    bright: f64,
+    dim: f64,
+    /// Colour of new lights (`None`: a torch's).
+    color: Option<Color>,
+    /// A radius slider is moving the selected light (an open transaction).
+    resizing: bool,
 }
 
-/// Formats a radius in grid cells in the grid's unit, without needless decimals.
-fn length(cells: f64, cell_size: f64) -> String {
-    let v = (cells * cell_size * 100.0).round() / 100.0;
-    format!("{v}")
+impl Default for LightTool {
+    fn default() -> Self {
+        let torch = Light::torch(LightId(0), Default::default());
+        Self {
+            gesture: None,
+            scale_base: None,
+            scale: 0.0,
+            bright: torch.bright,
+            dim: torch.dim,
+            color: None,
+            resizing: false,
+        }
+    }
 }
 
-fn parse(text: &str) -> Option<f64> {
-    text.trim()
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|v| v.is_finite() && *v >= 0.0)
+/// A radius widget in the grid's unit, with cells.
+fn radius(view: &ToolView, id: &str, label: &str, cells: f64, range: (f64, f64)) -> Widget {
+    Widget::Number {
+        id: id.into(),
+        label: label.into(),
+        min: range.0,
+        max: range.1,
+        limit: RADIUS_LIMIT,
+        value: cells,
+        scale: view.scene.grid.cell_size,
+        unit: format!("{} · {cells:.1} cells", unit(view.scene)),
+    }
 }
 
 impl LightTool {
-    /// Sets the selected light's bright or dim radius from text in the grid's unit.
-    fn set_radius(cx: &mut ToolContext, id: LightId, bright: bool, text: &str) {
-        let Some(value) = parse(text) else {
-            cx.say("Enter the radius as a number");
+    /// Sets the selected light's bright or dim radius to `cells` (one undo
+    /// step per drag).
+    fn set_radius(&mut self, cx: &mut ToolContext, bright: bool, cells: f64) {
+        let Some(id) = cx.selection.light() else {
             return;
         };
-        let cells = value / cx.scene().grid.cell_size.max(f64::EPSILON);
+        if !self.resizing {
+            cx.editor.begin_transaction("change light radii");
+            self.resizing = true;
+        }
+        let cells = cells.clamp(0.0, RADIUS_LIMIT);
         let result = lights::edit_light(cx.editor, id, |l| {
             if bright {
-                l.bright = cells.min(l.dim);
+                l.bright = cells;
+                l.dim = l.dim.max(cells);
             } else {
                 l.dim = cells;
                 l.bright = l.bright.min(cells);
             }
         });
-        cx.say(match result {
-            Ok(()) => "Light radii changed".to_string(),
-            Err(e) => format!("Could not change the light: {e}"),
+        if let Err(e) = result {
+            cx.say(format!("Could not change the light: {e}"));
+        }
+    }
+
+    fn finish_radius(&mut self, cx: &mut ToolContext) {
+        if std::mem::take(&mut self.resizing) {
+            cx.editor.commit_transaction();
+            cx.say("Light radii changed");
+        }
+    }
+
+    /// Places a light with the settings for new lights (one undo step).
+    fn place(&self, cx: &mut ToolContext, at: Point) {
+        cx.editor.begin_transaction("place light");
+        let (bright, dim) = (self.bright, self.dim);
+        let placed = lights::place_light(cx.editor, cx.ids, at, self.color).and_then(|id| {
+            lights::edit_light(cx.editor, id, |l| {
+                l.dim = dim;
+                l.bright = bright.min(dim);
+            })
+            .map(|()| id)
         });
+        let message = match placed {
+            Ok(id) => {
+                cx.editor.commit_transaction();
+                cx.selection.clear();
+                cx.selection.set_light(Some(id));
+                "Light added – change it under Selected light, O switches it".to_string()
+            }
+            Err(e) => {
+                let _ = cx.editor.rollback_transaction();
+                format!("Could not add the light: {e}")
+            }
+        };
+        cx.say(message);
     }
 
     fn scale_all(&mut self, cx: &mut ToolContext, value: f64) {
@@ -104,11 +169,15 @@ impl Tool for LightTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('7')
+        Some('l')
+    }
+
+    fn group(&self) -> &str {
+        "notes"
     }
 
     fn hint(&self) -> &str {
-        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). [ and ] resize the selected light, O switches it on or off, the palette recolors it."
+        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). Click a light to select it: [ and ] resize it, O switches it on or off, the palette recolours it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -126,6 +195,7 @@ impl Tool for LightTool {
             cx.editor.commit_transaction();
         }
         self.finish_scaling(cx);
+        self.finish_radius(cx);
     }
 
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
@@ -187,16 +257,7 @@ impl Tool for LightTool {
             PointerPhase::Release => match self.gesture.take() {
                 Some(Gesture::Place(click)) if !click.dragged() => {
                     let at = half_cell_point(&cx.view(), event.world, event.modifiers);
-                    let message = match lights::place_light(cx.editor, cx.ids, at, None) {
-                        Ok(id) => {
-                            cx.selection.clear();
-                            cx.selection.set_light(Some(id));
-                            "Light added – [ and ] resize it, O switches it, the palette recolors it"
-                                .to_string()
-                        }
-                        Err(e) => format!("Could not add the light: {e}"),
-                    };
-                    cx.say(message);
+                    self.place(cx, at);
                 }
                 Some(Gesture::Grab { click, .. }) if click.dragged() => {
                     cx.editor.commit_transaction();
@@ -210,28 +271,41 @@ impl Tool for LightTool {
 
     fn panel(&self, view: &ToolView) -> Panel {
         let scene = view.scene;
-        let mut widgets = Vec::new();
+        let widgets = vec![
+            Widget::Caption("New lights".into()),
+            radius(view, "bright", "Bright", self.bright, BRIGHT),
+            radius(view, "dim", "Dim", self.dim, DIM),
+            Widget::Hint(match self.color {
+                Some(c) => format!(
+                    "Colour {} – pick another in the palette with no light selected.",
+                    c.to_hex()
+                ),
+                None => "Torch colour – pick another in the palette with no light selected.".into(),
+            }),
+        ];
+        let mut panel = Panel::new(widgets);
         if let Some(light) = view.selection.light().and_then(|id| scene.light(id)) {
-            let cell = scene.grid.cell_size;
-            widgets.extend([
-                Widget::Caption(format!("Selected light ({}, Enter applies)", unit(scene))),
-                Widget::TextField {
-                    id: "bright".into(),
-                    label: "Bright".into(),
-                    value: length(light.bright, cell),
-                    placeholder: String::new(),
-                    multiline: false,
+            panel.select([
+                Widget::Caption("Selected light".into()),
+                radius(view, "sel-bright", "Bright", light.bright, BRIGHT),
+                radius(view, "sel-dim", "Dim", light.dim, DIM),
+                Widget::Button {
+                    id: "toggle".into(),
+                    label: if light.on {
+                        "Switch it off (O)"
+                    } else {
+                        "Switch it on (O)"
+                    }
+                    .into(),
+                    enabled: true,
                 },
-                Widget::TextField {
-                    id: "dim".into(),
-                    label: "Dim".into(),
-                    value: length(light.dim, cell),
-                    placeholder: String::new(),
-                    multiline: false,
-                },
+                Widget::Hint(format!(
+                    "Colour {} – the palette recolours it.",
+                    light.color.to_hex()
+                )),
             ]);
         }
-        widgets.push(Widget::Slider {
+        panel.widgets.push(Widget::Slider {
             id: "scale".into(),
             label: format!(
                 "Scale all lights on this level: ×{}",
@@ -241,14 +315,34 @@ impl Tool for LightTool {
             max: 2.0,
             value: self.scale,
         });
-        Panel { widgets }
+        panel
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
         match event {
-            PanelEvent::TextDone { id, text } => {
-                if let Some(light) = cx.selection.light() {
-                    Self::set_radius(cx, light, id == "bright", text);
+            PanelEvent::Slider { id, value } if id == "bright" => {
+                self.bright = value.clamp(0.0, RADIUS_LIMIT);
+                self.dim = self.dim.max(self.bright);
+            }
+            PanelEvent::Slider { id, value } if id == "dim" => {
+                self.dim = value.clamp(DIM.0, RADIUS_LIMIT);
+                self.bright = self.bright.min(self.dim);
+            }
+            PanelEvent::Slider { id, value } if id == "sel-bright" || id == "sel-dim" => {
+                self.set_radius(cx, id == "sel-bright", *value);
+            }
+            PanelEvent::SliderDone { id } if id == "sel-bright" || id == "sel-dim" => {
+                self.finish_radius(cx);
+            }
+            PanelEvent::Button { id } if id == "toggle" => {
+                if let Some(id) = cx.selection.light() {
+                    let result = lights::edit_light(cx.editor, id, |l| l.on = !l.on);
+                    let on = cx.scene().light(id).is_some_and(|l| l.on);
+                    cx.say(match result {
+                        Ok(()) if on => "Light switched on".to_string(),
+                        Ok(()) => "Light switched off".to_string(),
+                        Err(e) => format!("Could not change the light: {e}"),
+                    });
                 }
             }
             PanelEvent::Slider { id, value } if id == "scale" => self.scale_all(cx, *value),
@@ -256,11 +350,58 @@ impl Tool for LightTool {
             _ => {}
         }
     }
+
+    // Without a selected light, a palette colour is for new lights; with
+    // one, the host recolours it.
+    fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
+        if cx.selection.light().is_some() {
+            return Handled::No;
+        }
+        self.color = color;
+        cx.say(match color {
+            Some(c) => format!("New lights are {}", c.to_hex()),
+            None => "New lights have a torch's colour".to_string(),
+        });
+        Handled::Yes
+    }
+
+    fn color_target(&self, view: &ToolView) -> Option<String> {
+        view.selection
+            .light()
+            .is_none()
+            .then(|| "A colour is for new lights".to_string())
+    }
+
+    fn settings(&self) -> ToolSettings {
+        let mut s: ToolSettings = [
+            ("bright".to_string(), self.bright.to_string()),
+            ("dim".to_string(), self.dim.to_string()),
+        ]
+        .into();
+        if let Some(c) = self.color {
+            s.insert("color".into(), c.to_hex());
+        }
+        s
+    }
+
+    fn restore(&mut self, settings: &ToolSettings) {
+        let get = |key: &str| {
+            settings
+                .get(key)
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        if let (Some(bright), Some(dim)) = (get("bright"), get("dim")) {
+            self.dim = dim.clamp(DIM.0, RADIUS_LIMIT);
+            self.bright = bright.clamp(0.0, self.dim);
+        }
+        self.color = settings.get("color").and_then(|c| Color::from_hex(c));
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{geometry::Point, scene::Scene};
+    use mapsloth_domain::scene::Scene;
 
     use super::*;
     use crate::testing::Harness;
@@ -315,27 +456,60 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_edits_the_selected_lights_radii_in_feet() {
+    fn the_panel_edits_the_selected_lights_radii_shown_in_feet() {
         let mut h = Harness::new();
         let mut tool = LightTool::default();
         h.click(&mut tool, 3.0, 3.0);
         h.panel_event(
             &mut tool,
-            PanelEvent::TextDone {
-                id: "dim".into(),
-                text: "40".into(),
+            PanelEvent::Slider {
+                id: "sel-dim".into(),
+                value: 10.0,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::SliderDone {
+                id: "sel-dim".into(),
             },
         );
         let id = h.selection.light().unwrap();
-        assert_eq!(h.scene().light(id).unwrap().dim, 8.0, "40 ft = 8 cells");
+        assert_eq!(h.scene().light(id).unwrap().dim, 10.0);
         let panel = h.panel(&tool);
-        assert!(panel.widgets.contains(&Widget::TextField {
-            id: "dim".into(),
-            label: "Dim".into(),
-            value: "40".into(),
-            placeholder: String::new(),
-            multiline: false,
-        }));
+        let shown = panel.widgets.iter().find_map(|w| match w {
+            Widget::Number {
+                id, value, scale, ..
+            } if id == "sel-dim" => Some(value * scale),
+            _ => None,
+        });
+        assert_eq!(shown, Some(50.0), "10 cells = 50 ft");
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().light(id).unwrap().dim, 8.0, "one undo step");
+    }
+
+    #[test]
+    fn new_lights_take_the_panels_radii_and_colour() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "dim".into(),
+                value: 3.0,
+            },
+        );
+        let blue = Color::rgb(0, 0, 200);
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(blue)), Handled::Yes);
+        h.click(&mut tool, 3.0, 3.0);
+        let light = h.scene().level_lights().next().unwrap().clone();
+        assert_eq!((light.dim, light.bright, light.color), (3.0, 3.0, blue));
+        // With the light selected, the palette is the host's (recolours it).
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(blue)), Handled::No);
+        assert!(h.editor.undo().unwrap());
+        assert!(h.scene().level_lights().next().is_none(), "one undo step");
+        let mut again = LightTool::default();
+        again.restore(&tool.settings());
+        assert_eq!((again.dim, again.color), (3.0, Some(blue)));
     }
 
     #[test]

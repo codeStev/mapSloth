@@ -72,6 +72,8 @@ export component MainWindow inherits Window {
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
+    // What picking a colour does now (e.g. "Recolours 2 selected objects").
+    in property <string> palette-hint;
     // The palette's swatches ("" = the assets' original colours).
     out property <[PaletteColor]> palette: [
         { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
@@ -112,8 +114,8 @@ export component MainWindow inherits Window {
     in property <length> box-height;
 
     // Map area in logical pixels; the renderer draws exactly there.
-    out property <length> map-y: toolbar.height;
-    out property <length> map-x: map.x;
+    out property <length> map-y: map.absolute-position.y;
+    out property <length> map-x: map.absolute-position.x;
     // The left panel with the current tool's options.
     in-out property <bool> tool-panel-open: true;
     in-out property <string> dragged-hash;
@@ -141,6 +143,7 @@ export component MainWindow inherits Window {
     callback tool-button(string);
     callback tool-text(string, string);
     callback tool-text-done(string, string);
+    callback tool-number(string, string);
     callback tool-list-pick(string, int);
     callback tool-remove(string, int);
     // Where widget n of the panel is (window coordinates), for dropping assets.
@@ -227,16 +230,11 @@ export component MainWindow inherits Window {
     in property <[PortalMarker]> portal-markers;
     in property <string> portal-links;
     in property <bool> portal-selected;
-    in-out property <string> portal-label;
-    in property <int> portal-trigger;
     in property <string> portal-target;
     in property <[string]> link-choices;
-    callback portal-label-accepted(string);
-    callback portal-trigger-changed(int);
     callback portal-choose-map();
     callback portal-link(int);
     callback portal-follow();
-    callback portal-unlink();
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
     // Levels: names (bottom first), the current one, and editing them.
@@ -307,6 +305,36 @@ export component MainWindow inherits Window {
     callback map-zoom(length, length, length);
 
     init => { keys.focus(); }
+
+    // File and view actions live in the menus, so the toolbar has room for
+    // the tools (the shortcuts work as before).
+    MenuBar {
+        Menu {
+            title: "File";
+            MenuItem { title: "New map… (Ctrl+N)"; activated => { new-map-popup.show(); } }
+            MenuItem { title: "Open… (Ctrl+O)"; activated => { root.open-map(); } }
+            MenuItem { title: "Save (Ctrl+S)"; activated => { root.save-map(); } }
+            MenuItem { title: "Save as… (Ctrl+Shift+S)"; activated => { root.save-map-as(); } }
+            MenuSeparator { }
+            MenuItem { title: "Export…"; activated => { root.export-map(); } }
+        }
+        Menu {
+            title: "Edit";
+            MenuItem { title: "Undo (Ctrl+Z)"; enabled: root.can-undo; activated => { root.undo(); } }
+            MenuItem { title: "Redo (Ctrl+Y)"; enabled: root.can-redo; activated => { root.redo(); } }
+            MenuSeparator { }
+            MenuItem { title: "Select all (Ctrl+A)"; activated => { root.select-all(); } }
+        }
+        Menu {
+            title: "View";
+            MenuItem { title: "Fit the map (F)"; activated => { root.fit-view(); } }
+            MenuSeparator { }
+            MenuItem { title: "Light preview"; checkable: true; checked <=> root.light-preview; }
+            MenuItem { title: "Levels below"; checkable: true; checked <=> root.levels-below; }
+            MenuItem { title: "Vision (V)"; checkable: true; checked <=> root.vision-preview; }
+            MenuItem { title: "Wall check"; checkable: true; checked <=> root.wall-check; }
+        }
+    }
 
     new-map-popup := PopupWindow {
         x: 8px;
@@ -397,22 +425,34 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding: 6px;
                     spacing: 4px;
-                    // Row 1: file, history and tools.
-                    HorizontalLayout {
+                    // Row 1: file, history and tools. Both rows scroll sideways in
+                    // a narrow window instead of making it wider than the screen.
+                    row1 := Flickable {
+                        height: 32px;
+                        content-width: row1-items.width;
+                        row1-items := HorizontalLayout {
+                        width: max(row1.width, self.preferred-width);
+                        height: row1.height;
                         spacing: 6px;
-                        Button { text: "New"; clicked => { new-map-popup.show(); } }
-                        Button { text: "Open…"; clicked => { root.open-map(); } }
-                        Button { text: "Save"; clicked => { root.save-map(); } }
-                        Button { text: "Export…"; clicked => { root.export-map(); } }
-                        Rectangle { width: 10px; }
                         Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
                         Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
                         Rectangle { width: 10px; }
-                        for t in root.tool-buttons: Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
+                        for t in root.tool-buttons: HorizontalLayout {
+                            spacing: 6px;
+                            // Tools of another group: a thin divider before them.
+                            if t.gap: Rectangle { width: 1px; background: #4a4c50; }
+                            Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
+                        }
                         Rectangle { horizontal-stretch: 1; }
+                        }
                     }
                     // Row 2: view, snapping and checks (the same for every tool).
-                    HorizontalLayout {
+                    row2 := Flickable {
+                        height: 32px;
+                        content-width: row2-items.width;
+                        row2-items := HorizontalLayout {
+                        width: max(row2.width, self.preferred-width);
+                        height: row2.height;
                         spacing: 6px;
                         Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
                         ComboBox {
@@ -441,8 +481,6 @@ export component MainWindow inherits Window {
                             selected => { root.darkness-changed(self.current-index); keys.focus(); }
                         }
                         CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
-                        CheckBox { text: "Levels below"; checked <=> root.levels-below; toggled => { keys.focus(); } }
-                        CheckBox { text: "Vision (V)"; checked <=> root.vision-preview; toggled => { keys.focus(); } }
                         CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
                         for svc in root.service-rows: CheckBox {
                             text: svc.name;
@@ -463,6 +501,7 @@ export component MainWindow inherits Window {
                             clicked => { root.fix-overlaps(); keys.focus(); }
                         }
                         Rectangle { horizontal-stretch: 1; }
+                        }
                     }
                 }
             }
@@ -480,6 +519,7 @@ export component MainWindow inherits Window {
                     button(id) => { root.tool-button(id); }
                     text(id, text) => { root.tool-text(id, text); }
                     text-done(id, text) => { root.tool-text-done(id, text); }
+                    number(id, text) => { root.tool-number(id, text); }
                     list-pick(id, index) => { root.tool-list-pick(id, index); }
                     remove(id, index) => { root.tool-remove(id, index); }
                     drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
@@ -812,7 +852,12 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.map-open: VerticalLayout {
+                        // Scrolls in a low window, so the assets keep their room.
+                        if root.map-open: map-scroll := ScrollView {
+                            min-height: 120px;
+                            preferred-height: map-section.preferred-height;
+                            map-section := VerticalLayout {
+                            width: map-scroll.visible-width;
                             spacing: 6px;
                             HorizontalLayout {
                                 spacing: 4px;
@@ -832,9 +877,12 @@ export component MainWindow inherits Window {
                                 Button { text: "+ Below"; horizontal-stretch: 1; clicked => { root.level-added-below(); keys.focus(); } }
                             }
                             LineEdit {
+                                property <bool> dirty;
                                 text <=> root.level-name;
-                                placeholder-text: "Level name (Enter to rename)";
-                                accepted(text) => { root.level-renamed(text); keys.focus(); }
+                                placeholder-text: "Level name";
+                                edited => { self.dirty = true; }
+                                accepted(text) => { self.dirty = false; root.level-renamed(text); keys.focus(); }
+                                changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-renamed(self.text); } }
                             }
                             HorizontalLayout {
                                 spacing: 4px;
@@ -843,16 +891,22 @@ export component MainWindow inherits Window {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
                                     input-type: decimal;
+                                    property <bool> dirty;
                                     text <=> root.level-elevation;
-                                    accepted => { root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    edited => { self.dirty = true; }
+                                    accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
                                 Text { text: "Height"; color: #ddd; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
                                     input-type: decimal;
+                                    property <bool> dirty;
                                     text <=> root.level-height;
-                                    accepted => { root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    edited => { self.dirty = true; }
+                                    accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
                                 Text { text: root.level-unit; color: #ddd; vertical-alignment: center; }
                             }
@@ -917,9 +971,12 @@ export component MainWindow inherits Window {
                                 Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
                             }
                             LineEdit {
+                                property <bool> dirty;
                                 text <=> root.layer-name;
-                                placeholder-text: "Layer name (Enter renames)";
-                                accepted(text) => { root.layer-renamed(text); keys.focus(); }
+                                placeholder-text: "Layer name";
+                                edited => { self.dirty = true; }
+                                accepted(text) => { self.dirty = false; root.layer-renamed(text); keys.focus(); }
+                                changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.layer-renamed(self.text); } }
                             }
                             HorizontalLayout {
                                 spacing: 6px;
@@ -938,27 +995,19 @@ export component MainWindow inherits Window {
                                     released(v) => { root.layer-opacity-done(v); keys.focus(); }
                                 }
                             }
+                            }
                         }
                         Rectangle { height: 1px; background: #111; }
                         if root.portal-selected: VerticalLayout {
                             spacing: 4px;
-                            Text { text: "Portal"; color: white; font-weight: 700; }
-                            LineEdit {
-                                text <=> root.portal-label;
-                                placeholder-text: "Label (Enter to apply)";
-                                accepted(text) => { root.portal-label-accepted(text); keys.focus(); }
-                            }
-                            ComboBox {
-                                model: ["On entering", "On interaction", "GM only"];
-                                current-index: root.portal-trigger;
-                                selected => { root.portal-trigger-changed(self.current-index); keys.focus(); }
-                            }
+                            // Label and trigger are in the Portal tool's panel; linking
+                            // to other maps needs the file dialog, so it is here.
+                            Text { text: "Portal link"; color: white; font-weight: 700; }
                             Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 4px;
                                 Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
                                 Button { horizontal-stretch: 1; text: "Go to"; clicked => { root.portal-follow(); } }
-                                Button { horizontal-stretch: 1; text: "Unlink"; clicked => { root.portal-unlink(); } }
                             }
                             if root.link-choices.length > 0: HorizontalLayout {
                                 spacing: 4px;
@@ -1122,9 +1171,10 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { horizontal-stretch: 1; }
                         }
+                        if root.palette-hint != "": Text { text: root.palette-hint; color: #d8cfff; font-size: 11px; overflow: elide; }
                         Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
                         asset-list := ListView {
-                            min-height: 208px;
+                            min-height: 104px;
                             vertical-stretch: 2;
                             for row in root.asset-rows: HorizontalLayout {
                                 height: 104px;
@@ -1144,8 +1194,10 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
+                    padding-top: 3px;
                     spacing: 16px;
-                    Text { text: root.status; color: #c8c8c8; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
+                    // Long texts show their start; the end is elided.
+                    Text { text: root.status; color: #c8c8c8; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
                     Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
                 }
             }

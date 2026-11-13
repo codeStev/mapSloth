@@ -76,7 +76,11 @@ impl Tool for NoteTool {
     }
 
     fn shortcut(&self) -> Option<char> {
-        Some('8')
+        Some('n')
+    }
+
+    fn group(&self) -> &str {
+        "notes"
     }
 
     fn hint(&self) -> &str {
@@ -216,7 +220,7 @@ impl Tool for NoteTool {
                 field("gm-notes", "GM notes", &note.gm_notes, true),
             ]);
         }
-        Panel { widgets }
+        Panel::new(widgets)
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
