@@ -60,6 +60,35 @@ fn standard_layers(ids: &mut dyn IdGenerator) -> Vec<Layer> {
     .collect()
 }
 
+/// Whether a level is below the ground (its floor below 0).
+pub fn below_ground(level: &LevelInfo) -> bool {
+    level.elevation < 0.0
+}
+
+/// The levels `level` looks down on (ADR-0052): the lower ones on its own
+/// side of the ground, lowest first. Levels above the ground look down to
+/// the ground, never into the underground; underground levels look down
+/// on deeper ones.
+pub fn looks_down_on<'a>(all: &[&'a LevelInfo], level: &LevelInfo) -> Vec<&'a LevelInfo> {
+    let mut out: Vec<&LevelInfo> = all
+        .iter()
+        .copied()
+        .filter(|l| {
+            l.id != level.id
+                && below_ground(l) == below_ground(level)
+                && l.elevation < level.elevation
+        })
+        .collect();
+    out.sort_by(|a, b| a.elevation.total_cmp(&b.elevation));
+    out
+}
+
+/// Whether `level` is the lowest on its side of the ground: the base that
+/// is drawn opaque (the others are see-through where nothing is drawn).
+pub fn is_base(all: &[&LevelInfo], level: &LevelInfo) -> bool {
+    looks_down_on(all, level).is_empty()
+}
+
 /// Adds an empty level named `name` above the current one and switches
 /// to it. One undo step.
 pub fn add_level(
@@ -695,6 +724,36 @@ mod tests {
         doc.editor_mut().undo().unwrap();
         switch_level(doc.editor_mut(), ground).unwrap();
         assert!(doc.scene().terrain.is_some(), "one undo step");
+    }
+
+    #[test]
+    fn levels_look_down_on_their_side_of_the_ground() {
+        let level = |id, elevation| LevelInfo {
+            id: LevelId(id),
+            name: String::new(),
+            elevation,
+            height: 10.0,
+        };
+        let (deep, cellar, ground, upper, roof) = (
+            level(1, -20.0),
+            level(2, -10.0),
+            level(3, 0.0),
+            level(4, 10.0),
+            level(5, 20.0),
+        );
+        let all = [&deep, &cellar, &ground, &upper, &roof];
+        let ids = |l: &LevelInfo| -> Vec<u128> {
+            looks_down_on(&all, l).iter().map(|l| l.id.0).collect()
+        };
+        assert_eq!(ids(&roof), [3, 4], "down to the ground");
+        assert_eq!(
+            ids(&ground),
+            Vec::<u128>::new(),
+            "never into the underground"
+        );
+        assert_eq!(ids(&cellar), [1], "underground looks deeper");
+        assert!(is_base(&all, &ground) && is_base(&all, &deep));
+        assert!(!is_base(&all, &cellar) && !is_base(&all, &upper));
     }
 
     #[test]
