@@ -124,6 +124,11 @@ uniform float u_slot_layer[32];
 uniform vec2 u_slot_tile[32];
 // Plain colour of slots without a texture (premultiplied; a = 0: none).
 uniform vec4 u_slot_color[32];
+// 1: the base slot shows through see-through textures (the ground's
+// terrain); 0: only what was painted shows (paint on a layer, ADR-0056).
+uniform float u_through;
+// The layer's opacity (1 for the ground).
+uniform float u_opacity;
 in vec2 v_world;
 out vec4 o;
 void main() {
@@ -159,7 +164,8 @@ void main() {
         else through += weight * (1.0 - c.a);
         sum += weight * c;
     }
-    sum += through * base;
+    sum += through * base * u_through;
+    sum *= u_opacity;
     if (sum.a <= 0.001) discard;
     o = sum;
 }
@@ -498,6 +504,17 @@ struct TerrainUniforms {
     layer: Option<glow::UniformLocation>,
     tile: Option<glow::UniformLocation>,
     color: Option<glow::UniformLocation>,
+    through: Option<glow::UniformLocation>,
+    opacity: Option<glow::UniformLocation>,
+}
+
+/// A layer's paint for the next frames: its slots and the layer's opacity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaintSlots {
+    /// Where its slot textures are.
+    pub slots: TerrainSlots,
+    /// The layer's opacity.
+    pub opacity: f32,
 }
 
 pub struct Gpu {
@@ -531,6 +548,10 @@ pub struct Gpu {
     terrain_uniforms: TerrainUniforms,
     weights: glow::Texture,
     terrain_slots: Option<TerrainSlots>,
+    /// Weight maps of the layers' paint, by layer position (made as needed).
+    paint_weights: Vec<glow::Texture>,
+    /// The layers' paint by layer position (`None`: none on that layer).
+    paints: Vec<Option<PaintSlots>>,
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
     light_darkness: Option<glow::UniformLocation>,
@@ -568,6 +589,69 @@ pub struct Gpu {
     scene_clips: glow::Texture,
     selection_clips: glow::Texture,
     mips_dirty: bool,
+}
+
+/// A texture array for a weight map (linear, clamped).
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn weight_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    // SAFETY: the GL context is current (this function's contract); only sets parameters
+    // of the texture it just made.
+    unsafe {
+        let weights = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
+        for (name, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, name, value as i32);
+        }
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+        Ok(weights)
+    }
+}
+
+/// Uploads a weight map with `slots` bytes per sample into `texture`, four
+/// slots per RGBA layer.
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn upload_weights(
+    gl: &glow::Context,
+    texture: glow::Texture,
+    width: u32,
+    height: u32,
+    slots: usize,
+    weights: &[u8],
+) {
+    let rgba = weight_layers(slots, weights);
+    let layers = slots.div_ceil(4).max(1);
+    if !holds(&rgba, width, height, layers, 4) {
+        debug_assert!(false, "terrain weights don't match {width} × {height}");
+        return;
+    }
+    // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
+    // hold the `width × height × layers` RGBA texels GL reads.
+    unsafe {
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(texture));
+        gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+        gl.tex_image_3d(
+            glow::TEXTURE_2D_ARRAY,
+            0,
+            glow::RGBA8 as i32,
+            width as i32,
+            height as i32,
+            layers as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(Some(&rgba)),
+        );
+        gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+    }
 }
 
 /// Terrain weights with `slots` bytes per sample as RGBA layers of four
@@ -936,18 +1020,10 @@ impl Gpu {
                 layer: at("u_slot_layer"),
                 tile: at("u_slot_tile"),
                 color: at("u_slot_color"),
+                through: at("u_through"),
+                opacity: at("u_opacity"),
             };
-            let weights = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
-            for (name, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D_ARRAY, name, value as i32);
-            }
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+            let weights = weight_texture(&gl)?;
             let shade = compile(&gl, header, GROUND_VS, SHADE_FS)?;
             let shade_color = gl.get_uniform_location(shade.id, "u_shade");
             let (vision_vao, vision_vbo) = attribute_buffer(
@@ -1004,6 +1080,8 @@ impl Gpu {
                 terrain_uniforms,
                 weights,
                 terrain_slots: None,
+                paint_weights: Vec::new(),
+                paints: Vec::new(),
                 shade,
                 shade_color,
                 light_darkness,
@@ -1111,6 +1189,12 @@ impl Gpu {
                     gl.bind_vertex_array(Some(b.fill_vao));
                     gl.draw_arrays(glow::TRIANGLES, 0, b.fill_count);
                 }
+                // The layer's paint: over its floors, under its objects (ADR-0056).
+                if let (Some(Some(paint)), Some(&weights)) =
+                    (self.paints.get(i), self.paint_weights.get(i))
+                {
+                    self.draw_splat(frame, weights, &paint.slots, 0.0, paint.opacity);
+                }
                 if b.object_count > 0 {
                     self.set_camera(&self.objects, frame);
                     gl.uniform_1_f32(self.outline.as_ref(), 0.0);
@@ -1148,31 +1232,80 @@ impl Gpu {
         slots: usize,
         weights: &[u8],
     ) {
-        let rgba = weight_layers(slots, weights);
-        let layers = slots.div_ceil(4).max(1);
-        if !holds(&rgba, width, height, layers, 4) {
-            debug_assert!(false, "terrain weights don't match {width} × {height}");
-            return;
+        // SAFETY: the GL context is current (this function's contract).
+        unsafe { upload_weights(&self.gl, self.weights, width, height, slots, weights) };
+    }
+
+    /// Replaces the weight map of the paint on the layer at position
+    /// `layer` (like [`Gpu::upload_terrain_weights`]).
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_paint_weights(
+        &mut self,
+        layer: usize,
+        width: u32,
+        height: u32,
+        slots: usize,
+        weights: &[u8],
+    ) {
+        while self.paint_weights.len() <= layer {
+            // SAFETY: the GL context is current (this function's contract).
+            match unsafe { weight_texture(&self.gl) } {
+                Ok(t) => self.paint_weights.push(t),
+                Err(e) => {
+                    eprintln!("mapsloth: paint weights: {e}");
+                    return;
+                }
+            }
         }
+        let texture = self.paint_weights[layer];
+        // SAFETY: the GL context is current (this function's contract).
+        unsafe { upload_weights(&self.gl, texture, width, height, slots, weights) };
+    }
+
+    /// The layers' paint for the next frames, by layer position.
+    pub fn set_paints(&mut self, paints: Vec<Option<PaintSlots>>) {
+        self.paints = paints;
+    }
+
+    /// Draws a splat map: the ground's terrain (`through` 1: the base slot
+    /// shows through see-through textures) or a layer's paint (0).
+    fn draw_splat(
+        &self,
+        frame: &ViewportFrame,
+        weights: glow::Texture,
+        t: &TerrainSlots,
+        through: f32,
+        opacity: f32,
+    ) {
         let gl = &self.gl;
-        // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
-        // hold the `width × height × layers` RGBA texels GL reads.
+        let size = frame.scene.size;
+        // SAFETY: only called from `draw`, with the context current; the weight texture and
+        // the slot arrays (at most `MAX_SLOTS` entries) are this `Gpu`'s.
         unsafe {
-            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.weights));
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_image_3d(
-                glow::TEXTURE_2D_ARRAY,
-                0,
-                glow::RGBA8 as i32,
-                width as i32,
-                height as i32,
-                layers as i32,
-                0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&rgba)),
-            );
+            let u = &self.terrain_uniforms;
+            self.set_camera(&self.terrain, frame);
+            gl.active_texture(glow::TEXTURE2);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
+            gl.active_texture(glow::TEXTURE0);
+            gl.uniform_1_i32(u.pages.as_ref(), 0);
+            gl.uniform_1_i32(u.weights.as_ref(), 2);
+            gl.uniform_2_f32(u.map_size.as_ref(), size.x as f32, size.y as f32);
+            gl.uniform_2_f32(u.samples.as_ref(), t.samples[0], t.samples[1]);
+            gl.uniform_1_f32(u.spc.as_ref(), t.samples_per_cell);
+            gl.uniform_1_i32(u.count.as_ref(), t.layer.len().min(MAX_SLOTS) as i32);
+            gl.uniform_4_f32_slice(u.uv.as_ref(), &t.uv);
+            gl.uniform_1_f32_slice(u.layer.as_ref(), &t.layer);
+            gl.uniform_2_f32_slice(u.tile.as_ref(), &t.tile);
+            gl.uniform_4_f32_slice(u.color.as_ref(), &t.color);
+            gl.uniform_1_f32(u.through.as_ref(), through);
+            gl.uniform_1_f32(u.opacity.as_ref(), opacity);
+            gl.bind_vertex_array(Some(self.empty_vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 6);
+            gl.active_texture(glow::TEXTURE2);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
+            gl.active_texture(glow::TEXTURE0);
         }
     }
 
@@ -1423,26 +1556,7 @@ impl Gpu {
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
             if let Some(t) = &self.terrain_slots {
-                let u = &self.terrain_uniforms;
-                self.set_camera(&self.terrain, frame);
-                gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.weights));
-                gl.active_texture(glow::TEXTURE0);
-                gl.uniform_1_i32(u.pages.as_ref(), 0);
-                gl.uniform_1_i32(u.weights.as_ref(), 2);
-                gl.uniform_2_f32(u.map_size.as_ref(), size.x as f32, size.y as f32);
-                gl.uniform_2_f32(u.samples.as_ref(), t.samples[0], t.samples[1]);
-                gl.uniform_1_f32(u.spc.as_ref(), t.samples_per_cell);
-                gl.uniform_1_i32(u.count.as_ref(), t.layer.len().min(MAX_SLOTS) as i32);
-                gl.uniform_4_f32_slice(u.uv.as_ref(), &t.uv);
-                gl.uniform_1_f32_slice(u.layer.as_ref(), &t.layer);
-                gl.uniform_2_f32_slice(u.tile.as_ref(), &t.tile);
-                gl.uniform_4_f32_slice(u.color.as_ref(), &t.color);
-                gl.bind_vertex_array(Some(self.empty_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, 6);
-                gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
-                gl.active_texture(glow::TEXTURE0);
+                self.draw_splat(frame, self.weights, t, 1.0, 1.0);
             }
             // The objects' textures stay bound for every layer.
             gl.active_texture(glow::TEXTURE1);
@@ -1579,6 +1693,9 @@ impl Gpu {
             gl.delete_program(self.underlay.id);
             gl.delete_texture(self.underlay_texture);
             gl.delete_texture(self.weights);
+            for t in &self.paint_weights {
+                gl.delete_texture(*t);
+            }
             gl.delete_program(self.shade.id);
             gl.delete_vertex_array(self.vision_vao);
             gl.delete_buffer(self.vision_vbo);

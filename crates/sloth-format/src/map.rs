@@ -107,6 +107,11 @@ pub struct LayerDto {
     /// 0.0 to 1.0.
     #[serde(default = "one")]
     pub opacity: f64,
+    /// Paint on the layer, drawn above its fills and below its objects: a
+    /// splat map like `terrain`, transparent where nothing is painted
+    /// (ADR-0056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint: Option<TerrainDto>,
     /// Other fields (e.g. `elevation`, `blend`).
     #[serde(flatten)]
     pub extra: Extra,

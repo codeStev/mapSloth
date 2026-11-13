@@ -6,10 +6,11 @@ use mapsloth_domain::{
     command::{
         AddLayerCommand, Command, CommandError, CompositeCommand, MoveLayerCommand,
         PlaceObjectCommand, RemoveLayerCommand, RemoveObjectCommand, SetFillCommand,
-        SetLayerCommand,
+        SetLayerCommand, SetTerrainCommand,
     },
     id::{FillId, LayerId, ObjectId},
     scene::{Layer, LayerKind, Scene},
+    terrain::Surface,
 };
 
 use crate::{editor::SceneEditor, ports::IdGenerator};
@@ -172,7 +173,7 @@ pub fn move_to_layer(
 }
 
 /// Removes layer `id`; its objects and fills move to the layer below it
-/// (above it for the bottom layer). The last layer stays. One undo step;
+/// (above it for the bottom layer), its paint is removed with it. The last layer stays. One undo step;
 /// returns where the content went.
 pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, CommandError> {
     let scene = editor.scene();
@@ -202,6 +203,13 @@ pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, Co
         .map(|f| f.id)
         .collect();
     let mut commands = move_commands(scene, &objects, &fills, to);
+    // Its paint can't move onto another layer's: it goes with the layer.
+    if scene.paint(id).is_some() {
+        commands.push(Box::new(SetTerrainCommand {
+            surface: Surface::Layer(id),
+            terrain: None,
+        }));
+    }
     commands.push(Box::new(RemoveLayerCommand { id }));
     editor.execute(&CompositeCommand {
         label: "remove layer",
@@ -213,7 +221,7 @@ pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, Co
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::{
-        color::Appearance,
+        color::{Appearance, Color},
         geometry::{Point, Transform},
         scene::ContentHash,
     };
@@ -223,6 +231,7 @@ mod tests {
         document::{Document, new_scene, place_object},
         fills::add_fill,
         ports::SequentialIdGenerator,
+        terrain::set_slot_color,
     };
 
     fn asset() -> ContentHash {
@@ -343,5 +352,20 @@ mod tests {
         assert_eq!(order, placed, "draw order kept");
         assert_eq!(doc.scene().object(placed[0]).unwrap().layer, overhead);
         assert_eq!(doc.scene().object(placed[2]).unwrap().layer, objects);
+    }
+
+    #[test]
+    fn removing_a_layer_takes_its_paint_along_in_one_step() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let layer = doc.object_layer().unwrap();
+        let surface = Surface::Layer(layer);
+        set_slot_color(doc.editor_mut(), surface, 0, Color::rgb(1, 2, 3)).unwrap();
+        assert!(doc.scene().paint(layer).is_some());
+        let before = doc.scene().clone();
+        remove_layer(doc.editor_mut(), layer).unwrap();
+        assert!(doc.scene().paint(layer).is_none() && doc.scene().layer(layer).is_none());
+        assert!(doc.editor_mut().undo().unwrap());
+        assert_eq!(doc.scene(), &before, "one undo step brings both back");
     }
 }

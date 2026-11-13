@@ -314,6 +314,7 @@ fn every_tool_is_registered() {
             "preview_assets",
             "recolor_objects",
             "redo",
+            "remove_paint",
             "save_map",
             "save_prefab",
             "scatter_objects",
@@ -513,6 +514,7 @@ async fn a_cellar_gets_its_height_and_terrain_goes() {
             radius: None,
             strength: None,
             erase: None,
+            layer: None,
         }))
         .await,
     );
@@ -706,6 +708,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             texture: Some(texture),
             color: None,
             remove: None,
+            layer: None,
         }))
         .await,
     );
@@ -716,6 +719,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             radius: None,
             strength: Some(1.0),
             erase: None,
+            layer: None,
         }))
         .await,
     );
@@ -770,6 +774,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             texture: Some(hash().as_str().into()),
             color: None,
             remove: None,
+            layer: None,
         }))
         .await;
     assert_eq!(bad.is_error, Some(true), "no gaps between slots");
@@ -781,6 +786,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
                 texture: Some(hash().as_str().into()),
                 color: None,
                 remove: None,
+                layer: None,
             }))
             .await,
         );
@@ -799,6 +805,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             texture: None,
             color: None,
             remove: Some(true),
+            layer: None,
         }))
         .await,
     );
@@ -810,6 +817,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             texture: None,
             color: Some("#c8b48c".into()),
             remove: None,
+            layer: None,
         }))
         .await,
     );
@@ -1608,4 +1616,62 @@ async fn objects_are_recoloured_deleted_and_the_deletion_redone() {
         "only what was undone"
     );
     assert_eq!(objects(json_of(&t.get_map().await)), 0);
+}
+
+#[tokio::test]
+async fn paint_goes_on_a_layer_with_its_own_slots() {
+    let t = tools();
+    let set = json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 1,
+            texture: None,
+            color: Some("#800000".into()),
+            remove: None,
+            layer: Some("objects".into()),
+        }))
+        .await,
+    );
+    assert_eq!(set["slot"], 1);
+    json_of(
+        &t.paint_terrain(Parameters(PaintTerrain {
+            slot: 1,
+            points: vec![[3.0, 3.0], [6.0, 3.0]],
+            radius: None,
+            strength: Some(1.0),
+            erase: None,
+            layer: Some("Objects".into()),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert!(
+        map["current_level"]["terrain_slots"].is_null(),
+        "the ground is untouched"
+    );
+    let objects = map["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "Objects")
+        .unwrap()
+        .clone();
+    assert_eq!(objects["paint_colors"][0], "#800000");
+    let missing = t
+        .paint_terrain(Parameters(PaintTerrain {
+            slot: 1,
+            points: vec![[3.0, 3.0]],
+            radius: None,
+            strength: None,
+            erase: None,
+            layer: Some("Nowhere".into()),
+        }))
+        .await;
+    assert_eq!(missing.is_error, Some(true));
+    let removed = json_of(
+        &t.remove_paint(Parameters(RemovePaint {
+            layer: "Objects".into(),
+        }))
+        .await,
+    );
+    assert_eq!(removed["removed"], true);
 }

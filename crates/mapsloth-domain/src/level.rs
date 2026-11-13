@@ -13,7 +13,7 @@ use crate::{
     opaque::Opaque,
     path::Path,
     scene::{Layer, PlacedObject},
-    terrain::Terrain,
+    terrain::{Paint, Terrain},
 };
 
 /// Name and height of a level.
@@ -54,6 +54,8 @@ pub struct Level {
     pub fills: Vec<Fill>,
     /// Painted terrain.
     pub terrain: Option<Terrain>,
+    /// Paint on its layers.
+    pub paints: Vec<Paint>,
     /// Liquids.
     pub fluids: Vec<Fluid>,
     /// Paths.

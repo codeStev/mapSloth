@@ -47,14 +47,15 @@ impl Command for SetDarknessCommand {
 pub const MAX_MAP_CELLS: f64 = 1000.0;
 
 /// Changes the map size (in cells), keeping the top-left corner. Every
-/// level's terrain is cropped or extended; undo restores it exactly.
+/// level's terrain and layer paint is cropped or extended (paint with
+/// transparency); undo restores them exactly.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResizeMapCommand {
     /// The new size in cells.
     pub size: Point,
-    /// Terrain of every level (current first, then `other_levels`) to put
-    /// back instead of resizing (used by undo).
-    pub restore: Option<Vec<Option<Terrain>>>,
+    /// Terrain and paint of every level (current first, then
+    /// `other_levels`) to put back instead of resizing (used by undo).
+    pub restore: Option<Vec<(Option<Terrain>, Vec<Paint>)>>,
 }
 
 impl ResizeMapCommand {
@@ -73,21 +74,39 @@ impl Command for ResizeMapCommand {
         if !valid(self.size.x) || !valid(self.size.y) {
             return Err(CommandError::InvalidMapSize);
         }
-        let terrains: Vec<&mut Option<Terrain>> = std::iter::once(&mut scene.terrain)
-            .chain(scene.other_levels.iter_mut().map(|l| &mut l.terrain))
-            .collect();
+        let terrains: Vec<(&mut Option<Terrain>, &mut Vec<Paint>)> =
+            std::iter::once((&mut scene.terrain, &mut scene.paints))
+                .chain(
+                    scene
+                        .other_levels
+                        .iter_mut()
+                        .map(|l| (&mut l.terrain, &mut l.paints)),
+                )
+                .collect();
         if let Some(restore) = &self.restore
             && restore.len() != terrains.len()
         {
             return Err(CommandError::InvalidMapSize);
         }
         let mut previous = Vec::with_capacity(terrains.len());
-        for (i, terrain) in terrains.into_iter().enumerate() {
+        for (i, (terrain, paints)) in terrains.into_iter().enumerate() {
             let next = match &self.restore {
                 Some(restore) => restore[i].clone(),
-                None => terrain.as_ref().map(|t| t.resized(self.size)),
+                None => (
+                    terrain.as_ref().map(|t| t.resized(self.size)),
+                    paints
+                        .iter()
+                        .map(|p| Paint {
+                            layer: p.layer,
+                            terrain: p.terrain.resized_transparent(self.size),
+                        })
+                        .collect(),
+                ),
             };
-            previous.push(std::mem::replace(terrain, next));
+            previous.push((
+                std::mem::replace(terrain, next.0),
+                std::mem::replace(paints, next.1),
+            ));
         }
         let size = std::mem::replace(&mut scene.size, self.size);
         Ok(Box::new(ResizeMapCommand {

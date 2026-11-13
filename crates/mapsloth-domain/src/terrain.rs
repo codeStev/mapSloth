@@ -1,8 +1,29 @@
 //! Painted terrain: any number (up to [`MAX_SLOTS`]) of tileable textures
 //! blended by a weight map (a splat map) that covers the whole scene
-//! (ADR-0028, ADR-0049).
+//! (ADR-0028, ADR-0049). The same splat map paints on layers (ADR-0056):
+//! there it starts transparent.
 
-use crate::{color::Color, geometry::Point, opaque::Opaque, scene::ContentHash};
+use crate::{color::Color, geometry::Point, id::LayerId, opaque::Opaque, scene::ContentHash};
+
+/// Where a splat map lies: the level's ground terrain, below every layer,
+/// or a layer's paint, above the layer's floors and below its objects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Surface {
+    /// The level's terrain.
+    #[default]
+    Ground,
+    /// The paint on a layer.
+    Layer(LayerId),
+}
+
+/// Paint on a layer: a splat map, transparent where nothing is painted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paint {
+    /// The layer it is on.
+    pub layer: LayerId,
+    /// Slots and weights.
+    pub terrain: Terrain,
+}
 
 /// Most terrain texture slots a terrain may have.
 pub const MAX_SLOTS: usize = 32;
@@ -58,6 +79,14 @@ impl Terrain {
         }
     }
 
+    /// One slot like [`Terrain::new`], but transparent everywhere (paint on
+    /// a layer starts so).
+    pub fn transparent(size: Point) -> Self {
+        let mut t = Self::new(size);
+        t.weights.fill(0);
+        t
+    }
+
     /// Number of slots.
     pub fn slot_count(&self) -> usize {
         self.slots.len()
@@ -66,6 +95,15 @@ impl Terrain {
     /// This terrain for a map of `size` cells, anchored at the top left:
     /// samples outside are cut off, new ones get all weight on slot 0.
     pub fn resized(&self, size: Point) -> Self {
+        self.resized_with(size, true)
+    }
+
+    /// [`Terrain::resized`] for paint: new samples are transparent.
+    pub fn resized_transparent(&self, size: Point) -> Self {
+        self.resized_with(size, false)
+    }
+
+    fn resized_with(&self, size: Point, base: bool) -> Self {
         let n = self.slot_count();
         let spc = self.samples_per_cell.max(1);
         let width = (size.x.max(0.0) * spc as f64).ceil() as u32 + 1;
@@ -77,7 +115,11 @@ impl Terrain {
             samples_per_cell: spc,
             width,
             height,
-            weights: base_samples(n, (width * height) as usize),
+            weights: if base {
+                base_samples(n, (width * height) as usize)
+            } else {
+                vec![0; n * (width * height) as usize]
+            },
             opaque: self.opaque.clone(),
         };
         for y in 0..height.min(self.height) {
@@ -135,6 +177,16 @@ impl Terrain {
     /// the first remaining slot (the base), so nothing turns transparent.
     /// `None` for an unknown slot or the last one.
     pub fn with_slot_removed(&self, index: usize) -> Option<Self> {
+        self.without_slot(index, true)
+    }
+
+    /// [`Terrain::with_slot_removed`] for paint: what was painted with the
+    /// slot disappears (turns transparent).
+    pub fn with_slot_dropped(&self, index: usize) -> Option<Self> {
+        self.without_slot(index, false)
+    }
+
+    fn without_slot(&self, index: usize, keep: bool) -> Option<Self> {
         let n = self.slot_count();
         if index >= n || n < 2 {
             return None;
@@ -148,7 +200,7 @@ impl Terrain {
             .weights
             .chunks(n)
             .flat_map(|s| {
-                let moved = s[index];
+                let moved = if keep { s[index] } else { 0 };
                 s.iter()
                     .enumerate()
                     .filter(move |(k, _)| *k != index)

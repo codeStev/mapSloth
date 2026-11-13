@@ -160,24 +160,27 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). Instead of a texture a slot can be a plain colour (color). remove=true removes a slot instead, its paint going to the base. One undo step."
+        description = "Put a terrain texture into a slot of the painted terrain (slot 1 is the base covering the whole map; get_map lists the slots); one past the last adds a slot (up to 32). Instead of a texture a slot can be a plain colour (color). remove=true removes a slot instead, its paint going to the base. With layer: the slots of that layer's paint instead (drawn over its floors and the layers below, under its objects, transparent where unpainted; get_map lists them per layer; a removed slot's paint disappears). One undo step."
     )]
     pub(super) async fn set_terrain_slot(
         &self,
         Parameters(p): Parameters<SetTerrainSlot>,
     ) -> CallToolResult {
         self.on_main(move |cx| {
+            let surface = match surface(cx.editor.scene(), p.layer.as_deref()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             let count = cx
                 .editor
                 .scene()
-                .terrain
-                .as_ref()
+                .surface(surface)
                 .map_or(1, |t| t.slot_count()); // without terrain, setting a slot creates the base one
             if p.remove.unwrap_or(false) {
                 if !(1..=count).contains(&p.slot) || count < 2 {
                     return fail(format!("there are {count} slots; the last one stays"));
                 }
-                return match terrain::remove_slot(cx.editor, p.slot - 1) {
+                return match terrain::remove_slot(cx.editor, surface, p.slot - 1) {
                     Ok(()) => ok(json!({ "removed": p.slot, "slots": count - 1 })),
                     Err(e) => fail(e.to_string()),
                 };
@@ -188,10 +191,14 @@ impl MapSlothMcp {
             }
             let result = match (p.texture.as_deref(), parse_color(p.color.as_deref())) {
                 (Some(text), Ok(None)) => match ContentHash::parse(text) {
-                    Some(texture) => terrain::set_slot(cx.editor, p.slot - 1, Some(texture)),
+                    Some(texture) => {
+                        terrain::set_slot(cx.editor, surface, p.slot - 1, Some(texture))
+                    }
                     None => return fail(format!("not an asset hash: {text}")),
                 },
-                (None, Ok(Some(color))) => terrain::set_slot_color(cx.editor, p.slot - 1, color),
+                (None, Ok(Some(color))) => {
+                    terrain::set_slot_color(cx.editor, surface, p.slot - 1, color)
+                }
                 (_, Err(e)) => return fail(e),
                 _ => return fail("give a texture or a color, or remove=true"),
             };
@@ -204,7 +211,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Paint a terrain slot (from 1) with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase the terrain to transparency (erase=true). One undo step."
+        description = "Paint a terrain slot (from 1) with a soft brush along a stroke (fill the slot first with set_terrain_slot), or erase the terrain to transparency (erase=true). With layer: paint on that layer instead (over its floors and the layers below, under its objects, e.g. blood or moss over a floor), with the layer's own slots. One undo step."
     )]
     pub(super) async fn paint_terrain(
         &self,
@@ -212,11 +219,14 @@ impl MapSlothMcp {
     ) -> CallToolResult {
         self.on_main(move |cx| {
             let erase = p.erase.unwrap_or(false);
+            let surface = match surface(cx.editor.scene(), p.layer.as_deref()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             let count = cx
                 .editor
                 .scene()
-                .terrain
-                .as_ref()
+                .surface(surface)
                 .map_or(1, |t| t.slot_count());
             if !erase && !(1..=count).contains(&p.slot) {
                 return fail(format!("slot must be 1 to {count}"));
@@ -230,7 +240,7 @@ impl MapSlothMcp {
             let mut result = if erase {
                 Ok(())
             } else {
-                terrain::ensure_terrain(cx.editor)
+                terrain::ensure_terrain(cx.editor, surface)
             };
             for at in stroke(&points_of(&p.points), radius * 0.25) {
                 if result.is_err() {
@@ -243,9 +253,28 @@ impl MapSlothMcp {
                     strength,
                     erase,
                 };
-                result = terrain::paint(cx.editor, brush);
+                result = terrain::paint(cx.editor, surface, brush);
             }
             finish(cx, result.map(|()| json!({ "painted": true })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Remove all paint on a layer (painted with set_terrain_slot and paint_terrain with layer). One undo step."
+    )]
+    pub(super) async fn remove_paint(
+        &self,
+        Parameters(p): Parameters<RemovePaint>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let Some(layer) = layer_named(cx.editor.scene(), &p.layer) else {
+                return fail(format!("no layer named {:?} on this level", p.layer));
+            };
+            match terrain::remove_paint(cx.editor, layer) {
+                Ok(had) => ok(json!({ "removed": had })),
+                Err(e) => fail(e.to_string()),
+            }
         })
         .await
     }
@@ -311,5 +340,16 @@ impl MapSlothMcp {
             )
         })
         .await
+    }
+}
+
+/// The splat map a terrain tool works on: the ground, or the paint of the
+/// layer named `layer`.
+fn surface(scene: &Scene, layer: Option<&str>) -> Result<Surface, String> {
+    match layer {
+        None => Ok(Surface::Ground),
+        Some(name) => layer_named(scene, name)
+            .map(Surface::Layer)
+            .ok_or_else(|| format!("no layer named {name:?} on this level")),
     }
 }

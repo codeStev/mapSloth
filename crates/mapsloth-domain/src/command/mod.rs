@@ -19,7 +19,7 @@ use crate::{
     path::Path,
     portal::Portal,
     scene::{ContentHash, Grid, Layer, PlacedObject, Scene},
-    terrain::{Terrain, WeightPatch},
+    terrain::{Paint, Surface, Terrain, WeightPatch},
     wall::Wall,
 };
 

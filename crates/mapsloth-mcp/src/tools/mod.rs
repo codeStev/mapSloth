@@ -43,7 +43,7 @@ use mapsloth_domain::{
     note::Note,
     portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, LayerKind, Scene},
-    terrain::MAX_SLOTS,
+    terrain::{MAX_SLOTS, Surface},
     wall::Blocking,
 };
 use std::{
@@ -386,6 +386,13 @@ fn map_info(cx: &HostContext) -> Value {
             "kind": format!("{:?}", l.kind),
             "visible": l.visible,
             "opacity": l.opacity,
+            // Paint on the layer (ADR-0056): its slots, like the terrain's.
+            "paint_slots": scene.paint(l.id).map(|t| {
+                t.slots.iter().map(|s| s.as_ref().map(ContentHash::as_str)).collect::<Vec<_>>()
+            }),
+            "paint_colors": scene.paint(l.id).map(|t| {
+                t.colors.iter().map(|c| c.map(Color::to_hex)).collect::<Vec<_>>()
+            }),
         })).collect::<Vec<_>>(),
         "current_level": {
             "objects": scene.objects.len(),

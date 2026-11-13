@@ -8,6 +8,7 @@ use mapsloth_domain::{
     id::{FillId, FluidId, LayerId, ObjectId, PathId, SceneId, WallId},
     opaque::Opaque,
     scene::{Grid, Layer, LayerKind},
+    terrain::Paint,
 };
 
 use super::*;
@@ -117,6 +118,7 @@ fn every_level_is_baked_with_its_own_art() {
         objects: Vec::new(),
         fills: Vec::new(),
         terrain: None,
+        paints: Vec::new(),
         fluids: Vec::new(),
         paths: Vec::new(),
         opaque: Opaque::default(),
@@ -156,6 +158,7 @@ fn upper_levels_see_the_levels_below_but_not_the_cellar() {
         objects: Vec::new(),
         fills: Vec::new(),
         terrain: None,
+        paints: Vec::new(),
         fluids: Vec::new(),
         paths: Vec::new(),
         opaque: Opaque::default(),
@@ -519,6 +522,7 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
         objects: Vec::new(),
         fills: Vec::new(),
         terrain: None,
+        paints: Vec::new(),
         fluids: Vec::new(),
         paths: Vec::new(),
         opaque: Opaque::default(),
@@ -711,4 +715,32 @@ fn fills_tile_their_texture_inside_the_polygon() {
     assert!(pixel(&b, 11, 5)[0] > 200, "second tile repeats");
     assert!(pixel(&b, 8, 5)[2] > 200, "right half blue");
     assert_eq!(pixel(&b, 25, 5), BACKGROUND, "outside the polygon");
+}
+
+#[test]
+fn layer_paint_lies_over_its_floors_under_its_objects_and_is_clear_elsewhere() {
+    let f = fake();
+    let mut s = scene();
+    // A blue paint in the first cell of the Objects layer, nothing else painted.
+    let mut t = Terrain::transparent(s.size);
+    t.colors[0] = Some(Color::rgb(0, 0, 255));
+    for y in 0..=5 {
+        for x in 0..=9 {
+            let i = t.index(x, y);
+            t.sample_mut(i).copy_from_slice(&[255]);
+        }
+    }
+    s.paints.push(Paint {
+        layer: LayerId(2),
+        terrain: t,
+    });
+    // Asset 2 (dark red) on the same layer in the second cell, half over the paint.
+    s.objects.push(object(1, 2, 1.5, 0.5));
+    let b = bake(&s, &f, &f, BakeOptions { pixels_per_cell: 4 }).unwrap();
+    let p = pixel(&b, 1, 1);
+    assert!(p[2] > 200 && p[0] < 50, "the paint: {p:?}");
+    let p = pixel(&b, 5, 1);
+    assert!(p[0] > 100 && p[2] < 50, "the object over the paint: {p:?}");
+    let p = pixel(&b, 14, 6);
+    assert!(p[2] < 50, "unpainted stays clear: {p:?}");
 }

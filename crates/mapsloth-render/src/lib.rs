@@ -109,6 +109,11 @@ impl Viewport for GlViewport {
                 if let Some(t) = frame.scene.terrain.as_ref() {
                     gpu.upload_terrain_weights(t.width, t.height, t.slot_count(), &t.weights);
                 }
+                for (i, layer) in frame.scene.layers.iter().enumerate() {
+                    if let Some(t) = terrain::drawn_paint(frame.scene, layer.id) {
+                        gpu.upload_paint_weights(i, t.width, t.height, t.slot_count(), &t.weights);
+                    }
+                }
                 self.uploaded_terrain = Some(frame.scene_state);
             }
             remember_visible_parts(&mut self.visible_parts, frame);
@@ -119,6 +124,27 @@ impl Viewport for GlViewport {
                     .as_ref()
                     .filter(|t| t.is_used())
                     .map(|t| terrain_slots(t, frame.assets, &self.atlas, &self.visible_parts)),
+            );
+            // Paint on visible layers, at their opacity (ADR-0056).
+            gpu.set_paints(
+                frame
+                    .scene
+                    .layers
+                    .iter()
+                    .map(|layer| {
+                        terrain::drawn_paint(frame.scene, layer.id)
+                            .filter(|_| layer.visible)
+                            .map(|t| gl::PaintSlots {
+                                slots: terrain_slots(
+                                    t,
+                                    frame.assets,
+                                    &self.atlas,
+                                    &self.visible_parts,
+                                ),
+                                opacity: layer.opacity as f32,
+                            })
+                    })
+                    .collect(),
             );
             let vision_key = frame.vision_from.map(|p| (p.x.to_bits(), p.y.to_bits()));
             if self.uploaded_vision != Some((frame.scene_state, vision_key)) {
@@ -168,11 +194,7 @@ unsafe fn stream_textures(
     atlas.begin_frame();
     let mut seen = HashSet::new();
     let (mut uploads, mut more) = (0, false);
-    let terrain_textures = frame
-        .scene
-        .terrain
-        .iter()
-        .flat_map(|t| t.slots.iter().flatten());
+    let terrain_textures = splat_textures(frame);
     let fill_textures = terrain_textures
         .chain(frame.scene.visible_fills().map(|f| &f.texture))
         .chain(frame.scene.paths.iter().map(|p| &p.texture))
@@ -243,15 +265,20 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
     }
 }
 
-/// Measures the visible part of terrain slot textures not seen before
-/// (objects used as terrain lose their transparent border, ADR-0050).
-fn remember_visible_parts(parts: &mut HashMap<ContentHash, [f64; 4]>, frame: &ViewportFrame) {
-    for hash in frame
+/// The slot textures of the terrain and of the layers' paint.
+fn splat_textures<'a>(frame: &'a ViewportFrame) -> impl Iterator<Item = &'a ContentHash> {
+    frame
         .scene
         .terrain
         .iter()
+        .chain(frame.scene.paints.iter().map(|p| &p.terrain))
         .flat_map(|t| t.slots.iter().flatten())
-    {
+}
+
+/// Measures the visible part of terrain slot textures not seen before
+/// (objects used as terrain lose their transparent border, ADR-0050).
+fn remember_visible_parts(parts: &mut HashMap<ContentHash, [f64; 4]>, frame: &ViewportFrame) {
+    for hash in splat_textures(frame) {
         if !parts.contains_key(hash)
             && let Some(image) = frame.assets.texture(hash)
         {

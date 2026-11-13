@@ -57,8 +57,13 @@ pub struct SetTerrainSlot {
     pub texture: Option<String>,
     /// Or a plain colour "#rrggbb" to paint with instead of a texture.
     pub color: Option<String>,
-    /// Remove the slot instead (what was painted with it goes to the base).
+    /// Remove the slot instead (on the ground what was painted with it goes
+    /// to the base, on a layer it disappears).
     pub remove: Option<bool>,
+    /// Paint on this layer (by name) instead of the ground terrain: above
+    /// the layer's floors and the layers below, under its objects;
+    /// transparent where nothing is painted.
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -74,6 +79,15 @@ pub struct PaintTerrain {
     /// Erase instead of painting: the terrain gets transparent there (the
     /// levels below show through in VTTs); `slot` is ignored.
     pub erase: Option<bool>,
+    /// Paint on this layer (by name) instead of the ground terrain, with
+    /// the layer's own slots (set_terrain_slot with the same layer).
+    pub layer: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RemovePaint {
+    /// The layer (by name) whose paint goes.
+    pub layer: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

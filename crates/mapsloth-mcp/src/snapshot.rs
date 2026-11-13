@@ -30,7 +30,9 @@ impl AssetFacts {
                 scene
                     .terrain
                     .iter()
-                    .chain(others.flat_map(|l| &l.terrain))
+                    .chain(scene.paints.iter().map(|p| &p.terrain))
+                    .chain(others.clone().flat_map(|l| &l.terrain))
+                    .chain(others.flat_map(|l| &l.paints).map(|p| &p.terrain))
                     .flat_map(|t| t.slots.iter().flatten()),
             );
         let mut facts = HashMap::new();
