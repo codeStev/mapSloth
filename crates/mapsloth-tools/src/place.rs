@@ -27,10 +27,11 @@ pub struct PlaceTool {
 
 impl PlaceTool {
     /// Where the picked asset goes for a click at `world`, if one is
-    /// picked: turned as set, unless it hangs on a wall (the wall turns it).
+    /// picked: turned as set, unless it hangs on a wall (the wall turns it;
+    /// wall-mounted assets away from walls take the turn like any other).
     fn target(&self, view: &ToolView, world: Point, modifiers: Modifiers) -> Option<Transform> {
         let asset = view.picked_asset?;
-        let (mut transform, _) = snap::placement(
+        let placed = snap::place(
             view.scene,
             view.assets,
             asset,
@@ -39,7 +40,9 @@ impl PlaceTool {
             view.snap(modifiers),
             view.reach(WALL_MOUNT_REACH),
         );
-        if !view.assets.wall_mounted(asset) {
+        let mut transform = placed.transform;
+        // Hanging on a wall, it faces away from the wall; else it takes the turn.
+        if !placed.on_wall {
             transform.rotation = self.rotation;
         }
         Some(transform)
@@ -298,5 +301,30 @@ mod tests {
         );
         h.click(&mut tool, 3.0, 3.0);
         assert_eq!(h.scene().objects[0].transform.rotation, 90.0);
+    }
+
+    #[test]
+    fn a_wall_mounted_asset_takes_the_turn_unless_it_hangs_on_a_wall() {
+        let mut h = Harness::new();
+        h.wall_mounted = true;
+        h.wall(&[(2.0, 10.0), (12.0, 10.0)]);
+        let mut tool = PlaceTool::default();
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "turn".into(),
+                value: 45.0,
+            },
+        );
+        h.click(&mut tool, 5.0, 3.0);
+        assert_eq!(
+            h.scene().objects[0].transform.rotation,
+            45.0,
+            "away from walls"
+        );
+        h.click(&mut tool, 5.0, 9.6);
+        let hung = h.scene().objects[1].transform.rotation;
+        assert_ne!(hung, 45.0, "the wall turns it: {hung}");
     }
 }

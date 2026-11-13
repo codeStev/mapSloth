@@ -36,6 +36,26 @@ pub struct Harness {
     pub color: Option<Color>,
     /// Assets have a 2 × 2 px image (else none, like before decoding).
     pub textured: bool,
+    /// Assets are wall-mounted (like a wall torch).
+    pub wall_mounted: bool,
+}
+
+/// Every asset is a wall-mounted 1 × 1 cell placeholder.
+struct Mounted;
+
+impl AssetLookup for Mounted {
+    fn base_size(&self, h: &ContentHash) -> Point {
+        NoAssets.base_size(h)
+    }
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        None
+    }
+    fn colorable(&self, _: &ContentHash) -> bool {
+        false
+    }
+    fn wall_mounted(&self, _: &ContentHash) -> bool {
+        true
+    }
 }
 
 /// Every asset is a 1 × 1 cell placeholder with a 2 × 2 px image.
@@ -90,11 +110,18 @@ impl Harness {
             picked_asset: None,
             color: None,
             textured: false,
+            wall_mounted: false,
         }
     }
 
     fn assets(&self) -> &'static dyn AssetLookup {
-        if self.textured { &Textured } else { &NoAssets }
+        if self.wall_mounted {
+            &Mounted
+        } else if self.textured {
+            &Textured
+        } else {
+            &NoAssets
+        }
     }
 
     /// A wall through `points` (grid units).
