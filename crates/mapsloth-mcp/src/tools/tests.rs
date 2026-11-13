@@ -103,8 +103,9 @@ impl AssetLookup for Lookup {
     fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
         None
     }
-    fn colorable(&self, _: &ContentHash) -> bool {
-        false
+    /// Only the sconce has a colour mask.
+    fn colorable(&self, hash: &ContentHash) -> bool {
+        *hash == sconce()
     }
     fn wall_mounted(&self, hash: &ContentHash) -> bool {
         *hash == sconce()
@@ -1552,4 +1553,59 @@ async fn a_screenshot_is_a_png() {
     assert_ne!(shot.is_error, Some(true), "{shot:?}");
     let text = &shot.content[1].as_text().unwrap().text;
     assert!(text.starts_with("32×24 px"), "{text}");
+}
+
+#[tokio::test]
+async fn objects_are_recoloured_deleted_and_the_deletion_redone() {
+    let t = tools();
+    let place = |asset: ContentHash, x: f64| PlaceObject {
+        asset: asset.as_str().to_string(),
+        x,
+        y: 4.5,
+        rotation: None,
+        scale: None,
+        color: None,
+        layer: None,
+        on_wall: Some(false),
+    };
+    let mut ids = Vec::new();
+    for (asset, x) in [(hash(), 3.5), (sconce(), 6.5)] {
+        let placed = json_of(&t.place_object(Parameters(place(asset, x))).await);
+        ids.push(placed["id"].as_str().unwrap().to_string());
+    }
+    let objects = |map: Value| map["current_level"]["objects"].clone();
+
+    let recolor = |color: &str| RecolorObjects {
+        ids: ids.clone(),
+        color: Some(color.into()),
+    };
+    let recolored = json_of(&t.recolor_objects(Parameters(recolor("#ff0000"))).await);
+    assert_eq!(recolored["recolored"], 1, "only the colorable object");
+    let refused = t.recolor_objects(Parameters(recolor("crimson-ish"))).await;
+    assert_eq!(refused.is_error, Some(true), "not a colour");
+
+    let unknown = t
+        .delete_objects(Parameters(ObjectIds {
+            ids: vec!["00000000000000000000000000000abc".into()],
+        }))
+        .await;
+    assert_eq!(unknown.is_error, Some(true), "no such object");
+    assert_eq!(objects(json_of(&t.get_map().await)), 2, "nothing deleted");
+
+    let deleted = json_of(
+        &t.delete_objects(Parameters(ObjectIds { ids: ids.clone() }))
+            .await,
+    );
+    assert_eq!(deleted["deleted"], 2);
+    assert_eq!(objects(json_of(&t.get_map().await)), 0);
+
+    json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    assert_eq!(objects(json_of(&t.get_map().await)), 2, "one undo step");
+    let redone = json_of(&t.redo(Parameters(Steps { steps: Some(3) })).await);
+    assert_eq!(
+        redone["redone"].as_array().unwrap().len(),
+        1,
+        "only what was undone"
+    );
+    assert_eq!(objects(json_of(&t.get_map().await)), 0);
 }
