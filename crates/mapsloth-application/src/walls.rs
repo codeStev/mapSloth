@@ -52,7 +52,6 @@ impl WallSnap {
     }
 }
 
-
 /// Snaps `p` for wall drawing: to the nearest wall vertex within `reach`,
 /// else onto the nearest wall segment within `reach`, else to the grid.
 /// Walls in `ignore` are skipped (e.g. the one being edited).

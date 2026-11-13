@@ -17,7 +17,6 @@ use crate::{editor::SceneEditor, ports::IdGenerator};
 /// Curve points per segment of a smooth path.
 const SUBDIVISIONS: usize = 8;
 
-
 /// The line the path follows: a Catmull–Rom curve through the points if
 /// smooth, else the points; closed paths end where they start.
 pub fn centerline(path: &Path) -> Vec<Point> {
