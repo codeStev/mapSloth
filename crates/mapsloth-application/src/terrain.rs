@@ -38,6 +38,151 @@ pub struct Brush {
     /// transparent (weights summing to less than full let what's below
     /// show through); `slot` is ignored.
     pub erase: bool,
+    /// 0..=1: how much of the radius is fully covered; the rest fades out
+    /// (0: soft from the middle, 1: a hard edge, kept a few samples wide).
+    pub hardness: f64,
+}
+
+/// Default [`Brush::hardness`].
+pub const HARDNESS: f64 = 0.5;
+
+/// Samples the soft edge spans at least, so even a hard brush has a
+/// smooth, round edge instead of steps between samples.
+const MIN_EDGE_SAMPLES: f64 = 1.5;
+
+/// How much a dab of `brush` covers at distance `d` (in radii) from its
+/// middle, for a radius of `r` samples: full inside the hard part, then a
+/// smooth fade to 0 at the rim.
+fn falloff(brush: &Brush, d: f64, r: f64) -> f64 {
+    if d >= 1.0 {
+        return 0.0;
+    }
+    let soft = (1.0 - brush.hardness.clamp(0.0, 1.0)).max(MIN_EDGE_SAMPLES / r.max(1.0));
+    let t = ((1.0 - d) / soft).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t) * brush.strength.clamp(0.0, 1.0)
+}
+
+/// The samples of `terrain` a dab of `brush` may touch (`x0..=x1`,
+/// `y0..=y1`), its middle and radius in samples; `None` off the map.
+fn dab_area(terrain: &Terrain, brush: &Brush) -> Option<([u32; 4], f64, f64, f64)> {
+    if brush.radius <= 0.0 {
+        return None;
+    }
+    let spc = terrain.samples_per_cell as f64;
+    let (cx, cy) = (brush.center.x * spc, brush.center.y * spc);
+    let r = brush.radius * spc;
+    if cx + r < 0.0
+        || cy + r < 0.0
+        || cx - r > terrain.width as f64
+        || cy - r > terrain.height as f64
+    {
+        return None;
+    }
+    let clamp = |v: f64, max: u32| v.max(0.0).min(max as f64 - 1.0) as u32;
+    let area = [
+        clamp((cx - r).floor(), terrain.width),
+        clamp((cy - r).floor(), terrain.height),
+        clamp((cx + r).ceil(), terrain.width),
+        clamp((cy + r).ceil(), terrain.height),
+    ];
+    Some((area, cx, cy, r))
+}
+
+/// A brush stroke on one surface: within it, every sample is covered as
+/// much as the strongest dab over it, not as the sum of them, so a stroke
+/// has round ends and an even edge however densely it is dabbed (the
+/// strength is how much one stroke covers). Inside a transaction the
+/// whole stroke is one undo step.
+#[derive(Debug)]
+pub struct Stroke {
+    surface: Surface,
+    brush: Brush,
+    /// Per touched sample: its weights before the stroke and its cover so far.
+    touched: std::collections::HashMap<usize, (Vec<u8>, f64)>,
+}
+
+impl Stroke {
+    /// Whether the stroke erases.
+    pub fn erases(&self) -> bool {
+        self.brush.erase
+    }
+
+    /// A stroke of `brush` (its center is ignored) on `surface`.
+    pub fn new(surface: Surface, brush: Brush) -> Self {
+        Self {
+            surface,
+            brush,
+            touched: std::collections::HashMap::new(),
+        }
+    }
+
+    /// Dabs the brush at `center` (creating the ground terrain if needed).
+    pub fn dab(&mut self, editor: &mut SceneEditor, center: Point) -> Result<(), CommandError> {
+        if self.brush.erase && editor.scene().surface(self.surface).is_none() {
+            return Ok(());
+        }
+        ensure_terrain(editor, self.surface)?;
+        let Some(terrain) = editor.scene().surface(self.surface) else {
+            return Ok(());
+        };
+        let brush = Brush {
+            center,
+            ..self.brush
+        };
+        if !brush.erase && brush.slot >= terrain.slot_count() {
+            return Ok(());
+        }
+        let Some(([x0, y0, x1, y1], cx, cy, r)) = dab_area(terrain, &brush) else {
+            return Ok(());
+        };
+        let mut patch = WeightPatch {
+            x: x0,
+            y: y0,
+            width: x1 - x0 + 1,
+            height: y1 - y0 + 1,
+            slots: terrain.slot_count(),
+            weights: Vec::new(),
+        }
+        .read_from(terrain);
+        let mut changed = false;
+        for row in 0..patch.height {
+            for col in 0..patch.width {
+                let (x, y) = (x0 + col, y0 + row);
+                let d = (f64::from(x) - cx).hypot(f64::from(y) - cy) / r;
+                let f = falloff(&brush, d, r);
+                if f <= 0.0 {
+                    continue;
+                }
+                let at = (row * patch.width + col) as usize;
+                let sample = terrain.index(x, y);
+                let (before, cover) = self
+                    .touched
+                    .entry(sample)
+                    .or_insert_with(|| (patch.sample(at).to_vec(), 0.0));
+                if f <= *cover {
+                    continue;
+                }
+                *cover = f;
+                let w = patch.sample_mut(at);
+                w.copy_from_slice(before);
+                if brush.erase {
+                    for v in w.iter_mut() {
+                        *v = (f64::from(*v) * (1.0 - f)).round() as u8;
+                    }
+                } else {
+                    blend(w, brush.slot, f);
+                }
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok(());
+        }
+        editor.execute(&PaintTerrainCommand {
+            surface: self.surface,
+            patch,
+        })
+    }
 }
 
 /// Creates the ground terrain for the whole map if there is none yet (one
@@ -304,28 +449,10 @@ pub fn remove_paint(editor: &mut SceneEditor, id: PaintId) -> Result<bool, Comma
 /// The weights of the samples under `brush` after one dab, as a patch;
 /// `None` if the brush misses the terrain.
 pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
-    if brush.slot >= terrain.slot_count() || brush.radius <= 0.0 {
+    if brush.slot >= terrain.slot_count() {
         return None;
     }
-    let spc = terrain.samples_per_cell as f64;
-    let (cx, cy) = (brush.center.x * spc, brush.center.y * spc);
-    let r = brush.radius * spc;
-    let clamp = |v: f64, max: u32| v.max(0.0).min(max as f64 - 1.0) as u32;
-    let (x0, x1) = (
-        clamp((cx - r).floor(), terrain.width),
-        clamp((cx + r).ceil(), terrain.width),
-    );
-    let (y0, y1) = (
-        clamp((cy - r).floor(), terrain.height),
-        clamp((cy + r).ceil(), terrain.height),
-    );
-    if cx + r < 0.0
-        || cy + r < 0.0
-        || cx - r > terrain.width as f64
-        || cy - r > terrain.height as f64
-    {
-        return None;
-    }
+    let ([x0, y0, x1, y1], cx, cy, r) = dab_area(terrain, &brush)?;
     let mut patch = WeightPatch {
         x: x0,
         y: y0,
@@ -338,13 +465,10 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
     for row in 0..patch.height {
         for col in 0..patch.width {
             let (x, y) = ((x0 + col) as f64, (y0 + row) as f64);
-            let d = (x - cx).hypot(y - cy) / r;
-            if d >= 1.0 {
+            let f = falloff(&brush, (x - cx).hypot(y - cy) / r, r);
+            if f <= 0.0 {
                 continue;
             }
-            // Smooth falloff: full strength in the middle, soft edge.
-            let t = 1.0 - d;
-            let f = (t * t * (3.0 - 2.0 * t) * brush.strength).clamp(0.0, 1.0);
             let w = patch.sample_mut((row * patch.width + col) as usize);
             if brush.erase {
                 for v in w.iter_mut() {
@@ -491,6 +615,7 @@ mod tests {
                 slot: 1,
                 strength: 1.0,
                 erase: false,
+                hardness: 0.0,
             };
             paint(editor, Surface::Ground, brush).unwrap();
         }
@@ -526,6 +651,7 @@ mod tests {
             slot: 5,
             strength: 1.0,
             erase: false,
+            hardness: 0.0,
         };
         paint(doc.editor_mut(), Surface::Ground, brush).unwrap();
         let t = doc.scene().terrain.as_ref().unwrap();
@@ -597,6 +723,7 @@ mod tests {
             slot: 1,
             strength: 1.0,
             erase: false,
+            hardness: 0.0,
         };
         assert!(dab(&t, brush).is_none());
     }
@@ -658,5 +785,62 @@ mod tests {
         );
         assert!(remove_paint(doc.editor_mut(), id).unwrap());
         assert!(doc.scene().paints.is_empty());
+    }
+
+    #[test]
+    fn a_stroke_covers_by_its_strongest_dab_so_its_ends_are_round() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        set_slot(doc.editor_mut(), Surface::Ground, 1, Some(texture())).unwrap();
+        let brush = Brush {
+            center: Point::default(),
+            radius: 2.0,
+            slot: 1,
+            strength: 1.0,
+            erase: false,
+            hardness: HARDNESS,
+        };
+        let editor = doc.editor_mut();
+        editor.begin_transaction("paint terrain");
+        let mut stroke = Stroke::new(Surface::Ground, brush);
+        // Densely dabbed along y = 10, from x = 5 to x = 15.
+        for i in 0..=40 {
+            stroke
+                .dab(editor, Point::new(5.0 + f64::from(i) * 0.25, 10.0))
+                .unwrap();
+        }
+        editor.commit_transaction();
+        let t = doc.scene().terrain.as_ref().unwrap();
+        let at = |x, y| weights_at(t, Point::new(x, y))[1];
+        // As far out from the line's side as from its end: the same cover.
+        let (side, end) = (at(10.0, 11.5), at(16.5, 10.0));
+        assert!((side - end).abs() < 0.05, "round: side {side}, end {end}");
+        assert!(side > 0.05 && side < 0.9, "a soft edge: {side}");
+        assert!(at(10.0, 10.0) > 0.99, "the middle is covered");
+        assert_eq!(doc.editor().undo_label(), Some("paint terrain"));
+    }
+
+    #[test]
+    fn strength_is_how_much_one_stroke_covers() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        set_slot(doc.editor_mut(), Surface::Ground, 1, Some(texture())).unwrap();
+        let brush = Brush {
+            center: Point::default(),
+            radius: 2.0,
+            slot: 1,
+            strength: 0.4,
+            erase: false,
+            hardness: 1.0,
+        };
+        let mut stroke = Stroke::new(Surface::Ground, brush);
+        for _ in 0..10 {
+            stroke.dab(doc.editor_mut(), Point::new(8.0, 8.0)).unwrap();
+        }
+        let w = weights_at(doc.scene().terrain.as_ref().unwrap(), Point::new(8.0, 8.0))[1];
+        assert!(
+            (w - 0.4).abs() < 0.02,
+            "dabbing on the spot doesn't add up: {w}"
+        );
     }
 }

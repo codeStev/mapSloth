@@ -78,8 +78,12 @@ pub struct PaintTerrain {
     pub points: Vec<[f64; 2]>,
     /// Brush radius in cells; default 2.
     pub radius: Option<f64>,
-    /// 0.05 to 1: how much one dab covers; default 0.35.
+    /// 0.05 to 1: how much the stroke covers (dabs within one stroke
+    /// don't add up); default 1.
     pub strength: Option<f64>,
+    /// 0 to 1: how much of the radius is fully covered, the rest fades
+    /// out; default 0.5.
+    pub hardness: Option<f64>,
     /// Erase instead of painting: the terrain gets transparent there (the
     /// levels below show through in VTTs); `slot` is ignored.
     pub erase: Option<bool>,
