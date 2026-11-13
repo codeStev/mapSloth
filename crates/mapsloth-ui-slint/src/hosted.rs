@@ -154,11 +154,6 @@ fn with_context<R>(
         status,
     };
     let result = f(hosted.tools[index].as_mut(), &mut cx);
-    // A tool chose another layer for new things: it is the target everywhere.
-    let retarget = cx.target_layer.filter(|l| Some(*l) != target_layer);
-    if let Some(layer) = retarget {
-        document.set_target_layer(layer);
-    }
     if fitted || view_camera != Camera::default() {
         *camera = Some(view_camera);
     }

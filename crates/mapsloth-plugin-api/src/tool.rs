@@ -234,9 +234,7 @@ pub struct ToolContext<'a> {
     pub picked_asset: Option<&'a ContentHash>,
     /// The palette color; `None` keeps assets' own colors.
     pub color: Option<Color>,
-    /// The layer new objects and fills go on (`None`: the map has no
-    /// layer). A tool may set another one; the host then makes it the
-    /// target layer everywhere (the side panel's Layers list).
+    /// The layer new objects go on (`None`: the map has no object layer).
     pub target_layer: Option<LayerId>,
     /// The status bar message; tools say what happened or went wrong.
     pub status: &'a mut String,
