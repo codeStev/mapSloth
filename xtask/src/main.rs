@@ -1,6 +1,8 @@
 //! `cargo xtask <command>`: MapSloth dev tooling (ADR-0017).
 //!
 //! - `check`: fmt, clippy (all targets), tests, then the architecture lints (pup).
+//! - `check --full`: `check`, then everything else CI runs: the violating
+//!   fixture (`pup --fixture`) and the dependency policy (`cargo deny check`).
 //! - `pup`: regenerate `pup.ron` and run `cargo pup` on the workspace.
 //! - `pup --fixture`: run the rules on `xtask/fixtures/violating`; succeeds
 //!   only if every lint reports a violation there.
@@ -29,7 +31,8 @@ fn main() -> ExitCode {
         ["pup"] => pup_workspace(),
         ["pup", "--fixture"] => pup_fixture(),
         ["check"] => check(),
-        _ => Err("usage: cargo xtask <check | pup [--fixture] | gen>".into()),
+        ["check", "--full"] => check_full(),
+        _ => Err("usage: cargo xtask <check [--full] | pup [--fixture] | gen>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -140,4 +143,11 @@ fn check() -> Result<()> {
     )?;
     step(&root, "cargo", &["test", "--workspace"])?;
     pup_workspace()
+}
+
+/// Everything CI checks, so a green run here means a green pipeline.
+fn check_full() -> Result<()> {
+    check()?;
+    pup_fixture()?;
+    step(&repo_root(), "cargo", &["deny", "check"])
 }
