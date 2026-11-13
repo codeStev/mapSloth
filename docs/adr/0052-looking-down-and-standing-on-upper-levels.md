@@ -1,6 +1,6 @@
 # 0052. Looking down and standing on upper levels
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-13
 - Amends: [0044](0044-foundry-scene-levels-in-full.md) (level visibility, transparent bakes, surfaces), [0046](0046-levels-below-as-a-baked-underlay.md) (which levels the editor shows below)
 
