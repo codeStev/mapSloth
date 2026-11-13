@@ -234,199 +234,16 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
             other => DistanceUnit::Other(other.to_string()),
         },
     };
-    let layers = doc
-        .layers
-        .iter()
-        .map(|l| {
-            Ok(Layer {
-                id: LayerId(id(&l.id, "layer")?),
-                name: l.name.clone(),
-                kind: match l.kind.as_str() {
-                    "raster" => LayerKind::Raster,
-                    "vector" => LayerKind::Vector,
-                    "objects" => LayerKind::Objects,
-                    "overhead" => LayerKind::Overhead,
-                    "gm" => LayerKind::Gm,
-                    other => return Err(format!("unknown layer kind {other:?}")),
-                },
-                visible: l.visible,
-                opacity: l.opacity,
-                opaque: opaque(l.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let objects = doc
-        .objects
-        .iter()
-        .map(|o| {
-            Ok(PlacedObject {
-                id: ObjectId(id(&o.id, "object")?),
-                layer: LayerId(id(&o.layer, "layer")?),
-                asset: ContentHash::parse(&o.asset)
-                    .ok_or_else(|| format!("invalid asset hash {:?}", o.asset))?,
-                transform: Transform {
-                    position: Point::new(o.pos[0], o.pos[1]),
-                    rotation: o.rotation,
-                    scale: Point::new(o.scale[0], o.scale[1]),
-                    mirror: o.mirror,
-                },
-                appearance: appearance(&o.extra),
-                clip: o
-                    .clip
-                    .as_ref()
-                    .filter(|c| c.len() >= 3)
-                    .map(|c| c.iter().map(|p| Point::new(p[0], p[1])).collect()),
-                opaque: opaque(with_appearance(o.extra.clone(), &Appearance::default())),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let fills = doc
-        .fills
-        .iter()
-        .map(|f| {
-            Ok(Fill {
-                id: FillId(id(&f.id, "fill")?),
-                layer: LayerId(id(&f.layer, "layer")?),
-                polygon: f.polygon.iter().map(|p| Point::new(p[0], p[1])).collect(),
-                texture: ContentHash::parse(&f.texture)
-                    .ok_or_else(|| format!("invalid texture hash {:?}", f.texture))?,
-                scale: f.scale,
-                tint: f.tint.as_deref().and_then(Color::from_hex),
-                opaque: opaque(f.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let walls = doc
-        .walls
-        .iter()
-        .map(|w| {
-            Ok(Wall {
-                id: WallId(id(&w.id, "wall")?),
-                points: w.points.iter().map(|p| Point::new(p[0], p[1])).collect(),
-                blocks: Blocking {
-                    movement: block(&w.blocks.movement)?,
-                    sight: block(&w.blocks.sight)?,
-                    light: block(&w.blocks.light)?,
-                    sound: block(&w.blocks.sound)?,
-                },
-                levels: level_set(&w.levels)?,
-                style: w.style.as_deref().and_then(ContentHash::parse),
-                thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
-                opaque: opaque(wall_extra(w)),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let doors = doc
-        .doors
-        .iter()
-        .map(|d| {
-            Ok(Door {
-                id: DoorId(id(&d.id, "door")?),
-                wall: WallId(id(&d.wall, "wall")?),
-                segment: d.segment,
-                span: (d.span[0], d.span[1]),
-                kind: match d.kind.as_str() {
-                    "door" => DoorKind::Door,
-                    "secret" => DoorKind::Secret,
-                    "window" => DoorKind::Window,
-                    "portcullis" => DoorKind::Portcullis,
-                    "gate" => DoorKind::Gate,
-                    other => return Err(format!("unknown door type {other:?}")),
-                },
-                state: match d.state.as_str() {
-                    "closed" => DoorState::Closed,
-                    "open" => DoorState::Open,
-                    "locked" => DoorState::Locked,
-                    "jammed" => DoorState::Jammed,
-                    other => return Err(format!("unknown door state {other:?}")),
-                },
-                opaque: opaque(d.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let lights = doc
-        .lights
-        .iter()
-        .map(|l| {
-            Ok(Light {
-                id: LightId(id(&l.id, "light")?),
-                position: Point::new(l.pos[0], l.pos[1]),
-                bright: l.bright,
-                dim: l.dim,
-                color: Color::from_hex(&l.color)
-                    .ok_or_else(|| format!("invalid light color {:?}", l.color))?,
-                intensity: l.intensity,
-                on: match l.state.as_str() {
-                    "on" => true,
-                    "off" => false,
-                    other => return Err(format!("unknown light state {other:?}")),
-                },
-                levels: level_set(&l.levels)?,
-                opaque: opaque(l.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let notes = doc
-        .notes
-        .iter()
-        .map(|n| {
-            Ok(Note {
-                id: NoteId(id(&n.id, "note")?),
-                key: n.key.clone(),
-                position: Point::new(n.pos[0], n.pos[1]),
-                title: n.title.clone(),
-                read_aloud: n.read_aloud.clone(),
-                gm_notes: n.gm_notes.clone(),
-                levels: level_set(&n.levels)?,
-                opaque: opaque(n.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let layers = doc.layers.iter().map(layer).collect::<Result<Vec<_>>>()?;
+    let objects = doc.objects.iter().map(object).collect::<Result<Vec<_>>>()?;
+    let fills = doc.fills.iter().map(fill).collect::<Result<Vec<_>>>()?;
+    let walls = doc.walls.iter().map(wall).collect::<Result<Vec<_>>>()?;
+    let doors = doc.doors.iter().map(door).collect::<Result<Vec<_>>>()?;
+    let lights = doc.lights.iter().map(light).collect::<Result<Vec<_>>>()?;
+    let notes = doc.notes.iter().map(note).collect::<Result<Vec<_>>>()?;
     let terrain = doc.terrain.as_ref().map(terrain).transpose()?;
-    let ring = |r: &[[f64; 2]]| r.iter().map(|p| Point::new(p[0], p[1])).collect::<Vec<_>>();
-    let fluids = doc
-        .fluids
-        .iter()
-        .map(|f| {
-            Ok(Fluid {
-                id: FluidId(id(&f.id, "fluid")?),
-                kind: match f.kind.as_str() {
-                    "water" => FluidKind::Water,
-                    "lava" => FluidKind::Lava,
-                    "swamp" => FluidKind::Swamp,
-                    "acid" => FluidKind::Acid,
-                    other => FluidKind::Custom(other.to_string()),
-                },
-                polygon: ring(&f.polygon),
-                holes: f.holes.iter().map(|h| ring(h)).collect(),
-                depth: f.depth,
-                flow: f.flow.as_ref().map(|fl| Flow {
-                    direction: Point::new(fl.dir[0], fl.dir[1]),
-                    speed: fl.speed,
-                    opaque: opaque(fl.extra.clone()),
-                }),
-                gameplay: f.gameplay.clone(),
-                opaque: opaque(f.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let paths = doc
-        .paths
-        .iter()
-        .map(|p| {
-            Ok(Path {
-                id: PathId(id(&p.id, "path")?),
-                points: p.points.iter().map(|q| Point::new(q[0], q[1])).collect(),
-                width: p.width,
-                texture: ContentHash::parse(&p.texture)
-                    .ok_or_else(|| format!("invalid path texture {:?}", p.texture))?,
-                closed: p.closed,
-                smooth: p.smooth,
-                fade: p.fade,
-                opaque: opaque(p.extra.clone()),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let fluids = doc.fluids.iter().map(fluid).collect::<Result<Vec<_>>>()?;
+    let paths = doc.paths.iter().map(path).collect::<Result<Vec<_>>>()?;
     let portals = doc.portals.iter().map(portal).collect::<Result<Vec<_>>>()?;
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
@@ -482,202 +299,357 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
             height: scene.size.y,
             extra: scene_part(scene, "bounds")?,
         },
-        layers: scene
-            .layers
-            .iter()
-            .map(|l| {
-                Ok(LayerDto {
-                    id: uuid(l.id.0),
-                    name: l.name.clone(),
-                    kind: match l.kind {
-                        LayerKind::Raster => "raster",
-                        LayerKind::Vector => "vector",
-                        LayerKind::Objects => "objects",
-                        LayerKind::Overhead => "overhead",
-                        LayerKind::Gm => "gm",
-                    }
-                    .into(),
-                    visible: l.visible,
-                    opacity: l.opacity,
-                    extra: extra(&l.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
+        layers: scene.layers.iter().map(layer_dto).collect::<Result<_>>()?,
         objects: scene
             .objects
             .iter()
-            .map(|o| {
-                Ok(ObjectDto {
-                    id: uuid(o.id.0),
-                    layer: uuid(o.layer.0),
-                    asset: o.asset.as_str().to_string(),
-                    pos: [o.transform.position.x, o.transform.position.y],
-                    rotation: o.transform.rotation,
-                    scale: [o.transform.scale.x, o.transform.scale.y],
-                    mirror: o.transform.mirror,
-                    clip: o
-                        .clip
-                        .as_ref()
-                        .map(|c| c.iter().map(|p| [p.x, p.y]).collect()),
-                    extra: with_appearance(extra(&o.opaque)?, &o.appearance),
-                })
-            })
+            .map(object_dto)
             .collect::<Result<_>>()?,
-        walls: scene
-            .walls
-            .iter()
-            .map(|w| {
-                let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
-                Ok(WallDto {
-                    id: uuid(w.id.0),
-                    points: w.points.iter().map(|p| [p.x, p.y]).collect(),
-                    blocks: BlocksDto {
-                        movement: block_name(w.blocks.movement).into(),
-                        sight: block_name(w.blocks.sight).into(),
-                        light: block_name(w.blocks.light).into(),
-                        sound: block_name(w.blocks.sound).into(),
-                        extra: blocks_extra,
-                    },
-                    levels: level_texts(&w.levels),
-                    style: w.style.as_ref().map(|h| h.as_str().to_string()),
-                    thickness: w.thickness,
-                    extra,
-                })
-            })
-            .collect::<Result<_>>()?,
-        doors: scene
-            .doors
-            .iter()
-            .map(|d| {
-                Ok(DoorDto {
-                    id: uuid(d.id.0),
-                    wall: uuid(d.wall.0),
-                    segment: d.segment,
-                    span: [d.span.0, d.span.1],
-                    kind: match d.kind {
-                        DoorKind::Door => "door",
-                        DoorKind::Secret => "secret",
-                        DoorKind::Window => "window",
-                        DoorKind::Portcullis => "portcullis",
-                        DoorKind::Gate => "gate",
-                    }
-                    .into(),
-                    state: match d.state {
-                        DoorState::Closed => "closed",
-                        DoorState::Open => "open",
-                        DoorState::Locked => "locked",
-                        DoorState::Jammed => "jammed",
-                    }
-                    .into(),
-                    extra: extra(&d.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
-        lights: scene
-            .lights
-            .iter()
-            .map(|l| {
-                Ok(LightDto {
-                    id: uuid(l.id.0),
-                    pos: [l.position.x, l.position.y],
-                    bright: l.bright,
-                    dim: l.dim,
-                    color: l.color.to_hex(),
-                    intensity: l.intensity,
-                    state: if l.on { "on" } else { "off" }.into(),
-                    levels: level_texts(&l.levels),
-                    extra: extra(&l.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
-        notes: scene
-            .notes
-            .iter()
-            .map(|n| {
-                Ok(NoteDto {
-                    id: uuid(n.id.0),
-                    key: n.key.clone(),
-                    pos: [n.position.x, n.position.y],
-                    title: n.title.clone(),
-                    read_aloud: n.read_aloud.clone(),
-                    gm_notes: n.gm_notes.clone(),
-                    levels: level_texts(&n.levels),
-                    extra: extra(&n.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
-        fluids: scene
-            .fluids
-            .iter()
-            .map(|f| {
-                let ring = |r: &[Point]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
-                Ok(FluidDto {
-                    id: uuid(f.id.0),
-                    polygon: ring(&f.polygon),
-                    holes: f.holes.iter().map(|h| ring(h)).collect(),
-                    kind: match &f.kind {
-                        FluidKind::Water => "water".into(),
-                        FluidKind::Lava => "lava".into(),
-                        FluidKind::Swamp => "swamp".into(),
-                        FluidKind::Acid => "acid".into(),
-                        FluidKind::Custom(name) => name.clone(),
-                    },
-                    depth: f.depth,
-                    flow: f
-                        .flow
-                        .as_ref()
-                        .map(|fl| {
-                            Ok::<_, String>(FlowDto {
-                                dir: [fl.direction.x, fl.direction.y],
-                                speed: fl.speed,
-                                extra: extra(&fl.opaque)?,
-                            })
-                        })
-                        .transpose()?,
-                    gameplay: f.gameplay.clone(),
-                    extra: extra(&f.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
+        walls: scene.walls.iter().map(wall_dto).collect::<Result<_>>()?,
+        doors: scene.doors.iter().map(door_dto).collect::<Result<_>>()?,
+        lights: scene.lights.iter().map(light_dto).collect::<Result<_>>()?,
+        notes: scene.notes.iter().map(note_dto).collect::<Result<_>>()?,
+        fluids: scene.fluids.iter().map(fluid_dto).collect::<Result<_>>()?,
         portals: scene
             .portals
             .iter()
             .map(portal_dto)
             .collect::<Result<_>>()?,
-        paths: scene
-            .paths
-            .iter()
-            .map(|p| {
-                Ok(PathDto {
-                    id: uuid(p.id.0),
-                    points: p.points.iter().map(|q| [q.x, q.y]).collect(),
-                    width: p.width,
-                    texture: p.texture.as_str().to_string(),
-                    closed: p.closed,
-                    smooth: p.smooth,
-                    fade: p.fade,
-                    extra: extra(&p.opaque)?,
-                })
-            })
-            .collect::<Result<_>>()?,
+        paths: scene.paths.iter().map(path_dto).collect::<Result<_>>()?,
         levels: Vec::new(),
         terrain: scene.terrain.as_ref().map(terrain_dto).transpose()?,
-        fills: scene
-            .fills
-            .iter()
-            .map(|f| {
-                Ok(FillDto {
-                    id: uuid(f.id.0),
-                    layer: uuid(f.layer.0),
-                    polygon: f.polygon.iter().map(|p| [p.x, p.y]).collect(),
-                    texture: f.texture.as_str().to_string(),
-                    scale: f.scale,
-                    tint: f.tint.map(Color::to_hex),
-                    extra: extra(&f.opaque)?,
+        fills: scene.fills.iter().map(fill_dto).collect::<Result<_>>()?,
+        extra: map_extra(scene)?,
+    })
+}
+
+/// `[x, y]` pairs as points.
+fn points_of(points: &[[f64; 2]]) -> Vec<Point> {
+    points.iter().map(|p| Point::new(p[0], p[1])).collect()
+}
+
+fn layer(l: &LayerDto) -> Result<Layer> {
+    Ok(Layer {
+        id: LayerId(id(&l.id, "layer")?),
+        name: l.name.clone(),
+        kind: match l.kind.as_str() {
+            "raster" => LayerKind::Raster,
+            "vector" => LayerKind::Vector,
+            "objects" => LayerKind::Objects,
+            "overhead" => LayerKind::Overhead,
+            "gm" => LayerKind::Gm,
+            other => return Err(format!("unknown layer kind {other:?}")),
+        },
+        visible: l.visible,
+        opacity: l.opacity,
+        opaque: opaque(l.extra.clone()),
+    })
+}
+
+fn object(o: &ObjectDto) -> Result<PlacedObject> {
+    Ok(PlacedObject {
+        id: ObjectId(id(&o.id, "object")?),
+        layer: LayerId(id(&o.layer, "layer")?),
+        asset: ContentHash::parse(&o.asset)
+            .ok_or_else(|| format!("invalid asset hash {:?}", o.asset))?,
+        transform: Transform {
+            position: Point::new(o.pos[0], o.pos[1]),
+            rotation: o.rotation,
+            scale: Point::new(o.scale[0], o.scale[1]),
+            mirror: o.mirror,
+        },
+        appearance: appearance(&o.extra),
+        clip: o
+            .clip
+            .as_ref()
+            .filter(|c| c.len() >= 3)
+            .map(|c| points_of(c)),
+        opaque: opaque(with_appearance(o.extra.clone(), &Appearance::default())),
+    })
+}
+
+fn fill(f: &FillDto) -> Result<Fill> {
+    Ok(Fill {
+        id: FillId(id(&f.id, "fill")?),
+        layer: LayerId(id(&f.layer, "layer")?),
+        polygon: points_of(&f.polygon),
+        texture: ContentHash::parse(&f.texture)
+            .ok_or_else(|| format!("invalid texture hash {:?}", f.texture))?,
+        scale: f.scale,
+        tint: f.tint.as_deref().and_then(Color::from_hex),
+        opaque: opaque(f.extra.clone()),
+    })
+}
+
+fn wall(w: &WallDto) -> Result<Wall> {
+    Ok(Wall {
+        id: WallId(id(&w.id, "wall")?),
+        points: points_of(&w.points),
+        blocks: Blocking {
+            movement: block(&w.blocks.movement)?,
+            sight: block(&w.blocks.sight)?,
+            light: block(&w.blocks.light)?,
+            sound: block(&w.blocks.sound)?,
+        },
+        levels: level_set(&w.levels)?,
+        style: w.style.as_deref().and_then(ContentHash::parse),
+        thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
+        opaque: opaque(wall_extra(w)),
+    })
+}
+
+fn door(d: &DoorDto) -> Result<Door> {
+    Ok(Door {
+        id: DoorId(id(&d.id, "door")?),
+        wall: WallId(id(&d.wall, "wall")?),
+        segment: d.segment,
+        span: (d.span[0], d.span[1]),
+        kind: match d.kind.as_str() {
+            "door" => DoorKind::Door,
+            "secret" => DoorKind::Secret,
+            "window" => DoorKind::Window,
+            "portcullis" => DoorKind::Portcullis,
+            "gate" => DoorKind::Gate,
+            other => return Err(format!("unknown door type {other:?}")),
+        },
+        state: match d.state.as_str() {
+            "closed" => DoorState::Closed,
+            "open" => DoorState::Open,
+            "locked" => DoorState::Locked,
+            "jammed" => DoorState::Jammed,
+            other => return Err(format!("unknown door state {other:?}")),
+        },
+        opaque: opaque(d.extra.clone()),
+    })
+}
+
+fn light(l: &LightDto) -> Result<Light> {
+    Ok(Light {
+        id: LightId(id(&l.id, "light")?),
+        position: Point::new(l.pos[0], l.pos[1]),
+        bright: l.bright,
+        dim: l.dim,
+        color: Color::from_hex(&l.color)
+            .ok_or_else(|| format!("invalid light color {:?}", l.color))?,
+        intensity: l.intensity,
+        on: match l.state.as_str() {
+            "on" => true,
+            "off" => false,
+            other => return Err(format!("unknown light state {other:?}")),
+        },
+        levels: level_set(&l.levels)?,
+        opaque: opaque(l.extra.clone()),
+    })
+}
+
+fn note(n: &NoteDto) -> Result<Note> {
+    Ok(Note {
+        id: NoteId(id(&n.id, "note")?),
+        key: n.key.clone(),
+        position: Point::new(n.pos[0], n.pos[1]),
+        title: n.title.clone(),
+        read_aloud: n.read_aloud.clone(),
+        gm_notes: n.gm_notes.clone(),
+        levels: level_set(&n.levels)?,
+        opaque: opaque(n.extra.clone()),
+    })
+}
+
+fn fluid(f: &FluidDto) -> Result<Fluid> {
+    Ok(Fluid {
+        id: FluidId(id(&f.id, "fluid")?),
+        kind: match f.kind.as_str() {
+            "water" => FluidKind::Water,
+            "lava" => FluidKind::Lava,
+            "swamp" => FluidKind::Swamp,
+            "acid" => FluidKind::Acid,
+            other => FluidKind::Custom(other.to_string()),
+        },
+        polygon: points_of(&f.polygon),
+        holes: f.holes.iter().map(|h| points_of(h)).collect(),
+        depth: f.depth,
+        flow: f.flow.as_ref().map(|fl| Flow {
+            direction: Point::new(fl.dir[0], fl.dir[1]),
+            speed: fl.speed,
+            opaque: opaque(fl.extra.clone()),
+        }),
+        gameplay: f.gameplay.clone(),
+        opaque: opaque(f.extra.clone()),
+    })
+}
+
+fn path(p: &PathDto) -> Result<Path> {
+    Ok(Path {
+        id: PathId(id(&p.id, "path")?),
+        points: points_of(&p.points),
+        width: p.width,
+        texture: ContentHash::parse(&p.texture)
+            .ok_or_else(|| format!("invalid path texture {:?}", p.texture))?,
+        closed: p.closed,
+        smooth: p.smooth,
+        fade: p.fade,
+        opaque: opaque(p.extra.clone()),
+    })
+}
+
+fn layer_dto(l: &Layer) -> Result<LayerDto> {
+    Ok(LayerDto {
+        id: uuid(l.id.0),
+        name: l.name.clone(),
+        kind: match l.kind {
+            LayerKind::Raster => "raster",
+            LayerKind::Vector => "vector",
+            LayerKind::Objects => "objects",
+            LayerKind::Overhead => "overhead",
+            LayerKind::Gm => "gm",
+        }
+        .into(),
+        visible: l.visible,
+        opacity: l.opacity,
+        extra: extra(&l.opaque)?,
+    })
+}
+
+fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
+    Ok(ObjectDto {
+        id: uuid(o.id.0),
+        layer: uuid(o.layer.0),
+        asset: o.asset.as_str().to_string(),
+        pos: [o.transform.position.x, o.transform.position.y],
+        rotation: o.transform.rotation,
+        scale: [o.transform.scale.x, o.transform.scale.y],
+        mirror: o.transform.mirror,
+        clip: o
+            .clip
+            .as_ref()
+            .map(|c| c.iter().map(|p| [p.x, p.y]).collect()),
+        extra: with_appearance(extra(&o.opaque)?, &o.appearance),
+    })
+}
+
+fn wall_dto(w: &Wall) -> Result<WallDto> {
+    let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    Ok(WallDto {
+        id: uuid(w.id.0),
+        points: w.points.iter().map(|p| [p.x, p.y]).collect(),
+        blocks: BlocksDto {
+            movement: block_name(w.blocks.movement).into(),
+            sight: block_name(w.blocks.sight).into(),
+            light: block_name(w.blocks.light).into(),
+            sound: block_name(w.blocks.sound).into(),
+            extra: blocks_extra,
+        },
+        levels: level_texts(&w.levels),
+        style: w.style.as_ref().map(|h| h.as_str().to_string()),
+        thickness: w.thickness,
+        extra,
+    })
+}
+
+fn door_dto(d: &Door) -> Result<DoorDto> {
+    Ok(DoorDto {
+        id: uuid(d.id.0),
+        wall: uuid(d.wall.0),
+        segment: d.segment,
+        span: [d.span.0, d.span.1],
+        kind: match d.kind {
+            DoorKind::Door => "door",
+            DoorKind::Secret => "secret",
+            DoorKind::Window => "window",
+            DoorKind::Portcullis => "portcullis",
+            DoorKind::Gate => "gate",
+        }
+        .into(),
+        state: match d.state {
+            DoorState::Closed => "closed",
+            DoorState::Open => "open",
+            DoorState::Locked => "locked",
+            DoorState::Jammed => "jammed",
+        }
+        .into(),
+        extra: extra(&d.opaque)?,
+    })
+}
+
+fn light_dto(l: &Light) -> Result<LightDto> {
+    Ok(LightDto {
+        id: uuid(l.id.0),
+        pos: [l.position.x, l.position.y],
+        bright: l.bright,
+        dim: l.dim,
+        color: l.color.to_hex(),
+        intensity: l.intensity,
+        state: if l.on { "on" } else { "off" }.into(),
+        levels: level_texts(&l.levels),
+        extra: extra(&l.opaque)?,
+    })
+}
+
+fn note_dto(n: &Note) -> Result<NoteDto> {
+    Ok(NoteDto {
+        id: uuid(n.id.0),
+        key: n.key.clone(),
+        pos: [n.position.x, n.position.y],
+        title: n.title.clone(),
+        read_aloud: n.read_aloud.clone(),
+        gm_notes: n.gm_notes.clone(),
+        levels: level_texts(&n.levels),
+        extra: extra(&n.opaque)?,
+    })
+}
+
+fn fluid_dto(f: &Fluid) -> Result<FluidDto> {
+    let ring = |r: &[Point]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
+    Ok(FluidDto {
+        id: uuid(f.id.0),
+        polygon: ring(&f.polygon),
+        holes: f.holes.iter().map(|h| ring(h)).collect(),
+        kind: match &f.kind {
+            FluidKind::Water => "water".into(),
+            FluidKind::Lava => "lava".into(),
+            FluidKind::Swamp => "swamp".into(),
+            FluidKind::Acid => "acid".into(),
+            FluidKind::Custom(name) => name.clone(),
+        },
+        depth: f.depth,
+        flow: f
+            .flow
+            .as_ref()
+            .map(|fl| {
+                Ok::<_, String>(FlowDto {
+                    dir: [fl.direction.x, fl.direction.y],
+                    speed: fl.speed,
+                    extra: extra(&fl.opaque)?,
                 })
             })
-            .collect::<Result<_>>()?,
-        extra: map_extra(scene)?,
+            .transpose()?,
+        gameplay: f.gameplay.clone(),
+        extra: extra(&f.opaque)?,
+    })
+}
+
+fn path_dto(p: &Path) -> Result<PathDto> {
+    Ok(PathDto {
+        id: uuid(p.id.0),
+        points: p.points.iter().map(|q| [q.x, q.y]).collect(),
+        width: p.width,
+        texture: p.texture.as_str().to_string(),
+        closed: p.closed,
+        smooth: p.smooth,
+        fade: p.fade,
+        extra: extra(&p.opaque)?,
+    })
+}
+
+fn fill_dto(f: &Fill) -> Result<FillDto> {
+    Ok(FillDto {
+        id: uuid(f.id.0),
+        layer: uuid(f.layer.0),
+        polygon: f.polygon.iter().map(|p| [p.x, p.y]).collect(),
+        texture: f.texture.as_str().to_string(),
+        scale: f.scale,
+        tint: f.tint.map(Color::to_hex),
+        extra: extra(&f.opaque)?,
     })
 }
 
