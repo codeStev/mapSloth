@@ -1,6 +1,6 @@
 # 0020. Libraries for the map file format
 
-- Status: Accepted, amended by [0038](0038-mcp-server-plugin.md) (serde in the MCP plugin)
+- Status: Accepted, amended by [0038](0038-mcp-server-plugin.md) (serde in the MCP plugin), [0053](0053-serde-in-adapters-for-their-own-formats.md) (serde in adapters for their own formats)
 - Date: 2026-11-10
 
 ## Context
