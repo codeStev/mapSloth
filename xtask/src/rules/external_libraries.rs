@@ -1,5 +1,6 @@
-// ADL: docs/architecture/external-libraries.adl sha256=ff4e209ba2af5decb27d5834b0cf022bbd8a1a367ecfbf1d3c46ed2e7f30bc00
-//! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014, ADR-0015).
+// ADL: docs/architecture/external-libraries.adl sha256=f05d4de9f48d5ccd5658495bd4cc87a0d87ec801cd56615d4b4cfb7ea01f1e4f
+//! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014,
+//! ADR-0015, ADR-0022, ADR-0025, ADR-0038).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -12,8 +13,8 @@ const CORE: &[&str] = &[
     "mapsloth_tools",
 ];
 
-/// All MapSloth crates except `allowed` may not import `library`.
-fn only(b: &mut LintBuilder, sev: Severity, name: String, allowed: &[&str], library: &str) {
+/// All MapSloth crates except `allowed` may not import any of `libraries`.
+fn only(b: &mut LintBuilder, sev: Severity, name: String, allowed: &[&str], libraries: &[&str]) {
     let allowed = krates(allowed);
     b.module_lint()
         .lint_named(name)
@@ -25,7 +26,7 @@ fn only(b: &mut LintBuilder, sev: Severity, name: String, allowed: &[&str], libr
             node
         })
         .with_severity(sev)
-        .restrict_imports(None, Some(vec![krate(library)]))
+        .restrict_imports(None, Some(krates(libraries)))
         .build();
 }
 
@@ -55,7 +56,7 @@ pub fn rules(r: &mut Rules) {
         },
     );
     r.assert("ASSERT(only UiAdapter DEPENDS ON Slint)", |b, name| {
-        only(b, sev, name, &["mapsloth_ui_slint"], "slint")
+        only(b, sev, name, &["mapsloth_ui_slint"], &["slint"])
     });
     r.assert(
         "ASSERT(only RenderAdapter and UiAdapter DEPEND ON Glow)",
@@ -65,12 +66,36 @@ pub fn rules(r: &mut Rules) {
                 sev,
                 name,
                 &["mapsloth_render", "mapsloth_ui_slint"],
-                "glow",
+                &["glow"],
             )
         },
     );
     r.assert(
         "ASSERT(only AssetAdapter DEPENDS ON Rusqlite)",
-        |b, name| only(b, sev, name, &["mapsloth_adapter_assets"], "rusqlite"),
+        |b, name| only(b, sev, name, &["mapsloth_adapter_assets"], &["rusqlite"]),
     );
+    r.assert(
+        "ASSERT(only AssetAdapter, ExportAdapters and McpAdapter DEPEND ON Image)",
+        |b, name| {
+            only(
+                b,
+                sev,
+                name,
+                &[
+                    "mapsloth_adapter_assets",
+                    "mapsloth_export_uvtt",
+                    "mapsloth_export_foundry",
+                    "mapsloth_export_image",
+                    "mapsloth_mcp",
+                ],
+                &["image"],
+            )
+        },
+    );
+    r.assert("ASSERT(only UiAdapter DEPENDS ON Rfd)", |b, name| {
+        only(b, sev, name, &["mapsloth_ui_slint"], &["rfd"])
+    });
+    r.assert("ASSERT(only McpAdapter DEPENDS ON Mcp)", |b, name| {
+        only(b, sev, name, &["mapsloth_mcp"], &["rmcp", "tokio", "axum"])
+    });
 }
