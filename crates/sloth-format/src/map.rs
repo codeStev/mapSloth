@@ -107,12 +107,27 @@ pub struct LayerDto {
     /// 0.0 to 1.0.
     #[serde(default = "one")]
     pub opacity: f64,
-    /// Paint on the layer, drawn above its fills and below its objects: a
-    /// splat map like `terrain`, transparent where nothing is painted
-    /// (ADR-0056).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paint: Option<TerrainDto>,
+    /// Paint sheets on the layer (ADR-0056).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paints: Vec<PaintDto>,
     /// Other fields (e.g. `elevation`, `blend`).
+    #[serde(flatten)]
+    pub extra: Extra,
+}
+
+/// A paint sheet in a layer's `paints`: a splat map like `terrain`,
+/// transparent where nothing is painted, drawn above the layer's fills and
+/// right above object `above` in the layer's order (none: under them all).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PaintDto {
+    /// Stable id (UUID).
+    pub id: String,
+    /// Id of the object it lies on; absent: under all the layer's objects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<String>,
+    /// Slots and weights, as in `terrain`.
+    pub terrain: TerrainDto,
+    /// Other fields.
     #[serde(flatten)]
     pub extra: Extra,
 }

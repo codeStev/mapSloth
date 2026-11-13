@@ -7,11 +7,12 @@ use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
         Command, CommandError, CompositeCommand, RemoveObjectCommand, SetAppearanceCommand,
-        TransformObjectCommand,
+        SetPaintCommand, TransformObjectCommand,
     },
     geometry::{Point, Rect, Transform, rotate},
     id::{DoorId, FillId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
     scene::Scene,
+    terrain::Paint,
 };
 
 use crate::{editor::SceneEditor, ports::AssetLookup};
@@ -375,10 +376,37 @@ pub fn delete_selection(
         .collect();
     // Highest index first, so undo can reinsert each one at its old position.
     indexed.sort_by_key(|&(index, _)| Reverse(index));
-    let commands = indexed
-        .into_iter()
-        .map(|(_, id)| Box::new(RemoveObjectCommand { id }) as Box<dyn Command>)
+    let gone: HashSet<ObjectId> = indexed.iter().map(|(_, id)| *id).collect();
+    // Paint sheets lying on a deleted object move down to the next object
+    // below it that stays (ADR-0056).
+    let mut commands: Vec<Box<dyn Command>> = scene
+        .paints
+        .iter()
+        .filter(|p| p.above.is_some_and(|a| gone.contains(&a)))
+        .map(|p| {
+            let below = scene
+                .objects
+                .iter()
+                .filter(|o| o.layer == p.layer)
+                .take_while(|o| Some(o.id) != p.above)
+                .filter(|o| !gone.contains(&o.id))
+                .last()
+                .map(|o| o.id);
+            Box::new(SetPaintCommand {
+                id: p.id,
+                paint: Some(Paint {
+                    above: below,
+                    ..p.clone()
+                }),
+                at: None,
+            }) as Box<dyn Command>
+        })
         .collect();
+    commands.extend(
+        indexed
+            .into_iter()
+            .map(|(_, id)| Box::new(RemoveObjectCommand { id }) as Box<dyn Command>),
+    );
     run(editor, "delete objects", commands)?;
     selection.clear();
     Ok(())

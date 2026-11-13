@@ -386,13 +386,13 @@ fn map_info(cx: &HostContext) -> Value {
             "kind": format!("{:?}", l.kind),
             "visible": l.visible,
             "opacity": l.opacity,
-            // Paint on the layer (ADR-0056): its slots, like the terrain's.
-            "paint_slots": scene.paint(l.id).map(|t| {
-                t.slots.iter().map(|s| s.as_ref().map(ContentHash::as_str)).collect::<Vec<_>>()
-            }),
-            "paint_colors": scene.paint(l.id).map(|t| {
-                t.colors.iter().map(|c| c.map(Color::to_hex)).collect::<Vec<_>>()
-            }),
+            // Paint sheets on the layer (ADR-0056), bottom first: what
+            // they lie on and their slots, like the terrain's.
+            "paints": terrain::sheets_all(scene, l.id).iter().map(|(_, p)| json!({
+                "above": p.above.map(|a| id_text(a.0)),
+                "slots": p.terrain.slots.iter().map(|s| s.as_ref().map(ContentHash::as_str)).collect::<Vec<_>>(),
+                "colors": p.terrain.colors.iter().map(|c| c.map(Color::to_hex)).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "current_level": {
             "objects": scene.objects.len(),

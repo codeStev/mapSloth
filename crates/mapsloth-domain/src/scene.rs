@@ -7,8 +7,8 @@ use crate::{
     fluid::Fluid,
     geometry::{Point, Transform, polygon_contains},
     id::{
-        AnchorId, DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, SceneId,
-        WallId,
+        AnchorId, DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PaintId, PathId, PortalId,
+        SceneId, WallId,
     },
     level::{Level, LevelInfo, on_level},
     light::Light,
@@ -216,7 +216,7 @@ pub struct Scene {
     pub portals: Vec<Portal>,
     /// Painted terrain below fills and objects (`None` = not painted).
     pub terrain: Option<Terrain>,
-    /// Paint on the layers (at most one per layer, ADR-0056).
+    /// Paint sheets on the layers (ADR-0056).
     pub paints: Vec<Paint>,
     /// How dark the map is without its lights: 0 = daylight, 1 = night
     /// (spec `ambient.darkness`; VTTs only show lights in the dark).
@@ -272,11 +272,7 @@ impl Scene {
     pub fn surface(&self, surface: Surface) -> Option<&Terrain> {
         match surface {
             Surface::Ground => self.terrain.as_ref(),
-            Surface::Layer(id) => self
-                .paints
-                .iter()
-                .find(|p| p.layer == id)
-                .map(|p| &p.terrain),
+            Surface::Paint(id) => self.paint(id).map(|p| &p.terrain),
         }
     }
 
@@ -284,44 +280,22 @@ impl Scene {
     pub fn surface_mut(&mut self, surface: Surface) -> Option<&mut Terrain> {
         match surface {
             Surface::Ground => self.terrain.as_mut(),
-            Surface::Layer(id) => self
+            Surface::Paint(id) => self
                 .paints
                 .iter_mut()
-                .find(|p| p.layer == id)
+                .find(|p| p.id == id)
                 .map(|p| &mut p.terrain),
         }
     }
 
-    /// Puts `terrain` on `surface` (`None` removes it); returns what was there.
-    pub fn replace_surface(
-        &mut self,
-        surface: Surface,
-        terrain: Option<Terrain>,
-    ) -> Option<Terrain> {
-        match surface {
-            Surface::Ground => std::mem::replace(&mut self.terrain, terrain),
-            Surface::Layer(layer) => {
-                let at = self.paints.iter().position(|p| p.layer == layer);
-                let previous = at.map(|i| self.paints.remove(i).terrain);
-                if let Some(terrain) = terrain {
-                    // Keep the layers' order, so files and undo stay stable.
-                    let order = |id: LayerId| self.layers.iter().position(|l| l.id == id);
-                    let i = self
-                        .paints
-                        .iter()
-                        .position(|p| order(p.layer) > order(layer))
-                        .unwrap_or(self.paints.len());
-                    self.paints
-                        .insert(at.unwrap_or(i), Paint { layer, terrain });
-                }
-                previous
-            }
-        }
+    /// The paint sheet `id`, if any.
+    pub fn paint(&self, id: PaintId) -> Option<&Paint> {
+        self.paints.iter().find(|p| p.id == id)
     }
 
-    /// The paint on layer `id`, if any.
-    pub fn paint(&self, id: LayerId) -> Option<&Terrain> {
-        self.surface(Surface::Layer(id))
+    /// The paint sheets on layer `layer`.
+    pub fn paints_on(&self, layer: LayerId) -> impl Iterator<Item = &Paint> {
+        self.paints.iter().filter(move |p| p.layer == layer)
     }
 
     /// The layer with `id`, if any.

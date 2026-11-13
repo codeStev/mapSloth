@@ -14,7 +14,7 @@ use mapsloth_domain::{
     command::PlaceObjectCommand,
     door::DoorState,
     geometry::{Point, Rect, Transform},
-    id::{LayerId, ObjectId, SceneId, WallId},
+    id::{LayerId, ObjectId, PaintId, SceneId, WallId},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
@@ -413,7 +413,7 @@ fn terrain_round_trips_with_its_weights() {
 }
 
 #[test]
-fn layer_paint_round_trips_inside_its_layer() {
+fn paint_sheets_round_trip_inside_their_layer() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("paint.slothmap");
     let repo = FileSceneRepository;
@@ -422,16 +422,29 @@ fn layer_paint_round_trips_inside_its_layer() {
     let mut paint = Terrain::transparent(scene.size);
     paint.colors[0] = Some(Color::rgb(120, 0, 0));
     paint.sample_mut(3).copy_from_slice(&[180]);
+    let above = scene.objects.first().map(|o| o.id);
     scene.paints.push(Paint {
+        id: PaintId(77),
         layer,
+        above,
+        terrain: paint.clone(),
+    });
+    scene.paints.push(Paint {
+        id: PaintId(78),
+        layer,
+        above: None,
         terrain: paint,
     });
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
     let layers = saved["layers"].as_array().unwrap();
-    assert_eq!(layers.last().unwrap()["paint"]["colors"][0], "#780000");
+    let sheets = layers.last().unwrap()["paints"].as_array().unwrap();
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(sheets[0]["terrain"]["colors"][0], "#780000");
+    assert_eq!(sheets[0].get("above").is_some(), above.is_some());
+    assert!(sheets[1].get("above").is_none(), "under all its objects");
     assert!(
-        layers[0].get("paint").is_none(),
+        layers[0].get("paints").is_none(),
         "only painted layers carry it"
     );
     assert_eq!(repo.load(&path).unwrap(), scene);

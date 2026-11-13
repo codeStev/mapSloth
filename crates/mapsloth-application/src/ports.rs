@@ -436,6 +436,12 @@ pub trait AssetLookup {
     /// Whether the asset's red mask can be recolored.
     fn colorable(&self, hash: &ContentHash) -> bool;
 
+    /// The asset's display name, if known (e.g. to name what a paint
+    /// sheet lies on); empty by default.
+    fn name(&self, _hash: &ContentHash) -> String {
+        String::new()
+    }
+
     /// Whether the asset hangs on walls (snaps flush to them).
     fn wall_mounted(&self, _hash: &ContentHash) -> bool {
         false

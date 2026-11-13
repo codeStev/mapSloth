@@ -3,24 +3,37 @@
 //! (ADR-0028, ADR-0049). The same splat map paints on layers (ADR-0056):
 //! there it starts transparent.
 
-use crate::{color::Color, geometry::Point, id::LayerId, opaque::Opaque, scene::ContentHash};
+use crate::{
+    color::Color,
+    geometry::Point,
+    id::{LayerId, ObjectId, PaintId},
+    opaque::Opaque,
+    scene::ContentHash,
+};
 
 /// Where a splat map lies: the level's ground terrain, below every layer,
-/// or a layer's paint, above the layer's floors and below its objects.
+/// or a paint sheet on a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Surface {
     /// The level's terrain.
     #[default]
     Ground,
-    /// The paint on a layer.
-    Layer(LayerId),
+    /// A paint sheet.
+    Paint(PaintId),
 }
 
-/// Paint on a layer: a splat map, transparent where nothing is painted.
+/// A paint sheet: a splat map on a layer, transparent where nothing is
+/// painted, drawn above the layer's fills and in the layer's object order
+/// right above `above` (ADR-0056).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paint {
+    /// Stable id.
+    pub id: PaintId,
     /// The layer it is on.
     pub layer: LayerId,
+    /// The object it lies on (in the layer's order); `None`, or an object
+    /// that isn't on the layer any more: under all the layer's objects.
+    pub above: Option<ObjectId>,
     /// Slots and weights.
     pub terrain: Terrain,
 }

@@ -508,13 +508,17 @@ struct TerrainUniforms {
     opacity: Option<glow::UniformLocation>,
 }
 
-/// A layer's paint for the next frames: its slots and the layer's opacity.
+/// A paint sheet for the next frames (ADR-0056).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaintSlots {
     /// Where its slot textures are.
     pub slots: TerrainSlots,
     /// The layer's opacity.
     pub opacity: f32,
+    /// How many of the layer's objects are drawn before it.
+    pub after: usize,
+    /// Its weight map (see [`Gpu::upload_paint_weights`]).
+    pub weights: usize,
 }
 
 pub struct Gpu {
@@ -548,10 +552,10 @@ pub struct Gpu {
     terrain_uniforms: TerrainUniforms,
     weights: glow::Texture,
     terrain_slots: Option<TerrainSlots>,
-    /// Weight maps of the layers' paint, by layer position (made as needed).
+    /// Weight maps of the paint sheets (made as needed).
     paint_weights: Vec<glow::Texture>,
-    /// The layers' paint by layer position (`None`: none on that layer).
-    paints: Vec<Option<PaintSlots>>,
+    /// The paint sheets by layer position, in drawing order.
+    paints: Vec<Vec<PaintSlots>>,
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
     light_darkness: Option<glow::UniformLocation>,
@@ -916,6 +920,37 @@ unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::
 }
 
 /// A vertex array reading per-instance object data from a new buffer.
+/// The object instance attributes: location, floats, byte offset.
+const INSTANCE_ATTRIBUTES: [(u32, i32, i32); 9] = [
+    (0, 2, 0),
+    (1, 2, 8),
+    (2, 1, 16),
+    (3, 4, 20),
+    (4, 2, 36),
+    (5, 2, 44),
+    (6, 1, 52),
+    (7, 4, 56),
+    (8, 2, 72),
+];
+
+/// Points the bound vertex array's instance attributes at instance `first`
+/// of the buffer bound to `ARRAY_BUFFER`.
+///
+/// # Safety
+/// The GL context must be current, with an instance vertex array and its
+/// buffer bound.
+unsafe fn point_instances(gl: &glow::Context, first: usize) {
+    let stride = (FLOATS_PER_OBJECT * 4) as i32;
+    let base = first as i32 * stride;
+    for (location, size, offset) in INSTANCE_ATTRIBUTES {
+        // SAFETY: the context is current with the array and buffer bound (this function's
+        // contract); only describes where attributes are, reads no client memory.
+        unsafe {
+            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, base + offset)
+        };
+    }
+}
+
 unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::Buffer), String> {
     // SAFETY: the GL context is current (this function's contract); creates a buffer and
     // describes its layout, reads no client memory.
@@ -924,22 +959,11 @@ unsafe fn instance_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow
         let vbo = gl.create_buffer()?;
         gl.bind_vertex_array(Some(vao));
         gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
-        let stride = (FLOATS_PER_OBJECT * 4) as i32;
-        for (location, size, offset) in [
-            (0, 2, 0),
-            (1, 2, 8),
-            (2, 1, 16),
-            (3, 4, 20),
-            (4, 2, 36),
-            (5, 2, 44),
-            (6, 1, 52),
-            (7, 4, 56),
-            (8, 2, 72),
-        ] {
+        for (location, _, _) in INSTANCE_ATTRIBUTES {
             gl.enable_vertex_attrib_array(location);
-            gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);
             gl.vertex_attrib_divisor(location, 1);
         }
+        point_instances(gl, 0);
         gl.bind_vertex_array(None);
         gl.bind_buffer(glow::ARRAY_BUFFER, None);
         Ok((vao, vbo))
@@ -1189,18 +1213,16 @@ impl Gpu {
                     gl.bind_vertex_array(Some(b.fill_vao));
                     gl.draw_arrays(glow::TRIANGLES, 0, b.fill_count);
                 }
-                // The layer's paint: over its floors, under its objects (ADR-0056).
-                if let (Some(Some(paint)), Some(&weights)) =
-                    (self.paints.get(i), self.paint_weights.get(i))
-                {
-                    self.draw_splat(frame, weights, &paint.slots, 0.0, paint.opacity);
+                // Objects with the paint sheets between them (ADR-0056).
+                let mut drawn = 0;
+                for paint in self.paints.get(i).into_iter().flatten() {
+                    self.draw_objects(frame, b, drawn, paint.after);
+                    drawn = drawn.max(paint.after);
+                    if let Some(&weights) = self.paint_weights.get(paint.weights) {
+                        self.draw_splat(frame, weights, &paint.slots, 0.0, paint.opacity);
+                    }
                 }
-                if b.object_count > 0 {
-                    self.set_camera(&self.objects, frame);
-                    gl.uniform_1_f32(self.outline.as_ref(), 0.0);
-                    gl.bind_vertex_array(Some(b.object_vao));
-                    gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, b.object_count);
-                }
+                self.draw_objects(frame, b, drawn, usize::MAX);
             }
         }
     }
@@ -1236,8 +1258,8 @@ impl Gpu {
         unsafe { upload_weights(&self.gl, self.weights, width, height, slots, weights) };
     }
 
-    /// Replaces the weight map of the paint on the layer at position
-    /// `layer` (like [`Gpu::upload_terrain_weights`]).
+    /// Replaces paint weight map number `layer` (like
+    /// [`Gpu::upload_terrain_weights`]).
     ///
     /// # Safety
     /// The GL context must be current.
@@ -1264,9 +1286,33 @@ impl Gpu {
         unsafe { upload_weights(&self.gl, texture, width, height, slots, weights) };
     }
 
-    /// The layers' paint for the next frames, by layer position.
-    pub fn set_paints(&mut self, paints: Vec<Option<PaintSlots>>) {
+    /// The paint sheets for the next frames, by layer position.
+    pub fn set_paints(&mut self, paints: Vec<Vec<PaintSlots>>) {
         self.paints = paints;
+    }
+
+    /// Draws objects `from..to` of layer buffers `b` (instances in order).
+    fn draw_objects(&self, frame: &ViewportFrame, b: &LayerBuffers, from: usize, to: usize) {
+        let to = to.min(b.object_count.max(0) as usize);
+        if from >= to {
+            return;
+        }
+        let gl = &self.gl;
+        // SAFETY: only called from `draw`, with the context current; `from..to` lies within
+        // the instances uploaded to `b.object_vbo`, so the attributes stay inside the buffer.
+        unsafe {
+            self.set_camera(&self.objects, frame);
+            gl.uniform_1_f32(self.outline.as_ref(), 0.0);
+            gl.bind_vertex_array(Some(b.object_vao));
+            // No base instance in GL 3.3 / ES 3.0: point the attributes at `from`.
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(b.object_vbo));
+            point_instances(gl, from);
+            gl.draw_arrays_instanced(glow::TRIANGLES, 0, 6, (to - from) as i32);
+            if from > 0 {
+                point_instances(gl, 0);
+            }
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        }
     }
 
     /// Draws a splat map: the ground's terrain (`through` 1: the base slot

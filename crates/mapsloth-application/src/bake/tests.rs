@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use mapsloth_domain::{
     fluid::Fluid,
     geometry::Transform,
-    id::{FillId, FluidId, LayerId, ObjectId, PathId, SceneId, WallId},
+    id::{FillId, FluidId, LayerId, ObjectId, PaintId, PathId, SceneId, WallId},
     opaque::Opaque,
     scene::{Grid, Layer, LayerKind},
     terrain::Paint,
@@ -718,10 +718,13 @@ fn fills_tile_their_texture_inside_the_polygon() {
 }
 
 #[test]
-fn layer_paint_lies_over_its_floors_under_its_objects_and_is_clear_elsewhere() {
+fn a_paint_sheet_lies_over_the_object_below_it_and_under_the_one_above() {
     let f = fake();
     let mut s = scene();
-    // A blue paint in the first cell of the Objects layer, nothing else painted.
+    // Two dark red objects side by side on the Objects layer; a blue sheet
+    // above the first one, painted over both cells.
+    s.objects.push(object(1, 2, 0.5, 0.5));
+    s.objects.push(object(2, 2, 1.5, 0.5));
     let mut t = Terrain::transparent(s.size);
     t.colors[0] = Some(Color::rgb(0, 0, 255));
     for y in 0..=5 {
@@ -731,16 +734,22 @@ fn layer_paint_lies_over_its_floors_under_its_objects_and_is_clear_elsewhere() {
         }
     }
     s.paints.push(Paint {
+        id: PaintId(1),
         layer: LayerId(2),
+        above: Some(ObjectId(1)),
         terrain: t,
     });
-    // Asset 2 (dark red) on the same layer in the second cell, half over the paint.
-    s.objects.push(object(1, 2, 1.5, 0.5));
     let b = bake(&s, &f, &f, BakeOptions { pixels_per_cell: 4 }).unwrap();
     let p = pixel(&b, 1, 1);
-    assert!(p[2] > 200 && p[0] < 50, "the paint: {p:?}");
+    assert!(
+        p[2] > 200 && p[0] < 50,
+        "the sheet over the first object: {p:?}"
+    );
     let p = pixel(&b, 5, 1);
-    assert!(p[0] > 100 && p[2] < 50, "the object over the paint: {p:?}");
+    assert!(
+        p[0] > 100 && p[2] < 50,
+        "the second object over the sheet: {p:?}"
+    );
     let p = pixel(&b, 14, 6);
     assert!(p[2] < 50, "unpainted stays clear: {p:?}");
 }

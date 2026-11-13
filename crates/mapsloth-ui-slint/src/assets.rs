@@ -136,6 +136,10 @@ impl AssetLookup for Assets {
         self.info(hash).tintable
     }
 
+    fn name(&self, hash: &ContentHash) -> String {
+        Assets::name(self, hash)
+    }
+
     fn texture(&self, hash: &ContentHash) -> Option<std::sync::Arc<DecodedImage>> {
         match self.images.borrow_mut().get(hash, TEXTURE_SIDE) {
             ImageState::Ready(image) => Some(image),

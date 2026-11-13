@@ -8,8 +8,8 @@ use mapsloth_domain::{
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
     id::{
-        AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId,
-        PortalId, SceneId, WallId,
+        AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PaintId,
+        PathId, PortalId, SceneId, WallId,
     },
     level::LevelInfo,
     light::Light,
@@ -24,8 +24,8 @@ use mapsloth_domain::{
 use serde_json::{Map, Value, json};
 use sloth_format::{
     BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LevelDto,
-    LightDto, MapDocument, NoteDto, ObjectDto, PathDto, PortalDto, PortalEndDto, SCHEMA_VERSION,
-    TerrainDto, WallDto, base64,
+    LightDto, MapDocument, NoteDto, ObjectDto, PaintDto, PathDto, PortalDto, PortalEndDto,
+    SCHEMA_VERSION, TerrainDto, WallDto, base64,
 };
 use uuid::Uuid;
 
@@ -244,11 +244,17 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
     let paints = doc
         .layers
         .iter()
-        .filter_map(|l| l.paint.as_ref().map(|p| (l, p)))
+        .flat_map(|l| l.paints.iter().map(move |p| (l, p)))
         .map(|(l, p)| {
             Ok(Paint {
+                id: PaintId(id(&p.id, "paint")?),
                 layer: LayerId(id(&l.id, "layer")?),
-                terrain: terrain(p)?,
+                above: p
+                    .above
+                    .as_deref()
+                    .map(|a| id(a, "object").map(ObjectId))
+                    .transpose()?,
+                terrain: terrain(&p.terrain)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -314,7 +320,7 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
         layers: scene
             .layers
             .iter()
-            .map(|l| layer_dto(l, scene.paint(l.id)))
+            .map(|l| layer_dto(l, scene.paints_on(l.id)))
             .collect::<Result<_>>()?,
         objects: scene
             .objects
@@ -508,7 +514,7 @@ fn path(p: &PathDto) -> Result<Path> {
     })
 }
 
-fn layer_dto(l: &Layer, paint: Option<&Terrain>) -> Result<LayerDto> {
+fn layer_dto<'a>(l: &Layer, paints: impl Iterator<Item = &'a Paint>) -> Result<LayerDto> {
     Ok(LayerDto {
         id: uuid(l.id.0),
         name: l.name.clone(),
@@ -522,7 +528,16 @@ fn layer_dto(l: &Layer, paint: Option<&Terrain>) -> Result<LayerDto> {
         .into(),
         visible: l.visible,
         opacity: l.opacity,
-        paint: paint.map(terrain_dto).transpose()?,
+        paints: paints
+            .map(|p| {
+                Ok(PaintDto {
+                    id: uuid(p.id.0),
+                    above: p.above.map(|a| uuid(a.0)),
+                    terrain: terrain_dto(&p.terrain)?,
+                    extra: Default::default(),
+                })
+            })
+            .collect::<Result<_>>()?,
         extra: extra(&l.opaque)?,
     })
 }

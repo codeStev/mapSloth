@@ -60,10 +60,14 @@ pub struct SetTerrainSlot {
     /// Remove the slot instead (on the ground what was painted with it goes
     /// to the base, on a layer it disappears).
     pub remove: Option<bool>,
-    /// Paint on this layer (by name) instead of the ground terrain: above
-    /// the layer's floors and the layers below, under its objects;
-    /// transparent where nothing is painted.
+    /// Paint on a sheet on this layer (by name) instead of the ground
+    /// terrain: over the layer's floors and the layers below, under all its
+    /// objects (or see `above`); transparent where nothing is painted.
     pub layer: Option<String>,
+    /// With a layer (or alone, then on the object's layer): the sheet
+    /// right above this object (an id from list_objects): over it and what
+    /// is below it, under the objects above it. Made on first use.
+    pub above: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -79,15 +83,21 @@ pub struct PaintTerrain {
     /// Erase instead of painting: the terrain gets transparent there (the
     /// levels below show through in VTTs); `slot` is ignored.
     pub erase: Option<bool>,
-    /// Paint on this layer (by name) instead of the ground terrain, with
-    /// the layer's own slots (set_terrain_slot with the same layer).
+    /// Paint on a sheet on this layer (by name) instead of the ground
+    /// terrain, with the sheet's own slots (set_terrain_slot with the same
+    /// layer and above).
     pub layer: Option<String>,
+    /// The sheet right above this object (see set_terrain_slot).
+    pub above: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct RemovePaint {
-    /// The layer (by name) whose paint goes.
-    pub layer: String,
+    /// The layer (by name) of the sheet.
+    pub layer: Option<String>,
+    /// The object the sheet lies on; absent: the layer's sheet under all
+    /// its objects.
+    pub above: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
