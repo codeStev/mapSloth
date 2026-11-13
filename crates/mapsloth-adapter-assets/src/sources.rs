@@ -32,6 +32,15 @@ impl Location {
     /// Reads the bytes. A missing file is reported as `NotFound`.
     pub fn read(&self) -> std::io::Result<Vec<u8>> {
         let mut file = File::open(&self.file)?;
+        // Offset and size come from the pack's file table (or an old
+        // index): check them before reserving `size` bytes.
+        let end = self.offset.unwrap_or(0).checked_add(self.size);
+        if end.is_none_or(|end| end > file.metadata().map_or(0, |m| m.len())) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::UnexpectedEof,
+                "the asset lies outside its file",
+            ));
+        }
         if let Some(offset) = self.offset {
             file.seek(SeekFrom::Start(offset))?;
         }
@@ -347,6 +356,27 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_location_outside_its_file_is_an_error_not_an_allocation() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pack");
+        std::fs::write(&file, b"0123456789").unwrap();
+        let read = |offset, size| {
+            Location {
+                file: file.clone(),
+                offset,
+                size,
+            }
+            .read()
+        };
+        assert_eq!(read(Some(2), 3).unwrap(), b"234");
+        assert_eq!(read(None, 10).unwrap(), b"0123456789");
+        for (offset, size) in [(Some(8), 3), (None, u64::MAX), (Some(u64::MAX), 2)] {
+            let error = read(offset, size).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::UnexpectedEof);
+        }
+    }
 
     #[test]
     fn trailing_commas_outside_strings_are_removed() {
