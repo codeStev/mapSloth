@@ -258,9 +258,9 @@ mod tests {
 
     /// In-memory repository (a fake of the driven port).
     #[derive(Default)]
-    struct MemoryRepository(RefCell<HashMap<PathBuf, Scene>>);
+    struct MemorySceneRepository(RefCell<HashMap<PathBuf, Scene>>);
 
-    impl SceneRepository for MemoryRepository {
+    impl SceneRepository for MemorySceneRepository {
         fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
             self.0
                 .borrow()
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn dirty_tracking_follows_edits_saves_and_undo() {
         let mut ids = SequentialIdGenerator::default();
-        let repo = MemoryRepository::default();
+        let repo = MemorySceneRepository::default();
         let mut doc = Document::new(new_scene(&mut ids));
         assert!(!doc.is_dirty());
         assert_eq!(doc.save(&repo), Err(SaveError::NoPath));
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn open_restores_the_saved_scene() {
         let mut ids = SequentialIdGenerator::default();
-        let repo = MemoryRepository::default();
+        let repo = MemorySceneRepository::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let placed = doc
             .place_object(

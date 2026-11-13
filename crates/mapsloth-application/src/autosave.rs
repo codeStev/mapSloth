@@ -144,9 +144,9 @@ mod tests {
     }
 
     /// A repository that accepts every save (only the document state matters).
-    struct Discard;
+    struct DiscardSceneRepository;
 
-    impl SceneRepository for Discard {
+    impl SceneRepository for DiscardSceneRepository {
         fn load(&self, _: &Path) -> Result<Scene, RepositoryError> {
             Err(RepositoryError::NotFound)
         }
@@ -174,7 +174,7 @@ mod tests {
         edit(&mut doc, &mut ids);
         assert!(autosave.tick(&doc, &store).unwrap());
 
-        doc.save_as(&Discard, Path::new("/maps/a.slothmap"))
+        doc.save_as(&DiscardSceneRepository, Path::new("/maps/a.slothmap"))
             .unwrap();
         autosave.tick(&doc, &store).unwrap();
         assert!(pending(&store).unwrap().is_empty(), "saved: no copy needed");
