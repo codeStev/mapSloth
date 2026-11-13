@@ -132,6 +132,53 @@ impl PrefabStore for MemoryPrefabStore {
     }
 }
 
+/// Environment variable that makes [`assert_golden`] write the golden
+/// file instead of comparing against it (after a deliberate change:
+/// `MAPSLOTH_BLESS=1 cargo test`, then review the diff in git).
+pub const BLESS: &str = "MAPSLOTH_BLESS";
+
+/// Compares `actual` with the golden file at `path` (relative paths are
+/// taken from the crate under test). With [`BLESS`] set, writes it.
+///
+/// # Panics
+/// If the file is missing or differs, naming the first differing line.
+pub fn assert_golden(path: &Path, actual: &str) {
+    let path = if path.is_relative() {
+        Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default()).join(path)
+    } else {
+        path.to_path_buf()
+    };
+    if std::env::var_os(BLESS).is_some() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).expect("creating the golden file's folder");
+        }
+        std::fs::write(&path, actual).expect("writing the golden file");
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "golden file {}: {e}; run with {BLESS}=1 to create it",
+            path.display()
+        )
+    });
+    if expected == actual {
+        return;
+    }
+    let line = expected
+        .lines()
+        .zip(actual.lines())
+        .position(|(a, b)| a != b)
+        .unwrap_or_else(|| expected.lines().count().min(actual.lines().count()));
+    panic!(
+        "{} differs from the output at line {}:\n  golden: {:?}\n  output: {:?}\n\
+         If the change is intended, run with {BLESS}=1 and review the diff.",
+        path.display(),
+        line + 1,
+        expected.lines().nth(line).unwrap_or("<end>"),
+        actual.lines().nth(line).unwrap_or("<end>"),
+    );
+}
+
 /// A map named `name` with one object on it, with scene id `id`.
 fn sample(id: u128, name: &str) -> Scene {
     let mut ids = SequentialIdGenerator::default();

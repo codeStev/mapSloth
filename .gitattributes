@@ -2,3 +2,5 @@
 *.adl    text eol=lf
 *.rs     text eol=lf
 pup.ron  text eol=lf
+# Golden files are compared byte for byte, on Windows too.
+crates/*/tests/golden/** text eol=lf
