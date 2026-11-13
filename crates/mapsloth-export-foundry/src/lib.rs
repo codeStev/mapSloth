@@ -422,8 +422,12 @@ fn portal_regions(
     out
 }
 
+/// The Foundry core version the scene data is written for (Scene Levels,
+/// as in Foundry's own v14 demo scene).
+pub const FOUNDRY_CORE_VERSION: &str = "14.362";
+
 /// The scene data for `scene`: one Foundry level per baked level (`images`
-/// are their file names), walls, lights and regions with their levels.
+/// are their file paths), walls, lights and regions with their levels.
 pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> Value {
     let Some(first) = levels.first() else {
         return Value::Null;
@@ -579,8 +583,9 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
         "width": baked.image.width,
         "height": baked.image.height,
         "padding": 0,
-        // With levels, each level has its own images (like Foundry's demo).
-        "background": null,
+        // Each level has its own images (like Foundry's demo). No scene
+        // `background` key: v14 takes one as a pre-levels scene and migrates
+        // it into a single empty level, dropping ours.
         "levels": foundry_levels,
         "initialLevel": initial_level(levels).map(|l| level_doc_id(l.info.id)),
         "grid": {
@@ -609,6 +614,9 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
         "walls": walls,
         "lights": lights,
         "regions": regions,
+        // Marks the data as v14, so importing it runs no migration from
+        // older versions (which would rebuild the levels).
+        "_stats": { "coreVersion": FOUNDRY_CORE_VERSION },
     })
 }
 
@@ -846,7 +854,11 @@ mod tests {
         let doc = foundry(&scene(), &one(baked()), &images());
         assert_eq!(doc["grid"]["size"], 100);
         assert_eq!(doc["grid"]["distance"], 5.0);
-        assert!(doc["background"].is_null(), "levels carry the images");
+        assert!(
+            doc.get("background").is_none(),
+            "no pre-levels background, which v14 would migrate into one empty level"
+        );
+        assert_eq!(doc["_stats"]["coreVersion"], FOUNDRY_CORE_VERSION);
         assert_eq!(doc["levels"][0]["background"]["src"], "crypt.png");
         let light = &doc["lights"][0];
         assert_eq!(
