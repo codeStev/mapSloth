@@ -1,0 +1,175 @@
+// The active tool's panel: widgets the tool describes (plugin API,
+// ADR-0036). Every event goes back to the window, which hands it to the tool.
+
+import { Button, ComboBox, LineEdit, ScrollView, Slider, TextEdit } from "std-widgets.slint";
+import { PanelWidget } from "types.slint";
+import { Caption, Hint } from "widgets.slint";
+
+export component ToolPanel inherits Rectangle {
+    in property <bool> has-options;
+    in property <string> title;
+    in property <[PanelWidget]> widgets;
+    // The panel is folded away.
+    callback close();
+    // An event was handled; the map takes the keyboard again.
+    callback done();
+    callback menu(string, int);
+    callback slider(string, float);
+    callback slider-done(string);
+    callback button(string);
+    callback text(string, string);
+    callback text-done(string, string);
+    callback list-pick(string, int);
+    callback remove(string, int);
+    // Where a widget taking dropped assets is: row, window x, y, width, height.
+    callback drop-area(int, length, length, length, length);
+    width: 250px;
+    background: #2b2d30;
+    panel-scroll := ScrollView {
+        // As wide as the panel: rows shrink (names elide)
+        // instead of pushing buttons out of view.
+        VerticalLayout {
+            width: panel-scroll.visible-width;
+            padding: 8px;
+            spacing: 6px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 4px;
+                Text { text: root.has-options ? root.title : "Selection"; color: white; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+                Button { text: "‹"; clicked => { root.close(); } }
+            }
+            Rectangle { height: 1px; background: #111; }
+
+
+            for w[wi] in root.widgets: VerticalLayout {
+                spacing: 4px;
+                if w.kind == 0: Caption { text: w.label; }
+                if w.kind == 1: Hint { text: w.label; }
+                if w.kind == 2: ComboBox {
+                    model: w.options;
+                    current-index <=> w.selected;
+                    selected => { root.menu(w.id, self.current-index); root.done(); }
+                }
+                if w.kind == 3: VerticalLayout {
+                    spacing: 4px;
+                    Caption { text: w.label; }
+                    Slider {
+                        minimum: w.min;
+                        maximum: w.max;
+                        value <=> w.value;
+                        changed(v) => { root.slider(w.id, v); }
+                        released => { root.slider-done(w.id); root.done(); }
+                    }
+                }
+                if w.kind == 4: Button {
+                    text: w.label;
+                    enabled: w.enabled;
+                    clicked => { root.button(w.id); root.done(); }
+                }
+                if w.kind == 5: HorizontalLayout {
+                    spacing: 4px;
+                    if w.label != "" && w.label != w.placeholder: Text { text: w.label; color: #ddd; vertical-alignment: center; }
+                    LineEdit {
+                        min-width: 40px;
+                        horizontal-stretch: 1;
+                        text <=> w.text;
+                        placeholder-text: w.placeholder;
+                        edited(text) => { root.text(w.id, text); }
+                        accepted(text) => { root.text-done(w.id, text); root.done(); }
+                    }
+                }
+                if w.kind == 6: VerticalLayout {
+                    spacing: 2px;
+                    Text { text: w.label; color: #9a9a9a; font-size: 11px; }
+                    TextEdit {
+                        height: 110px;
+                        text <=> w.text;
+                        edited(text) => { root.text(w.id, text); }
+                    }
+                }
+                if w.kind == 7: VerticalLayout {
+                    spacing: 2px;
+                    for row[i] in w.rows: Rectangle {
+                        height: 22px;
+                        border-radius: 3px;
+                        background: row.selected ? #4a3f8c : panel-row-touch.has-hover ? #3a3c40 : transparent;
+                        panel-row-touch := TouchArea { clicked => { root.list-pick(w.id, i); root.done(); } }
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            spacing: 6px;
+                            if row.key != "": Text { text: row.key; color: #ffd27a; font-weight: 700; vertical-alignment: center; width: 32px; }
+                            Text { text: row.label; color: row.selected ? white : #ddd; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+                        }
+                    }
+                    if w.rows.length == 0: Hint { text: w.placeholder; }
+                }
+                if w.kind == 9: Rectangle {
+                    height: 140px;
+                    background: #1d1e21;
+                    border-radius: 4px;
+                    Image {
+                        source: w.picture;
+                        width: parent.width - 8px;
+                        height: parent.height - 8px;
+                        image-fit: contain;
+                        transform-rotation: w.rotation * 1deg;
+                    }
+                }
+                if w.kind == 8: Rectangle {
+                    init => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed absolute-position => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed width => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed height => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    border-radius: 4px;
+                    border-width: 2px;
+                    border-color: w.drop-hover == -1 ? #ffd040 : #3a3c40;
+                    // Room for every entry (48 px, 4 px apart, 4 px padding), so a
+                    // panel taller than the window scrolls instead of squeezing it.
+                    min-height: max(44px, w.assets.length * 52px + 4px);
+                    VerticalLayout {
+                        padding: 4px;
+                        spacing: 4px;
+                        for a[i] in w.assets: Rectangle {
+                            height: 48px;
+                            border-radius: 4px;
+                            background: a.selected ? #4a3f8c : asset-touch.has-hover ? #3a3c40 : #232427;
+                            border-color: i == w.drop-hover ? #ffd040 : transparent;
+                            border-width: 2px;
+                            asset-touch := TouchArea { clicked => { root.list-pick(w.id, i); root.done(); } }
+                            HorizontalLayout {
+                                padding: 4px;
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 40px;
+                                    background: #111;
+                                    border-radius: 3px;
+                                    Image { source: a.image; width: parent.width; height: parent.height; image-fit: contain; }
+                                    // The entry's colour.
+                                    if a.has-dot: Rectangle {
+                                        x: parent.width - 12px;
+                                        y: parent.height - 12px;
+                                        width: 12px;
+                                        height: 12px;
+                                        border-radius: 6px;
+                                        background: a.dot;
+                                        border-width: 1px;
+                                        border-color: white;
+                                    }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    if a.caption != "": Text { text: a.caption; color: #9a9a9a; font-size: 10px; }
+                                    Text { text: a.name; color: a.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; min-width: 0px; }
+                                }
+                                if w.removable: Button { text: "×"; clicked => { root.remove(w.id, i); root.done(); } }
+                            }
+                        }
+                        if w.assets.length == 0: Hint { text: w.placeholder; }
+                    }
+                }
+            }
+
+        }
+    }
+}

@@ -1,0 +1,62 @@
+// Data the Rust side fills in for the main window (ADR-0015).
+
+// A service plugin in the toolbar and whether it runs (ADR-0038).
+export struct ServiceRow { id: string, name: string, on: bool }
+
+// A tool in the toolbar: its id and its button text (plugin API, ADR-0036).
+export struct ToolButton { id: string, label: string }
+
+// A row of a list in a tool panel (plugin API, ADR-0036).
+export struct PanelItem { key: string, label: string, selected: bool }
+
+// An entry of an assets widget in a tool panel (plugin API, ADR-0036).
+export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color }
+
+// One control of a tool panel described by a tool (plugin API, ADR-0036).
+// kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
+// 6 multi-line text, 7 list, 8 assets, 9 image. `drop-hover`: an asset dragged
+// from the browser is over the widget (-1) or over entry n (assets only;
+// -2: neither).
+export struct PanelWidget {
+    kind: int,
+    id: string,
+    label: string,
+    text: string,
+    placeholder: string,
+    options: [string],
+    selected: int,
+    min: float,
+    max: float,
+    value: float,
+    enabled: bool,
+    rows: [PanelItem],
+    picture: image,
+    rotation: float,
+    assets: [PanelAsset],
+    removable: bool,
+    drop-hover: int,
+}
+
+
+// A Wall check badge at a narrow door (center in map-area coordinates).
+export struct IssueBadge { x: length, y: length, label: string, current: bool }
+
+// A text of the active tool's overlay (map-area coordinates of its top-left).
+export struct ToolLabel { x: length, y: length, text: string }
+
+export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
+
+// One row of the Layers section (top layer first).
+// `kind` is a short hint on what the layer is for (e.g. "above tokens").
+export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
+
+// A keyed note's marker on the map (map-area coordinates of its center).
+export struct NoteMarker { x: length, y: length, key: string, selected: bool }
+
+export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
+export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
+// One visible row of the browse tree (sections, categories, packs, tag sets, tags).
+export struct FilterRow { depth: int, key: string, label: string, count: string, expandable: bool, expanded: bool, selected: bool }
+
+// One color of the palette; "" = the asset's original colors.
+export struct PaletteColor { hex: string, fill: color }
