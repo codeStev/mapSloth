@@ -522,5 +522,26 @@
                 MustBeNamed("^.*Service$", Error),
             ],
         )),
+        Struct((
+            name: "naming::assert_8",
+            matches: ImplementsTrait("^mapsloth_application::ports::RecoveryStore$"),
+            rules: [
+                MustBeNamed("^.*RecoveryStore$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_9",
+            matches: ImplementsTrait("^mapsloth_application::ports::PrefabStore$"),
+            rules: [
+                MustBeNamed("^.*PrefabStore$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_10",
+            matches: ImplementsTrait("^mapsloth_application::settings::SettingsStore$"),
+            rules: [
+                MustBeNamed("^.*SettingsStore$", Error),
+            ],
+        )),
     ],
 )

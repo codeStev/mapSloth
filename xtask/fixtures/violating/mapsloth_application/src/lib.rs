@@ -15,4 +15,24 @@ pub mod ports {
     /// naming assert_3: an AssetLibrary not named *AssetLibrary.
     pub struct Catalog;
     impl AssetLibrary for Catalog {}
+
+    pub trait RecoveryStore {}
+
+    /// naming assert_8: a RecoveryStore not named *RecoveryStore.
+    pub struct Backups;
+    impl RecoveryStore for Backups {}
+
+    pub trait PrefabStore {}
+
+    /// naming assert_9: a PrefabStore not named *PrefabStore.
+    pub struct Stamps;
+    impl PrefabStore for Stamps {}
+}
+
+pub mod settings {
+    pub trait SettingsStore {}
+
+    /// naming assert_10: a SettingsStore not named *SettingsStore.
+    pub struct Preferences;
+    impl SettingsStore for Preferences {}
 }
