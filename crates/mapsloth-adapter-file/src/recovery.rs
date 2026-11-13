@@ -11,7 +11,7 @@ use mapsloth_application::ports::{Recovery, RecoveryStore, RepositoryError, Scen
 use mapsloth_domain::scene::Scene;
 use serde_json::{Value, json};
 
-use crate::FileSceneRepository;
+use crate::{FileSceneRepository, write_atomically};
 
 /// Keeps recovery copies in a directory.
 #[derive(Debug, Clone)]
@@ -57,7 +57,7 @@ impl RecoveryStore for FileRecoveryStore {
             "name": scene.name,
             "original": original.map(|p| p.to_string_lossy().into_owned()),
         });
-        fs::write(&meta, info.to_string()).map_err(io)
+        write_atomically(&meta, &info.to_string()).map_err(io)
     }
 
     fn list(&self) -> Result<Vec<Recovery>, RepositoryError> {

@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 use mapsloth_application::settings::{Settings, SettingsError, SettingsStore};
 use serde_json::{Map, Value, json};
 
+use crate::write_atomically;
+
 /// Stores settings as JSON in a file.
 #[derive(Debug, Clone)]
 pub struct FileSettingsStore {
@@ -104,6 +106,6 @@ impl SettingsStore for FileSettingsStore {
             fs::create_dir_all(dir).map_err(error)?;
         }
         let text = serde_json::to_string_pretty(&Value::Object(out)).map_err(error)?;
-        fs::write(&self.path, text).map_err(error)
+        write_atomically(&self.path, &text).map_err(error)
     }
 }

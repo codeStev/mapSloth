@@ -663,3 +663,24 @@ fn the_file_prefab_store_keeps_the_contract() {
     let store = mapsloth_adapter_file::FilePrefabStore::new(dir.path().join("prefabs"));
     testing::prefab_store_contract(&store);
 }
+
+#[test]
+fn saving_settings_leaves_no_temporary_file_behind() {
+    use mapsloth_adapter_file::FileSettingsStore;
+    use mapsloth_application::settings::{Settings, SettingsStore};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = FileSettingsStore::new(dir.path().join("settings.json"));
+    let settings = Settings {
+        autosave_seconds: 45,
+        ..Settings::default()
+    };
+    store.save(&settings).unwrap();
+    store.save(&settings).unwrap();
+    assert_eq!(store.load().unwrap().autosave_seconds, 45);
+    let files: Vec<_> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(files, ["settings.json"]);
+}
