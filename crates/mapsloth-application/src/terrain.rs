@@ -482,8 +482,13 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
     Some(patch)
 }
 
-/// Moves weights `w` towards `slot` by `f` (0..=1), keeping the sum at 255.
+/// Moves weights `w` towards `slot` by `f` (0..=1): every weight keeps
+/// `1 - f` of itself and the slot gains `f` of full cover, so the sum (the
+/// cover, ADR-0045) moves by `f` towards 255 too: full stays full, a
+/// transparent sample (paint sheets start so) gets just `f` of cover.
 fn blend(w: &mut [u8], slot: usize, f: f64) {
+    let before: f64 = w.iter().map(|v| f64::from(*v)).sum();
+    let target = (before * (1.0 - f) + 255.0 * f).round().clamp(0.0, 255.0) as i32;
     let mut sum = 0i32;
     for (i, v) in w.iter_mut().enumerate() {
         let mut x = f64::from(*v) * (1.0 - f);
@@ -494,7 +499,7 @@ fn blend(w: &mut [u8], slot: usize, f: f64) {
         sum += i32::from(*v);
     }
     // Put the rounding error on the painted slot.
-    w[slot] = (i32::from(w[slot]) + 255 - sum).clamp(0, 255) as u8;
+    w[slot] = (i32::from(w[slot]) + target - sum).clamp(0, 255) as u8;
 }
 
 /// Paints one dab on `surface` (within a transaction: part of the stroke).
@@ -599,6 +604,14 @@ mod tests {
         let mut w = [255, 0, 0, 0, 0, 0];
         blend(&mut w, 5, 1.0);
         assert_eq!(w, [0, 0, 0, 0, 0, 255], "any number of slots");
+        // A transparent sample (a paint sheet) gets only the dab's cover,
+        // so a sheet's brush edge stays soft instead of jumping to full.
+        let mut w = [0];
+        blend(&mut w, 0, 0.3);
+        assert_eq!(w, [77]);
+        let mut w = [0, 0];
+        blend(&mut w, 1, 0.5);
+        assert_eq!(w, [0, 128]);
     }
 
     #[test]
@@ -842,5 +855,34 @@ mod tests {
             (w - 0.4).abs() < 0.02,
             "dabbing on the spot doesn't add up: {w}"
         );
+    }
+
+    #[test]
+    fn a_stroke_on_a_sheet_has_a_soft_edge() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let layer = doc.object_layer().unwrap();
+        let id = sheet(doc.editor_mut(), &mut ids, layer, None).unwrap();
+        let surface = Surface::Paint(id);
+        set_slot_color(doc.editor_mut(), surface, 0, Color::rgb(0, 0, 0)).unwrap();
+        let brush = Brush {
+            center: Point::default(),
+            radius: 3.0,
+            slot: 0,
+            strength: 1.0,
+            erase: false,
+            hardness: 0.0,
+        };
+        let mut stroke = Stroke::new(surface, brush);
+        stroke
+            .dab(doc.editor_mut(), Point::new(10.0, 10.0))
+            .unwrap();
+        let t = &doc.scene().paint(id).unwrap().terrain;
+        let cover = |x: f64| weights_at(t, Point::new(x, 10.0))[0];
+        assert!(cover(10.0) > 0.99, "the middle");
+        // Halfway out the cover is about half, falling off towards the rim.
+        let (half, rim) = (cover(11.5), cover(12.8));
+        assert!((0.35..0.65).contains(&half), "soft: {half}");
+        assert!(rim < 0.05, "fading out: {rim}");
     }
 }
