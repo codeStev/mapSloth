@@ -5,7 +5,7 @@ use super::*;
 #[tool_router(router = elements_router, vis = "pub(super)")]
 impl MapSlothMcp {
     #[tool(
-        description = "Walls, doors, lights or notes of the current level with their ids and positions (cells)."
+        description = "Walls, doors, lights, notes, floor fills, paths or portals of the current level with their ids and positions (cells)."
     )]
     pub(super) async fn list_elements(
         &self,
@@ -96,7 +96,10 @@ impl MapSlothMcp {
                                 "area": rect_json(a.rect),
                                 "level": a.level.and_then(|l| level_name(scene, l)),
                             }),
-                            Target::Elsewhere { .. } => json!("another map"),
+                            Target::Elsewhere { label, file, .. } => json!({
+                                "map": file,
+                                "portal": label,
+                            }),
                         };
                         json!({
                             "id": id_text(portal.id.0),
@@ -517,6 +520,148 @@ impl MapSlothMcp {
             }
             cx.selection.clear_element();
             finish(cx, result.map(|()| json!({ "deleted": p.ids.len() })))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Check the current level's walls like the app's Wall check: walls lying on top of other walls (redundant pieces, drawn and exported twice) and doors narrower than a cell (a medium token doesn't fit). fix=true cuts the redundant pieces first (one undo step; overlaps where both walls have a door are left alone)."
+    )]
+    pub(super) async fn check_walls(
+        &self,
+        Parameters(p): Parameters<CheckWalls>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let fixed = if p.fix.unwrap_or(false) {
+                match wall_check::fix_overlaps(cx.editor, cx.ids) {
+                    Ok(n) => n,
+                    Err(e) => return fail(e.to_string()),
+                }
+            } else {
+                0
+            };
+            let scene = cx.editor.scene();
+            // Two decimals are plenty for cells.
+            let round = |v: f64| (v * 100.0).round() / 100.0;
+            let point = |p: Point| json!([round(p.x), round(p.y)]);
+            let overlaps: Vec<Value> = wall_check::overlaps(scene)
+                .iter()
+                .map(|o| {
+                    json!({
+                        "wall": id_text(o.cut.0),
+                        "on": id_text(o.kept.0),
+                        "from": point(o.from),
+                        "to": point(o.to),
+                        "over_a_door": o.blocks_door,
+                        "both_have_doors": o.ambiguous,
+                    })
+                })
+                .collect();
+            let narrow: Vec<Value> = wall_check::narrow_doors(scene)
+                .iter()
+                .map(|d| {
+                    json!({
+                        "door": id_text(d.door.0),
+                        "from": point(d.from),
+                        "to": point(d.to),
+                        "width_cells": round(d.width),
+                    })
+                })
+                .collect();
+            ok(json!({ "fixed": fixed, "overlaps": overlaps, "narrow_doors": narrow }))
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Link a portal to a portal in another map (an absolute path to a .slothmap): tokens entering it go there (Foundry, VTT exports; Go to in the app). Name the arrival portal by its label; without one, the other map's only portal, else the answer lists them. One undo step."
+    )]
+    pub(super) async fn link_portal(
+        &self,
+        Parameters(p): Parameters<LinkPortal>,
+    ) -> CallToolResult {
+        let id = match parse_id(&p.id) {
+            Ok(id) => PortalId(id),
+            Err(e) => return fail(e),
+        };
+        let (ports, host) = (self.ports.clone(), self.host.clone());
+        let path = PathBuf::from(&p.map);
+        if !path.is_absolute() {
+            return fail("give the other map as an absolute path");
+        }
+        let loaded = task::spawn_blocking(move || {
+            let other = ports
+                .maps
+                .load(&path)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            let here = host
+                .call_documents(|d| d.state().path)
+                .map_err(|e| e.to_string())?;
+            Ok::<_, String>((other, here, path))
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()));
+        let (other, here, path) = match loaded {
+            Ok(v) => v,
+            Err(e) => return fail(e),
+        };
+        let anchors = portals::anchors(&other);
+        let wanted = p.target.as_deref().map(str::trim);
+        let chosen = match wanted {
+            Some(label) => anchors
+                .iter()
+                .find(|(_, l)| l.eq_ignore_ascii_case(label))
+                .or_else(|| {
+                    anchors
+                        .iter()
+                        .find(|(_, l)| l.to_lowercase().contains(&label.to_lowercase()))
+                }),
+            None if anchors.len() == 1 => anchors.first(),
+            None => None,
+        };
+        let Some(&(anchor, _)) = chosen else {
+            let labels: Vec<&str> = anchors.iter().map(|(_, l)| l.as_str()).collect();
+            return fail(if labels.is_empty() {
+                "that map has no portals to arrive at – add one there first".to_string()
+            } else {
+                format!("name the target: {}", labels.join(", "))
+            });
+        };
+        // The file as the app stores it: next to this map's file if it can.
+        let file = here
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(|dir| path.strip_prefix(dir).ok())
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        self.on_main(move |cx| {
+            if cx.editor.scene().portal(id).is_none() {
+                return fail(format!("no portal {} on this map", p.id));
+            }
+            match portals::link_elsewhere(cx.editor, id, &other, anchor, Some(file.clone())) {
+                Ok(()) => ok(json!({ "linked": p.id, "map": file })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Scale the bright and dim radius of every light on the current level by a factor (0.25 to 4), like the Light tool's slider. One undo step."
+    )]
+    pub(super) async fn scale_lights(
+        &self,
+        Parameters(p): Parameters<ScaleLights>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            if !p.factor.is_finite() || !(0.25..=4.0).contains(&p.factor) {
+                return fail("the factor must be 0.25 to 4");
+            }
+            match lights::scale_level_lights(cx.editor, p.factor) {
+                Ok(n) => ok(json!({ "scaled": n })),
+                Err(e) => fail(e.to_string()),
+            }
         })
         .await
     }
