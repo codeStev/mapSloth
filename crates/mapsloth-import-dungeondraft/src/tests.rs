@@ -18,9 +18,9 @@ fn hash(n: u8) -> ContentHash {
 
 /// Knows pack `FA1` with a well (2 × 1 cells), a door (1 cell wide) and a
 /// window texture; everything else is missing.
-struct Library;
+struct OneAssetLibrary;
 
-impl AssetLibrary for Library {
+impl AssetLibrary for OneAssetLibrary {
     fn import(
         &mut self,
         _: &Path,
@@ -143,7 +143,7 @@ fn map() -> Value {
 
 fn import() -> Imported {
     let mut ids = SequentialIdGenerator::default();
-    convert(&map(), "Village", &mut ids, &Library).unwrap()
+    convert(&map(), "Village", &mut ids, &OneAssetLibrary).unwrap()
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn eight_terrain_slots_come_along() {
         .collect();
     terrain["splat2"] = json!(format!("PoolByteArray( {} )", second.join(", ")));
     let mut ids = SequentialIdGenerator::default();
-    let Imported { scene, .. } = convert(&eight, "Village", &mut ids, &Library).unwrap();
+    let Imported { scene, .. } = convert(&eight, "Village", &mut ids, &OneAssetLibrary).unwrap();
     let t = scene.terrain.as_ref().unwrap();
     assert_eq!(t.slot_count(), 8);
     assert_eq!(t.sample(t.index(0, 0))[..4], [255, 0, 0, 0]);
@@ -283,7 +283,7 @@ fn every_level_comes_along_with_its_walls() {
 fn a_single_level_stays_plain() {
     let mut ids = SequentialIdGenerator::default();
     let map = json!({ "world": { "width": 2, "height": 1, "levels": { "0": level() } } });
-    let Imported { scene, .. } = convert(&map, "Village", &mut ids, &Library).unwrap();
+    let Imported { scene, .. } = convert(&map, "Village", &mut ids, &OneAssetLibrary).unwrap();
     assert_eq!(scene.levels().len(), 1);
     assert_eq!(scene.level, LevelInfo::ground());
     assert!(scene.walls.iter().all(|w| w.levels.is_empty()));
@@ -345,7 +345,7 @@ fn files_that_are_no_maps_are_rejected() {
     std::fs::write(&path, "{}").unwrap();
     let mut ids = SequentialIdGenerator::default();
     assert!(matches!(
-        DungeondraftImporter.import(&path, &mut ids, &Library),
+        DungeondraftImporter.import(&path, &mut ids, &OneAssetLibrary),
         Err(ImportError::Invalid(_))
     ));
 }
@@ -359,7 +359,7 @@ fn upper_levels_without_their_own_painted_terrain_get_none() {
     levels["0"]["label"] = json!("Ground");
     levels["1"]["label"] = json!("Roofs");
     let mut ids = SequentialIdGenerator::default();
-    let Imported { scene, .. } = convert(&copied, "Village", &mut ids, &Library).unwrap();
+    let Imported { scene, .. } = convert(&copied, "Village", &mut ids, &OneAssetLibrary).unwrap();
     assert!(scene.terrain.is_some(), "the ground keeps it");
     let roofs = scene
         .other_levels
@@ -379,7 +379,7 @@ fn upper_levels_without_their_own_painted_terrain_get_none() {
     ));
     levels.insert("1".into(), upper);
     levels["0"]["label"] = json!("Ground");
-    let Imported { scene, .. } = convert(&fresh, "Village", &mut ids, &Library).unwrap();
+    let Imported { scene, .. } = convert(&fresh, "Village", &mut ids, &OneAssetLibrary).unwrap();
     let upstairs = scene
         .other_levels
         .iter()

@@ -2547,9 +2547,9 @@ pub(crate) mod tests {
     }
 
     /// One asset, "Barrel".
-    struct Library;
+    struct OneAssetLibrary;
 
-    impl AssetLibrary for Library {
+    impl AssetLibrary for OneAssetLibrary {
         fn import(
             &mut self,
             _: &Path,
@@ -2662,9 +2662,9 @@ pub(crate) mod tests {
     /// Scenes in memory; saving also leaves an empty file, so checks for
     /// existing files see it.
     #[derive(Default)]
-    struct Repository(Mutex<HashMap<PathBuf, Scene>>);
+    struct MemorySceneRepository(Mutex<HashMap<PathBuf, Scene>>);
 
-    impl SceneRepository for Repository {
+    impl SceneRepository for MemorySceneRepository {
         fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
             self.0
                 .lock()
@@ -2736,7 +2736,7 @@ pub(crate) mod tests {
     /// The file actions of the stand-in app.
     struct Files<'a> {
         document: &'a mut Document,
-        repository: &'a Repository,
+        repository: &'a MemorySceneRepository,
         ids: &'a mut SequentialIdGenerator,
     }
 
@@ -2777,7 +2777,7 @@ pub(crate) mod tests {
         thread::spawn(move || {
             let mut ids = SequentialIdGenerator::default();
             let mut document = Document::new(new_scene(&mut ids));
-            let repository = Repository::default();
+            let repository = MemorySceneRepository::default();
             let mut selection = Selection::default();
             let mut status = String::new();
             for job in rx {
@@ -2788,7 +2788,7 @@ pub(crate) mod tests {
                             editor: document.editor_mut(),
                             selection: &mut selection,
                             ids: &mut ids,
-                            library: &Library,
+                            library: &OneAssetLibrary,
                             assets: &Lookup,
                             images: &Grey,
                             target_layer,
