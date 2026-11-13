@@ -231,6 +231,9 @@ pub struct ScatterObjects {
     pub seed: Option<u64>,
     /// The layer's name (e.g. "Overhead"); default the app's object layer.
     pub layer: Option<String>,
+    /// Remove instead: copies of these assets on the layer whose centre
+    /// lies under the brush go (like Shift-drag with the Scatter brush).
+    pub erase: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -478,4 +481,85 @@ pub struct BreakObject {
     pub roughness: Option<f64>,
     /// Pattern seed; another value gives another crack pattern; default 1.
     pub seed: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ArrangeObjects {
+    /// The objects' ids (list_objects).
+    pub ids: Vec<String>,
+    /// "back" (one step, below the next lower object they overlap),
+    /// "forward" (one step up), "to_back" (below every object of their
+    /// layer) or "to_front".
+    pub how: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DuplicateObjects {
+    /// The objects' ids (list_objects).
+    pub ids: Vec<String>,
+    /// Offset of the copies in cells; default 1.
+    pub dx: Option<f64>,
+    /// Offset of the copies in cells; default 1.
+    pub dy: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MovePaint {
+    /// The sheet's layer (by name).
+    pub layer: Option<String>,
+    /// The object the sheet lies on; absent: the layer's sheet under all
+    /// its objects.
+    pub above: Option<String>,
+    /// "up" (over the next object of its layer) or "down" (under the
+    /// object it lies on).
+    pub direction: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckWalls {
+    /// Cut the redundant pieces of overlapping walls (overlaps where both
+    /// walls have a door are left alone). One undo step.
+    pub fix: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct LinkPortal {
+    /// The portal's id (list_elements kind "portals").
+    pub id: String,
+    /// The other map (absolute path to a .slothmap).
+    pub map: String,
+    /// The portal there to arrive at, by label; may be left out if the
+    /// other map has only one. Answers with the choices otherwise.
+    pub target: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ScaleLights {
+    /// Factor for every light's bright and dim radius on the current
+    /// level, e.g. 0.5 or 2 (0.25 to 4).
+    pub factor: f64,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeletePrefab {
+    /// The prefab's name or key (list_prefabs).
+    pub prefab: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPrefab {
+    /// The prefab's name or key (list_prefabs).
+    pub prefab: String,
+    /// Take every copy of this asset (hash) out of it.
+    pub remove_asset: Option<String>,
+    /// Take its lights out.
+    pub remove_lights: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SelectElement {
+    /// "wall", "door", "light", "note", "path", "fill" or "portal".
+    pub kind: String,
+    /// Its id (list_elements); absent: select none of that kind.
+    pub id: Option<String>,
 }

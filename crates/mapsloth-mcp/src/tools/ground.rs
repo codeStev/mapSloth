@@ -298,6 +298,41 @@ impl MapSlothMcp {
     }
 
     #[tool(
+        description = "Move a paint sheet one object up (over the next object of its layer) or down (under the object it lies on), keeping its paint. One undo step."
+    )]
+    pub(super) async fn move_paint(&self, Parameters(p): Parameters<MovePaint>) -> CallToolResult {
+        self.on_main(move |cx| {
+            let up = match p.direction.trim() {
+                "up" => true,
+                "down" => false,
+                other => return fail(format!("unknown direction {other:?}: use up or down")),
+            };
+            let scene = cx.editor.scene();
+            let found = sheet_of(scene, p.layer.as_deref(), p.above.as_deref()).and_then(
+                |(layer, above)| {
+                    scene
+                        .paints_on(layer)
+                        .find(|s| s.above == above)
+                        .map(|s| s.id)
+                        .ok_or_else(|| "no such paint sheet".to_string())
+                },
+            );
+            let id = match found {
+                Ok(id) => id,
+                Err(e) => return fail(e),
+            };
+            match terrain::move_sheet(cx.editor, id, up) {
+                Ok(moved) => {
+                    let above = cx.editor.scene().paint(id).and_then(|s| s.above);
+                    ok(json!({ "moved": moved, "above": above.map(|a| id_text(a.0)) }))
+                }
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
         description = "Paint water, lava, swamp or acid with a soft brush along a stroke; erase=true removes liquid there (every kind, or only `kind` if given). One undo step."
     )]
     pub(super) async fn paint_liquid(

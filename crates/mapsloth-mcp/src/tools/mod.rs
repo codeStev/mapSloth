@@ -12,6 +12,7 @@ mod map;
 mod objects;
 
 use mapsloth_application::{
+    arrange::{self, Arrange},
     bake::{BakeOptions, bake, bake_levels, bake_levels_split},
     breaking,
     document::place_object,
@@ -20,10 +21,11 @@ use mapsloth_application::{
     layers, levels, lights, notes, paths, portals,
     ports::{AssetQuery, DecodedImage, FacetCount},
     prefabs,
-    scatter::{Rng, Scatter, scatter},
-    selection::{self, Selection},
+    scatter::{Rng, Scatter, scatter, unscatter},
+    selection::{self, Element, Selection},
     snap::SnapMode,
     terrain::{self, Brush},
+    wall_check,
     walls::{self, WallLook, WallSnap, hang_on_wall},
 };
 use mapsloth_domain::{

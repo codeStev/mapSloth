@@ -11,7 +11,7 @@ use mapsloth_application::{
     bake::LevelBake,
     document::{Document, new_scene, new_scene_of},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary, IdGenerator,
         ImportReport, NoAssets, PackInfo, RepositoryError, SceneRepository, SequentialIdGenerator,
         TagSet,
     },
@@ -136,6 +136,7 @@ pub(crate) fn test_ports() -> Ports {
         images: Arc::new(Grey),
         prefabs: Box::new(MemoryPrefabStore::default()),
         exporters: vec![Arc::new(TextExporter)],
+        maps: Arc::new(MemorySceneRepository::default()),
     }
 }
 
@@ -284,12 +285,16 @@ fn every_tool_is_registered() {
             "add_light",
             "add_note",
             "add_portal",
+            "arrange_objects",
             "asset_overview",
             "break_object",
+            "check_walls",
             "delete_elements",
             "delete_objects",
+            "delete_prefab",
             "draw_path",
             "draw_wall",
+            "duplicate_objects",
             "edit_door",
             "edit_fill",
             "edit_layer",
@@ -298,12 +303,15 @@ fn every_tool_is_registered() {
             "edit_note",
             "edit_path",
             "edit_portal",
+            "edit_prefab",
             "edit_wall",
             "export_map",
             "get_map",
+            "link_portal",
             "list_elements",
             "list_objects",
             "list_prefabs",
+            "move_paint",
             "move_to_layer",
             "move_to_level",
             "new_map",
@@ -317,9 +325,11 @@ fn every_tool_is_registered() {
             "remove_paint",
             "save_map",
             "save_prefab",
+            "scale_lights",
             "scatter_objects",
             "screenshot",
             "search_assets",
+            "select_element",
             "select_objects",
             "set_layer",
             "set_map",
@@ -1005,6 +1015,7 @@ async fn scattering_places_copies_on_a_named_layer() {
             scale_jitter: None,
             seed: Some(7),
             layer: Some("overhead".into()),
+            erase: None,
         }))
         .await,
     );
@@ -1028,6 +1039,7 @@ async fn scattering_places_copies_on_a_named_layer() {
             scale_jitter: None,
             seed: None,
             layer: Some("Cellar".into()),
+            erase: None,
         }))
         .await;
     assert_eq!(unknown.is_error, Some(true), "no such layer");
@@ -1720,4 +1732,305 @@ async fn paint_sheets_go_under_a_layers_objects_or_over_one_object() {
         .await,
     );
     assert_eq!(removed["removed"], true);
+}
+
+/// Places the test asset at (x, y) and returns its id.
+async fn place_at(t: &MapSlothMcp, x: f64, y: f64) -> String {
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x,
+            y,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    placed["id"].as_str().unwrap().to_string()
+}
+
+/// The ids of the current level's objects, bottom to top.
+async fn object_order(t: &MapSlothMcp) -> Vec<String> {
+    let listed = json_of(
+        &t.list_objects(Parameters(ListObjects {
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    listed["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn objects_are_reordered_and_duplicated() {
+    let t = tools();
+    let a = place_at(&t, 3.0, 3.0).await;
+    let b = place_at(&t, 3.2, 3.0).await;
+    json_of(
+        &t.arrange_objects(Parameters(ArrangeObjects {
+            ids: vec![a.clone()],
+            how: "to_front".into(),
+        }))
+        .await,
+    );
+    assert_eq!(object_order(&t).await, vec![b.clone(), a.clone()]);
+    let bad = t
+        .arrange_objects(Parameters(ArrangeObjects {
+            ids: vec![a.clone()],
+            how: "sideways".into(),
+        }))
+        .await;
+    assert_eq!(bad.is_error, Some(true));
+    let copies = json_of(
+        &t.duplicate_objects(Parameters(DuplicateObjects {
+            ids: vec![b.clone()],
+            dx: Some(2.0),
+            dy: None,
+        }))
+        .await,
+    );
+    let copy = copies["copies"][0].as_str().unwrap().to_string();
+    assert_eq!(
+        object_order(&t).await,
+        vec![b, copy, a],
+        "right above the original"
+    );
+}
+
+#[tokio::test]
+async fn scattered_copies_are_removed_again() {
+    let t = tools();
+    let scatter = |erase| ScatterObjects {
+        assets: vec![hash().as_str().into()],
+        colors: None,
+        points: vec![[8.0, 8.0], [14.0, 8.0]],
+        radius: Some(3.0),
+        density: Some(0.5),
+        scale_jitter: None,
+        seed: None,
+        layer: None,
+        erase,
+    };
+    let placed = json_of(&t.scatter_objects(Parameters(scatter(None))).await);
+    assert!(placed["placed"].as_u64().unwrap() > 3);
+    let removed = json_of(&t.scatter_objects(Parameters(scatter(Some(true)))).await);
+    assert_eq!(removed["removed"], placed["placed"]);
+    assert!(object_order(&t).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_paint_sheet_moves_past_objects() {
+    let t = tools();
+    let a = place_at(&t, 3.0, 3.0).await;
+    let b = place_at(&t, 3.2, 3.0).await;
+    json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 1,
+            texture: None,
+            color: Some("#300000".into()),
+            remove: None,
+            layer: None,
+            above: Some(a.clone()),
+        }))
+        .await,
+    );
+    let moved = json_of(
+        &t.move_paint(Parameters(MovePaint {
+            layer: None,
+            above: Some(a.clone()),
+            direction: "up".into(),
+        }))
+        .await,
+    );
+    assert_eq!(
+        (moved["moved"].clone(), moved["above"].clone()),
+        (json!(true), json!(b))
+    );
+    let missing = t
+        .move_paint(Parameters(MovePaint {
+            layer: None,
+            above: Some(a),
+            direction: "up".into(),
+        }))
+        .await;
+    assert_eq!(missing.is_error, Some(true), "no sheet above a any more");
+}
+
+#[tokio::test]
+async fn overlapping_walls_are_found_and_fixed() {
+    let t = tools();
+    for points in [vec![[2.0, 2.0], [10.0, 2.0]], vec![[4.0, 2.0], [8.0, 2.0]]] {
+        json_of(
+            &t.draw_wall(Parameters(DrawWall {
+                points,
+                closed: None,
+                blocks: None,
+                texture: None,
+                thickness: None,
+            }))
+            .await,
+        );
+    }
+    let checked = json_of(&t.check_walls(Parameters(CheckWalls { fix: None })).await);
+    assert_eq!(
+        checked["overlaps"].as_array().unwrap().len(),
+        1,
+        "{checked}"
+    );
+    let fixed = json_of(
+        &t.check_walls(Parameters(CheckWalls { fix: Some(true) }))
+            .await,
+    );
+    assert_eq!(fixed["fixed"], 1);
+    assert!(fixed["overlaps"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_portal_is_linked_to_another_maps_portal() {
+    // The other map, with one portal to arrive at.
+    let path = std::env::temp_dir().join(format!("mapsloth-link-{}.slothmap", std::process::id()));
+    let repository = Arc::new(MemorySceneRepository::default());
+    let mut ids = SequentialIdGenerator::default();
+    for _ in 0..1000 {
+        ids.next_id();
+    }
+    let mut other = Document::new(new_scene(&mut ids));
+    let level = other.scene().level.id;
+    let area = Rect::spanning(Point::new(1.0, 1.0), Point::new(2.0, 2.0));
+    let arrival = portals::add_portal(other.editor_mut(), &mut ids, area, level, None).unwrap();
+    portals::edit_portal(other.editor_mut(), arrival, |p| p.label = "Trapdoor".into()).unwrap();
+    repository.save(other.scene(), &path).unwrap();
+    let t = MapSlothMcp::new(
+        fake_host(),
+        Arc::new(Ports {
+            maps: repository,
+            ..test_ports()
+        }),
+    );
+    let portal = json_of(
+        &t.add_portal(Parameters(AddPortal {
+            entrance: [4.0, 4.0, 1.0, 1.0],
+            target: None,
+            target_level: None,
+            label: Some("Hatch".into()),
+            trigger: None,
+        }))
+        .await,
+    );
+    let id = portal["id"].as_str().unwrap().to_string();
+    let link = |target: Option<&str>| LinkPortal {
+        id: id.clone(),
+        map: path.to_string_lossy().into_owned(),
+        target: target.map(str::to_string),
+    };
+    let wrong = t.link_portal(Parameters(link(Some("Chimney")))).await;
+    assert_eq!(wrong.is_error, Some(true));
+    let linked = json_of(&t.link_portal(Parameters(link(Some("trapdoor")))).await);
+    assert_eq!(linked["linked"], id.as_str());
+    let portals = listed(&t, "portals").await;
+    let target = &portals[0]["target"];
+    assert!(
+        target["portal"].as_str().unwrap().contains("Trapdoor"),
+        "{portals}"
+    );
+    assert!(
+        target["map"].as_str().unwrap().ends_with("slothmap"),
+        "{portals}"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[tokio::test]
+async fn every_light_on_the_level_is_scaled() {
+    let t = tools();
+    json_of(
+        &t.add_light(Parameters(AddLight {
+            x: 3.0,
+            y: 3.0,
+            bright: Some(2.0),
+            dim: Some(4.0),
+            color: None,
+        }))
+        .await,
+    );
+    let scaled = json_of(
+        &t.scale_lights(Parameters(ScaleLights { factor: 2.0 }))
+            .await,
+    );
+    assert_eq!(scaled["scaled"], 1);
+    let lights = listed(&t, "lights").await;
+    assert_eq!(lights[0]["dim"], 8.0, "{lights}");
+    let bad = t
+        .scale_lights(Parameters(ScaleLights { factor: 10.0 }))
+        .await;
+    assert_eq!(bad.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn prefabs_are_trimmed_and_deleted() {
+    let t = tools();
+    let a = place_at(&t, 3.0, 3.0).await;
+    json_of(
+        &t.save_prefab(Parameters(SavePrefab {
+            name: "Crate".into(),
+            objects: vec![a],
+            lights: None,
+        }))
+        .await,
+    );
+    let trimmed = json_of(
+        &t.edit_prefab(Parameters(EditPrefab {
+            prefab: "crate".into(),
+            remove_asset: Some(hash().as_str().into()),
+            remove_lights: None,
+        }))
+        .await,
+    );
+    assert_eq!(trimmed["objects"], 0);
+    json_of(
+        &t.delete_prefab(Parameters(DeletePrefab {
+            prefab: "Crate".into(),
+        }))
+        .await,
+    );
+    assert_eq!(json_of(&t.list_prefabs().await), json!([]));
+}
+
+#[tokio::test]
+async fn walls_and_other_elements_are_selected() {
+    let t = tools();
+    let wall = json_of(
+        &t.draw_wall(Parameters(DrawWall {
+            points: vec![[2.0, 2.0], [6.0, 2.0]],
+            closed: None,
+            blocks: None,
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    let id = wall["id"].as_str().unwrap().to_string();
+    let selected = json_of(
+        &t.select_element(Parameters(SelectElement {
+            kind: "wall".into(),
+            id: Some(id),
+        }))
+        .await,
+    );
+    assert_eq!(selected["selected"], "wall");
+    let missing = t
+        .select_element(Parameters(SelectElement {
+            kind: "door".into(),
+            id: Some("ff".into()),
+        }))
+        .await;
+    assert_eq!(missing.is_error, Some(true));
 }

@@ -258,4 +258,71 @@ impl MapSlothMcp {
         )
         .await
     }
+
+    #[tool(description = "Delete a saved prefab (by name or key). Can't be undone.")]
+    pub(super) async fn delete_prefab(
+        &self,
+        Parameters(p): Parameters<DeletePrefab>,
+    ) -> CallToolResult {
+        let ports = self.ports.clone();
+        task::spawn_blocking(move || {
+            let key = prefab_key(&ports, &p.prefab)?;
+            ports.prefabs.remove(&key).map_err(|e| e.to_string())?;
+            Ok::<_, String>(key)
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+        .map_or_else(fail, |key| ok(json!({ "deleted": key })))
+    }
+
+    #[tool(
+        description = "Take parts out of a saved prefab: every copy of one asset, and/or its lights (like the Stamp tool's ×). Saved at once."
+    )]
+    pub(super) async fn edit_prefab(
+        &self,
+        Parameters(p): Parameters<EditPrefab>,
+    ) -> CallToolResult {
+        let ports = self.ports.clone();
+        task::spawn_blocking(move || {
+            let asset = p
+                .remove_asset
+                .as_deref()
+                .map(|a| ContentHash::parse(a).ok_or_else(|| format!("not an asset hash: {a}")))
+                .transpose()?;
+            let lights = p.remove_lights.unwrap_or(false);
+            if asset.is_none() && !lights {
+                return Err("give remove_asset and/or remove_lights".to_string());
+            }
+            let key = prefab_key(&ports, &p.prefab)?;
+            let mut prefab = ports.prefabs.load(&key).map_err(|e| e.to_string())?;
+            if let Some(asset) = &asset {
+                prefabs::remove_part(&mut prefab, Some(asset));
+            }
+            if lights {
+                prefabs::remove_part(&mut prefab, None);
+            }
+            ports.prefabs.save(&prefab).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "prefab": key,
+                "objects": prefab.objects.len(),
+                "lights": prefab.lights.len(),
+            }))
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+        .map_or_else(fail, ok)
+    }
+}
+
+/// The key of the prefab named (or keyed) `wanted`.
+fn prefab_key(ports: &Ports, wanted: &str) -> Result<String, String> {
+    let list = ports.prefabs.list().map_err(|e| e.to_string())?;
+    list.iter()
+        .find(|i| i.key == wanted)
+        .or_else(|| {
+            list.iter()
+                .find(|i| i.name.eq_ignore_ascii_case(wanted.trim()))
+        })
+        .map(|i| i.key.clone())
+        .ok_or_else(|| format!("no prefab named {wanted}"))
 }

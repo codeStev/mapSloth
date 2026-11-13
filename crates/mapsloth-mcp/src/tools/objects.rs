@@ -240,7 +240,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Scatter random copies of one or more assets (random turn, size and mirroring, kept apart) with a brush along a stroke, e.g. rocks, grass or debris. One undo step."
+        description = "Scatter random copies of one or more assets (random turn, size and mirroring, kept apart) with a brush along a stroke, e.g. rocks, grass or debris; erase=true removes copies of those assets under the brush instead. One undo step."
     )]
     pub(super) async fn scatter_objects(
         &self,
@@ -268,6 +268,22 @@ impl MapSlothMcp {
                 return fail("give at least one asset and one point");
             }
             let radius = p.radius.unwrap_or(3.0).clamp(0.25, 32.0);
+            if p.erase.unwrap_or(false) {
+                let assets: Vec<ContentHash> = mix.into_iter().map(|(h, _)| h).collect();
+                cx.editor.begin_transaction("remove scattered objects");
+                let mut removed = 0;
+                let mut result = Ok(());
+                for at in stroke(&points_of(&p.points), radius * 0.5) {
+                    match unscatter(cx.editor, layer, &assets, at, radius) {
+                        Ok(n) => removed += n,
+                        Err(e) => {
+                            result = Err(e);
+                            break;
+                        }
+                    }
+                }
+                return finish(cx, result.map(|()| json!({ "removed": removed })));
+            }
             let mut rng = Rng::new(p.seed.unwrap_or(1));
             cx.editor.begin_transaction("scatter");
             let mut placed = 0;
@@ -358,6 +374,127 @@ impl MapSlothMcp {
             match levels::move_to_level(cx.editor, cx.ids, &what, to) {
                 Ok(n) => ok(json!({ "moved": n, "level": level_name(cx.editor.scene(), to) })),
                 Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Move objects in the drawing order of their layer: back or forward one step (past the next object they overlap), or to the back or front of their layer. Paint sheets lying on an object move with it. One undo step."
+    )]
+    pub(super) async fn arrange_objects(
+        &self,
+        Parameters(p): Parameters<ArrangeObjects>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let how = match p.how.trim() {
+                "back" | "backward" => Arrange::Backward,
+                "forward" => Arrange::Forward,
+                "to_back" => Arrange::ToBack,
+                "to_front" => Arrange::ToFront,
+                other => {
+                    return fail(format!(
+                        "unknown how {other:?}: use back, forward, to_back or to_front"
+                    ));
+                }
+            };
+            let selection = match selection_of(cx.editor.scene(), &p.ids) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
+            match arrange::arrange(cx.editor, cx.assets, selection.ids(), how) {
+                Ok(moved) => ok(json!({ "moved": moved })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Copy objects, each on its own layer, right above the topmost original, moved by (dx, dy) cells (default 1, 1). One undo step. Returns the copies' ids."
+    )]
+    pub(super) async fn duplicate_objects(
+        &self,
+        Parameters(p): Parameters<DuplicateObjects>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let selection = match selection_of(cx.editor.scene(), &p.ids) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
+            if selection.is_empty() {
+                return fail("give at least one object");
+            }
+            let offset = Point::new(p.dx.unwrap_or(1.0), p.dy.unwrap_or(1.0));
+            match selection::duplicate(cx.editor, cx.ids, selection.ids(), offset) {
+                Ok(copies) => ok(json!({
+                    "copies": copies.iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
+                })),
+                Err(e) => fail(e.to_string()),
+            }
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Select a wall, door, light, note, path, floor fill or portal in the app (shows the user what you mean, and opens its settings in the tool panel); without an id, select none of that kind."
+    )]
+    pub(super) async fn select_element(
+        &self,
+        Parameters(p): Parameters<SelectElement>,
+    ) -> CallToolResult {
+        self.on_main(move |cx| {
+            let id = match p.id.as_deref().map(parse_id).transpose() {
+                Ok(id) => id,
+                Err(e) => return fail(e),
+            };
+            let scene = cx.editor.scene();
+            let found = |exists: bool| {
+                if exists {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "no {} {} on the current level",
+                        p.kind,
+                        p.id.as_deref().unwrap_or("")
+                    ))
+                }
+            };
+            let element = match (p.kind.trim(), id) {
+                ("wall", Some(id)) => {
+                    found(scene.wall(WallId(id)).is_some()).map(|()| Element::Wall(WallId(id)))
+                }
+                ("door", Some(id)) => {
+                    found(scene.door(DoorId(id)).is_some()).map(|()| Element::Door(DoorId(id)))
+                }
+                ("light", Some(id)) => {
+                    found(scene.light(LightId(id)).is_some()).map(|()| Element::Light(LightId(id)))
+                }
+                ("note", Some(id)) => {
+                    found(scene.note(NoteId(id)).is_some()).map(|()| Element::Note(NoteId(id)))
+                }
+                ("path", Some(id)) => {
+                    found(scene.path(PathId(id)).is_some()).map(|()| Element::Path(PathId(id)))
+                }
+                ("fill", Some(id)) => {
+                    found(scene.fill(FillId(id)).is_some()).map(|()| Element::Fill(FillId(id)))
+                }
+                ("portal", Some(id)) => found(scene.portal(PortalId(id)).is_some())
+                    .map(|()| Element::Portal(PortalId(id))),
+                (_, None) => {
+                    cx.selection.clear_element();
+                    return ok(json!({ "selected": Value::Null }));
+                }
+                (other, _) => Err(format!(
+                    "unknown kind {other:?}: use wall, door, light, note, path, fill or portal"
+                )),
+            };
+            match element {
+                Ok(element) => {
+                    cx.selection.select_element(element);
+                    ok(json!({ "selected": p.kind, "id": p.id }))
+                }
+                Err(e) => fail(e),
             }
         })
         .await

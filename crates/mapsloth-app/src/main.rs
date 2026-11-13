@@ -108,6 +108,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         images: images.clone(),
         prefabs: Box::new(FilePrefabStore::new(prefab_dir.clone())),
         exporters: exporters.clone(),
+        maps: Arc::new(FileSceneRepository),
     });
     let owned = dir.to_path_buf();
     let open_library: OpenLibrary = Arc::new(move || {
