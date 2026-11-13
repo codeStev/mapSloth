@@ -902,6 +902,13 @@ pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    connect_toolbar(ui, state);
+    connect_input(ui, state);
+    connect_panel(ui, state);
+}
+
+/// The toolbar's tool buttons and shortcuts.
+fn connect_toolbar(ui: &MainWindow, state: &Shared) {
     {
         let s = state.borrow();
         let buttons: Vec<ToolButton> = s
@@ -935,6 +942,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     };
     ui.on_tool_shortcut(shortcut);
+}
+
+/// Drops, keys and the wheel over the map, for the active tool.
+fn connect_input(ui: &MainWindow, state: &Shared) {
     let area = {
         let areas = state.borrow().hosted.drop_areas.clone();
         move |row: i32, x: f32, y: f32, w: f32, h: f32| {
@@ -988,6 +999,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     };
     ui.on_tool_wheel(wheel);
+}
+
+/// The tool panel's widgets: lists, menus, sliders, buttons, text fields.
+fn connect_panel(ui: &MainWindow, state: &Shared) {
     let remove = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(

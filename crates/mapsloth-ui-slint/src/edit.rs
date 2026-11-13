@@ -51,6 +51,16 @@ fn after_history_step(s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    connect_history(ui, state);
+    connect_map_settings(ui, state);
+    connect_view(ui, state);
+    connect_selection(ui, state);
+    connect_clipboard(ui, state);
+    connect_color(ui, state);
+}
+
+/// Undo and redo.
+fn connect_history(ui: &MainWindow, state: &Shared) {
     for redo in [false, true] {
         let step = action(ui, state, move |ui, s| {
             hosted::settle(ui, s);
@@ -77,7 +87,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             ui.on_undo(step);
         }
     }
+}
 
+/// Grid, map size and darkness.
+fn connect_map_settings(ui: &MainWindow, state: &Shared) {
     ui.on_grid_kind_changed(with_state(ui, state, |_, s, index: i32| {
         let kind = match index {
             1 => GridKind::HexRow,
@@ -129,14 +142,20 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not change the darkness: {e}"),
         };
     }));
+}
 
+/// Tool switches and fitting the view.
+fn connect_view(ui: &MainWindow, state: &Shared) {
     ui.on_tool_changed(action(ui, state, |ui, s| {
         hosted::switched(ui, s);
         s.status = ui.get_tool_help().to_string();
     }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
+}
 
+/// Selecting, cancelling, deleting, transforming and arranging the selection.
+fn connect_selection(ui: &MainWindow, state: &Shared) {
     ui.on_select_all(action(ui, state, |_, s| {
         let all = selection::all_visible(s.document.scene());
         s.selection.set(all);
@@ -266,7 +285,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             (Err(e), _) => format!("Could not reorder: {e}"),
         };
     }));
+}
 
+/// Copy, cut and paste.
+fn connect_clipboard(ui: &MainWindow, state: &Shared) {
     ui.on_copy_selection(with_state(ui, state, |_, s, cut: bool| {
         if s.selection.is_empty() {
             s.status = "Select objects to copy them".into();
@@ -337,7 +359,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             Err(e) => s.status = format!("Could not paste: {e}"),
         }
     }));
+}
 
+/// The palette colour.
+fn connect_color(ui: &MainWindow, state: &Shared) {
     ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
         // "" = the asset's original colors.
         let color = Color::from_hex(&hex);
