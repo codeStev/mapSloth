@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
 import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
-import { AssetTile, Caption, FilterItem, Hint, Swatch } from "widgets.slint";
+import { AssetTile, Caption, FilterItem, Hint, MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 
 // The Rust side builds these (`generated::…`).
@@ -306,36 +306,6 @@ export component MainWindow inherits Window {
 
     init => { keys.focus(); }
 
-    // File and view actions live in the menus, so the toolbar has room for
-    // the tools (the shortcuts work as before).
-    MenuBar {
-        Menu {
-            title: "File";
-            MenuItem { title: "New map… (Ctrl+N)"; activated => { new-map-popup.show(); } }
-            MenuItem { title: "Open… (Ctrl+O)"; activated => { root.open-map(); } }
-            MenuItem { title: "Save (Ctrl+S)"; activated => { root.save-map(); } }
-            MenuItem { title: "Save as… (Ctrl+Shift+S)"; activated => { root.save-map-as(); } }
-            MenuSeparator { }
-            MenuItem { title: "Export…"; activated => { root.export-map(); } }
-        }
-        Menu {
-            title: "Edit";
-            MenuItem { title: "Undo (Ctrl+Z)"; enabled: root.can-undo; activated => { root.undo(); } }
-            MenuItem { title: "Redo (Ctrl+Y)"; enabled: root.can-redo; activated => { root.redo(); } }
-            MenuSeparator { }
-            MenuItem { title: "Select all (Ctrl+A)"; activated => { root.select-all(); } }
-        }
-        Menu {
-            title: "View";
-            MenuItem { title: "Fit the map (F)"; activated => { root.fit-view(); } }
-            MenuSeparator { }
-            MenuItem { title: "Light preview"; checkable: true; checked <=> root.light-preview; }
-            MenuItem { title: "Levels below"; checkable: true; checked <=> root.levels-below; }
-            MenuItem { title: "Vision (V)"; checkable: true; checked <=> root.vision-preview; }
-            MenuItem { title: "Wall check"; checkable: true; checked <=> root.wall-check; }
-        }
-    }
-
     new-map-popup := PopupWindow {
         x: 8px;
         y: 40px;
@@ -438,6 +408,8 @@ export component MainWindow inherits Window {
                         Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
                         Rectangle { width: 10px; }
                         for t in root.tool-buttons: HorizontalLayout {
+                            // Only the spacer at the end takes the room left over.
+                            horizontal-stretch: 0;
                             spacing: 6px;
                             // Tools of another group: a thin divider before them.
                             if t.gap: Rectangle { width: 1px; background: #4a4c50; }
@@ -454,6 +426,59 @@ export component MainWindow inherits Window {
                         width: max(row2.width, self.preferred-width);
                         height: row2.height;
                         spacing: 6px;
+                        // File actions and the rarer view toggles, as drop-down menus
+                        // in the app's own look (the shortcuts work as before).
+                        Rectangle {
+                            width: file-button.preferred-width;
+                            file-button := Button { text: "File ▾"; clicked => { file-menu.show(); } }
+                            file-menu := PopupWindow {
+                                x: 0;
+                                y: parent.height + 2px;
+                                width: 240px;
+                                Rectangle {
+                                    background: #2b2d30;
+                                    border-color: #555;
+                                    border-width: 1px;
+                                    border-radius: 4px;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); new-map-popup.show(); } }
+                                        MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); root.open-map(); } }
+                                        MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
+                                        MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
+                                        MenuLine { }
+                                        MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export-map(); } }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: view-button.preferred-width;
+                            view-button := Button { text: "View ▾"; clicked => { view-menu.show(); } }
+                            view-menu := PopupWindow {
+                                x: 0;
+                                y: parent.height + 2px;
+                                width: 220px;
+                                Rectangle {
+                                    background: #2b2d30;
+                                    border-color: #555;
+                                    border-width: 1px;
+                                    border-radius: 4px;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        MenuEntry { text: "Fit the map"; shortcut: "F"; activated => { view-menu.close(); root.fit-view(); } }
+                                        MenuLine { }
+                                        MenuEntry { text: "Light preview"; checkable: true; checked: root.light-preview; activated => { view-menu.close(); root.light-preview = !root.light-preview; } }
+                                        MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
+                                        MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
+                                        MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { width: 4px; }
                         Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
                         ComboBox {
                             width: 160px;
