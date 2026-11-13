@@ -60,6 +60,11 @@ glow = "0.18"
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg"] }
 slint-build = "1.18"
 rfd = "0.18"
+# MCP server plugin (ADR-0038, ADR-0039).
+rmcp = { version = "3.9", features = ["server", "macros", "transport-streamable-http-server", "client", "transport-io", "transport-streamable-http-client-reqwest"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
+axum = "0.8"
+schemars = "1"
 # Asset store (ADR-0023, ADR-0024, ADR-0025, ADR-0019).
 rusqlite = { version = "0.41", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
