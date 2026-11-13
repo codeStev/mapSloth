@@ -191,7 +191,7 @@ MCP and export workflows.
 ## Status (2026-11-13)
 
 All 19 findings are fixed on `feature/ux-review`; the rules behind them are
-[ADR-0055](docs/adr/0055-tool-interaction-conventions.md) (proposed) and the
+[ADR-0055](docs/adr/0055-tool-interaction-conventions.md) (accepted) and the
 user guide's new section *How every tool works*.
 
 | # | Fix |
@@ -208,7 +208,7 @@ user guide's new section *How every tool works*.
 | U10 | Enter or the last point again finishes (Fill too now), the first point closes, Backspace takes a point back, Esc drops the draft; the same in Portal (Backspace drops the entrance). |
 | U11 | Tool-panel fields and the side panel's name and height fields apply on Enter and when they lose the focus. |
 | U12 | `Widget::Number`: slider plus a typed value in the grid's unit with cells below, for wall thickness, path width (was a fixed menu), light radii (were text fields) and the brush radius. |
-| U13 | New fills go on the target layer; the Fill tool's Layer menu shows and sets that same layer (`ToolContext::target_layer` may be changed by a tool). |
+| U13 | One rule, stated in the panel and the guide: new objects go on the Layers list's target layer, new floors on the first Floor layer unless the Fill tool's Layer menu picks another (the project owner chose this default over one shared target layer). |
 | U14 | A line under the palette says what a colour pick does now (`Tool::color_target`, else the host's rule). |
 | U15 | Tools in groups with dividers (view, objects, ground, structure, notes); shortcuts follow toolbar order: 1–9, 0, then W, D, T, L, N. |
 | U16 | After Esc cancels something, the status says "Esc again leaves the … tool"; leaving says so too. |
@@ -216,8 +216,6 @@ user guide's new section *How every tool works*.
 | U18 | The Select tool's hint names O for doors and lights; the guide's *How every tool works* lists the gestures. |
 | U19 | Place has a panel: the next object, its turn, the target layer, the colour. |
 
-Changed on purpose, worth knowing: the tool shortcuts; fills go on the
-target layer (an Objects layer unless a Floor layer is clicked), not
-automatically on the first Floor layer; *Levels below* and *Vision* moved
-into the View menu.
+Changed on purpose, worth knowing: the tool shortcuts; *Levels below*
+and *Vision* moved into the View menu.
 
