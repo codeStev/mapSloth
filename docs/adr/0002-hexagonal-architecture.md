@@ -1,6 +1,6 @@
 # 0002. Hexagonal architecture (ports & adapters)
 
-- Status: Accepted
+- Status: Accepted, amended by [0054](0054-where-pixels-may-appear.md) (where pixels may appear)
 - Date: 2026-11-09
 
 ## Context

@@ -62,7 +62,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 
 ## Working rules
 - Follow clean code and the hexagonal dependency rule. Domain and application crates must not depend on the UI toolkit, OpenGL, SQLite, `sloth-format` or any adapter.
-- Coordinates are grid-unit floats; pixels exist only in `mapsloth-render`, the CPU bake (`application::bake`, ADR-0027), the `Viewport` port's frame and the exporters.
+- Coordinates are grid-unit floats; pixels exist only in `mapsloth-render`, the CPU bake (`application::bake`) and the exporters, the `Viewport` port's frame, the plugin API's pointer input and pick distances, and asset images (ADR-0054).
 - An architecturally relevant change needs a new ADR in `docs/adr/` and an entry in its index. Never edit an accepted ADR's content; supersede it.
 - Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its rules file `xtask/src/rules/<name>.rs` in the same change: one named lint per `ASSERT` via `Rules::assert`/`assert_each` with the `ASSERT` line quoted verbatim, the ADL SHA-256 in the header, then `cargo xtask gen` to refresh `pup.ron`. Every lint must also fire on `xtask/fixtures/violating` (extend the fixture). Never commit an ADL without its rules file or vice versa.
 - Every new pre-1.0 dependency needs its own ADR (ADR-0018).
