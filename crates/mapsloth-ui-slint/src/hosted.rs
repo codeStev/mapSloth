@@ -1074,3 +1074,107 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     });
     ui.on_tool_list_pick(move |id, index| pick((id, index)));
 }
+
+#[cfg(test)]
+mod tests {
+    use mapsloth_application::{ports::NoAssets, selection::Selection};
+    use mapsloth_domain::{
+        geometry::Rect,
+        id::SceneId,
+        scene::{Grid, Scene},
+    };
+
+    use super::*;
+
+    /// A 200 × 100 px view, 10 px per cell, centred on (10, 5): world
+    /// (x, y) is screen (10x, 10y).
+    fn paths(shapes: &[Shape]) -> [String; 9] {
+        let scene = Scene::new(
+            SceneId(1),
+            "t",
+            Grid::default(),
+            Point::new(20.0, 10.0),
+            vec![],
+        );
+        let selection = Selection::default();
+        let view = ToolView {
+            scene: &scene,
+            selection: &selection,
+            camera: Camera {
+                center: Point::new(10.0, 5.0),
+                zoom: 10.0,
+            },
+            view_size: Point::new(200.0, 100.0),
+            snap: SnapSettings::default(),
+            assets: &NoAssets,
+            picked_asset: None,
+            color: None,
+            target_layer: None,
+        };
+        overlay_paths(&view, shapes)
+    }
+
+    #[test]
+    fn lines_and_rects_become_screen_paths_on_their_style_layer() {
+        let out = paths(&[
+            Shape::Line {
+                points: vec![Point::new(1.0, 1.0), Point::new(3.0, 1.0)],
+                closed: true,
+                style: Style::Draft,
+            },
+            Shape::Rect {
+                rect: Rect {
+                    min: Point::new(1.0, 2.0),
+                    max: Point::new(2.0, 3.0),
+                },
+                style: Style::Warning,
+            },
+        ]);
+        assert_eq!(out[0], "M 10.0 10.0 L 30.0 10.0 ", "two points never close");
+        assert_eq!(out[4], "M 10.0 20.0 L 20.0 20.0 L 20.0 30.0 L 10.0 30.0 Z ");
+        assert!(
+            out.iter()
+                .enumerate()
+                .all(|(i, p)| i == 0 || i == 4 || p.is_empty()),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn circles_scale_with_zoom_but_dots_do_not() {
+        let out = paths(&[
+            Shape::Circle {
+                center: Point::new(5.0, 5.0),
+                radius: 2.0,
+                style: Style::Brush,
+            },
+            Shape::Dots {
+                points: vec![Point::new(5.0, 5.0)],
+                style: Style::Draft,
+            },
+        ]);
+        assert_eq!(
+            out[6], "M 30.0 50.0 A 20.0 20.0 0 1 0 70.0 50.0 A 20.0 20.0 0 1 0 30.0 50.0 ",
+            "2 cells at 10 px per cell"
+        );
+        assert_eq!(
+            out[1], "M 46.0 50.0 A 4.0 4.0 0 1 0 54.0 50.0 A 4.0 4.0 0 1 0 46.0 50.0 ",
+            "dots are 4 px whatever the zoom, on their own layer"
+        );
+    }
+
+    #[test]
+    fn guides_span_the_whole_view() {
+        let out = paths(&[
+            Shape::Guide {
+                vertical: true,
+                at: 4.0,
+            },
+            Shape::Guide {
+                vertical: false,
+                at: 2.0,
+            },
+        ]);
+        assert_eq!(out[8], "M 40.0 0 L 40.0 100.0 M 0 20.0 L 200.0 20.0 ");
+    }
+}
