@@ -34,7 +34,7 @@ pub fn nearest_center(kind: GridKind, p: Point) -> Point {
     };
     let a = candidate(Point::new(0.0, 0.0));
     let b = candidate(Point::new(0.5, ROW_STEP));
-    let d = |c: Point| (c.x - q.x).hypot(c.y - q.y);
+    let d = |c: Point| c.distance(q);
     to_rows(kind, if d(a) <= d(b) { a } else { b })
 }
 
@@ -55,7 +55,7 @@ pub fn corners(kind: GridKind, center: Point) -> [Point; 6] {
 /// The nearest hex center or corner to `p`.
 pub fn nearest_center_or_corner(kind: GridKind, p: Point) -> Point {
     let center = nearest_center(kind, p);
-    let d = |c: Point| (c.x - p.x).hypot(c.y - p.y);
+    let d = |c: Point| c.distance(p);
     corners(kind, center)
         .into_iter()
         .fold(center, |best, c| if d(c) < d(best) { c } else { best })
@@ -88,7 +88,7 @@ mod tests {
         for k in [GridKind::HexRow, GridKind::HexColumn] {
             let c = nearest_center(k, Point::new(5.2, 5.1));
             for corner in corners(k, c) {
-                let r = (corner.x - c.x).hypot(corner.y - c.y);
+                let r = corner.distance(c);
                 assert!((r - CIRCUMRADIUS).abs() < 1e-9);
             }
             // The neighbor across a flat side is exactly 1 away.

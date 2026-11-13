@@ -105,7 +105,7 @@ pub fn closest_on_segment(p: Point, a: Point, b: Point) -> (Point, f64) {
         (((p.x - a.x) * dx + (p.y - a.y) * dy) / len2).clamp(0.0, 1.0)
     };
     let q = Point::new(a.x + t * dx, a.y + t * dy);
-    (q, (q.x - p.x).hypot(q.y - p.y))
+    (q, q.distance(p))
 }
 
 #[cfg(test)]

@@ -64,7 +64,7 @@ pub(crate) fn end_under(view: &ToolView, p: Point) -> Option<(DoorId, usize)> {
         .iter()
         .position(|e| {
             let q = view.to_screen(*e);
-            (q.x - p.x).hypot(q.y - p.y) <= WALL_REACH
+            q.distance(p) <= WALL_REACH
         })
         .map(|end| (id, end))
 }
@@ -74,7 +74,7 @@ pub(crate) fn width_status(scene: &Scene, id: DoorId) -> String {
     let Some([a, b]) = ends(scene, id) else {
         return String::new();
     };
-    let cells = (b.x - a.x).hypot(b.y - a.y);
+    let cells = b.distance(a);
     let length = (cells * scene.grid.cell_size * 10.0).round() / 10.0;
     format!("Door {length} {} wide ({cells:.2} cells)", unit(scene))
 }

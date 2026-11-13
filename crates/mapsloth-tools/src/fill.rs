@@ -104,7 +104,7 @@ impl FillTool {
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         if let Some(&first) = self.draft.first() {
             let q = cx.view().to_screen(first);
-            let near = (q.x - event.screen.x).hypot(q.y - event.screen.y) <= CLOSE_REACH;
+            let near = q.distance(event.screen) <= CLOSE_REACH;
             if near && self.draft.len() >= 3 {
                 self.finish(cx);
                 return;

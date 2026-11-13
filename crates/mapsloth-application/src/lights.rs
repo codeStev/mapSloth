@@ -40,7 +40,7 @@ pub fn place_light(
 pub fn light_at(scene: &Scene, p: Point, reach: f64) -> Option<LightId> {
     scene
         .level_lights()
-        .map(|l| (l.id, (l.position.x - p.x).hypot(l.position.y - p.y)))
+        .map(|l| (l.id, l.position.distance(p)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)
@@ -223,7 +223,7 @@ mod tests {
     };
 
     fn far(p: Point, o: Point) -> f64 {
-        (p.x - o.x).hypot(p.y - o.y)
+        p.distance(o)
     }
 
     #[test]

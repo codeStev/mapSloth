@@ -52,9 +52,6 @@ impl WallSnap {
     }
 }
 
-fn distance(a: Point, b: Point) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y)
-}
 
 /// Snaps `p` for wall drawing: to the nearest wall vertex within `reach`,
 /// else onto the nearest wall segment within `reach`, else to the grid.
@@ -69,7 +66,7 @@ pub fn snap_wall_point(
     let walls = || scene.level_walls().filter(|w| !ignore.contains(&w.id));
     let vertex = walls()
         .flat_map(|w| w.points.iter().copied())
-        .map(|v| (v, distance(v, p)))
+        .map(|v| (v, v.distance(p)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((v, _)) = vertex {
@@ -136,7 +133,7 @@ pub fn add_styled_wall(
     let level = editor.scene().level.id;
     let mut path: Vec<Point> = Vec::new();
     for p in points.iter().map(|s| s.point()) {
-        if path.last().is_none_or(|last| distance(*last, p) > SAME) {
+        if path.last().is_none_or(|last| last.distance(p) > SAME) {
             path.push(p);
         }
     }
@@ -200,7 +197,7 @@ pub fn add_styled_wall(
 /// Inserts `p` as a vertex on the segment of `wall` closest to it (no-op
 /// if it's already a vertex).
 fn insert_vertex(wall: &mut Wall, p: Point) {
-    if wall.points.iter().any(|v| distance(*v, p) <= SAME) {
+    if wall.points.iter().any(|v| v.distance(p) <= SAME) {
         return;
     }
     let best = wall
@@ -233,7 +230,7 @@ pub fn vertex_at(scene: &Scene, wall: WallId, p: Point, reach: f64) -> Option<us
         .points
         .iter()
         .enumerate()
-        .map(|(i, v)| (i, distance(*v, p)))
+        .map(|(i, v)| (i, v.distance(p)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
@@ -245,11 +242,11 @@ pub fn move_vertex(editor: &mut SceneEditor, from: Point, to: Point) -> Result<(
     let commands: Vec<Box<dyn Command>> = editor
         .scene()
         .level_walls()
-        .filter(|w| w.points.iter().any(|v| distance(*v, from) <= SAME))
+        .filter(|w| w.points.iter().any(|v| v.distance(from) <= SAME))
         .map(|w| {
             let mut wall = w.clone();
             for v in &mut wall.points {
-                if distance(*v, from) <= SAME {
+                if v.distance(from) <= SAME {
                     *v = to;
                 }
             }
@@ -437,12 +434,12 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
     pieces
         .into_iter()
         .filter_map(|(mut points, free_start, free_end)| {
-            points.dedup_by(|p, q| distance(*p, *q) < 1e-9);
+            points.dedup_by(|p, q| p.distance(*q) < 1e-9);
             if points.len() < 2 {
                 return None;
             }
             let extend = |end: Point, from: Point| {
-                let l = distance(end, from).max(1e-9);
+                let l = end.distance(from).max(1e-9);
                 Point::new(
                     end.x + (end.x - from.x) / l * half,
                     end.y + (end.y - from.y) / l * half,

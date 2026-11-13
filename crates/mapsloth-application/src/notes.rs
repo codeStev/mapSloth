@@ -37,7 +37,7 @@ pub fn place_note(
 pub fn note_at(scene: &Scene, p: Point, reach: f64) -> Option<NoteId> {
     scene
         .level_notes()
-        .map(|n| (n.id, (n.position.x - p.x).hypot(n.position.y - p.y)))
+        .map(|n| (n.id, n.position.distance(p)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(id, _)| id)

@@ -160,7 +160,7 @@ impl Tool for ScatterTool {
             PointerPhase::Drag => {
                 // A new dab every half cell of movement.
                 if let Some(last) = self.last
-                    && (event.world.x - last.x).hypot(event.world.y - last.y) >= 0.5
+                    && event.world.distance(last) >= 0.5
                 {
                     self.last = Some(event.world);
                     self.dab(cx, event.world);

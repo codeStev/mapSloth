@@ -142,7 +142,7 @@ impl Tool for LiquidTool {
                 };
                 let spacing = (self.size.radius * 0.25).max(0.1);
                 let from = stroke.last;
-                if (event.world.x - from.x).hypot(event.world.y - from.y) >= spacing {
+                if event.world.distance(from) >= spacing {
                     for p in brush::along(from, event.world, spacing) {
                         self.dab(cx, &mut stroke, p);
                     }
