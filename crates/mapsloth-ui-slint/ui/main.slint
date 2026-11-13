@@ -1,168 +1,12 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
+import { AssetTile, Caption, FilterItem, Hint, Swatch } from "widgets.slint";
+import { ToolPanel } from "tool-panel.slint";
 
-// A service plugin in the toolbar and whether it runs (ADR-0038).
-export struct ServiceRow { id: string, name: string, on: bool }
-
-// A tool in the toolbar: its id and its button text (plugin API, ADR-0036).
-export struct ToolButton { id: string, label: string }
-
-// A portal area on the map (map-area coordinates).
-// One part of the picked prefab: an asset (or its lights) and how many.
-
-// A row of a list in a tool panel (plugin API, ADR-0036).
-export struct PanelItem { key: string, label: string, selected: bool }
-
-// An entry of an assets widget in a tool panel (plugin API, ADR-0036).
-export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color }
-
-// One control of a tool panel described by a tool (plugin API, ADR-0036).
-// kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
-// 6 multi-line text, 7 list, 8 assets, 9 image. `drop-hover`: an asset dragged
-// from the browser is over the widget (-1) or over entry n (assets only;
-// -2: neither).
-export struct PanelWidget {
-    kind: int,
-    id: string,
-    label: string,
-    text: string,
-    placeholder: string,
-    options: [string],
-    selected: int,
-    min: float,
-    max: float,
-    value: float,
-    enabled: bool,
-    rows: [PanelItem],
-    picture: image,
-    rotation: float,
-    assets: [PanelAsset],
-    removable: bool,
-    drop-hover: int,
-}
-
-
-// A Wall check badge at a narrow door (center in map-area coordinates).
-export struct IssueBadge { x: length, y: length, label: string, current: bool }
-
-// A text of the active tool's overlay (map-area coordinates of its top-left).
-export struct ToolLabel { x: length, y: length, text: string }
-
-export struct PortalMarker { x: length, y: length, width: length, height: length, label: string, selected: bool }
-
-// One row of the Layers section (top layer first).
-// `kind` is a short hint on what the layer is for (e.g. "above tokens").
-export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
-
-// A keyed note's marker on the map (map-area coordinates of its center).
-export struct NoteMarker { x: length, y: length, key: string, selected: bool }
-
-export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
-export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
-// One visible row of the browse tree (sections, categories, packs, tag sets, tags).
-export struct FilterRow { depth: int, key: string, label: string, count: string, expandable: bool, expanded: bool, selected: bool }
-
-component FilterItem inherits Rectangle {
-    in property <FilterRow> item;
-    callback pick(string);
-    callback toggle(string);
-    height: 22px;
-    border-radius: 3px;
-    background: item.selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
-    touch := TouchArea { clicked => { root.pick(item.key); } }
-    HorizontalLayout {
-        padding-left: 4px + item.depth * 14px;
-        padding-right: 6px;
-        spacing: 4px;
-        Rectangle {
-            width: 14px;
-            if item.expandable: Text {
-                text: item.expanded ? "▾" : "▸";
-                color: #bbb;
-                vertical-alignment: center;
-                horizontal-alignment: center;
-                width: parent.width;
-                height: parent.height;
-                TouchArea { clicked => { root.toggle(item.key); } }
-            }
-        }
-        Text {
-            text: item.label;
-            color: item.depth == 0 ? white : #ddd;
-            font-weight: item.depth == 0 ? 700 : 400;
-            font-size: 12px;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        Text { text: item.count; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
-    }
-}
-
-// One color of the palette; "" = the asset's original colors.
-// A colour of the palette.
-export struct PaletteColor { hex: string, fill: color }
-
-component Swatch inherits Rectangle {
-    in property <string> hex;
-    in property <color> fill;
-    in property <string> current;
-    callback pick(string);
-    width: 20px;
-    height: 20px;
-    border-radius: 4px;
-    background: hex == "" ? #00000000 : fill;
-    border-width: hex == current ? 2px : 1px;
-    border-color: hex == current ? white : #555;
-    if hex == "": Text { text: "∅"; color: #ddd; horizontal-alignment: center; vertical-alignment: center; }
-    TouchArea { clicked => { root.pick(hex); } }
-}
-
-component AssetTile inherits Rectangle {
-    in property <AssetCell> cell;
-    in property <string> selected;
-    callback pick(string);
-    // Dragged out of the tile: window position, Ctrl held.
-    callback drag(string, length, length, bool);
-    callback drop();
-    visible: cell.valid;
-    border-radius: 4px;
-    background: cell.hash == selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
-    VerticalLayout {
-        padding: 4px;
-        spacing: 2px;
-        Rectangle {
-            height: 80px;
-            Image { source: cell.image; width: parent.width; height: parent.height; image-fit: contain; }
-        }
-        Text { text: cell.name; color: #ddd; font-size: 11px; overflow: elide; horizontal-alignment: center; }
-    }
-    touch := TouchArea {
-        clicked => { root.pick(cell.hash); }
-        moved => {
-            if (self.pressed && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px)) {
-                root.drag(cell.hash, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false);
-            }
-        }
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) { root.drop(); }
-        }
-    }
-}
-
-// Small grey explanation text in panels.
-component Hint inherits Text {
-    color: #8a8a8a;
-    font-size: 11px;
-    wrap: word-wrap;
-}
-
-// A label above a control in the tool panel.
-component Caption inherits Text {
-    color: #ddd;
-    font-size: 12px;
-}
+// The Rust side builds these (`generated::…`).
+export { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -624,156 +468,21 @@ export component MainWindow inherits Window {
             }
 
             HorizontalLayout {
-                if root.tool-panel-shown && root.tool-panel-open: Rectangle {
-                    width: 250px;
-                    background: #2b2d30;
-                    panel-scroll := ScrollView {
-                        // As wide as the panel: rows shrink (names elide)
-                        // instead of pushing buttons out of view.
-                        VerticalLayout {
-                            width: panel-scroll.visible-width;
-                            padding: 8px;
-                            spacing: 6px;
-                            alignment: start;
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: root.tool-has-options ? root.tool-title : "Selection"; color: white; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
-                                Button { text: "‹"; clicked => { root.tool-panel-open = false; keys.focus(); } }
-                            }
-                            Rectangle { height: 1px; background: #111; }
-
-
-                            for w[wi] in root.tool-widgets: VerticalLayout {
-                                spacing: 4px;
-                                if w.kind == 0: Caption { text: w.label; }
-                                if w.kind == 1: Hint { text: w.label; }
-                                if w.kind == 2: ComboBox {
-                                    model: w.options;
-                                    current-index <=> w.selected;
-                                    selected => { root.tool-menu(w.id, self.current-index); keys.focus(); }
-                                }
-                                if w.kind == 3: VerticalLayout {
-                                    spacing: 4px;
-                                    Caption { text: w.label; }
-                                    Slider {
-                                        minimum: w.min;
-                                        maximum: w.max;
-                                        value <=> w.value;
-                                        changed(v) => { root.tool-slider(w.id, v); }
-                                        released => { root.tool-slider-done(w.id); keys.focus(); }
-                                    }
-                                }
-                                if w.kind == 4: Button {
-                                    text: w.label;
-                                    enabled: w.enabled;
-                                    clicked => { root.tool-button(w.id); keys.focus(); }
-                                }
-                                if w.kind == 5: HorizontalLayout {
-                                    spacing: 4px;
-                                    if w.label != "" && w.label != w.placeholder: Text { text: w.label; color: #ddd; vertical-alignment: center; }
-                                    LineEdit {
-                                        min-width: 40px;
-                                        horizontal-stretch: 1;
-                                        text <=> w.text;
-                                        placeholder-text: w.placeholder;
-                                        edited(text) => { root.tool-text(w.id, text); }
-                                        accepted(text) => { root.tool-text-done(w.id, text); keys.focus(); }
-                                    }
-                                }
-                                if w.kind == 6: VerticalLayout {
-                                    spacing: 2px;
-                                    Text { text: w.label; color: #9a9a9a; font-size: 11px; }
-                                    TextEdit {
-                                        height: 110px;
-                                        text <=> w.text;
-                                        edited(text) => { root.tool-text(w.id, text); }
-                                    }
-                                }
-                                if w.kind == 7: VerticalLayout {
-                                    spacing: 2px;
-                                    for row[i] in w.rows: Rectangle {
-                                        height: 22px;
-                                        border-radius: 3px;
-                                        background: row.selected ? #4a3f8c : panel-row-touch.has-hover ? #3a3c40 : transparent;
-                                        panel-row-touch := TouchArea { clicked => { root.tool-list-pick(w.id, i); keys.focus(); } }
-                                        HorizontalLayout {
-                                            padding-left: 6px;
-                                            spacing: 6px;
-                                            if row.key != "": Text { text: row.key; color: #ffd27a; font-weight: 700; vertical-alignment: center; width: 32px; }
-                                            Text { text: row.label; color: row.selected ? white : #ddd; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
-                                        }
-                                    }
-                                    if w.rows.length == 0: Hint { text: w.placeholder; }
-                                }
-                                if w.kind == 9: Rectangle {
-                                    height: 140px;
-                                    background: #1d1e21;
-                                    border-radius: 4px;
-                                    Image {
-                                        source: w.picture;
-                                        width: parent.width - 8px;
-                                        height: parent.height - 8px;
-                                        image-fit: contain;
-                                        transform-rotation: w.rotation * 1deg;
-                                    }
-                                }
-                                if w.kind == 8: Rectangle {
-                                    init => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                                    changed absolute-position => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                                    changed width => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                                    changed height => { root.tool-drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                                    border-radius: 4px;
-                                    border-width: 2px;
-                                    border-color: w.drop-hover == -1 ? #ffd040 : #3a3c40;
-                                    // Room for every entry (48 px, 4 px apart, 4 px padding), so a
-                                    // panel taller than the window scrolls instead of squeezing it.
-                                    min-height: max(44px, w.assets.length * 52px + 4px);
-                                    VerticalLayout {
-                                        padding: 4px;
-                                        spacing: 4px;
-                                        for a[i] in w.assets: Rectangle {
-                                            height: 48px;
-                                            border-radius: 4px;
-                                            background: a.selected ? #4a3f8c : asset-touch.has-hover ? #3a3c40 : #232427;
-                                            border-color: i == w.drop-hover ? #ffd040 : transparent;
-                                            border-width: 2px;
-                                            asset-touch := TouchArea { clicked => { root.tool-list-pick(w.id, i); keys.focus(); } }
-                                            HorizontalLayout {
-                                                padding: 4px;
-                                                spacing: 6px;
-                                                Rectangle {
-                                                    width: 40px;
-                                                    background: #111;
-                                                    border-radius: 3px;
-                                                    Image { source: a.image; width: parent.width; height: parent.height; image-fit: contain; }
-                                                    // The entry's colour.
-                                                    if a.has-dot: Rectangle {
-                                                        x: parent.width - 12px;
-                                                        y: parent.height - 12px;
-                                                        width: 12px;
-                                                        height: 12px;
-                                                        border-radius: 6px;
-                                                        background: a.dot;
-                                                        border-width: 1px;
-                                                        border-color: white;
-                                                    }
-                                                }
-                                                VerticalLayout {
-                                                    alignment: center;
-                                                    horizontal-stretch: 1;
-                                                    if a.caption != "": Text { text: a.caption; color: #9a9a9a; font-size: 10px; }
-                                                    Text { text: a.name; color: a.filled ? white : #8a8a8a; font-size: 12px; overflow: elide; min-width: 0px; }
-                                                }
-                                                if w.removable: Button { text: "×"; clicked => { root.tool-remove(w.id, i); keys.focus(); } }
-                                            }
-                                        }
-                                        if w.assets.length == 0: Hint { text: w.placeholder; }
-                                    }
-                                }
-                            }
-
-                        }
-                    }
+                if root.tool-panel-shown && root.tool-panel-open: ToolPanel {
+                    has-options: root.tool-has-options;
+                    title: root.tool-title;
+                    widgets: root.tool-widgets;
+                    close => { root.tool-panel-open = false; keys.focus(); }
+                    done => { keys.focus(); }
+                    menu(id, index) => { root.tool-menu(id, index); }
+                    slider(id, value) => { root.tool-slider(id, value); }
+                    slider-done(id) => { root.tool-slider-done(id); }
+                    button(id) => { root.tool-button(id); }
+                    text(id, text) => { root.tool-text(id, text); }
+                    text-done(id, text) => { root.tool-text-done(id, text); }
+                    list-pick(id, index) => { root.tool-list-pick(id, index); }
+                    remove(id, index) => { root.tool-remove(id, index); }
+                    drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
                 }
                 if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
                     width: 22px;
