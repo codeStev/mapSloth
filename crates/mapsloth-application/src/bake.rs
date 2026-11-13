@@ -25,8 +25,8 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    fluids::FluidField,
-    layers, paths,
+    fluids::{self, FluidField},
+    layers, levels, paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain, walls,
 };
@@ -292,18 +292,12 @@ pub fn level_view(scene: &Scene, id: LevelId) -> Option<Scene> {
     Some(view)
 }
 
-/// The levels the current level looks down on, bottom first: for a level
-/// above the ground, every level from the ground up below it (as Foundry
-/// shows them, ADR-0044); none for the ground and underground levels.
+/// The levels the current level looks down on, bottom first (ADR-0052):
+/// the lower ones on its side of the ground, as Foundry shows them.
 pub fn levels_below(scene: &Scene) -> Vec<LevelId> {
-    let here = scene.level.elevation;
-    if here <= 0.0 {
-        return Vec::new();
-    }
-    scene
-        .levels()
-        .iter()
-        .filter(|l| l.id != scene.level.id && l.elevation >= 0.0 && l.elevation < here)
+    let all = scene.levels();
+    levels::looks_down_on(&all, &scene.level)
+        .into_iter()
         .map(|l| l.id)
         .collect()
 }
@@ -385,6 +379,48 @@ pub fn bake_below(
     }))
 }
 
+/// The drawn (not see-through) parts of a level's bake as outlines with
+/// holes, in grid units, for a map of `size` cells: on a level above
+/// another, what tokens can stand on (ADR-0052). Specks smaller than a
+/// quarter cell are left out.
+pub fn drawn_shapes(baked: &Baked, size: Point) -> Vec<(Vec<Point>, Vec<Vec<Point>>)> {
+    let image = &baked.image;
+    if image.rgba.len() < (image.width as usize) * (image.height as usize) * 4 {
+        return Vec::new();
+    }
+    let mut field = FluidField::dry(size);
+    let ppc = f64::from(baked.pixels_per_cell.max(1));
+    for y in 0..field.height {
+        for x in 0..field.width {
+            let p = field.position(x, y);
+            let (px, py) = ((p.x * ppc).floor(), (p.y * ppc).floor());
+            let inside =
+                px >= 0.0 && py >= 0.0 && (px as u32) < image.width && (py as u32) < image.height;
+            let alpha = if inside {
+                image.rgba[((py as u32 * image.width + px as u32) * 4 + 3) as usize]
+            } else {
+                0
+            };
+            field.values[y * field.width + x] = if alpha >= 128 { 1.0 } else { 0.0 };
+        }
+    }
+    let area = |ring: &[Point]| {
+        let n = ring.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                a.x * b.y - b.x * a.y
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    };
+    fluids::shapes(field.contours())
+        .into_iter()
+        .filter(|(outline, _)| area(outline) >= 0.25)
+        .collect()
+}
+
 /// Bakes every level, bottom first.
 pub fn bake_levels(
     scene: &Scene,
@@ -419,12 +455,10 @@ pub fn bake_levels_split(
     ids.into_iter()
         .filter_map(|id| level_view(scene, id))
         .map(|view| {
-            let above_ground = view.level.elevation > 0.0;
-            let background = if above_ground {
-                [0, 0, 0, 0]
-            } else {
-                BACKGROUND
-            };
+            // The lowest level on each side of the ground is opaque; the
+            // others are see-through where nothing is drawn (ADR-0052).
+            let base = levels::is_base(&scene.levels(), &view.level);
+            let background = if base { BACKGROUND } else { [0, 0, 0, 0] };
             let baked = bake_on(&view, assets, images, options, background, Part::Below)?;
             let foreground = if has_overhead_art(&view) {
                 Some(bake_on(
@@ -1160,6 +1194,38 @@ mod tests {
     }
 
     #[test]
+    fn drawn_shapes_trace_what_is_drawn_with_holes() {
+        // 4 × 2 cells at 10 px: a 3 × 1 cell block and a one-pixel speck.
+        let ppc = 10u32;
+        let (w, h) = (40u32, 20u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        let mut set = |x: u32, y: u32| rgba[((y * w + x) * 4 + 3) as usize] = 255;
+        for y in 0..10 {
+            for x in 0..30 {
+                set(x, y);
+            }
+        }
+        set(35, 15);
+        let baked = Baked {
+            image: DecodedImage {
+                width: w,
+                height: h,
+                rgba,
+            },
+            pixels_per_cell: ppc,
+            missing: Vec::new(),
+        };
+        let shapes = drawn_shapes(&baked, Point::new(4.0, 2.0));
+        assert_eq!(shapes.len(), 1, "the speck is left out");
+        let (outline, holes) = &shapes[0];
+        assert!(holes.is_empty());
+        let (min_x, max_x) = outline
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        assert!(min_x < 0.2 && (max_x - 3.0).abs() < 0.3, "{min_x}..{max_x}");
+    }
+
+    #[test]
     fn size_follows_the_resolution_and_is_limited() {
         let f = fake();
         let b = bake(
@@ -1440,12 +1506,30 @@ mod tests {
         assert_eq!(pixel(back, 25, 5), BACKGROUND, "the roof is not");
         assert_eq!(pixel(front, 25, 5)[3], 255, "the roof is in the foreground");
         assert_eq!(pixel(front, 5, 5)[3], 0, "transparent elsewhere");
-        // A level above the ground is transparent where nothing is drawn.
+        // A level above another is transparent where nothing is drawn; the
+        // lowest one (the base) is opaque.
         s.level.elevation = 10.0;
         s.objects.pop();
+        s.other_levels.push(Level {
+            info: LevelInfo {
+                id: LevelId(7),
+                name: "Ground".into(),
+                elevation: 0.0,
+                height: 10.0,
+            },
+            layers: s.layers.clone(),
+            objects: Vec::new(),
+            fills: Vec::new(),
+            terrain: None,
+            fluids: Vec::new(),
+            paths: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        s.level_index = 1;
         let levels = bake_levels_split(&s, &f, &f, options).unwrap();
-        assert_eq!(pixel(&levels[0].baked, 35, 15)[3], 0);
-        assert!(levels[0].foreground.is_none(), "nothing overhead");
+        assert_eq!(pixel(&levels[0].baked, 35, 15), BACKGROUND, "the base");
+        assert_eq!(pixel(&levels[1].baked, 35, 15)[3], 0, "the level above");
+        assert!(levels[1].foreground.is_none(), "nothing overhead");
     }
 
     #[test]
