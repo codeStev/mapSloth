@@ -1,6 +1,6 @@
 # 0053. serde in adapters for their own formats
 
-- Status: Proposed (written during a code review; please review)
+- Status: Accepted (accepted by the project owner on 2026-11-13)
 - Date: 2026-11-13
 - Amends: [0020](0020-file-format-libraries.md) (where `serde`/`serde_json` may be used)
 
@@ -23,4 +23,4 @@ The architecture rule that is actually checked (`external-libraries.adl`) alread
 ## Consequences
 - The written rule matches the code and the lints; nothing changes in the code.
 - An adapter can still leak its format's types into its public API; reviews keep DTOs private to the adapter (as they are today).
-- If accepted, 0020's status line gets "amended by 0053".
+- 0020's status line names 0053 as an amendment.
