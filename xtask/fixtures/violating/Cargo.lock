@@ -7,6 +7,10 @@ name = "glow"
 version = "0.0.0"
 
 [[package]]
+name = "image"
+version = "0.0.0"
+
+[[package]]
 name = "mapsloth_adapter_assets"
 version = "0.0.0"
 dependencies = [
@@ -97,7 +101,10 @@ dependencies = [
 name = "mapsloth_tools"
 version = "0.0.0"
 dependencies = [
+ "image",
  "mapsloth_app",
+ "rfd",
+ "rmcp",
  "slint",
 ]
 
@@ -107,6 +114,14 @@ version = "0.0.0"
 dependencies = [
  "mapsloth_app",
 ]
+
+[[package]]
+name = "rfd"
+version = "0.0.0"
+
+[[package]]
+name = "rmcp"
+version = "0.0.0"
 
 [[package]]
 name = "rusqlite"

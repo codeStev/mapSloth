@@ -7,3 +7,6 @@ publish = false
 [dependencies]
 mapsloth_app = { path = "../mapsloth_app" }
 slint = { path = "../slint" }
+image = { path = "../image" }
+rfd = { path = "../rfd" }
+rmcp = { path = "../rmcp" }

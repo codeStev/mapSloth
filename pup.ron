@@ -112,6 +112,47 @@
             ],
         )),
         Module((
+            name: "external-libraries::assert_5",
+            matches: AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_assets(::|$)"))), NotMatch(Module("^mapsloth_export_uvtt(::|$)"))), NotMatch(Module("^mapsloth_export_foundry(::|$)"))), NotMatch(Module("^mapsloth_export_image(::|$)"))), NotMatch(Module("^mapsloth_mcp(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^image(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_6",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_ui_slint(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^rfd(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_7",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_mcp(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^rmcp(::|$)",
+                        "^tokio(::|$)",
+                        "^axum(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
             name: "hexagonal::assert_1",
             matches: Module("^mapsloth_domain(::|$)"),
             rules: [
