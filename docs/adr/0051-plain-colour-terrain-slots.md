@@ -1,6 +1,6 @@
 # 0051. Plain colour terrain slots
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-13
 - Amends: [0049](0049-any-number-of-terrain-slots.md) (what a slot holds)
 

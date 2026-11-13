@@ -1,6 +1,6 @@
 # 0050. Objects as terrain textures
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-11-12
 - Amends: [0028](0028-painted-terrain-as-splat-map.md) (how slots are blended)
 
