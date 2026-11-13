@@ -3037,6 +3037,9 @@ dependencies = [
 [[package]]
 name = "mapsloth-domain"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "mapsloth-export-foundry"

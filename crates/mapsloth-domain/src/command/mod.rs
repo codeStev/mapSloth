@@ -176,4 +176,6 @@ impl fmt::Display for CommandError {
 impl std::error::Error for CommandError {}
 
 #[cfg(test)]
+mod proptests;
+#[cfg(test)]
 mod tests;
