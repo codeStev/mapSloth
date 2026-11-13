@@ -1,0 +1,1581 @@
+//! Tests of the MCP tools against a fake host.
+
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Mutex, mpsc},
+    thread,
+};
+
+use mapsloth_application::{
+    bake::LevelBake,
+    document::{Document, new_scene, new_scene_of},
+    ports::{
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
+        ImportReport, NoAssets, PackInfo, PrefabInfo, PrefabStore, RepositoryError,
+        SceneRepository, SequentialIdGenerator, TagSet,
+    },
+};
+use mapsloth_plugin_api::{ExportError, Exporter, HostJob};
+
+use super::*;
+
+fn hash() -> ContentHash {
+    ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap()
+}
+
+/// One asset, "Barrel".
+struct OneAssetLibrary;
+
+impl AssetLibrary for OneAssetLibrary {
+    fn import(
+        &mut self,
+        _: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        unimplemented!()
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
+        Ok(None)
+    }
+    fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        Ok(self.asset(&hash())?.into_iter().collect())
+    }
+    fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
+        Ok(1)
+    }
+    fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        let count = |value: &str, n| FacetCount {
+            value: value.into(),
+            label: value.into(),
+            count: n,
+        };
+        Ok(AssetFacets {
+            categories: vec![count("objects", 1)],
+            tag_sets: vec![TagSet {
+                name: "Furniture".into(),
+                count: 1,
+                tags: vec![count("Barrels", 1), count("Tables", 0)],
+            }],
+            ..AssetFacets::default()
+        })
+    }
+    fn asset(&self, h: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        Ok(Some(AssetSummary {
+            hash: h.clone(),
+            name: "Barrel".into(),
+            category: "objects".into(),
+            pack: "test".into(),
+            width: 256,
+            height: 256,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }))
+    }
+    fn find(&self, _: &str, _: &str) -> Result<Option<ContentHash>, AssetError> {
+        Ok(None)
+    }
+    fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        unimplemented!()
+    }
+}
+
+/// A wall-mounted asset (1 × 0.5 cells); everything else is a placeholder.
+fn sconce() -> ContentHash {
+    ContentHash::parse(&format!("sha256-{}", "b".repeat(64))).unwrap()
+}
+
+struct Lookup;
+
+impl AssetLookup for Lookup {
+    fn base_size(&self, hash: &ContentHash) -> Point {
+        if *hash == sconce() {
+            Point::new(1.0, 0.5)
+        } else {
+            NoAssets.base_size(hash)
+        }
+    }
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        None
+    }
+    fn colorable(&self, _: &ContentHash) -> bool {
+        false
+    }
+    fn wall_mounted(&self, hash: &ContentHash) -> bool {
+        *hash == sconce()
+    }
+}
+
+/// Every asset is a grey square.
+pub(crate) struct Grey;
+
+impl AssetImages for Grey {
+    fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+        Ok(DecodedImage {
+            width: 4,
+            height: 4,
+            rgba: vec![128; 64],
+        })
+    }
+}
+
+/// Tools on a new map owned by a stand-in for the app's main thread.
+fn tools() -> MapSlothMcp {
+    MapSlothMcp::new(fake_host(), Arc::new(test_ports()))
+}
+
+/// Grey images, prefabs in memory, one exporter writing `.txt` files.
+pub(crate) fn test_ports() -> Ports {
+    Ports {
+        images: Arc::new(Grey),
+        prefabs: Box::new(Prefabs::default()),
+        exporters: vec![Arc::new(TextExporter)],
+    }
+}
+
+/// Scenes in memory; saving also leaves an empty file, so checks for
+/// existing files see it.
+#[derive(Default)]
+struct MemorySceneRepository(Mutex<HashMap<PathBuf, Scene>>);
+
+impl SceneRepository for MemorySceneRepository {
+    fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or(RepositoryError::NotFound)
+    }
+    fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
+        std::fs::write(path, b"").map_err(|e| RepositoryError::Io(e.to_string()))?;
+        self.0
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), scene.clone());
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct Prefabs(Mutex<Vec<(String, Scene)>>);
+
+impl PrefabStore for Prefabs {
+    fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
+        let mut all = self.0.lock().unwrap();
+        let key = format!("p{}", all.len());
+        all.push((key.clone(), prefab.clone()));
+        Ok(key)
+    }
+    fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(key, s)| PrefabInfo {
+                key: key.clone(),
+                name: s.name.clone(),
+            })
+            .collect())
+    }
+    fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
+        let all = self.0.lock().unwrap();
+        let found = all.iter().find(|(k, _)| k == key);
+        found
+            .map(|(_, s)| s.clone())
+            .ok_or(RepositoryError::NotFound)
+    }
+    fn remove(&self, _: &str) -> Result<(), RepositoryError> {
+        unimplemented!()
+    }
+}
+
+/// Writes how many levels it got.
+struct TextExporter;
+
+impl Exporter for TextExporter {
+    fn name(&self) -> &str {
+        "Text"
+    }
+    fn extension(&self) -> &str {
+        "txt"
+    }
+    fn export(&self, _: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        std::fs::write(path, levels.len().to_string()).map_err(|e| ExportError::Io(e.to_string()))
+    }
+}
+
+/// The file actions of the stand-in app.
+struct Files<'a> {
+    document: &'a mut Document,
+    repository: &'a MemorySceneRepository,
+    ids: &'a mut SequentialIdGenerator,
+}
+
+impl Documents for Files<'_> {
+    fn state(&self) -> DocumentState {
+        DocumentState {
+            path: self.document.path().map(Path::to_path_buf),
+            title: self.document.title(),
+            dirty: self.document.is_dirty(),
+        }
+    }
+    fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, String> {
+        match path {
+            Some(p) => self
+                .document
+                .save_as(self.repository, p)
+                .map_err(|e| e.to_string())?,
+            None => self
+                .document
+                .save(self.repository)
+                .map_err(|_| "no path".to_string())?,
+        }
+        Ok(self.document.path().unwrap().to_path_buf())
+    }
+    fn open(&mut self, path: &Path) -> Result<String, String> {
+        *self.document = Document::open(self.repository, path).map_err(|e| e.to_string())?;
+        Ok("opened".into())
+    }
+    fn new_map(&mut self, size: Point) -> Result<(), String> {
+        *self.document = Document::new(new_scene_of(self.ids, size));
+        Ok(())
+    }
+}
+
+/// A host for a new map owned by a stand-in for the app's main thread.
+pub(crate) fn fake_host() -> Host {
+    let (tx, rx) = mpsc::channel::<HostJob>();
+    thread::spawn(move || {
+        let mut ids = SequentialIdGenerator::default();
+        let mut document = Document::new(new_scene(&mut ids));
+        let repository = MemorySceneRepository::default();
+        let mut selection = Selection::default();
+        let mut status = String::new();
+        for job in rx {
+            match job {
+                HostJob::Map(job) => {
+                    let target_layer = document.object_layer().ok();
+                    let mut cx = HostContext {
+                        editor: document.editor_mut(),
+                        selection: &mut selection,
+                        ids: &mut ids,
+                        library: &OneAssetLibrary,
+                        assets: &Lookup,
+                        images: &Grey,
+                        target_layer,
+                        color: None,
+                        status: &mut status,
+                    };
+                    job(&mut cx);
+                }
+                HostJob::Document(job) => job(&mut Files {
+                    document: &mut document,
+                    repository: &repository,
+                    ids: &mut ids,
+                }),
+            }
+        }
+    });
+    Host::new(move |job| tx.send(job).is_ok())
+}
+
+fn json_of(result: &CallToolResult) -> Value {
+    assert_ne!(result.is_error, Some(true), "{result:?}");
+    let text = &result.content[0].as_text().expect("text").text;
+    serde_json::from_str(text).unwrap()
+}
+
+#[test]
+fn every_tool_is_registered() {
+    let mut names: Vec<String> = MapSlothMcp::tool_router()
+        .list_all()
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "add_door",
+            "add_fill",
+            "add_layer",
+            "add_level",
+            "add_light",
+            "add_note",
+            "add_portal",
+            "asset_overview",
+            "break_object",
+            "delete_elements",
+            "delete_objects",
+            "draw_path",
+            "draw_wall",
+            "edit_door",
+            "edit_fill",
+            "edit_layer",
+            "edit_level",
+            "edit_light",
+            "edit_note",
+            "edit_path",
+            "edit_portal",
+            "edit_wall",
+            "export_map",
+            "get_map",
+            "list_elements",
+            "list_objects",
+            "list_prefabs",
+            "move_to_layer",
+            "move_to_level",
+            "new_map",
+            "open_map",
+            "paint_liquid",
+            "paint_terrain",
+            "place_object",
+            "preview_assets",
+            "recolor_objects",
+            "redo",
+            "save_map",
+            "save_prefab",
+            "scatter_objects",
+            "screenshot",
+            "search_assets",
+            "select_objects",
+            "set_layer",
+            "set_map",
+            "set_terrain_slot",
+            "stamp_prefab",
+            "switch_level",
+            "transform_objects",
+            "undo",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn objects_are_placed_moved_and_undone() {
+    let t = tools();
+    let found = json_of(
+        &t.search_assets(Parameters(SearchAssets {
+            query: "barrel".into(),
+            category: None,
+            pack: None,
+            tags: None,
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    let asset = found[0]["hash"].as_str().unwrap().to_string();
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset,
+            x: 3.5,
+            y: 4.5,
+            rotation: Some(90.0),
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let id = placed["id"].as_str().unwrap().to_string();
+    json_of(
+        &t.transform_objects(Parameters(TransformObjects {
+            ids: vec![id.clone()],
+            dx: Some(2.0),
+            dy: None,
+            rotation: None,
+            scale: Some(2.0),
+        }))
+        .await,
+    );
+    let listed = json_of(
+        &t.list_objects(Parameters(ListObjects {
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    assert_eq!(listed["objects"][0]["id"], id.as_str());
+    assert_eq!(listed["objects"][0]["x"], 5.5);
+    assert_eq!(listed["objects"][0]["rotation"], 90.0);
+    assert_eq!(listed["objects"][0]["name"], "Barrel");
+    let undone = json_of(&t.undo(Parameters(Steps { steps: Some(2) })).await);
+    assert_eq!(undone["undone"].as_array().unwrap().len(), 2);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["objects"], 0);
+}
+
+#[tokio::test]
+async fn a_room_gets_a_door_and_a_light() {
+    let t = tools();
+    json_of(
+        &t.draw_wall(Parameters(DrawWall {
+            points: vec![[2.0, 2.0], [8.0, 2.0], [8.0, 6.0], [2.0, 6.0]],
+            closed: Some(true),
+            blocks: None,
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.add_door(Parameters(AddDoor {
+            x: 5.0,
+            y: 2.0,
+            kind: Some("window".into()),
+            width: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.add_light(Parameters(AddLight {
+            x: 5.0,
+            y: 4.0,
+            bright: Some(2.0),
+            dim: Some(5.0),
+            color: Some("#ffaa00".into()),
+        }))
+        .await,
+    );
+    let doors = json_of(
+        &t.list_elements(Parameters(ListElements {
+            kind: "doors".into(),
+        }))
+        .await,
+    );
+    assert_eq!(doors[0]["kind"], "window");
+    let lights = json_of(
+        &t.list_elements(Parameters(ListElements {
+            kind: "lights".into(),
+        }))
+        .await,
+    );
+    assert_eq!(
+        (lights[0]["bright"].as_f64(), lights[0]["dim"].as_f64()),
+        (Some(2.0), Some(5.0))
+    );
+    assert_eq!(lights[0]["color"], "#ffaa00");
+    let missed = t
+        .add_door(Parameters(AddDoor {
+            x: 15.0,
+            y: 15.0,
+            kind: None,
+            width: None,
+        }))
+        .await;
+    assert_eq!(missed.is_error, Some(true), "no wall there");
+}
+
+fn listed(t: &MapSlothMcp, kind: &str) -> impl Future<Output = Value> {
+    let t = t.clone();
+    let kind = kind.to_string();
+    async move { json_of(&t.list_elements(Parameters(ListElements { kind })).await) }
+}
+
+#[tokio::test]
+async fn stairs_lead_to_the_upper_level() {
+    let t = tools();
+    json_of(
+        &t.add_level(Parameters(AddLevel {
+            name: "Upstairs".into(),
+            below: None,
+            switch_to: Some(false),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["levels"].as_array().unwrap().len(), 2);
+    assert_eq!(map["levels"][0]["current"], true, "still on the ground");
+    let portal = json_of(
+        &t.add_portal(Parameters(AddPortal {
+            entrance: [4.0, 4.0, 1.0, 1.0],
+            target: Some([4.0, 4.0, 1.0, 1.0]),
+            target_level: Some("upstairs".into()),
+            label: Some("Stairs".into()),
+            trigger: Some("interact".into()),
+        }))
+        .await,
+    );
+    let portals = listed(&t, "portals").await;
+    assert_eq!(portals[0]["id"], portal["id"]);
+    assert_eq!(portals[0]["label"], "Stairs");
+    assert_eq!(portals[0]["trigger"], "interact");
+    assert_eq!(portals[0]["target"]["level"], "Upstairs");
+    assert_eq!(portals[0]["entrance"], json!([4.0, 4.0, 1.0, 1.0]));
+    // One undo step takes the whole portal back.
+    json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    assert_eq!(listed(&t, "portals").await, json!([]));
+    json_of(
+        &t.switch_level(Parameters(SwitchLevel {
+            name: "Upstairs".into(),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["levels"][1]["current"], true);
+    let missing = t
+        .switch_level(Parameters(SwitchLevel {
+            name: "Cellar".into(),
+        }))
+        .await;
+    assert_eq!(missing.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn a_cellar_gets_its_height_and_terrain_goes() {
+    let t = tools();
+    json_of(
+        &t.paint_terrain(Parameters(PaintTerrain {
+            slot: 1,
+            points: vec![[3.0, 3.0]],
+            radius: None,
+            strength: None,
+            erase: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.add_level(Parameters(AddLevel {
+            name: "Cellar".into(),
+            below: Some(true),
+            switch_to: Some(false),
+        }))
+        .await,
+    );
+    let edited = json_of(
+        &t.edit_level(Parameters(EditLevel {
+            name: "Cellar".into(),
+            new_name: None,
+            elevation: Some(-12.0),
+            height: Some(12.0),
+            remove_terrain: None,
+            remove_liquids: None,
+            remove: None,
+        }))
+        .await,
+    );
+    assert_eq!(edited["elevation"], -12.0);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["levels"][0]["name"], "Cellar", "bottom first");
+    assert_eq!(map["levels"][0]["elevation"], -12.0);
+    assert_eq!(map["levels"][1]["current"], true, "still on the ground");
+    assert!(map["current_level"]["terrain_slots"].is_array());
+    let removed = json_of(
+        &t.edit_level(Parameters(EditLevel {
+            name: "Ground floor".into(),
+            new_name: None,
+            elevation: None,
+            height: None,
+            remove_terrain: Some(true),
+            remove_liquids: None,
+            remove: None,
+        }))
+        .await,
+    );
+    assert_eq!(removed["terrain_removed"], true);
+    let map = json_of(&t.get_map().await);
+    assert!(map["current_level"]["terrain_slots"].is_null());
+}
+
+#[tokio::test]
+async fn an_object_breaks_into_pieces_and_undo_mends_it() {
+    let t = tools();
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 3.0,
+            y: 3.0,
+            rotation: None,
+            scale: Some(2.0),
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let id = placed["id"].as_str().unwrap().to_string();
+    let broken = json_of(
+        &t.break_object(Parameters(BreakObject {
+            id: id.clone(),
+            impacts: None,
+            line: Some(vec![[2.0, 2.2], [4.0, 3.8]]),
+            pieces: Some(4),
+            roughness: None,
+            seed: None,
+        }))
+        .await,
+    );
+    let pieces = broken["pieces"].as_array().unwrap().len();
+    assert!(pieces >= 2, "{broken}");
+    let list = || async {
+        json_of(
+            &t.list_objects(Parameters(ListObjects {
+                offset: None,
+                limit: None,
+            }))
+            .await,
+        )
+    };
+    let objects = list().await;
+    assert_eq!(objects["total"], pieces);
+    assert_eq!(objects["objects"][0]["piece"], true);
+    let missed = t
+        .break_object(Parameters(BreakObject {
+            id: objects["objects"][0]["id"].as_str().unwrap().into(),
+            impacts: Some(vec![[30.0, 30.0]]),
+            line: None,
+            pieces: None,
+            roughness: None,
+            seed: None,
+        }))
+        .await;
+    assert_eq!(missed.is_error, Some(true), "an impact off the piece");
+    json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    let mended = list().await;
+    assert_eq!(mended["total"], 1);
+    assert_eq!(mended["objects"][0]["id"], id.as_str());
+}
+
+#[tokio::test]
+async fn objects_move_to_another_level() {
+    let t = tools();
+    json_of(
+        &t.add_level(Parameters(AddLevel {
+            name: "Upstairs".into(),
+            below: None,
+            switch_to: Some(false),
+        }))
+        .await,
+    );
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 1.0,
+            y: 1.0,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let moved = json_of(
+        &t.move_to_level(Parameters(MoveToLevel {
+            level: "upstairs".into(),
+            objects: Some(vec![placed["id"].as_str().unwrap().into()]),
+            fills: None,
+            paths: None,
+            walls: None,
+            lights: None,
+        }))
+        .await,
+    );
+    assert_eq!(moved["moved"], 1);
+    let list = || async {
+        json_of(
+            &t.list_objects(Parameters(ListObjects {
+                offset: None,
+                limit: None,
+            }))
+            .await,
+        )
+    };
+    assert_eq!(list().await["objects"], json!([]), "gone from the ground");
+    json_of(
+        &t.switch_level(Parameters(SwitchLevel {
+            name: "Upstairs".into(),
+        }))
+        .await,
+    );
+    assert_eq!(list().await["objects"][0]["id"], placed["id"]);
+}
+
+#[tokio::test]
+async fn ground_is_filled_pathed_painted_and_flooded() {
+    let t = tools();
+    let texture = hash().as_str().to_string();
+    let fill = json_of(
+        &t.add_fill(Parameters(AddFill {
+            texture: texture.clone(),
+            polygon: None,
+            rect: Some([1.0, 1.0, 4.0, 3.0]),
+            scale: None,
+            color: None,
+            layer: None,
+        }))
+        .await,
+    );
+    let fills = listed(&t, "fills").await;
+    assert_eq!(fills[0]["id"], fill["id"]);
+    assert_eq!(fills[0]["polygon"].as_array().unwrap().len(), 4);
+    json_of(
+        &t.draw_path(Parameters(DrawPath {
+            texture: texture.clone(),
+            points: vec![[0.0, 5.0], [10.0, 5.0]],
+            width: None,
+        }))
+        .await,
+    );
+    assert_eq!(listed(&t, "paths").await[0]["width"], 1.5);
+    json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 2,
+            texture: Some(texture),
+            color: None,
+            remove: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.paint_terrain(Parameters(PaintTerrain {
+            slot: 2,
+            points: vec![[3.0, 3.0], [8.0, 3.0]],
+            radius: None,
+            strength: Some(1.0),
+            erase: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.paint_liquid(Parameters(PaintLiquid {
+            kind: Some("lava".into()),
+            points: vec![[10.0, 10.0], [14.0, 10.0]],
+            radius: Some(2.0),
+            erase: None,
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert!(map["current_level"]["terrain_slots"][1].is_string());
+    assert_eq!(map["current_level"]["liquid_areas"], 1);
+    // Erasing without a kind takes the lava; remove_liquids clears it.
+    json_of(
+        &t.paint_liquid(Parameters(PaintLiquid {
+            kind: None,
+            points: vec![[9.0, 10.0], [15.0, 10.0]],
+            radius: Some(3.0),
+            erase: Some(true),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["liquid_areas"], 0, "erased");
+    json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    let removed = json_of(
+        &t.edit_level(Parameters(EditLevel {
+            name: "Ground floor".into(),
+            new_name: None,
+            elevation: None,
+            height: None,
+            remove_terrain: None,
+            remove_liquids: Some(true),
+            remove: None,
+        }))
+        .await,
+    );
+    assert_eq!(removed["liquids_removed"], true);
+    json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["liquid_areas"], 1, "both undone");
+    // Each stroke is one undo step.
+    let undone = json_of(&t.undo(Parameters(Steps { steps: Some(2) })).await);
+    assert_eq!(undone["undone"][0], "paint liquid");
+    assert_eq!(undone["undone"][1], "paint terrain");
+    let bad = t
+        .set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 5,
+            texture: Some(hash().as_str().into()),
+            color: None,
+            remove: None,
+        }))
+        .await;
+    assert_eq!(bad.is_error, Some(true), "no gaps between slots");
+    // A fifth and sixth slot, then one removed.
+    for slot in 3..=6 {
+        json_of(
+            &t.set_terrain_slot(Parameters(SetTerrainSlot {
+                slot,
+                texture: Some(hash().as_str().into()),
+                color: None,
+                remove: None,
+            }))
+            .await,
+        );
+    }
+    let map = json_of(&t.get_map().await);
+    assert_eq!(
+        map["current_level"]["terrain_slots"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    let removed = json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 6,
+            texture: None,
+            color: None,
+            remove: Some(true),
+        }))
+        .await,
+    );
+    assert_eq!(removed["slots"], 5);
+    // A plain colour slot.
+    json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 6,
+            texture: None,
+            color: Some("#c8b48c".into()),
+            remove: None,
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["terrain_colors"][5], "#c8b48c");
+    let fill_id = fill["id"].as_str().unwrap().to_string();
+    json_of(
+        &t.delete_elements(Parameters(DeleteElements {
+            kind: "fills".into(),
+            ids: vec![fill_id],
+        }))
+        .await,
+    );
+    assert_eq!(listed(&t, "fills").await, json!([]));
+}
+
+#[tokio::test]
+async fn notes_lights_and_doors_are_edited() {
+    let t = tools();
+    let note = json_of(
+        &t.add_note(Parameters(AddNote {
+            x: 2.0,
+            y: 3.0,
+            key: None,
+            title: Some("Crypt".into()),
+            read_aloud: None,
+            gm_notes: Some("A ghoul waits.".into()),
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_note(Parameters(EditNote {
+            id: note["id"].as_str().unwrap().into(),
+            key: Some("A1".into()),
+            title: None,
+            read_aloud: None,
+            gm_notes: None,
+            position: Some([5.0, 5.0]),
+        }))
+        .await,
+    );
+    let notes = listed(&t, "notes").await;
+    assert_eq!(notes[0]["key"], "A1");
+    assert_eq!(notes[0]["title"], "Crypt");
+    assert_eq!(notes[0]["x"], 5.0);
+    json_of(
+        &t.draw_wall(Parameters(DrawWall {
+            points: vec![[0.0, 2.0], [6.0, 2.0]],
+            closed: None,
+            blocks: None,
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    let door = json_of(
+        &t.add_door(Parameters(AddDoor {
+            x: 3.0,
+            y: 2.0,
+            kind: None,
+            width: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_door(Parameters(EditDoor {
+            id: door["id"].as_str().unwrap().into(),
+            kind: Some("secret".into()),
+            open: Some(true),
+            width: Some(2.0),
+        }))
+        .await,
+    );
+    let doors = listed(&t, "doors").await;
+    assert_eq!(doors[0]["kind"], "secret");
+    let ends = &doors[0]["ends"];
+    let width = ends[1][0].as_f64().unwrap() - ends[0][0].as_f64().unwrap();
+    assert_eq!(width.abs(), 2.0);
+    assert_eq!(doors[0]["state"], "open");
+    let light = json_of(
+        &t.add_light(Parameters(AddLight {
+            x: 3.0,
+            y: 4.0,
+            bright: None,
+            dim: None,
+            color: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_light(Parameters(EditLight {
+            id: light["id"].as_str().unwrap().into(),
+            position: None,
+            bright: Some(9.0),
+            dim: Some(6.0),
+            color: Some("#ff8800".into()),
+            on: Some(false),
+        }))
+        .await,
+    );
+    let lights = listed(&t, "lights").await;
+    assert_eq!(lights[0]["dim"], 6.0);
+    assert_eq!(lights[0]["bright"], 6.0, "bright never exceeds dim");
+    assert_eq!(lights[0]["color"], "#ff8800");
+    assert_eq!(lights[0]["on"], false);
+}
+
+#[tokio::test]
+async fn objects_are_selected() {
+    let t = tools();
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 1.0,
+            y: 1.0,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let id = placed["id"].as_str().unwrap().to_string();
+    json_of(
+        &t.select_objects(Parameters(SelectObjects {
+            ids: vec![id.clone()],
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["selected_objects"], json!([id]));
+}
+
+#[tokio::test]
+async fn the_map_is_resized_and_its_grid_changed() {
+    let t = tools();
+    let map = json_of(
+        &t.set_map(Parameters(SetMap {
+            width: Some(20.0),
+            height: None,
+            grid: Some("hex_row".into()),
+            cell_size: None,
+            darkness: Some(0.7),
+        }))
+        .await,
+    );
+    assert_eq!(map["size_cells"][0], 20.0);
+    assert_eq!(map["grid"]["kind"], "HexRow");
+    let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    assert_eq!(undone["undone"][0], "change map", "one step");
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["grid"]["kind"], "Square");
+    let bad = t
+        .set_map(Parameters(SetMap {
+            width: Some(0.0),
+            height: None,
+            grid: None,
+            cell_size: None,
+            darkness: None,
+        }))
+        .await;
+    assert_eq!(bad.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn scattering_places_copies_on_a_named_layer() {
+    let t = tools();
+    let scattered = json_of(
+        &t.scatter_objects(Parameters(ScatterObjects {
+            assets: vec![hash().as_str().into()],
+            colors: None,
+            points: vec![[10.0, 10.0], [20.0, 10.0]],
+            radius: Some(3.0),
+            density: Some(0.5),
+            scale_jitter: None,
+            seed: Some(7),
+            layer: Some("overhead".into()),
+        }))
+        .await,
+    );
+    let placed = scattered["placed"].as_u64().unwrap();
+    assert!(placed > 5, "{placed}");
+    let listed = json_of(
+        &t.list_objects(Parameters(ListObjects {
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    assert_eq!(listed["objects"][0]["layer"], "Overhead");
+    let unknown = t
+        .scatter_objects(Parameters(ScatterObjects {
+            assets: vec![hash().as_str().into()],
+            colors: None,
+            points: vec![[1.0, 1.0]],
+            radius: None,
+            density: None,
+            scale_jitter: None,
+            seed: None,
+            layer: Some("Cellar".into()),
+        }))
+        .await;
+    assert_eq!(unknown.is_error, Some(true), "no such layer");
+}
+
+#[tokio::test]
+async fn levels_are_renamed_and_removed_and_layers_hidden() {
+    let t = tools();
+    json_of(
+        &t.add_level(Parameters(AddLevel {
+            name: "Attic".into(),
+            below: None,
+            switch_to: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_level(Parameters(EditLevel {
+            name: "attic".into(),
+            new_name: Some("Loft".into()),
+            elevation: None,
+            height: None,
+            remove_terrain: None,
+            remove_liquids: None,
+            remove: None,
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["levels"][1]["name"], "Loft");
+    json_of(
+        &t.edit_level(Parameters(EditLevel {
+            name: "Loft".into(),
+            new_name: None,
+            elevation: None,
+            height: None,
+            remove_terrain: None,
+            remove_liquids: None,
+            remove: Some(true),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["levels"].as_array().unwrap().len(), 1);
+    json_of(
+        &t.set_layer(Parameters(SetLayer {
+            name: "Overhead".into(),
+            visible: false,
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    let overhead = map["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "Overhead")
+        .unwrap();
+    assert_eq!(overhead["visible"], false);
+}
+
+#[tokio::test]
+async fn assets_are_previewed_as_named_thumbnails() {
+    let t = tools();
+    let shown = t
+        .preview_assets(Parameters(PreviewAssets {
+            assets: vec![hash().as_str().into()],
+            size: Some(32),
+        }))
+        .await;
+    assert_ne!(shown.is_error, Some(true), "{shown:?}");
+    let label = &shown.content[0].as_text().unwrap().text;
+    assert!(label.starts_with("Barrel"), "{label}");
+    assert!(shown.content[1].as_image().is_some());
+    let none = t
+        .preview_assets(Parameters(PreviewAssets {
+            assets: vec![],
+            size: None,
+        }))
+        .await;
+    assert_eq!(none.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn the_library_is_summarized() {
+    let t = tools();
+    let overview = json_of(
+        &t.asset_overview(Parameters(AssetOverview {
+            query: None,
+            category: None,
+            tag_set: None,
+        }))
+        .await,
+    );
+    assert_eq!(overview["assets"], 1);
+    assert_eq!(overview["categories"]["objects"], 1);
+    assert_eq!(overview["tag_sets"]["Furniture"], 1);
+    let set = json_of(
+        &t.asset_overview(Parameters(AssetOverview {
+            query: None,
+            category: None,
+            tag_set: Some("furniture".into()),
+        }))
+        .await,
+    );
+    assert_eq!(set["tags"]["Barrels"], 1);
+    let first = set["tags"].as_object().unwrap().keys().next().unwrap();
+    assert_eq!(first, "Barrels", "busiest first");
+}
+
+#[tokio::test]
+async fn wall_mounted_assets_hang_on_walls() {
+    let t = tools();
+    json_of(
+        &t.draw_wall(Parameters(DrawWall {
+            points: vec![[0.0, 2.0], [6.0, 2.0]],
+            closed: None,
+            blocks: None,
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    let place = |y: f64, on_wall| PlaceObject {
+        asset: sconce().as_str().into(),
+        x: 3.0,
+        y,
+        rotation: Some(45.0),
+        scale: None,
+        color: None,
+        layer: None,
+        on_wall,
+    };
+    // Below the wall: flush against it (half its depth away), its top
+    // (the side mounted on the wall) towards the wall.
+    let hung = json_of(&t.place_object(Parameters(place(2.6, None))).await);
+    assert_eq!(hung["hung_on_wall"], true);
+    assert_eq!(hung["y"], 2.25);
+    assert_eq!(hung["rotation"], 0.0);
+    let above = json_of(&t.place_object(Parameters(place(1.5, None))).await);
+    assert_eq!(above["y"], 1.75);
+    assert_eq!(above["rotation"], 180.0);
+    let free = json_of(&t.place_object(Parameters(place(2.6, Some(false)))).await);
+    assert_eq!(free["hung_on_wall"], false);
+    assert_eq!(free["rotation"], 45.0);
+    let far = json_of(&t.place_object(Parameters(place(5.0, None))).await);
+    assert_eq!(far["hung_on_wall"], false, "too far from the wall");
+}
+
+/// A fresh directory for files a test writes.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("mapsloth-mcp-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn walls_paths_fills_and_portals_are_edited() {
+    let t = tools();
+    let wall = json_of(
+        &t.draw_wall(Parameters(DrawWall {
+            points: vec![[0.0, 0.0], [4.0, 0.0]],
+            closed: None,
+            blocks: None,
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_wall(Parameters(EditWall {
+            id: wall["id"].as_str().unwrap().into(),
+            points: Some(vec![[0.0, 0.0], [6.0, 0.0], [6.0, 3.0]]),
+            blocks: Some("terrain".into()),
+            texture: None,
+            thickness: None,
+        }))
+        .await,
+    );
+    let walls = listed(&t, "walls").await;
+    assert_eq!(walls[0]["points"].as_array().unwrap().len(), 3);
+    assert_eq!(walls[0]["blocks"], "terrain");
+    let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
+    assert_eq!(undone["undone"], json!(["edit wall"]), "one step");
+    let texture = hash().as_str().to_string();
+    json_of(
+        &t.edit_wall(Parameters(EditWall {
+            id: wall["id"].as_str().unwrap().into(),
+            points: None,
+            blocks: None,
+            texture: Some(texture.clone()),
+            thickness: Some(0.4),
+        }))
+        .await,
+    );
+    assert_eq!(listed(&t, "walls").await[0]["thickness"], 0.4);
+    json_of(
+        &t.edit_wall(Parameters(EditWall {
+            id: wall["id"].as_str().unwrap().into(),
+            points: None,
+            blocks: None,
+            texture: None,
+            thickness: Some(0.0),
+        }))
+        .await,
+    );
+    assert_ne!(
+        listed(&t, "walls").await[0]["thickness"],
+        0.4,
+        "0: back to the texture's thickness"
+    );
+
+    let path = json_of(
+        &t.draw_path(Parameters(DrawPath {
+            texture: texture.clone(),
+            points: vec![[0.0, 5.0], [8.0, 5.0]],
+            width: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_path(Parameters(EditPath {
+            id: path["id"].as_str().unwrap().into(),
+            points: None,
+            width: Some(3.0),
+            texture: None,
+            smooth: Some(false),
+            fade: None,
+            closed: None,
+        }))
+        .await,
+    );
+    assert_eq!(listed(&t, "paths").await[0]["width"], 3.0);
+
+    let fill = json_of(
+        &t.add_fill(Parameters(AddFill {
+            texture,
+            polygon: None,
+            rect: Some([0.0, 0.0, 2.0, 2.0]),
+            scale: None,
+            color: Some("#ff0000".into()),
+            layer: None,
+        }))
+        .await,
+    );
+    json_of(
+        &t.edit_fill(Parameters(EditFill {
+            id: fill["id"].as_str().unwrap().into(),
+            polygon: None,
+            rect: Some([1.0, 1.0, 5.0, 5.0]),
+            texture: None,
+            scale: Some(0.5),
+            color: Some("none".into()),
+        }))
+        .await,
+    );
+    assert_eq!(
+        listed(&t, "fills").await[0]["polygon"][2],
+        json!([6.0, 6.0])
+    );
+
+    let portal = json_of(
+        &t.add_portal(Parameters(AddPortal {
+            entrance: [1.0, 1.0, 1.0, 1.0],
+            target: None,
+            target_level: None,
+            label: None,
+            trigger: None,
+        }))
+        .await,
+    );
+    let id = portal["id"].as_str().unwrap().to_string();
+    let edit = |target, unlink| EditPortal {
+        id: id.clone(),
+        label: Some("Well".into()),
+        trigger: Some("gm".into()),
+        entrance: None,
+        target,
+        unlink,
+        bidirectional: Some(false),
+        active: None,
+    };
+    json_of(
+        &t.edit_portal(Parameters(edit(Some([9.0, 9.0, 1.0, 1.0]), None)))
+            .await,
+    );
+    let portals = listed(&t, "portals").await;
+    assert_eq!(portals[0]["label"], "Well");
+    assert_eq!(portals[0]["trigger"], "gm");
+    assert_eq!(portals[0]["target"]["area"], json!([9.0, 9.0, 1.0, 1.0]));
+    json_of(&t.edit_portal(Parameters(edit(None, Some(true)))).await);
+    assert!(listed(&t, "portals").await[0]["target"].is_null());
+}
+
+#[tokio::test]
+async fn prefabs_are_saved_listed_and_stamped() {
+    let t = tools();
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 3.0,
+            y: 3.0,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let saved = json_of(
+        &t.save_prefab(Parameters(SavePrefab {
+            name: "Barrel pile".into(),
+            objects: vec![placed["id"].as_str().unwrap().into()],
+            lights: None,
+        }))
+        .await,
+    );
+    assert_eq!(saved["name"], "Barrel pile");
+    let list = json_of(&t.list_prefabs().await);
+    assert_eq!(list[0]["name"], "Barrel pile");
+    let stamped = json_of(
+        &t.stamp_prefab(Parameters(StampPrefab {
+            prefab: "barrel pile".into(),
+            x: 10.0,
+            y: 10.0,
+            rotation: None,
+            layer: None,
+        }))
+        .await,
+    );
+    assert_eq!(stamped["objects"].as_array().unwrap().len(), 1);
+    let missing = t
+        .stamp_prefab(Parameters(StampPrefab {
+            prefab: "Tower".into(),
+            x: 0.0,
+            y: 0.0,
+            rotation: None,
+            layer: None,
+        }))
+        .await;
+    assert_eq!(missing.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
+    let t = tools();
+    let dir = scratch("files");
+    let file = dir.join("tavern.slothmap");
+    let save = |path: Option<&Path>, overwrite| SaveMap {
+        path: path.map(|p| p.display().to_string()),
+        overwrite,
+    };
+    let no_file = t.save_map(Parameters(save(None, None))).await;
+    assert_eq!(no_file.is_error, Some(true), "nowhere to save yet");
+    let wrong = t
+        .save_map(Parameters(save(Some(&dir.join("x.png")), None)))
+        .await;
+    assert_eq!(wrong.is_error, Some(true), "only .slothmap");
+    json_of(&t.save_map(Parameters(save(Some(&file), None))).await);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["file"]["unsaved_changes"], false);
+    assert_eq!(map["file"]["path"], file.display().to_string());
+
+    // Unsaved changes are never dropped unless asked to.
+    json_of(
+        &t.add_note(Parameters(AddNote {
+            x: 1.0,
+            y: 1.0,
+            key: None,
+            title: None,
+            read_aloud: None,
+            gm_notes: None,
+        }))
+        .await,
+    );
+    let new = |discard_changes| NewMap {
+        width: 10.0,
+        height: 8.0,
+        discard_changes,
+    };
+    let refused = t.new_map(Parameters(new(None))).await;
+    assert_eq!(refused.is_error, Some(true));
+    json_of(&t.new_map(Parameters(new(Some(true)))).await);
+    assert_eq!(
+        json_of(&t.get_map().await)["size_cells"],
+        json!([10.0, 8.0])
+    );
+
+    // Another file is only replaced when asked to.
+    let other = dir.join("other.slothmap");
+    std::fs::write(&other, b"").unwrap();
+    let kept = t.save_map(Parameters(save(Some(&other), None))).await;
+    assert_eq!(kept.is_error, Some(true));
+    json_of(&t.save_map(Parameters(save(Some(&other), Some(true)))).await);
+
+    json_of(
+        &t.open_map(Parameters(OpenMap {
+            path: file.display().to_string(),
+            discard_changes: None,
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["file"]["path"], file.display().to_string());
+    assert_eq!(map["size_cells"], json!([40.0, 30.0]));
+
+    let export = |path: PathBuf, overwrite| ExportMap {
+        path: path.display().to_string(),
+        pixels_per_cell: Some(10),
+        overwrite,
+    };
+    let unknown = t
+        .export_map(Parameters(export(dir.join("map.xyz"), None)))
+        .await;
+    let text = &unknown.content[0].as_text().unwrap().text;
+    assert!(text.contains("Text (.txt)"), "{text}");
+    let out = dir.join("map.txt");
+    let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
+    // Into a folder of its own.
+    let written = dir.join("map").join("map.txt");
+    assert_eq!(exported["files"], json!([written.display().to_string()]));
+    assert_eq!(std::fs::read_to_string(&written).unwrap(), "1");
+    let again = t.export_map(Parameters(export(out.clone(), None))).await;
+    assert_eq!(again.is_error, Some(true), "exists");
+    json_of(&t.export_map(Parameters(export(out, Some(true)))).await);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn layers_are_added_edited_filled_and_removed() {
+    let t = tools();
+    let names = |m: &Value| -> Vec<String> {
+        m["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let added = json_of(
+        &t.add_layer(Parameters(AddLayer {
+            name: "Roofs".into(),
+            kind: Some("overhead".into()),
+            above: Some("Overhead".into()),
+        }))
+        .await,
+    );
+    assert_eq!(
+        names(&added),
+        ["Floor", "Objects", "Overhead", "Roofs", "GM"]
+    );
+    let fill = json_of(
+        &t.add_fill(Parameters(AddFill {
+            texture: hash().as_str().into(),
+            polygon: None,
+            rect: Some([1.0, 1.0, 2.0, 2.0]),
+            scale: None,
+            color: None,
+            layer: Some("roofs".into()),
+        }))
+        .await,
+    );
+    let edited = json_of(
+        &t.edit_layer(Parameters(EditLayer {
+            name: "Roofs".into(),
+            new_name: Some("Thatch".into()),
+            kind: None,
+            visible: None,
+            opacity: Some(0.5),
+            move_by: Some(-1),
+            remove: None,
+        }))
+        .await,
+    );
+    assert_eq!(
+        names(&edited),
+        ["Floor", "Objects", "Thatch", "Overhead", "GM"]
+    );
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 1.0,
+            y: 1.0,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let moved = json_of(
+        &t.move_to_layer(Parameters(MoveToLayer {
+            layer: "Thatch".into(),
+            objects: Some(vec![placed["id"].as_str().unwrap().into()]),
+            fills: None,
+        }))
+        .await,
+    );
+    assert_eq!(moved["moved"], 1);
+    let removed = json_of(
+        &t.edit_layer(Parameters(EditLayer {
+            name: "Thatch".into(),
+            new_name: None,
+            kind: None,
+            visible: None,
+            opacity: None,
+            move_by: None,
+            remove: Some(true),
+        }))
+        .await,
+    );
+    assert_eq!(names(&removed), ["Floor", "Objects", "Overhead", "GM"]);
+    // Its content moved down onto Objects.
+    let fills = listed(&t, "fills").await;
+    assert_eq!(fills[0]["id"], fill["id"]);
+    let objects = json_of(
+        &t.list_objects(Parameters(ListObjects {
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    assert_eq!(objects["objects"][0]["layer"], "Objects");
+}
+
+#[tokio::test]
+async fn a_screenshot_is_a_png() {
+    let t = tools();
+    let shot = t
+        .screenshot(Parameters(Screenshot {
+            pixels_per_cell: Some(8),
+            area: Some([0.0, 0.0, 4.0, 3.0]),
+            overlay: None,
+            lighting: None,
+        }))
+        .await;
+    assert_ne!(shot.is_error, Some(true), "{shot:?}");
+    let text = &shot.content[1].as_text().unwrap().text;
+    assert!(text.starts_with("32×24 px"), "{text}");
+}
