@@ -10,7 +10,7 @@ use rmcp::{
         ContentBlock as Content, Implementation, ListToolsResult, PaginatedRequestParams,
         ServerConfig,
     },
-    service::{RequestContext, RunningService},
+    service::{RequestContext, RunningService, ServiceError},
     transport::{StreamableHttpClientTransport, stdio},
 };
 use tokio::{runtime, sync::Mutex};
@@ -36,25 +36,46 @@ impl Bridge {
             .map_err(|e| e.to_string())
     }
 
-    /// Calls `request` on the app, reconnecting once if the old
-    /// connection broke (e.g. the app was restarted).
-    async fn forward(&self, request: CallToolRequestParams) -> Result<CallToolResult, String> {
+    /// Calls `request` on the app. Reconnects and sends again only when the
+    /// request provably didn't run: the connection was known to be closed,
+    /// or sending it failed (e.g. the app restarted and doesn't know the old
+    /// session). A call that was sent but got no answer is never repeated: a
+    /// second `place_object` would place a second object.
+    async fn forward(&self, request: CallToolRequestParams) -> Result<CallToolResult, Forward> {
         let mut client = self.client.lock().await;
         for attempt in 0..2 {
             if client.as_ref().is_none_or(Client::is_closed) {
-                *client = Some(self.connect().await?);
+                *client = Some(self.connect().await.map_err(Forward::Unreachable)?);
             }
             let Some(running) = client.as_ref() else {
                 continue;
             };
             match running.call_tool(request.clone()).await {
                 Ok(result) => return Ok(result),
-                Err(e) if attempt == 1 => return Err(e.to_string()),
-                Err(_) => *client = None,
+                Err(ServiceError::TransportSend(_)) if attempt == 0 => *client = None,
+                Err(ServiceError::TransportSend(e)) => {
+                    return Err(Forward::Unreachable(e.to_string()));
+                }
+                Err(ServiceError::McpError(e)) => return Err(Forward::Refused(e)),
+                Err(e) => {
+                    *client = None;
+                    return Err(Forward::Unanswered(e.to_string()));
+                }
             }
         }
-        Err("no connection".into())
+        Err(Forward::Unreachable("no connection".into()))
     }
+}
+
+/// Why a forwarded call has no result.
+#[derive(Debug)]
+enum Forward {
+    /// The app isn't there (not started, MCP server off); the call didn't run.
+    Unreachable(String),
+    /// The app answered with a protocol error (e.g. an unknown tool).
+    Refused(McpError),
+    /// The call was sent but no answer came; it may have run.
+    Unanswered(String),
 }
 
 impl ServerHandler for Bridge {
@@ -77,14 +98,20 @@ impl ServerHandler for Bridge {
         request: CallToolRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, McpError> {
-        let result = self.forward(request).await.unwrap_or_else(|_| {
-            CallToolResult::error(vec![Content::text(format!(
+        let message = match self.forward(request).await {
+            Ok(result) => return Ok(result.into()),
+            Err(Forward::Refused(e)) => return Err(e),
+            Err(Forward::Unreachable(reason)) => format!(
                 "MapSloth is not reachable at {}. Start MapSloth and switch on \
-                 \"MCP server\" in its toolbar, then try again.",
+                 \"MCP server\" in its toolbar, then try again. ({reason})",
                 self.url
-            ))])
-        });
-        Ok(result.into())
+            ),
+            Err(Forward::Unanswered(e)) => format!(
+                "MapSloth did not answer ({e}). The call may have run: check \
+                 the map (e.g. get_map, list_elements) before trying again."
+            ),
+        };
+        Ok(CallToolResult::error(vec![Content::text(message)]).into())
     }
 }
 
@@ -136,11 +163,33 @@ mod tests {
         assert!(text.contains("size_cells"), "{text}");
         task::spawn_blocking(move || app.stop()).await.unwrap();
         assert!(
-            bridge
-                .forward(CallToolRequestParams::new("get_map"))
-                .await
-                .is_err(),
+            matches!(
+                bridge.forward(CallToolRequestParams::new("get_map")).await,
+                Err(Forward::Unreachable(_))
+            ),
             "the app is gone"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_restarted_app_is_reached_again_and_protocol_errors_pass_through() {
+        let bridge = bridge(47_353);
+        for _ in 0..2 {
+            let mut app = McpService::with_port(47_353, test_ports());
+            app.start(fake_host()).expect("starts");
+            let result = bridge
+                .forward(CallToolRequestParams::new("get_map"))
+                .await
+                .expect("forwarded, reconnecting after the restart");
+            assert_ne!(result.is_error, Some(true));
+            task::spawn_blocking(move || app.stop()).await.unwrap();
+        }
+        let mut app = McpService::with_port(47_353, test_ports());
+        app.start(fake_host()).expect("starts");
+        let unknown = bridge
+            .forward(CallToolRequestParams::new("no_such_tool"))
+            .await;
+        assert!(matches!(unknown, Err(Forward::Refused(_))), "{unknown:?}");
+        task::spawn_blocking(move || app.stop()).await.unwrap();
     }
 }
