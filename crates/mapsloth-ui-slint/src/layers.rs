@@ -117,6 +117,12 @@ fn forget_selection(s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    connect_levels(ui, state);
+    connect_layers(ui, state);
+}
+
+/// Switching, adding, removing, renaming levels and moving the selection to one.
+fn connect_levels(ui: &MainWindow, state: &Shared) {
     ui.on_level_switched(with_state(ui, state, |_, s, index: i32| {
         let Some(id) = usize::try_from(index)
             .ok()
@@ -234,6 +240,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             s.status = format!("Could not rename the level: {e}");
         }
     }));
+}
+
+/// Showing, adding, removing, ordering, renaming and targeting layers.
+fn connect_layers(ui: &MainWindow, state: &Shared) {
     ui.on_layer_visible_toggled(with_state(ui, state, |_, s, id: SharedString| {
         let Some(mut layer) = parse_id(&id).and_then(|id| s.document.scene().layer(id).cloned())
         else {
