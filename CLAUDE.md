@@ -24,7 +24,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Model | Own in-memory domain model; file types are DTOs mapped in `mapsloth-adapter-file`. | [0005](docs/adr/0005-domain-model-separate-from-file-dtos.md) |
 | Editing | Every scene mutation is an invertible `Command`. | [0006](docs/adr/0006-command-based-editing.md) |
 | Modding | Plugin traits (`Tool`, `Exporter`, `Importer`, `AssetSource`) from day one, used by built-in features; WASM runtime in v0.4. | [0007](docs/adr/0007-plugin-traits-from-day-one.md) |
-| File format libs | `serde`/`serde_json` (preserve order), `zip` (deflate), `uuid`; only in `sloth-format` and `mapsloth-adapter-file`. Unknown fields kept losslessly via `extra` + domain `Opaque`. | [0020](docs/adr/0020-file-format-libraries.md) |
+| File format libs | `serde`/`serde_json` (preserve order), `zip` (deflate), `uuid` in `sloth-format` and `mapsloth-adapter-file`; other adapters may use `serde`/`serde_json` for their own formats (ADR-0038), the core never. Unknown fields kept losslessly via `extra` + domain `Opaque`. | [0020](docs/adr/0020-file-format-libraries.md) |
 | Floor fills | Top-level `fills` (polygon + tiled texture hash, scale, tint) on raster layers, below objects, grid above. | [0026](docs/adr/0026-floor-fills-in-the-map-format.md) (proposed) |
 | Export | Maps are baked on the CPU (`application::bake`) and written by `Exporter` adapters (`mapsloth-export-image/-uvtt/-foundry`). | [0027](docs/adr/0027-cpu-baking-and-exporters.md) (proposed) |
 | Terrain | One splat map per scene: any number of texture slots (up to 32) + base64 weights (one byte per slot per sample) in `map.json`, painted with a soft brush; any asset can be a slot texture (transparent border cut off, the base slot shows through see-through parts), or a slot is a plain colour (`colors`); weights may sum to less than 255 (transparent, erased), a level's terrain can be removed. | [0028](docs/adr/0028-painted-terrain-as-splat-map.md) (proposed), [0045](docs/adr/0045-transparent-terrain.md), [0049](docs/adr/0049-any-number-of-terrain-slots.md), [0050](docs/adr/0050-objects-as-terrain-textures.md), [0051](docs/adr/0051-plain-colour-terrain-slots.md) |
@@ -54,7 +54,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 - `cargo run --release -p mapsloth-app [map.slothmap]`: run the app. `MAPSLOTH_DATA_DIR=<dir>` uses another data directory (default `~/.local/share/mapsloth`: asset library in `assets/`, autosave copies in `recovery/`); `MAPSLOTH_ASSETS_DIR=<dir>` only another asset library. Settings live in `~/.config/mapsloth/settings.json` (`MAPSLOTH_CONFIG_DIR` overrides).
 - `mapsloth-app --mcp-stdio`: MCP over stdin/stdout, forwarded to the running app's MCP server (for stdio-only clients).
 - `cargo run --release -p mapsloth-adapter-assets --example import -- <library dir> <packs…>`: import packs from the command line.
-- `cargo xtask check`: fmt, clippy, build, tests, then architecture lints. Run before pushing.
+- `cargo xtask check`: fmt, clippy (all targets), tests, then architecture lints. Run before pushing; `cargo deny check` is separate.
 - `cargo xtask pup`: regenerate `pup.ron` and run cargo-pup; `cargo xtask pup --fixture`: prove every lint fires.
 - `cargo xtask gen`: regenerate `pup.ron` after changing rules.
 - `cargo deny check`: dependency policy.
@@ -62,7 +62,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 
 ## Working rules
 - Follow clean code and the hexagonal dependency rule. Domain and application crates must not depend on the UI toolkit, OpenGL, SQLite, `sloth-format` or any adapter.
-- Coordinates are grid-unit floats; pixels exist only in `mapsloth-render` and exporters.
+- Coordinates are grid-unit floats; pixels exist only in `mapsloth-render`, the CPU bake (`application::bake`, ADR-0027), the `Viewport` port's frame and the exporters.
 - An architecturally relevant change needs a new ADR in `docs/adr/` and an entry in its index. Never edit an accepted ADR's content; supersede it.
 - Writing or changing an ADL file (`docs/architecture/*.adl`) means writing or updating its rules file `xtask/src/rules/<name>.rs` in the same change: one named lint per `ASSERT` via `Rules::assert`/`assert_each` with the `ASSERT` line quoted verbatim, the ADL SHA-256 in the header, then `cargo xtask gen` to refresh `pup.ron`. Every lint must also fire on `xtask/fixtures/violating` (extend the fixture). Never commit an ADL without its rules file or vice versa.
 - Every new pre-1.0 dependency needs its own ADR (ADR-0018).

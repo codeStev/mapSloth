@@ -1,6 +1,6 @@
 //! `cargo xtask <command>`: MapSloth dev tooling (ADR-0017).
 //!
-//! - `check`: fmt, clippy, build, tests, then the architecture lints (pup).
+//! - `check`: fmt, clippy (all targets), tests, then the architecture lints (pup).
 //! - `pup`: regenerate `pup.ron` and run `cargo pup` on the workspace.
 //! - `pup --fixture`: run the rules on `xtask/fixtures/violating`; succeeds
 //!   only if every lint reports a violation there.

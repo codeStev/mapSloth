@@ -51,7 +51,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | Every scene mutation is an invertible `Command`. | [0006](../adr/0006-command-based-editing.md) |
 | Built-in features are implemented through plugin traits: exporters, importers and all tools (`mapsloth-tools`); the UI only routes input to the active tool and draws its overlay and panel. | [0007](../adr/0007-plugin-traits-from-day-one.md), [0036](../adr/0036-tool-interface.md) |
 | Map files reference assets by hash + pack id/version; no bundling. | [0008](../adr/0008-no-asset-bundling.md) |
-| Grid-unit floats everywhere; pixels only in `mapsloth-render` and exporters. | [0002](../adr/0002-hexagonal-architecture.md) |
+| Grid-unit floats everywhere; pixels only in `mapsloth-render`, the CPU bake (`application::bake`), the `Viewport` frame and the exporters. | [0002](../adr/0002-hexagonal-architecture.md), [0027](../adr/0027-cpu-baking-and-exporters.md) |
 | Rendering sits behind the `Viewport` port: our own instanced OpenGL renderer, drawn as underlay of the Slint UI. | [0014](../adr/0014-own-gpu-renderer-in-native-toolkit.md), [0015](../adr/0015-ui-toolkit.md) |
 | Exports are baked on the CPU (`application::bake`) and written by `Exporter` adapters. | [0027](../adr/0027-cpu-baking-and-exporters.md) |
 
