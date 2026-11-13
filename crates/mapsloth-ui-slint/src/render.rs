@@ -37,6 +37,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
         .map_err(|e| format!("cannot draw the map: {e:?}"))
 }
 
+/// Room (logical pixels) kept between the map area's edge and the map's.
+const MAP_MARGIN: f64 = 8.0;
+
 fn draw(ui: &MainWindow, s: &mut State) {
     let scale = ui.window().scale_factor() as f64;
     let window_h = ui.window().size().height as f64;
@@ -48,11 +51,19 @@ fn draw(ui: &MainWindow, s: &mut State) {
     );
     // The tool panel opening or closing moves the map area's left edge:
     // move the view with it, so the scene stays where it is on screen
-    // (the panel covers its left part instead of pushing it aside).
+    // (the panel covers its left part instead of pushing it aside) –
+    // unless the map's left edge was in view and the panel would hide it.
     let moved = s.map_left.is_some_and(|old| (old - left).abs() > 0.5);
     if moved && let (Some(old), Some(camera)) = (s.map_left, s.camera.as_mut()) {
         let shift = (left + w / 2.0) - (old + s.map_size.x / 2.0);
         camera.center.x += shift / camera.zoom;
+        let width = s.document.scene().size.x * camera.zoom;
+        // Where the map's left edge is in the new map area, and was in the old one.
+        let edge = w / 2.0 - camera.center.x * camera.zoom;
+        let was = edge + left - old;
+        if left > old && was >= 0.0 && edge < MAP_MARGIN && width + 2.0 * MAP_MARGIN <= w {
+            camera.center.x -= (MAP_MARGIN - edge) / camera.zoom;
+        }
     }
     s.map_left = Some(left);
     s.map_size = Point::new(w.max(1.0), h.max(1.0));
