@@ -18,8 +18,8 @@ use mapsloth_domain::{
 use crate::{
     document::{Document, new_scene},
     ports::{
-        PrefabInfo, PrefabStore, Recovery, RecoveryStore, RepositoryError, SceneRepository,
-        SequentialIdGenerator,
+        AssetError, AssetLibrary, AssetQuery, AssetSummary, PrefabInfo, PrefabStore, Recovery,
+        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
     },
 };
 
@@ -257,6 +257,117 @@ pub fn prefab_store_contract(store: &dyn PrefabStore) {
     assert_eq!(names(store), ["Altar"]);
     assert_eq!(store.load(&key), Err(RepositoryError::NotFound));
     assert_eq!(store.remove(&key), Ok(()), "removing twice is fine");
+}
+
+/// The contract of [`AssetLibrary`] on a folder of images (the source
+/// every implementation must accept): importing indexes the images and is
+/// idempotent; search, count and paging agree; assets are found by pack
+/// path (with another image extension too), by hash, and read back
+/// byte for byte. `dir` is an existing, empty place for the folder;
+/// `png(width, height, shade)` encodes a distinct PNG.
+///
+/// # Panics
+/// If `library` (which must start empty) breaks the contract.
+pub fn asset_library_contract(
+    library: &mut dyn AssetLibrary,
+    dir: &Path,
+    png: &dyn Fn(u32, u32, u8) -> Vec<u8>,
+) {
+    let all = |text: &str| AssetQuery {
+        text: text.into(),
+        limit: 100,
+        ..AssetQuery::default()
+    };
+    let names =
+        |found: Vec<AssetSummary>| -> Vec<String> { found.into_iter().map(|a| a.name).collect() };
+    assert_eq!(library.packs(), Ok(Vec::new()), "starts empty");
+    assert_eq!(library.count(&all("")), Ok(0));
+
+    let folder = dir.join("Forest_Kit");
+    std::fs::create_dir_all(folder.join("Trees")).expect("creating the folder");
+    let big_oak = png(32, 16, 1);
+    for (path, bytes) in [
+        ("Trees/Big_Oak.png", big_oak.clone()),
+        ("Trees/Small_Oak.png", png(8, 8, 2)),
+        ("Rock.png", png(16, 16, 3)),
+        ("notes.txt", b"not an image".to_vec()),
+    ] {
+        std::fs::write(folder.join(path), bytes).expect("writing the folder");
+    }
+
+    let report = library
+        .import(&folder, &mut |_, _| {})
+        .expect("importing a folder of images");
+    assert_eq!(report.new_assets, 3, "every image, nothing else");
+    assert!(!report.already_imported);
+    let pack = report.pack.id.clone();
+    let packs = library.packs().expect("listing packs");
+    assert_eq!(packs.len(), 1);
+    assert_eq!((packs[0].id.as_str(), packs[0].assets), (pack.as_str(), 3));
+
+    let everything = library.search(&all("")).expect("searching");
+    assert_eq!(
+        names(everything),
+        ["Big Oak", "Rock", "Small Oak"],
+        "without words: by name"
+    );
+    assert_eq!(library.count(&all("")), Ok(3));
+    let page = AssetQuery {
+        offset: 1,
+        limit: 1,
+        ..all("")
+    };
+    assert_eq!(names(library.search(&page).expect("paging")), ["Rock"]);
+    assert_eq!(library.count(&page), Ok(3), "counting ignores paging");
+    let oaks = library.search(&all("OAK")).expect("searching");
+    assert_eq!(oaks.len(), 2, "words match case-insensitively");
+    assert!(oaks.iter().all(|a| a.name.ends_with("Oak")));
+    assert_eq!(library.count(&all("oak")), Ok(2));
+    assert_eq!(
+        library.count(&all("oak rock")),
+        Ok(0),
+        "all words must match"
+    );
+    let facets = library.facets(&all("")).expect("facets");
+    let in_categories: usize = facets.categories.iter().map(|c| c.count).sum();
+    assert_eq!(in_categories, 3, "every asset is in one category");
+
+    let hash = library
+        .find(&pack, "Trees/Big_Oak.png")
+        .expect("finding")
+        .expect("found by its pack path");
+    assert_eq!(
+        library.find(&pack, "Trees/Big_Oak.webp"),
+        Ok(Some(hash.clone())),
+        "another image extension is accepted"
+    );
+    assert_eq!(library.find(&pack, "Trees/Pine.png"), Ok(None));
+    let asset = library
+        .asset(&hash)
+        .expect("looking up")
+        .expect("known by hash");
+    assert_eq!(
+        (
+            asset.name.as_str(),
+            asset.pack.as_str(),
+            asset.width,
+            asset.height
+        ),
+        ("Big Oak", pack.as_str(), 32, 16)
+    );
+    assert_eq!(library.read(&hash), Ok(big_oak), "read back byte for byte");
+    let unknown = ContentHash::parse(&format!("sha256-{}", "d".repeat(64))).expect("a valid hash");
+    assert_eq!(library.asset(&unknown), Ok(None));
+    assert!(matches!(
+        library.read(&unknown),
+        Err(AssetError::UnknownAsset(_))
+    ));
+
+    let again = library
+        .import(&folder, &mut |_, _| {})
+        .expect("importing again");
+    assert_eq!(again.new_assets, 0, "importing again adds nothing");
+    assert_eq!(library.count(&all("")), Ok(3));
 }
 
 #[cfg(test)]

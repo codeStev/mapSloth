@@ -8,7 +8,10 @@ use std::{
 
 use image::{ImageFormat, Rgba, RgbaImage};
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
-use mapsloth_application::ports::{AssetError, AssetImages, AssetLibrary, AssetQuery, FacetCount};
+use mapsloth_application::{
+    ports::{AssetError, AssetImages, AssetLibrary, AssetQuery, FacetCount},
+    testing::asset_library_contract,
+};
 use mapsloth_domain::scene::ContentHash;
 use sha2::{Digest, Sha256};
 
@@ -691,4 +694,14 @@ fn schema_3_indexes_get_the_ranked_search_table() {
     let lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
     assert_eq!(names(&lib, "stool")[0], "Stool Wood A", "no re-import");
     assert_eq!(lib.count(&query("stool")).unwrap(), 4);
+}
+
+/// The port's contract (docs/testing-strategy.md, "Adapter contracts").
+#[test]
+fn the_sqlite_asset_library_keeps_the_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut library = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
+    let sources = dir.path().join("sources");
+    std::fs::create_dir_all(&sources).unwrap();
+    asset_library_contract(&mut library, &sources, &png);
 }
