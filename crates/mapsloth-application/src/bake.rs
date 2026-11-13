@@ -565,11 +565,18 @@ fn draw_scene(
         for fill in scene.fills.iter().filter(|f| f.layer == layer.id) {
             draw_fill(canvas, fill, assets, images, ppc, opacity);
         }
-        if let Some(paint) = terrain::drawn_paint(scene, layer.id) {
-            draw_terrain(canvas, paint, assets, images, ppc, Splat::Paint(opacity));
-        }
-        for object in scene.objects.iter().filter(|o| o.layer == layer.id) {
-            draw_object(canvas, object, assets, images, ppc, opacity);
+        // Paint sheets in the object order: each right after the objects below it.
+        let sheets = terrain::sheets(scene, layer.id);
+        let mut sheets = sheets.iter().peekable();
+        let objects = scene.objects.iter().filter(|o| o.layer == layer.id);
+        for (drawn, object) in std::iter::once(None).chain(objects.map(Some)).enumerate() {
+            if let Some(object) = object {
+                draw_object(canvas, object, assets, images, ppc, opacity);
+            }
+            while let Some((_, sheet)) = sheets.next_if(|(at, _)| *at <= drawn) {
+                let paint = Splat::Paint(opacity);
+                draw_terrain(canvas, &sheet.terrain, assets, images, ppc, paint);
+            }
         }
     };
     if below {

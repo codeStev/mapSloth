@@ -515,6 +515,7 @@ async fn a_cellar_gets_its_height_and_terrain_goes() {
             strength: None,
             erase: None,
             layer: None,
+            above: None,
         }))
         .await,
     );
@@ -709,6 +710,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             color: None,
             remove: None,
             layer: None,
+            above: None,
         }))
         .await,
     );
@@ -720,6 +722,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             strength: Some(1.0),
             erase: None,
             layer: None,
+            above: None,
         }))
         .await,
     );
@@ -775,6 +778,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             color: None,
             remove: None,
             layer: None,
+            above: None,
         }))
         .await;
     assert_eq!(bad.is_error, Some(true), "no gaps between slots");
@@ -787,6 +791,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
                 color: None,
                 remove: None,
                 layer: None,
+                above: None,
             }))
             .await,
         );
@@ -806,6 +811,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             color: None,
             remove: Some(true),
             layer: None,
+            above: None,
         }))
         .await,
     );
@@ -818,6 +824,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
             color: Some("#c8b48c".into()),
             remove: None,
             layer: None,
+            above: None,
         }))
         .await,
     );
@@ -1619,7 +1626,7 @@ async fn objects_are_recoloured_deleted_and_the_deletion_redone() {
 }
 
 #[tokio::test]
-async fn paint_goes_on_a_layer_with_its_own_slots() {
+async fn paint_sheets_go_under_a_layers_objects_or_over_one_object() {
     let t = tools();
     let set = json_of(
         &t.set_terrain_slot(Parameters(SetTerrainSlot {
@@ -1628,6 +1635,7 @@ async fn paint_goes_on_a_layer_with_its_own_slots() {
             color: Some("#800000".into()),
             remove: None,
             layer: Some("objects".into()),
+            above: None,
         }))
         .await,
     );
@@ -1640,6 +1648,7 @@ async fn paint_goes_on_a_layer_with_its_own_slots() {
             strength: Some(1.0),
             erase: None,
             layer: Some("Objects".into()),
+            above: None,
         }))
         .await,
     );
@@ -1648,14 +1657,45 @@ async fn paint_goes_on_a_layer_with_its_own_slots() {
         map["current_level"]["terrain_slots"].is_null(),
         "the ground is untouched"
     );
-    let objects = map["layers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["name"] == "Objects")
-        .unwrap()
-        .clone();
-    assert_eq!(objects["paint_colors"][0], "#800000");
+    let objects = |map: &Value| {
+        map["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["name"] == "Objects")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(objects(&map)["paints"][0]["colors"][0], "#800000");
+    assert!(objects(&map)["paints"][0]["above"].is_null());
+    // A sheet over one placed object: named by the object alone.
+    let placed = json_of(
+        &t.place_object(Parameters(PlaceObject {
+            asset: hash().as_str().into(),
+            x: 4.0,
+            y: 4.0,
+            rotation: None,
+            scale: None,
+            color: None,
+            layer: None,
+            on_wall: None,
+        }))
+        .await,
+    );
+    let object = placed["id"].as_str().unwrap().to_string();
+    json_of(
+        &t.set_terrain_slot(Parameters(SetTerrainSlot {
+            slot: 1,
+            texture: None,
+            color: Some("#008000".into()),
+            remove: None,
+            layer: None,
+            above: Some(object.clone()),
+        }))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(objects(&map)["paints"][1]["above"], object.as_str());
     let missing = t
         .paint_terrain(Parameters(PaintTerrain {
             slot: 1,
@@ -1664,12 +1704,14 @@ async fn paint_goes_on_a_layer_with_its_own_slots() {
             strength: None,
             erase: None,
             layer: Some("Nowhere".into()),
+            above: None,
         }))
         .await;
     assert_eq!(missing.is_error, Some(true));
     let removed = json_of(
         &t.remove_paint(Parameters(RemovePaint {
-            layer: "Objects".into(),
+            layer: None,
+            above: Some(object),
         }))
         .await,
     );

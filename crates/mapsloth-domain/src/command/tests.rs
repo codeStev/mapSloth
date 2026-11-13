@@ -286,16 +286,24 @@ fn terrain_commands_are_inverse() {
 }
 
 #[test]
-fn layer_paint_is_its_own_transparent_surface_and_blocks_removing_the_layer() {
+fn paint_sheets_come_and_go_and_block_removing_their_layer() {
     let mut s = scene();
     let layer = s.layers[0].id;
-    let paint = Surface::Layer(layer);
-    let undo = SetTerrainCommand {
-        surface: paint,
-        terrain: Some(Terrain::transparent(s.size)),
+    let id = PaintId(5);
+    let sheet = Paint {
+        id,
+        layer,
+        above: None,
+        terrain: Terrain::transparent(s.size),
+    };
+    let undo = SetPaintCommand {
+        id,
+        paint: Some(sheet),
+        at: None,
     }
     .apply(&mut s)
     .unwrap();
+    let paint = Surface::Paint(id);
     assert!(s.terrain.is_none(), "the ground is untouched");
     assert_eq!(s.surface(paint).unwrap().sample(0), [0], "transparent");
     PaintTerrainCommand {
@@ -311,25 +319,39 @@ fn layer_paint_is_its_own_transparent_surface_and_blocks_removing_the_layer() {
     }
     .apply(&mut s)
     .unwrap();
-    assert_eq!(s.paint(layer).unwrap().sample(0), [200]);
-    if s.layers.len() > 1 {
-        assert_eq!(
-            RemoveLayerCommand { id: layer }.apply(&mut s).unwrap_err(),
-            CommandError::LayerInUse(layer)
-        );
-    }
+    assert_eq!(s.paint(id).unwrap().terrain.sample(0), [200]);
+    assert_eq!(
+        RemoveLayerCommand { id: layer }.apply(&mut s).unwrap_err(),
+        CommandError::LayerInUse(layer)
+    );
     // Growing the map keeps paint transparent where it is new.
     let size = Point::new(s.size.x + 2.0, s.size.y);
     let undo_resize = ResizeMapCommand::to(size).apply(&mut s).unwrap();
-    let t = s.paint(layer).unwrap();
+    let t = &s.paint(id).unwrap().terrain;
     assert_eq!(t.sample(t.index(t.width - 1, 0)), [0]);
     undo_resize.apply(&mut s).unwrap();
+    // A sheet's splat map is replaced in place, never removed by it.
+    assert_eq!(
+        SetTerrainCommand {
+            surface: paint,
+            terrain: None,
+        }
+        .apply(&mut s)
+        .unwrap_err(),
+        CommandError::TerrainMismatch
+    );
     undo.apply(&mut s).unwrap();
     assert!(s.paints.is_empty());
     assert_eq!(
-        SetTerrainCommand {
-            surface: Surface::Layer(LayerId(999)),
-            terrain: Some(Terrain::transparent(s.size)),
+        SetPaintCommand {
+            id,
+            paint: Some(Paint {
+                id,
+                layer: LayerId(999),
+                above: None,
+                terrain: Terrain::transparent(s.size),
+            }),
+            at: None,
         }
         .apply(&mut s)
         .unwrap_err(),

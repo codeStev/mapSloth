@@ -6,11 +6,10 @@ use mapsloth_domain::{
     command::{
         AddLayerCommand, Command, CommandError, CompositeCommand, MoveLayerCommand,
         PlaceObjectCommand, RemoveLayerCommand, RemoveObjectCommand, SetFillCommand,
-        SetLayerCommand, SetTerrainCommand,
+        SetLayerCommand, SetPaintCommand,
     },
     id::{FillId, LayerId, ObjectId},
     scene::{Layer, LayerKind, Scene},
-    terrain::Surface,
 };
 
 use crate::{editor::SceneEditor, ports::IdGenerator};
@@ -203,11 +202,12 @@ pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, Co
         .map(|f| f.id)
         .collect();
     let mut commands = move_commands(scene, &objects, &fills, to);
-    // Its paint can't move onto another layer's: it goes with the layer.
-    if scene.paint(id).is_some() {
-        commands.push(Box::new(SetTerrainCommand {
-            surface: Surface::Layer(id),
-            terrain: None,
+    // Its paint sheets can't move onto another layer: they go with it.
+    for p in scene.paints_on(id) {
+        commands.push(Box::new(SetPaintCommand {
+            id: p.id,
+            paint: None,
+            at: None,
         }));
     }
     commands.push(Box::new(RemoveLayerCommand { id }));
@@ -231,8 +231,9 @@ mod tests {
         document::{Document, new_scene, place_object},
         fills::add_fill,
         ports::SequentialIdGenerator,
-        terrain::set_slot_color,
+        terrain::{set_slot_color, sheet},
     };
+    use mapsloth_domain::terrain::Surface;
 
     fn asset() -> ContentHash {
         ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap()
@@ -359,12 +360,11 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let layer = doc.object_layer().unwrap();
-        let surface = Surface::Layer(layer);
-        set_slot_color(doc.editor_mut(), surface, 0, Color::rgb(1, 2, 3)).unwrap();
-        assert!(doc.scene().paint(layer).is_some());
+        let id = sheet(doc.editor_mut(), &mut ids, layer, None).unwrap();
+        set_slot_color(doc.editor_mut(), Surface::Paint(id), 0, Color::rgb(1, 2, 3)).unwrap();
         let before = doc.scene().clone();
         remove_layer(doc.editor_mut(), layer).unwrap();
-        assert!(doc.scene().paint(layer).is_none() && doc.scene().layer(layer).is_none());
+        assert!(doc.scene().paints.is_empty() && doc.scene().layer(layer).is_none());
         assert!(doc.editor_mut().undo().unwrap());
         assert_eq!(doc.scene(), &before, "one undo step brings both back");
     }

@@ -12,7 +12,10 @@ use crate::{
     fill::Fill,
     fluid::Fluid,
     geometry::{Point, Transform},
-    id::{DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
+    id::{
+        DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PaintId, PathId, PortalId,
+        WallId,
+    },
     level::{Level, LevelInfo},
     light::Light,
     note::Note,

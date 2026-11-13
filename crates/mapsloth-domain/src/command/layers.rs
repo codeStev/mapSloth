@@ -66,7 +66,7 @@ impl Command for RemoveLayerCommand {
             .ok_or(CommandError::UnknownLayer(self.id))?;
         let used = scene.objects.iter().any(|o| o.layer == self.id)
             || scene.fills.iter().any(|f| f.layer == self.id)
-            || scene.paint(self.id).is_some();
+            || scene.paints_on(self.id).next().is_some();
         if used || scene.layers.len() < 2 {
             return Err(CommandError::LayerInUse(self.id));
         }

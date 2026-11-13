@@ -97,8 +97,8 @@ impl Command for ResizeMapCommand {
                     paints
                         .iter()
                         .map(|p| Paint {
-                            layer: p.layer,
                             terrain: p.terrain.resized_transparent(self.size),
+                            ..p.clone()
                         })
                         .collect(),
                 ),

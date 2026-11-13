@@ -26,6 +26,10 @@ id_type!(
     FillId
 );
 id_type!(
+    /// Identifies a paint sheet on a layer (ADR-0056).
+    PaintId
+);
+id_type!(
     /// Identifies a wall within a scene.
     WallId
 );

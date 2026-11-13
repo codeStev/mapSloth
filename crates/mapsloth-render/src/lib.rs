@@ -109,10 +109,14 @@ impl Viewport for GlViewport {
                 if let Some(t) = frame.scene.terrain.as_ref() {
                     gpu.upload_terrain_weights(t.width, t.height, t.slot_count(), &t.weights);
                 }
-                for (i, layer) in frame.scene.layers.iter().enumerate() {
-                    if let Some(t) = terrain::drawn_paint(frame.scene, layer.id) {
-                        gpu.upload_paint_weights(i, t.width, t.height, t.slot_count(), &t.weights);
-                    }
+                let sheets = frame
+                    .scene
+                    .layers
+                    .iter()
+                    .flat_map(|l| terrain::sheets(frame.scene, l.id));
+                for (k, (_, p)) in sheets.enumerate() {
+                    let t = &p.terrain;
+                    gpu.upload_paint_weights(k, t.width, t.height, t.slot_count(), &t.weights);
                 }
                 self.uploaded_terrain = Some(frame.scene_state);
             }
@@ -125,27 +129,35 @@ impl Viewport for GlViewport {
                     .filter(|t| t.is_used())
                     .map(|t| terrain_slots(t, frame.assets, &self.atlas, &self.visible_parts)),
             );
-            // Paint on visible layers, at their opacity (ADR-0056).
-            gpu.set_paints(
-                frame
-                    .scene
-                    .layers
-                    .iter()
-                    .map(|layer| {
-                        terrain::drawn_paint(frame.scene, layer.id)
-                            .filter(|_| layer.visible)
-                            .map(|t| gl::PaintSlots {
+            // Paint sheets on visible layers, at their opacity, between the
+            // objects (ADR-0056); weight maps numbered as uploaded above.
+            let mut weights = 0;
+            let paints = frame
+                .scene
+                .layers
+                .iter()
+                .map(|layer| {
+                    terrain::sheets(frame.scene, layer.id)
+                        .into_iter()
+                        .map(|(after, p)| {
+                            weights += 1;
+                            gl::PaintSlots {
                                 slots: terrain_slots(
-                                    t,
+                                    &p.terrain,
                                     frame.assets,
                                     &self.atlas,
                                     &self.visible_parts,
                                 ),
                                 opacity: layer.opacity as f32,
-                            })
-                    })
-                    .collect(),
-            );
+                                after,
+                                weights: weights - 1,
+                            }
+                        })
+                        .filter(|_| layer.visible)
+                        .collect()
+                })
+                .collect();
+            gpu.set_paints(paints);
             let vision_key = frame.vision_from.map(|p| (p.x.to_bits(), p.y.to_bits()));
             if self.uploaded_vision != Some((frame.scene_state, vision_key)) {
                 let data = frame

@@ -2,19 +2,26 @@
 //! weights of the samples under it towards one slot, with a soft edge
 //! (weights add up to 255; erasing lowers them, ADR-0045). Slots can be
 //! added and removed (ADR-0049). Every use case works on a [`Surface`]:
-//! the level's ground terrain or a layer's paint, which starts transparent
-//! and loses what a removed slot painted (ADR-0056).
+//! the level's ground terrain or a paint sheet on a layer, which starts
+//! transparent, lies in the layer's object order and loses what a removed
+//! slot painted (ADR-0056).
 
 use mapsloth_domain::{
     color::Color,
-    command::{CommandError, PaintTerrainCommand, SetTerrainCommand, SetTerrainSlotCommand},
+    command::{
+        CommandError, PaintTerrainCommand, SetPaintCommand, SetTerrainCommand,
+        SetTerrainSlotCommand,
+    },
     geometry::Point,
-    id::LayerId,
+    id::{LayerId, ObjectId, PaintId},
     scene::{ContentHash, Scene},
-    terrain::{Surface, Terrain, WeightPatch},
+    terrain::{Paint, Surface, Terrain, WeightPatch},
 };
 
-use crate::{editor::SceneEditor, ports::DecodedImage};
+use crate::{
+    editor::SceneEditor,
+    ports::{DecodedImage, IdGenerator},
+};
 
 /// A brush: where, how big, which slot, how strong.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,26 +40,126 @@ pub struct Brush {
     pub erase: bool,
 }
 
-/// A new splat map for `surface`: the ground starts covered by its first
-/// slot, a layer's paint transparent.
-fn fresh(scene: &Scene, surface: Surface) -> Terrain {
-    match surface {
-        Surface::Ground => Terrain::new(scene.size),
-        Surface::Layer(_) => Terrain::transparent(scene.size),
-    }
-}
-
-/// Creates the splat map of `surface` for the whole map if there is none
-/// yet (one undo step).
+/// Creates the ground terrain for the whole map if there is none yet (one
+/// undo step); a paint sheet must exist already ([`sheet`] makes one).
 pub fn ensure_terrain(editor: &mut SceneEditor, surface: Surface) -> Result<(), CommandError> {
     if editor.scene().surface(surface).is_some() {
         return Ok(());
     }
-    let terrain = fresh(editor.scene(), surface);
+    if surface != Surface::Ground {
+        return Err(CommandError::TerrainMismatch);
+    }
+    let terrain = Terrain::new(editor.scene().size);
     editor.execute(&SetTerrainCommand {
         surface,
         terrain: Some(terrain),
     })
+}
+
+/// The paint sheet on `layer` right above object `above` (`None`: under
+/// all the layer's objects), made transparent if there is none yet (one
+/// undo step).
+pub fn sheet(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    layer: LayerId,
+    above: Option<ObjectId>,
+) -> Result<PaintId, CommandError> {
+    let scene = editor.scene();
+    if let Some(p) = scene
+        .paints_on(layer)
+        .find(|p| p.above == above.filter(|a| on_layer(scene, *a, layer)))
+    {
+        return Ok(p.id);
+    }
+    if let Some(a) = above
+        && !on_layer(scene, a, layer)
+    {
+        return Err(CommandError::UnknownObject(a));
+    }
+    let id = PaintId(ids.next_id());
+    let paint = Paint {
+        id,
+        layer,
+        above,
+        terrain: Terrain::transparent(scene.size),
+    };
+    editor.execute(&SetPaintCommand {
+        id,
+        paint: Some(paint),
+        at: None,
+    })?;
+    Ok(id)
+}
+
+/// Whether object `id` is on `layer`.
+fn on_layer(scene: &Scene, id: ObjectId, layer: LayerId) -> bool {
+    scene.object(id).is_some_and(|o| o.layer == layer)
+}
+
+/// Where sheet `paint` lies among its layer's objects: how many of them
+/// are drawn before it (0: under all of them, also when its object left
+/// the layer).
+pub fn position(scene: &Scene, paint: &Paint) -> usize {
+    let Some(above) = paint.above else {
+        return 0;
+    };
+    scene
+        .objects
+        .iter()
+        .filter(|o| o.layer == paint.layer)
+        .position(|o| o.id == above)
+        .map_or(0, |i| i + 1)
+}
+
+/// The sheets on `layer` worth drawing, with their [`position`], in
+/// drawing order.
+pub fn sheets(scene: &Scene, layer: LayerId) -> Vec<(usize, &Paint)> {
+    let mut out = sheets_all(scene, layer);
+    out.retain(|(_, p)| p.terrain.is_used());
+    out
+}
+
+/// Every sheet on `layer` (also ones with nothing painted yet), with its
+/// [`position`], in drawing order.
+pub fn sheets_all(scene: &Scene, layer: LayerId) -> Vec<(usize, &Paint)> {
+    let mut out: Vec<(usize, &Paint)> = scene
+        .paints_on(layer)
+        .map(|p| (position(scene, p), p))
+        .collect();
+    // Stable: sheets on the same object keep their order.
+    out.sort_by_key(|(at, _)| *at);
+    out
+}
+
+/// Moves sheet `id` one object up (over the next object of its layer) or
+/// down. One undo step; `false` if it is at the end already.
+pub fn move_sheet(editor: &mut SceneEditor, id: PaintId, up: bool) -> Result<bool, CommandError> {
+    let scene = editor.scene();
+    let paint = scene.paint(id).ok_or(CommandError::TerrainMismatch)?;
+    let objects: Vec<ObjectId> = scene
+        .objects
+        .iter()
+        .filter(|o| o.layer == paint.layer)
+        .map(|o| o.id)
+        .collect();
+    let at = position(scene, paint);
+    let to = if up {
+        (at + 1).min(objects.len())
+    } else {
+        at.saturating_sub(1)
+    };
+    if to == at {
+        return Ok(false);
+    }
+    let mut moved = paint.clone();
+    moved.above = to.checked_sub(1).map(|i| objects[i]);
+    editor.execute(&SetPaintCommand {
+        id,
+        paint: Some(moved),
+        at: None,
+    })?;
+    Ok(true)
 }
 
 /// Sets slot `slot`'s texture, creating the splat map if needed; the slot
@@ -144,12 +251,13 @@ pub fn add_slot(
         Some(t) => t
             .with_slot_added(texture, 1.0)
             .ok_or(CommandError::TerrainMismatch)?,
-        // A new splat map's first slot is the one added.
-        None => {
-            let mut t = fresh(scene, surface);
+        // A new ground terrain's first slot is the one added.
+        None if surface == Surface::Ground => {
+            let mut t = Terrain::new(scene.size);
             t.slots[0] = texture;
             t
         }
+        None => return Err(CommandError::TerrainMismatch),
     };
     let index = terrain.slot_count() - 1;
     editor.execute(&SetTerrainCommand {
@@ -171,7 +279,7 @@ pub fn remove_slot(
         .surface(surface)
         .and_then(|t| match surface {
             Surface::Ground => t.with_slot_removed(slot),
-            Surface::Layer(_) => t.with_slot_dropped(slot),
+            Surface::Paint(_) => t.with_slot_dropped(slot),
         })
         .ok_or(CommandError::TerrainMismatch)?;
     editor.execute(&SetTerrainCommand {
@@ -180,14 +288,15 @@ pub fn remove_slot(
     })
 }
 
-/// Removes the paint on layer `layer` (one undo step); `false` if it has none.
-pub fn remove_paint(editor: &mut SceneEditor, layer: LayerId) -> Result<bool, CommandError> {
-    if editor.scene().paint(layer).is_none() {
+/// Removes paint sheet `id` (one undo step); `false` if there is none.
+pub fn remove_paint(editor: &mut SceneEditor, id: PaintId) -> Result<bool, CommandError> {
+    if editor.scene().paint(id).is_none() {
         return Ok(false);
     }
-    editor.execute(&SetTerrainCommand {
-        surface: Surface::Layer(layer),
-        terrain: None,
+    editor.execute(&SetPaintCommand {
+        id,
+        paint: None,
+        at: None,
     })?;
     Ok(true)
 }
@@ -341,17 +450,15 @@ pub fn drawn(scene: &Scene) -> Option<&Terrain> {
     scene.terrain.as_ref().filter(|t| t.is_used())
 }
 
-/// The paint on layer `layer`, if it is worth drawing.
-pub fn drawn_paint(scene: &Scene, layer: LayerId) -> Option<&Terrain> {
-    scene.paint(layer).filter(|t| t.is_used())
-}
-
 #[cfg(test)]
 mod tests {
+    use mapsloth_domain::geometry::Transform;
+
     use super::*;
     use crate::{
-        document::{Document, new_scene},
+        document::{Document, new_scene, place_object},
         ports::SequentialIdGenerator,
+        selection::{Selection, delete_selection},
     };
 
     fn texture() -> ContentHash {
@@ -492,5 +599,64 @@ mod tests {
             erase: false,
         };
         assert!(dab(&t, brush).is_none());
+    }
+
+    #[test]
+    fn sheets_lie_above_their_object_move_along_the_order_and_fall_back_under_all() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let layer = doc.object_layer().unwrap();
+        let place = |doc: &mut Document, ids: &mut SequentialIdGenerator, x: f64| {
+            place_object(
+                doc.editor_mut(),
+                ids,
+                layer,
+                texture(),
+                Transform::at(Point::new(x, 1.0)),
+                Default::default(),
+            )
+            .unwrap()
+        };
+        let (a, b) = (
+            place(&mut doc, &mut ids, 1.0),
+            place(&mut doc, &mut ids, 2.0),
+        );
+        let id = sheet(doc.editor_mut(), &mut ids, layer, Some(a)).unwrap();
+        assert_eq!(
+            sheet(doc.editor_mut(), &mut ids, layer, Some(a)).unwrap(),
+            id,
+            "the same sheet again"
+        );
+        let at = |doc: &Document| position(doc.scene(), doc.scene().paint(id).unwrap());
+        assert_eq!(at(&doc), 1, "over a, under b");
+        assert!(move_sheet(doc.editor_mut(), id, true).unwrap());
+        assert_eq!(doc.scene().paint(id).unwrap().above, Some(b));
+        assert!(
+            !move_sheet(doc.editor_mut(), id, true).unwrap(),
+            "on top already"
+        );
+        assert!(move_sheet(doc.editor_mut(), id, false).unwrap());
+        assert!(move_sheet(doc.editor_mut(), id, false).unwrap());
+        assert_eq!(doc.scene().paint(id).unwrap().above, None, "under all");
+        // Nothing painted yet: not drawn.
+        assert!(sheets(doc.scene(), layer).is_empty());
+        set_slot_color(doc.editor_mut(), Surface::Paint(id), 0, Color::rgb(9, 9, 9)).unwrap();
+        assert_eq!(sheets(doc.scene(), layer).len(), 1);
+        // Deleting the object a sheet lies on moves it to the one below.
+        move_sheet(doc.editor_mut(), id, true).unwrap();
+        move_sheet(doc.editor_mut(), id, true).unwrap();
+        assert_eq!(doc.scene().paint(id).unwrap().above, Some(b));
+        let mut selection = Selection::default();
+        selection.set([b]);
+        delete_selection(doc.editor_mut(), &mut selection).unwrap();
+        assert_eq!(doc.scene().paint(id).unwrap().above, Some(a));
+        assert!(doc.editor_mut().undo().unwrap());
+        assert_eq!(
+            doc.scene().paint(id).unwrap().above,
+            Some(b),
+            "one undo step"
+        );
+        assert!(remove_paint(doc.editor_mut(), id).unwrap());
+        assert!(doc.scene().paints.is_empty());
     }
 }
