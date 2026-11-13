@@ -27,8 +27,8 @@ pub struct PlaceTool {
 
 impl PlaceTool {
     /// Where the picked asset goes for a click at `world`, if one is
-    /// picked: turned as set, unless it hangs on a wall (the wall turns it;
-    /// wall-mounted assets away from walls take the turn like any other).
+    /// picked: turned as set; one hanging on a wall is turned as set on top
+    /// of the wall's turn.
     fn target(&self, view: &ToolView, world: Point, modifiers: Modifiers) -> Option<Transform> {
         let asset = view.picked_asset?;
         let placed = snap::place(
@@ -41,10 +41,13 @@ impl PlaceTool {
             view.reach(WALL_MOUNT_REACH),
         );
         let mut transform = placed.transform;
-        // Hanging on a wall, it faces away from the wall; else it takes the turn.
-        if !placed.on_wall {
-            transform.rotation = self.rotation;
-        }
+        // Hanging on a wall, the turn adds to the wall's (which faces it
+        // away from the wall); else it is the turn.
+        transform.rotation = if placed.on_wall {
+            (transform.rotation + self.rotation).rem_euclid(360.0)
+        } else {
+            self.rotation
+        };
         Some(transform)
     }
 
@@ -304,12 +307,14 @@ mod tests {
     }
 
     #[test]
-    fn a_wall_mounted_asset_takes_the_turn_unless_it_hangs_on_a_wall() {
+    fn a_wall_mounted_asset_takes_the_turn_on_top_of_the_walls() {
         let mut h = Harness::new();
         h.wall_mounted = true;
         h.wall(&[(2.0, 10.0), (12.0, 10.0)]);
         let mut tool = PlaceTool::default();
         h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        h.click(&mut tool, 5.0, 9.6);
+        let wall = h.scene().objects[0].transform.rotation;
         h.panel_event(
             &mut tool,
             PanelEvent::Slider {
@@ -319,12 +324,16 @@ mod tests {
         );
         h.click(&mut tool, 5.0, 3.0);
         assert_eq!(
-            h.scene().objects[0].transform.rotation,
+            h.scene().objects[1].transform.rotation,
             45.0,
             "away from walls"
         );
-        h.click(&mut tool, 5.0, 9.6);
-        let hung = h.scene().objects[1].transform.rotation;
-        assert_ne!(hung, 45.0, "the wall turns it: {hung}");
+        h.click(&mut tool, 8.0, 9.6);
+        let hung = h.scene().objects[2].transform.rotation;
+        assert_eq!(
+            hung,
+            (wall + 45.0).rem_euclid(360.0),
+            "on a wall: {wall} + 45"
+        );
     }
 }
