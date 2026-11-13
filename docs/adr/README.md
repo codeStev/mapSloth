@@ -65,3 +65,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0051](0051-plain-colour-terrain-slots.md) | Plain colour terrain slots | Accepted |
 | [0052](0052-looking-down-and-standing-on-upper-levels.md) | Looking down and standing on upper levels | Accepted |
 | [0053](0053-serde-in-adapters-for-their-own-formats.md) | serde in adapters for their own formats | Accepted |
+| [0054](0054-where-pixels-may-appear.md) | Where pixels may appear | Accepted |
