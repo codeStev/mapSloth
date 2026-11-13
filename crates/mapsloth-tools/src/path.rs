@@ -81,7 +81,7 @@ impl PathTool {
             && self.draft.len() >= 2
         {
             let q = cx.view().to_screen(last);
-            if (q.x - event.screen.x).hypot(q.y - event.screen.y) <= REACH {
+            if q.distance(event.screen) <= REACH {
                 self.finish(cx);
                 return;
             }

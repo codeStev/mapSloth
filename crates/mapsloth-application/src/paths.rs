@@ -17,9 +17,6 @@ use crate::{editor::SceneEditor, ports::IdGenerator};
 /// Curve points per segment of a smooth path.
 const SUBDIVISIONS: usize = 8;
 
-fn distance(a: Point, b: Point) -> f64 {
-    (b.x - a.x).hypot(b.y - a.y)
-}
 
 /// The line the path follows: a Catmull–Rom curve through the points if
 /// smooth, else the points; closed paths end where they start.
@@ -85,7 +82,7 @@ pub fn strip(path: &Path) -> Vec<StripVertex> {
     }
     let half = path.width / 2.0;
     let normal = |a: Point, b: Point| {
-        let l = distance(a, b).max(1e-12);
+        let l = a.distance(b).max(1e-12);
         Point::new(-(b.y - a.y) / l, (b.x - a.x) / l)
     };
     let n = line.len();
@@ -93,7 +90,7 @@ pub fn strip(path: &Path) -> Vec<StripVertex> {
     let mut sides = Vec::with_capacity(n);
     for i in 0..n {
         if i > 0 {
-            along += distance(line[i - 1], line[i]);
+            along += line[i - 1].distance(line[i]);
         }
         let before = (i > 0).then(|| normal(line[i - 1], line[i]));
         let after = (i + 1 < n).then(|| normal(line[i], line[i + 1]));
@@ -141,9 +138,9 @@ pub fn locate(line: &[Point], p: Point) -> Option<(f64, f64, f64)> {
         let (q, d) = closest_on_segment(p, a, b);
         if best.is_none_or(|(bd, ..)| d < bd) {
             let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-            best = Some((d, along + distance(a, q), cross.signum()));
+            best = Some((d, along + a.distance(q), cross.signum()));
         }
-        along += distance(a, b);
+        along += a.distance(b);
     }
     best
 }
@@ -190,7 +187,7 @@ pub fn point_at(scene: &Scene, id: PathId, p: Point, reach: f64) -> Option<usize
         .points
         .iter()
         .enumerate()
-        .map(|(i, q)| (i, distance(*q, p)))
+        .map(|(i, q)| (i, q.distance(p)))
         .filter(|(_, d)| *d <= reach)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
@@ -251,7 +248,7 @@ mod tests {
         let line = centerline(&road(pts.clone(), true));
         assert_eq!(line.len(), 2 * SUBDIVISIONS + 1);
         for p in &pts {
-            assert!(line.iter().any(|q| distance(*p, *q) < 1e-9), "{p:?}");
+            assert!(line.iter().any(|q| p.distance(*q) < 1e-9), "{p:?}");
         }
         assert_eq!(centerline(&road(pts.clone(), false)), pts);
     }

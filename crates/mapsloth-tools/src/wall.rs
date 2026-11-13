@@ -126,7 +126,7 @@ impl WallTool {
         let view = cx.view();
         let near = |p: Point| {
             let q = view.to_screen(p);
-            (q.x - event.screen.x).hypot(q.y - event.screen.y) <= WALL_REACH
+            q.distance(event.screen) <= WALL_REACH
         };
         let long = self.draft.len() >= 2;
         if long && self.draft.last().is_some_and(|w| near(w.point())) {

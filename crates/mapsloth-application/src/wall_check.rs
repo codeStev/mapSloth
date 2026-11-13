@@ -90,7 +90,7 @@ pub fn narrow_doors(scene: &Scene) -> Vec<NarrowDoor> {
         .filter(|d| d.kind != DoorKind::Window)
         .filter_map(|d| {
             let (from, to) = d.endpoints(scene.wall(d.wall)?)?;
-            let width = (to.x - from.x).hypot(to.y - from.y);
+            let width = to.distance(from);
             (width < NARROW).then_some(NarrowDoor {
                 door: d.id,
                 from,
@@ -108,7 +108,7 @@ pub fn overlaps(scene: &Scene) -> Vec<Overlap> {
     for (ai, a) in walls.iter().enumerate() {
         for b in &walls[ai + 1..] {
             for (i, (a0, a1)) in a.segments().enumerate() {
-                let len_a = (a1.x - a0.x).hypot(a1.y - a0.y);
+                let len_a = a1.distance(a0);
                 if len_a < MIN_OVERLAP {
                     continue;
                 }
@@ -181,7 +181,7 @@ fn cut(
     let j = o.segment;
     let (t0, t1) = o.span;
     let (p, q) = (wall.points[j], wall.points[j + 1]);
-    let seg_len = (q.x - p.x).hypot(q.y - p.y);
+    let seg_len = q.distance(p);
     let mut first: Vec<Point> = wall.points[..=j].to_vec();
     if t0 * seg_len >= MIN_OVERLAP {
         first.push(lerp(p, q, t0));

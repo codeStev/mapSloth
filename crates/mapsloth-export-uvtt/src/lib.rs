@@ -169,7 +169,7 @@ fn clean(lines: Vec<Vec<Point>>) -> Vec<Vec<Point>> {
         let mut current: Vec<Point> = Vec::new();
         for w in line.windows(2) {
             let (a, b) = (w[0], w[1]);
-            if (a.x - b.x).hypot(a.y - b.y) <= 1e-6 {
+            if a.distance(b) <= 1e-6 {
                 continue;
             }
             if seen.insert(key(a, b)) {

@@ -87,7 +87,7 @@ impl BrushSize {
 
 /// Points from `from` (excluded) to `to`, at most `spacing` apart.
 pub fn along(from: Point, to: Point, spacing: f64) -> Vec<Point> {
-    let length = (to.x - from.x).hypot(to.y - from.y);
+    let length = to.distance(from);
     let steps = (length / spacing).ceil().max(1.0) as usize;
     (1..=steps)
         .map(|i| {

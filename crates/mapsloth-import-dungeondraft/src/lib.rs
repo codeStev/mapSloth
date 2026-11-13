@@ -608,7 +608,7 @@ fn door(
             let d = |(a, b): (Point, Point)| closest_on_segment(center, a, b).1;
             d(x.1).total_cmp(&d(y.1))
         })?;
-    let length = (b.x - a.x).hypot(b.y - a.y);
+    let length = b.distance(a);
     if length <= 0.0 {
         return None;
     }
@@ -818,7 +818,7 @@ fn roofs(
 /// with mitred corners.
 fn offset(line: &[Point], by: f64) -> Vec<Point> {
     let normal = |a: Point, b: Point| {
-        let l = (b.x - a.x).hypot(b.y - a.y).max(1e-9);
+        let l = b.distance(a).max(1e-9);
         Point::new(-(b.y - a.y) / l, (b.x - a.x) / l)
     };
     (0..line.len())

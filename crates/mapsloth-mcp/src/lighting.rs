@@ -26,7 +26,7 @@ pub fn light(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
         for y in px(c.y - light.dim, height)..px(c.y + light.dim, height) {
             for x in px(c.x - light.dim, width)..px(c.x + light.dim, width) {
                 let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
-                let distance = (p.x - c.x).hypot(p.y - c.y);
+                let distance = p.distance(c);
                 if distance > light.dim || !inside(&area, p) {
                     continue;
                 }

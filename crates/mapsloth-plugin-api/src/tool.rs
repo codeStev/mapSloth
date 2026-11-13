@@ -125,7 +125,7 @@ impl Click {
 
     /// The pointer moved to screen point `p`; returns whether it is a drag now.
     pub fn moved(&mut self, p: Point) -> bool {
-        self.dragged |= (p.x - self.start.x).hypot(p.y - self.start.y) > CLICK_SLOP;
+        self.dragged |= p.distance(self.start) > CLICK_SLOP;
         self.dragged
     }
 

@@ -47,7 +47,7 @@ pub enum Gesture {
 }
 
 fn beyond_slop(a: Point, b: Point) -> bool {
-    (a.x - b.x).hypot(a.y - b.y) > CLICK_SLOP
+    a.distance(b) > CLICK_SLOP
 }
 
 /// Modifier keys of a pointer event.

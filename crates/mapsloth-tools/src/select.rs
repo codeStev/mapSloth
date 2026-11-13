@@ -105,7 +105,7 @@ fn handle_at(cx: &mut ToolContext, p: Point, world: Point) -> Option<Gesture> {
     let view = cx.view();
     let bounds = snap::bounds(view.scene, view.assets, view.selection.ids())?;
     let (min, max) = (view.to_screen(bounds.min), view.to_screen(bounds.max));
-    let near = |q: Point| (q.x - p.x).hypot(q.y - p.y) <= HANDLE_REACH;
+    let near = |q: Point| q.distance(p) <= HANDLE_REACH;
     let originals = selection::transforms_of(view.scene, view.selection);
     let rotate = Point::new((min.x + max.x) / 2.0, min.y - ROTATE_HANDLE_OFFSET);
     if near(rotate) {
