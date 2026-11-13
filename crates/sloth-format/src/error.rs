@@ -17,6 +17,8 @@ pub enum FormatError {
     Json(serde_json::Error),
     /// The schema version is missing, malformed or from an unsupported major version.
     UnsupportedVersion(String),
+    /// `map.json` unpacks to more than this many bytes.
+    TooLarge(u64),
 }
 
 impl fmt::Display for FormatError {
@@ -27,6 +29,7 @@ impl fmt::Display for FormatError {
             Self::MissingManifest => write!(f, "the container has no map.json"),
             Self::Json(e) => write!(f, "invalid map.json: {e}"),
             Self::UnsupportedVersion(v) => write!(f, "unsupported schema version: {v}"),
+            Self::TooLarge(limit) => write!(f, "map.json is larger than {limit} bytes"),
         }
     }
 }
