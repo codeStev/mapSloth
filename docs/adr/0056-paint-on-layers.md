@@ -1,6 +1,6 @@
 # 0056. Paint sheets on layers
 
-- Status: Proposed
+- Status: Accepted (agreed with the project owner on 2026-11-13)
 - Date: 2026-11-13
 - Amends: [0028](0028-painted-terrain-as-splat-map.md) (one splat map per level)
 
