@@ -110,7 +110,7 @@ impl ServerHandler for Bridge {
         request: GetPromptRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
-        guidance::prompt(&request.name, request.arguments.as_ref()).map(GetPromptResponse::Complete)
+        guidance::prompt(&request.name).map(GetPromptResponse::Complete)
     }
 
     async fn call_tool(
@@ -229,13 +229,12 @@ mod tests {
             guidance::prompts(),
             "the bridge lists these"
         );
-        let arguments = serde_json::Map::from_iter([("room".into(), "the cellar".into())]);
         let prompt = client
-            .get_prompt(GetPromptRequestParams::new("furnish_room").with_arguments(arguments))
+            .get_prompt(GetPromptRequestParams::new("furnish_room"))
             .await
-            .expect("filled in");
+            .expect("served");
         let text = &prompt.messages[0].content.as_text().unwrap().text;
-        assert!(text.contains("the cellar"), "{text}");
+        assert!(text.contains("Furnish the room"), "{text}");
         drop(client);
         task::spawn_blocking(move || app.stop()).await.unwrap();
     }
