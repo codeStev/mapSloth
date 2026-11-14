@@ -219,11 +219,18 @@ pub struct ScatterObjects {
     pub assets: Vec<String>,
     /// Colour per asset (same order; "#rrggbb" or null) for colourable assets.
     pub colors: Option<Vec<Option<String>>>,
-    /// The brush stroke in cells, [[x, y], …]; one point scatters one dab.
+    /// The brush stroke in cells, [[x, y], …]: the points are joined into
+    /// one stroke covering everything between them (a single point is one
+    /// dab). For separate spots use `separate` or one call per spot.
     pub points: Vec<[f64; 2]>,
+    /// Scatter one dab at each point only, not along the lines between
+    /// them (e.g. clumps in a few corners); default false.
+    pub separate: Option<bool>,
     /// Brush radius in cells; default 3.
     pub radius: Option<f64>,
-    /// Copies per square cell; default 0.3.
+    /// Copies per square cell under the brush; default 0.3. A dab places
+    /// about density × 3.14 × radius², a stroke about density × (length ×
+    /// 2 × radius + 3.14 × radius²) (fewer where copies would touch).
     pub density: Option<f64>,
     /// Random size change, e.g. 0.15 = ±15 %; default 0.15.
     pub scale_jitter: Option<f64>,
