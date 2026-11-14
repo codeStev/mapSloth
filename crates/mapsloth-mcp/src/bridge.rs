@@ -7,15 +7,18 @@ use rmcp::{
     ErrorData as McpError, RoleClient, RoleServer, ServerHandler, ServiceExt,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ClientCapabilities, ClientConfig,
-        ContentBlock as Content, Implementation, ListToolsResult, PaginatedRequestParams,
-        ServerConfig,
+        ContentBlock as Content, GetPromptRequestParams, GetPromptResponse, Implementation,
+        ListPromptsResult, ListToolsResult, PaginatedRequestParams, ServerConfig,
     },
     service::{RequestContext, RunningService, ServiceError},
     transport::{StreamableHttpClientTransport, stdio},
 };
 use tokio::{runtime, sync::Mutex};
 
-use crate::tools::{MapSlothMcp, server_info};
+use crate::{
+    guidance,
+    tools::{MapSlothMcp, server_info},
+};
 
 type Client = RunningService<RoleClient, ClientConfig>;
 
@@ -91,6 +94,23 @@ impl ServerHandler for Bridge {
         Ok(ListToolsResult::with_all_items(
             MapSlothMcp::tool_router().list_all(),
         ))
+    }
+
+    // The prompts are compiled in like the tools; they need no app.
+    async fn list_prompts(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        Ok(ListPromptsResult::with_all_items(guidance::prompts()))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        guidance::prompt(&request.name, request.arguments.as_ref()).map(GetPromptResponse::Complete)
     }
 
     async fn call_tool(
@@ -190,6 +210,33 @@ mod tests {
             .forward(CallToolRequestParams::new("no_such_tool"))
             .await;
         assert!(matches!(unknown, Err(Forward::Refused(_))), "{unknown:?}");
+        task::spawn_blocking(move || app.stop()).await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_app_serves_its_guidance_and_the_bridge_the_same() {
+        let mut app = McpService::with_port(47_354, test_ports());
+        app.start(fake_host()).expect("starts");
+        let client = bridge(47_354).connect().await.expect("connects");
+        let info = client.peer_info().expect("server info");
+        assert!(info.capabilities.prompts.is_some());
+        assert_eq!(info.instructions.as_deref(), Some(guidance::INSTRUCTIONS));
+        let listed = client.list_prompts(None).await.expect("listed");
+        let names: Vec<&str> = listed.prompts.iter().map(|p| p.name.as_str()).collect();
+        assert!(names.contains(&"furnish_room"), "{names:?}");
+        assert_eq!(
+            listed.prompts,
+            guidance::prompts(),
+            "the bridge lists these"
+        );
+        let arguments = serde_json::Map::from_iter([("room".into(), "the cellar".into())]);
+        let prompt = client
+            .get_prompt(GetPromptRequestParams::new("furnish_room").with_arguments(arguments))
+            .await
+            .expect("filled in");
+        let text = &prompt.messages[0].content.as_text().unwrap().text;
+        assert!(text.contains("the cellar"), "{text}");
+        drop(client);
         task::spawn_blocking(move || app.stop()).await.unwrap();
     }
 }
