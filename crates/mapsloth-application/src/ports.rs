@@ -265,7 +265,8 @@ pub struct AssetQuery {
     pub category: Option<String>,
     /// Only assets of this pack (id), if set.
     pub pack: Option<String>,
-    /// Only assets with at least one of these tags; empty = any.
+    /// Only assets with at least one of these tags, where a tag set's name
+    /// (e.g. "[FA] Clutter") stands for all of its tags; empty = any.
     pub tags: Vec<String>,
     /// Skip this many results (paging).
     pub offset: usize,
