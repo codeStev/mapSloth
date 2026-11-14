@@ -6,6 +6,7 @@
 //! its work to the app's main thread through [`Host`].
 
 mod bridge;
+mod guidance;
 mod lighting;
 mod overlay;
 mod params;

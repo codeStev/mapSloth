@@ -57,18 +57,22 @@ use std::{
 
 use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone, export_path};
 use rmcp::{
-    ServerHandler,
+    ErrorData as McpError, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{
-        CallToolResult, ContentBlock as Content, Implementation, ServerCapabilities, ServerConfig,
+        CallToolResult, ContentBlock as Content, GetPromptRequestParams, GetPromptResponse,
+        Implementation, ListPromptsResult, PaginatedRequestParams, ServerCapabilities,
+        ServerConfig,
     },
-    schemars, tool, tool_handler, tool_router,
+    schemars,
+    service::RequestContext,
+    tool, tool_handler, tool_router,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::task;
 
-use crate::{Ports, lighting, overlay, params::*, png, snapshot::AssetFacts};
+use crate::{Ports, guidance, lighting, overlay, params::*, png, snapshot::AssetFacts};
 
 /// How far (cells) from a wall a wall-mounted asset still hangs on it.
 const WALL_REACH: f64 = 1.0;
@@ -657,20 +661,34 @@ impl ServerHandler for MapSlothMcp {
     fn get_info(&self) -> ServerConfig {
         server_info()
     }
+
+    async fn list_prompts(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        Ok(ListPromptsResult::with_all_items(guidance::prompts()))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        guidance::prompt(&request.name, request.arguments.as_ref()).map(GetPromptResponse::Complete)
+    }
 }
 
 /// Who the server is and how to use it (shared with the stdio bridge).
 pub fn server_info() -> ServerConfig {
-    ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-        .with_server_info(Implementation::new("mapsloth", env!("CARGO_PKG_VERSION")))
-        .with_instructions(
-            "MapSloth battlemap editor. Coordinates are grid cells (x right, y down, origin top-left). \
-             Start with get_map; find assets with search_assets and place them by hash. Every edit \
-             is one undo step in the app and shows live; the user may edit at the same time, so \
-             read the map again before relying on earlier answers. Use screenshot to look at the result. \
-             Save, open, start or export maps only when the user asks, and never pass discard_changes \
-             or overwrite without asking the user first.",
-        )
+    ServerConfig::new(
+        ServerCapabilities::builder()
+            .enable_tools()
+            .enable_prompts()
+            .build(),
+    )
+    .with_server_info(Implementation::new("mapsloth", env!("CARGO_PKG_VERSION")))
+    .with_instructions(guidance::INSTRUCTIONS)
 }
 
 #[cfg(test)]
