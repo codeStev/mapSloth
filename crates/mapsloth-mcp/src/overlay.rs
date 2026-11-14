@@ -97,6 +97,9 @@ impl Canvas<'_> {
 pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32, reach: bool) {
     let ppc = f64::from(ppc);
     let width = (ppc / 10.0).clamp(1.0, 4.0);
+    // Walls are hairlines: wall art and doors placed as objects on them
+    // (often thinner than a few pixels) stay visible beside the line.
+    let hairline = (ppc / 25.0).clamp(1.0, 2.0);
     let pixels = (image.width * image.height) as usize;
     let mut canvas = Canvas {
         image,
@@ -113,7 +116,7 @@ pub fn draw(scene: &Scene, image: &mut DecodedImage, ppc: u32, reach: bool) {
     }
     for wall in scene.level_walls() {
         for (a, b) in wall.segments() {
-            canvas.line(a, b, width, WALL);
+            canvas.line(a, b, hairline, WALL);
         }
     }
     for door in scene.level_doors() {
@@ -179,5 +182,18 @@ mod tests {
         let expected = WALL.map(|c| (f64::from(c) * OPACITY).round() as u8);
         assert_eq!(at(30, 10), expected, "blended over black");
         assert_eq!(at(30, 30), [0, 0, 0], "away from the wall");
+
+        // At 40 px per cell (wall at y = 40) the line is a hairline: a door
+        // plank drawn on the wall, a few pixels thick, shows beside it.
+        let mut image = DecodedImage {
+            width: 400,
+            height: 100,
+            rgba: vec![0; 400 * 100 * 4],
+        };
+        draw(document.scene(), &mut image, 40, true);
+        let at = |x: u32, y: u32| &image.rgba[((y * 400 + x) * 4) as usize..][..3];
+        assert_ne!(at(120, 40), [0, 0, 0], "on the wall");
+        assert_eq!(at(120, 37), [0, 0, 0], "3 px beside it");
+        assert_eq!(at(120, 43), [0, 0, 0], "3 px beside it");
     }
 }
