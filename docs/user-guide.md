@@ -115,7 +115,8 @@ MapSloth also tells the assistant how to work with it: the order to build in, wh
 | Prompt | What it does | You give it |
 |---|---|---|
 | `build_map` | Builds a whole map from a description, stage by stage | the description; optionally a size |
-| `furnish_room` | Furnishes an existing room so it tells a story | which room and what it is; optionally its story |
+| `build_room` | Builds a whole room: walls, doors and windows, floor, then furniture, clutter and light | what the room is and where; optionally what it connects to and its story |
+| `furnish_room` | Furnishes a room that is already built so it tells a story | which room and what it is; optionally its story |
 | `outdoor_scene` | Builds a forest, road, shore, camp or ruins | the description; optionally season or time of day |
 | `light_map` | Lights the current level for mood and readable routes | optionally the mood |
 | `review_map` | Looks at the current level and lists fixes, most important first | optionally what to focus on |

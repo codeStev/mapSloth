@@ -47,7 +47,7 @@ and liquids are baked into its image. Notes stay in MapSloth.
 Files: save, open, start or export maps only when the user asks, and never pass discard_changes or \
 overwrite without asking the user first.
 
-The server's prompts guide whole tasks: building a map, furnishing a room, an outdoor scene, \
+The server's prompts guide whole tasks: building a map, building and furnishing a room, an outdoor scene, \
 lighting, a review, preparing for a VTT.";
 
 /// An argument of a prompt; `default` stands in when it is left out,
@@ -82,6 +82,19 @@ repeated props that tell the same story.
 (a table with chairs, crates by a door, a shelf with clutter) instead of spreading them evenly.
 - Furniture leans against walls with its back to them; clutter gathers in corners and along walls, \
 not in the middle of paths.";
+
+const FURNISH: &str = "\
+The inside, for the room's use and story (the routes between its doors run through it):
+1. Pick the focal piece (the bar, the altar, the workbench) and place it where the eye lands: \
+opposite the main door or in the middle of the longest wall.
+2. Furniture in groups with place_objects, one call per group: a table with its chairs turned \
+towards it, beds with chests at their foot, shelves and cabinets against walls (wall-mounted \
+assets hang on the nearest wall by themselves).
+3. Keep the routes between doors and to the focal piece free, at least one cell wide.
+4. Clutter that tells the story: on tables, shelves and in corners; scatter_objects with a small \
+radius for loose things on the floor (straw, papers, shards); rugs or stains under the focus.
+5. Light where light comes from: hearth, candles, sconces, windows (add_light); darker rooms are \
+fine if that is the mood.";
 
 const GUIDES: &[Guide] = &[
     Guide {
@@ -126,6 +139,60 @@ At the end tell the user what you built and what they might want to change. Don'
 they ask.",
     },
     Guide {
+        name: "build_room",
+        title: "Build a room",
+        description: "Build a whole room: walls, doors and windows, floor, then furniture, clutter and light that tell its story.",
+        arguments: &[
+            Arg {
+                name: "room",
+                description: "What the room is and where, e.g. \"a 10x8 guard room east of the hall\".",
+                default: None,
+            },
+            Arg {
+                name: "connects",
+                description: "What it opens to, e.g. \"the hall through a double door, the yard through a window\".",
+                default: Some("whatever lies next to it; ask the user if that is unclear"),
+            },
+            Arg {
+                name: "story",
+                description: "What happened or happens there, e.g. \"the guards left in a hurry\".",
+                default: Some("an ordinary day"),
+            },
+        ],
+        text: "\
+Build this room in MapSloth: {room}
+It connects to: {connects}.
+Its story: {story}.
+
+{look}
+
+The shell:
+1. Find the place: get_map for the map's size, list_elements kind \"walls\" and \"doors\" for the \
+rooms already there. Plan the outline in whole cells (corners on cell corners, e.g. (4, 6)), \
+large enough for its use: a token needs a cell, a table with chairs about 3x3, routes at least \
+one cell wide. Tell the user the outline and its doors in one line before you build.
+2. Materials: search_assets for a wall texture (category \"walls\") and a floor (category \
+\"tilesets\" or \"terrain\") that fit the room and the rooms next to it; preview_assets the \
+candidates. Reuse the neighbours' wall texture unless the room should look different.
+3. Walls: draw_wall with the outline, closed=true and the texture. Where it touches an existing \
+room, start and end the new wall on that room's wall so they join, instead of drawing a second \
+wall along it; check_walls with fix=true afterwards removes overlaps.
+4. Openings: add_door on the wall where each connection goes, in the middle of a wall piece, not \
+in a corner; width 2 for main entrances and double doors, kind \"window\" for windows, \
+\"secret\" for hidden ones.
+5. Floor: add_fill with the outline (rect or polygon) and the floor texture; a different floor \
+than the neighbours marks a different use.
+6. screenshot of the area around the room, overlay on: walls closed, doors on walls, floor \
+filling the outline without gaps or spill.
+
+{furnish}
+
+{craft}
+
+Finish with a screenshot of the room (area around it) and tell the user what you built: outline, \
+doors, materials and what is in it.",
+    },
+    Guide {
         name: "furnish_room",
         title: "Furnish a room",
         description: "Furnish an existing room (tavern, shrine, workshop, bedroom, ...) so it tells a story.",
@@ -148,17 +215,9 @@ Its story: {story}.
 {look}
 
 Find the room's walls and doors with list_elements and work out its outline and the routes \
-between its doors. Then:
-1. Pick the focal piece (the bar, the altar, the workbench) and place it where the eye lands: \
-opposite the main door or in the middle of the longest wall.
-2. Furniture in groups with place_objects, one call per group: a table with its chairs turned \
-towards it, beds with chests at their foot, shelves and cabinets against walls (wall-mounted \
-assets hang on the nearest wall by themselves).
-3. Keep the routes between doors and to the focal piece free, at least one cell wide.
-4. Clutter that tells the story: on tables, shelves and in corners; scatter_objects with a small \
-radius for loose things on the floor (straw, papers, shards).
-5. A floor (add_fill) if the room has none, and rugs or stains under the focus.
-6. Light where light comes from: hearth, candles, sconces, windows.
+between its doors. If it has no floor yet, add_fill one first.
+
+{furnish}
 
 {craft}
 
@@ -307,7 +366,11 @@ pub fn prompt(
         .iter()
         .find(|g| g.name == name)
         .ok_or_else(|| McpError::invalid_params(format!("no prompt named {name}"), None))?;
-    let mut text = guide.text.replace("{look}", LOOK).replace("{craft}", CRAFT);
+    let mut text = guide
+        .text
+        .replace("{look}", LOOK)
+        .replace("{furnish}", FURNISH)
+        .replace("{craft}", CRAFT);
     for arg in guide.arguments {
         let given = arguments
             .and_then(|a| a.get(arg.name))
@@ -386,7 +449,12 @@ mod tests {
             .into_iter()
             .map(|t| t.name.to_string())
             .collect();
-        let mut texts = vec![INSTRUCTIONS.to_string(), LOOK.into(), CRAFT.into()];
+        let mut texts = vec![
+            INSTRUCTIONS.to_string(),
+            LOOK.into(),
+            FURNISH.into(),
+            CRAFT.into(),
+        ];
         texts.extend(GUIDES.iter().map(|g| g.text.to_string()));
         for text in texts {
             for word in text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
