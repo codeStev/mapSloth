@@ -45,47 +45,37 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<PlaceObject>,
     ) -> CallToolResult {
+        self.on_main(move |cx| match place_one(cx, &p) {
+            Ok(placed) => ok(placed),
+            Err(e) => fail(e),
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Place many assets in one call (e.g. a room's furniture), each like place_object. One undo step; if one fails, none is placed. Returns the new objects' ids in order."
+    )]
+    pub(super) async fn place_objects(
+        &self,
+        Parameters(p): Parameters<PlaceObjects>,
+    ) -> CallToolResult {
         self.on_main(move |cx| {
-            let Some(asset) = ContentHash::parse(&p.asset) else {
-                return fail(format!("not an asset hash: {}", p.asset));
-            };
-            let layer = match object_layer(cx, p.layer.as_deref()) {
-                Ok(l) => l,
-                Err(e) => return fail(e),
-            };
-            let color = match p.color.as_deref() {
-                Some(_) => match parse_color(p.color.as_deref()) {
-                    Ok(c) => c,
-                    Err(e) => return fail(e),
-                },
-                None => cx.color,
-            };
-            let scale = p.scale.unwrap_or(1.0);
-            let at = Point::new(p.x, p.y);
-            let size = cx.assets.base_size(&asset);
-            let size = Point::new(size.x * scale, size.y * scale);
-            let hung = (p.on_wall.unwrap_or(true) && cx.assets.wall_mounted(&asset))
-                .then(|| hang_on_wall(cx.editor.scene(), at, size, size.y / 2.0 + WALL_REACH))
-                .flatten();
-            let (position, rotation) = hung.unwrap_or((at, p.rotation.unwrap_or(0.0)));
-            let transform = Transform {
-                position,
-                // `+ 0.0` turns -0 into 0.
-                rotation: rotation.rem_euclid(360.0) + 0.0,
-                scale: Point::new(scale, scale),
-                ..Transform::at(position)
-            };
-            let appearance = appearance(cx, &asset, color);
-            match place_object(cx.editor, cx.ids, layer, asset, transform, appearance) {
-                Ok(id) => ok(json!({
-                    "id": id_text(id.0),
-                    "hung_on_wall": hung.is_some(),
-                    "x": position.x,
-                    "y": position.y,
-                    "rotation": transform.rotation,
-                })),
-                Err(e) => fail(e.to_string()),
+            if p.objects.is_empty() {
+                return fail("no objects given");
             }
+            cx.editor.begin_transaction("place objects");
+            let mut placed = Vec::with_capacity(p.objects.len());
+            for (i, object) in p.objects.iter().enumerate() {
+                match place_one(cx, object) {
+                    Ok(one) => placed.push(one),
+                    Err(e) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("objects[{i}]: {e}; nothing was placed"));
+                    }
+                }
+            }
+            cx.editor.commit_transaction();
+            ok(json!({ "placed": placed }))
         })
         .await
     }
@@ -499,4 +489,41 @@ impl MapSlothMcp {
         })
         .await
     }
+}
+
+/// Places one asset as `p` describes (hanging wall-mounted ones on a wall
+/// nearby); the new object's id and where it ended up.
+fn place_one(cx: &mut HostContext, p: &PlaceObject) -> Result<Value, String> {
+    let asset =
+        ContentHash::parse(&p.asset).ok_or_else(|| format!("not an asset hash: {}", p.asset))?;
+    let layer = object_layer(cx, p.layer.as_deref())?;
+    let color = match p.color.as_deref() {
+        Some(_) => parse_color(p.color.as_deref())?,
+        None => cx.color,
+    };
+    let scale = p.scale.unwrap_or(1.0);
+    let at = Point::new(p.x, p.y);
+    let size = cx.assets.base_size(&asset);
+    let size = Point::new(size.x * scale, size.y * scale);
+    let hung = (p.on_wall.unwrap_or(true) && cx.assets.wall_mounted(&asset))
+        .then(|| hang_on_wall(cx.editor.scene(), at, size, size.y / 2.0 + WALL_REACH))
+        .flatten();
+    let (position, rotation) = hung.unwrap_or((at, p.rotation.unwrap_or(0.0)));
+    let transform = Transform {
+        position,
+        // `+ 0.0` turns -0 into 0.
+        rotation: rotation.rem_euclid(360.0) + 0.0,
+        scale: Point::new(scale, scale),
+        ..Transform::at(position)
+    };
+    let appearance = appearance(cx, &asset, color);
+    let id = place_object(cx.editor, cx.ids, layer, asset, transform, appearance)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({
+        "id": id_text(id.0),
+        "hung_on_wall": hung.is_some(),
+        "x": position.x,
+        "y": position.y,
+        "rotation": transform.rotation,
+    }))
 }

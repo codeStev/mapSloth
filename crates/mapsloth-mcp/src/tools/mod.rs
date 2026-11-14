@@ -473,6 +473,12 @@ pub struct PlaceObject {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PlaceObjects {
+    /// The objects to place, bottom to top; each like place_object's arguments.
+    pub objects: Vec<PlaceObject>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct TransformObjects {
     /// The objects' ids.
     pub ids: Vec<String>,
