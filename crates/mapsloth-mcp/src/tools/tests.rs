@@ -319,6 +319,7 @@ fn every_tool_is_registered() {
             "paint_liquid",
             "paint_terrain",
             "place_object",
+            "place_objects",
             "preview_assets",
             "recolor_objects",
             "redo",
@@ -394,6 +395,47 @@ async fn objects_are_placed_moved_and_undone() {
     assert_eq!(listed["objects"][0]["name"], "Barrel");
     let undone = json_of(&t.undo(Parameters(Steps { steps: Some(2) })).await);
     assert_eq!(undone["undone"].as_array().unwrap().len(), 2);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["objects"], 0);
+}
+
+#[tokio::test]
+async fn many_objects_are_placed_in_one_undo_step_or_none_at_all() {
+    let t = tools();
+    let at = |x: f64, asset: String| PlaceObject {
+        asset,
+        x,
+        y: 2.5,
+        rotation: None,
+        scale: None,
+        color: None,
+        layer: None,
+        on_wall: None,
+    };
+    let barrel = hash().as_str().to_string();
+    let refused = t
+        .place_objects(Parameters(PlaceObjects {
+            objects: vec![at(1.5, barrel.clone()), at(2.5, "not-a-hash".into())],
+        }))
+        .await;
+    assert_eq!(refused.is_error, Some(true));
+    let message = &refused.content[0].as_text().unwrap().text;
+    assert!(message.contains("objects[1]"), "{message}");
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["objects"], 0);
+
+    let placed = json_of(
+        &t.place_objects(Parameters(PlaceObjects {
+            objects: vec![at(1.5, barrel.clone()), at(4.5, barrel)],
+        }))
+        .await,
+    );
+    let placed = placed["placed"].as_array().unwrap();
+    assert_eq!(placed.len(), 2);
+    assert_eq!(placed[1]["x"], 4.5);
+    let map = json_of(&t.get_map().await);
+    assert_eq!(map["current_level"]["objects"], 2);
+    json_of(&t.undo(Parameters(Steps { steps: Some(1) })).await);
     let map = json_of(&t.get_map().await);
     assert_eq!(map["current_level"]["objects"], 0);
 }
