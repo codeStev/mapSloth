@@ -514,6 +514,43 @@ fn pack_and_tag_filters_combine_with_search() {
 }
 
 #[test]
+fn a_tag_set_name_filters_by_all_of_its_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = two_packs(dir.path());
+    let names = |tags: &[&str]| -> Vec<String> {
+        lib.search(&AssetQuery {
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+            ..query("")
+        })
+        .unwrap()
+        .into_iter()
+        .map(|a| a.name)
+        .collect()
+    };
+    assert_eq!(names(&["Containers"]), ["Barrel Oak", "Barrel Oak"]);
+    assert_eq!(
+        names(&["Containers", "Colorable"]),
+        ["Barrel Oak", "Barrel Oak", "Crate"],
+        "set names and tags mix"
+    );
+    let facets = lib.facets(&query("")).unwrap();
+    for set in &facets.tag_sets {
+        let filtered = lib
+            .count(&AssetQuery {
+                tags: vec![set.name.clone()],
+                ..query("")
+            })
+            .unwrap();
+        assert!(
+            filtered >= set.count,
+            "{}: the filter finds what the overview counts",
+            set.name
+        );
+    }
+    assert!(names(&["No such set"]).is_empty());
+}
+
+#[test]
 fn schema_2_indexes_are_migrated_with_tags_and_sets() {
     let dir = tempfile::tempdir().unwrap();
     drop(two_packs(dir.path()));

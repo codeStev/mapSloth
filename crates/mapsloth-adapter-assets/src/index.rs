@@ -338,10 +338,14 @@ fn conditions(query: &AssetQuery) -> (Vec<String>, Vec<String>) {
         values.push(pack.clone());
     }
     if !query.tags.is_empty() {
+        // A value is a tag or a tag set's name (all of the set's tags, from
+        // any pack, as the facets count them).
         let marks = vec!["?"; query.tags.len()].join(", ");
         clauses.push(format!(
-            "EXISTS (SELECT 1 FROM asset_tags t WHERE t.pack = l.pack AND t.path = l.path AND t.tag IN ({marks}))"
+            "EXISTS (SELECT 1 FROM asset_tags t WHERE t.pack = l.pack AND t.path = l.path \
+             AND (t.tag IN ({marks}) OR t.tag IN (SELECT s.tag FROM tag_sets s WHERE s.name IN ({marks}))))"
         ));
+        values.extend(query.tags.iter().cloned());
         values.extend(query.tags.iter().cloned());
     }
     (clauses, values)

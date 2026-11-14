@@ -447,7 +447,8 @@ pub struct SearchAssets {
     pub category: Option<String>,
     /// Only this pack (its id, as asset_overview lists it).
     pub pack: Option<String>,
-    /// Only assets with at least one of these tags (asset_overview lists them).
+    /// Only assets with at least one of these tags or tag sets (by name, e.g.
+    /// "[FA] Clutter" for all of its tags; asset_overview lists both).
     pub tags: Option<Vec<String>>,
     /// Skip this many results (paging); default 0.
     pub offset: Option<usize>,
