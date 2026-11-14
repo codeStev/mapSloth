@@ -108,7 +108,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "A PNG of the current level (or an area of it) as the map is baked for export: floors, terrain, objects, liquids, paths and lights' glow. Walls, doors and notes are not drawn; list them instead."
+        description = "A PNG of the current level (or an area of it) as the map is baked for export: floors, terrain, objects, liquids, paths and lights' glow, with walls (red), doors (yellow), lights, notes and portals (cyan) drawn on top unless overlay is false. lighting=true shows the darkness and lights as a VTT does. Look after each building step."
     )]
     pub(super) async fn screenshot(&self, Parameters(p): Parameters<Screenshot>) -> CallToolResult {
         // Only copying the map happens on the app's thread; the bake doesn't.
