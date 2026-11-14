@@ -230,7 +230,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Scatter random copies of one or more assets (random turn, size and mirroring, kept apart) with a brush along a stroke, e.g. rocks, grass or debris; erase=true removes copies of those assets under the brush instead. One undo step."
+        description = "Scatter random copies of one or more assets (random turn, size and mirroring, kept apart) with a brush along a stroke through the points, or at each point with separate=true, e.g. rocks, grass or debris. Mind the count: about density × area covered (see density); returns how many it placed. erase=true removes copies of those assets under the brush instead. One undo step."
     )]
     pub(super) async fn scatter_objects(
         &self,
@@ -258,12 +258,20 @@ impl MapSlothMcp {
                 return fail("give at least one asset and one point");
             }
             let radius = p.radius.unwrap_or(3.0).clamp(0.25, 32.0);
+            let points = points_of(&p.points);
+            let dabs = |spacing: f64| {
+                if p.separate.unwrap_or(false) {
+                    points.clone()
+                } else {
+                    stroke(&points, spacing)
+                }
+            };
             if p.erase.unwrap_or(false) {
                 let assets: Vec<ContentHash> = mix.into_iter().map(|(h, _)| h).collect();
                 cx.editor.begin_transaction("remove scattered objects");
                 let mut removed = 0;
                 let mut result = Ok(());
-                for at in stroke(&points_of(&p.points), radius * 0.5) {
+                for at in dabs(radius * 0.5) {
                     match unscatter(cx.editor, layer, &assets, at, radius) {
                         Ok(n) => removed += n,
                         Err(e) => {
@@ -278,7 +286,7 @@ impl MapSlothMcp {
             cx.editor.begin_transaction("scatter");
             let mut placed = 0;
             let mut result = Ok(());
-            for at in stroke(&points_of(&p.points), radius) {
+            for at in dabs(radius) {
                 let brush = Scatter {
                     center: at,
                     radius,

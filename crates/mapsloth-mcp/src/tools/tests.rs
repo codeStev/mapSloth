@@ -1052,6 +1052,7 @@ async fn scattering_places_copies_on_a_named_layer() {
             assets: vec![hash().as_str().into()],
             colors: None,
             points: vec![[10.0, 10.0], [20.0, 10.0]],
+            separate: None,
             radius: Some(3.0),
             density: Some(0.5),
             scale_jitter: None,
@@ -1076,6 +1077,7 @@ async fn scattering_places_copies_on_a_named_layer() {
             assets: vec![hash().as_str().into()],
             colors: None,
             points: vec![[1.0, 1.0]],
+            separate: None,
             radius: None,
             density: None,
             scale_jitter: None,
@@ -1085,6 +1087,46 @@ async fn scattering_places_copies_on_a_named_layer() {
         }))
         .await;
     assert_eq!(unknown.is_error, Some(true), "no such layer");
+}
+
+#[tokio::test]
+async fn separate_points_scatter_clumps_not_a_stroke() {
+    let t = tools();
+    let scatter = |separate| ScatterObjects {
+        assets: vec![hash().as_str().into()],
+        colors: None,
+        points: vec![[5.0, 5.0], [25.0, 5.0]],
+        separate,
+        radius: Some(1.0),
+        density: Some(1.0),
+        scale_jitter: None,
+        seed: Some(3),
+        layer: None,
+        erase: None,
+    };
+    let clumps = json_of(&t.scatter_objects(Parameters(scatter(Some(true)))).await);
+    let clumps = clumps["placed"].as_u64().unwrap();
+    assert!((2..=8).contains(&clumps), "about 2 × 3.14 copies: {clumps}");
+    let listed = json_of(
+        &t.list_objects(Parameters(ListObjects {
+            offset: None,
+            limit: None,
+        }))
+        .await,
+    );
+    for o in listed["objects"].as_array().unwrap() {
+        let x = o["x"].as_f64().unwrap();
+        assert!(
+            (x - 5.0).abs() <= 1.0 || (x - 25.0).abs() <= 1.0,
+            "nothing between the points: {x}"
+        );
+    }
+    json_of(&t.undo(Parameters(Steps { steps: Some(1) })).await);
+    let stroke = json_of(&t.scatter_objects(Parameters(scatter(None))).await);
+    assert!(
+        stroke["placed"].as_u64().unwrap() > clumps * 3,
+        "a stroke fills the line between: {stroke}"
+    );
 }
 
 #[tokio::test]
@@ -1854,6 +1896,7 @@ async fn scattered_copies_are_removed_again() {
         assets: vec![hash().as_str().into()],
         colors: None,
         points: vec![[8.0, 8.0], [14.0, 8.0]],
+        separate: None,
         radius: Some(3.0),
         density: Some(0.5),
         scale_jitter: None,
