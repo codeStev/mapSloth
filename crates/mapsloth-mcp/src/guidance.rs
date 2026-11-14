@@ -4,10 +4,8 @@
 
 use rmcp::{
     ErrorData as McpError,
-    model::{GetPromptResult, Prompt, PromptArgument, PromptMessage, Role},
+    model::{GetPromptResult, Prompt, PromptMessage, Role},
 };
-use serde_json::{Map, Value};
-
 /// The server instructions every client gets on connecting.
 pub const INSTRUCTIONS: &str = "\
 MapSloth battlemap editor: the map the user has open, shared live with them.
@@ -50,20 +48,15 @@ overwrite without asking the user first.
 The server's prompts guide whole tasks: building a map, building and furnishing a room, an outdoor scene, \
 lighting, a review, preparing for a VTT.";
 
-/// An argument of a prompt; `default` stands in when it is left out,
-/// `None` makes it required.
-struct Arg {
-    name: &'static str,
-    description: &'static str,
-    default: Option<&'static str>,
-}
-
-/// One prompt: its text with `{argument}` placeholders.
+/// One prompt. Prompts take no arguments: Claude Code passes prompt
+/// arguments split at every space, one word each, so a request written as
+/// a sentence can't arrive in one. The text instead points the assistant
+/// to the request the user typed with the command or in their message.
 struct Guide {
     name: &'static str,
     title: &'static str,
     description: &'static str,
-    arguments: &'static [Arg],
+    /// With `{look}`, `{furnish}` and `{craft}` for the shared blocks.
     text: &'static str,
 }
 
@@ -101,21 +94,11 @@ const GUIDES: &[Guide] = &[
         name: "build_map",
         title: "Build a map",
         description: "Build a whole battlemap from a description, stage by stage.",
-        arguments: &[
-            Arg {
-                name: "brief",
-                description: "What the map shows, e.g. \"a ruined watchtower on a cliff at dusk\".",
-                default: None,
-            },
-            Arg {
-                name: "size",
-                description: "Size in cells, e.g. \"30x20\"; default: keep the map's size.",
-                default: Some("keep the map's current size"),
-            },
-        ],
         text: "\
-Build this map in MapSloth: {brief}
-Size: {size}.
+Build the map the user describes in MapSloth. Their request is the text they gave with this \
+command or in their message; if there is none, ask what the map shows, its size and its mood \
+before you start. Take the size from it (width x height in cells; tiles are cells), else keep \
+the map's size.
 
 {look}
 
@@ -142,27 +125,11 @@ they ask.",
         name: "build_room",
         title: "Build a room",
         description: "Build a whole room: walls, doors and windows, floor, then furniture, clutter and light that tell its story.",
-        arguments: &[
-            Arg {
-                name: "room",
-                description: "What the room is and where, e.g. \"a 10x8 guard room east of the hall\".",
-                default: None,
-            },
-            Arg {
-                name: "connects",
-                description: "What it opens to, e.g. \"the hall through a double door, the yard through a window\".",
-                default: Some("whatever lies next to it; ask the user if that is unclear"),
-            },
-            Arg {
-                name: "story",
-                description: "What happened or happens there, e.g. \"the guards left in a hurry\".",
-                default: Some("an ordinary day"),
-            },
-        ],
         text: "\
-Build this room in MapSloth: {room}
-It connects to: {connects}.
-Its story: {story}.
+Build the room the user describes in MapSloth. Their request is the text they gave with this \
+command or in their message; if there is none, ask what the room is and where it goes before \
+you start. Take from it what the room connects to (if unclear, ask) and its story (else an \
+ordinary day).
 
 {look}
 
@@ -196,21 +163,10 @@ doors, materials and what is in it.",
         name: "furnish_room",
         title: "Furnish a room",
         description: "Furnish an existing room (tavern, shrine, workshop, bedroom, ...) so it tells a story.",
-        arguments: &[
-            Arg {
-                name: "room",
-                description: "Which room and what it is, e.g. \"the big room in the north: a tavern taproom\".",
-                default: None,
-            },
-            Arg {
-                name: "story",
-                description: "What happened or happens there, e.g. \"after a bar brawl\".",
-                default: Some("an ordinary day"),
-            },
-        ],
         text: "\
-Furnish this room in MapSloth: {room}
-Its story: {story}.
+Furnish the room the user means in MapSloth. Their request is the text they gave with this \
+command or in their message; if it doesn't say which room and what it is, ask (or use the \
+selection). Take its story from the request, else an ordinary day.
 
 {look}
 
@@ -227,21 +183,10 @@ Finish with a screenshot of the room (area around it) and tell the user what you
         name: "outdoor_scene",
         title: "Outdoor scene",
         description: "Build or dress an outdoor scene: forest, road, shore, camp, ruins.",
-        arguments: &[
-            Arg {
-                name: "brief",
-                description: "What the scene is, e.g. \"a forest road with a bandit ambush\".",
-                default: None,
-            },
-            Arg {
-                name: "season",
-                description: "Season, weather or time of day, e.g. \"autumn rain\".",
-                default: Some("a clear summer day"),
-            },
-        ],
         text: "\
-Build this outdoor scene in MapSloth: {brief}
-Season, weather, time: {season}.
+Build the outdoor scene the user describes in MapSloth. Their request is the text they gave \
+with this command or in their message; if there is none, ask what the scene is before you \
+start. Take season, weather and time of day from it, else a clear summer day.
 
 {look}
 
@@ -265,13 +210,9 @@ Finish with a full screenshot and tell the user what you built.",
         name: "light_map",
         title: "Light the map",
         description: "Light the current level for atmosphere and a readable route.",
-        arguments: &[Arg {
-            name: "mood",
-            description: "The mood, e.g. \"tense, mostly dark\" or \"cosy tavern evening\".",
-            default: Some("fitting the scene"),
-        }],
         text: "\
-Light the current level in MapSloth. Mood: {mood}.
+Light the current level in MapSloth, in the mood the user asks for with this command or in \
+their message (else one fitting the scene).
 
 1. get_map for the darkness; list_elements kind \"lights\" for the lights there are, and \
 list_objects to find light sources (torches, braziers, candles, windows, fires).
@@ -290,13 +231,9 @@ Tell the user what you lit and why.",
         name: "review_map",
         title: "Review the map",
         description: "Look at the current level critically and propose (or make) fixes.",
-        arguments: &[Arg {
-            name: "focus",
-            description: "What to look at most, e.g. \"composition\" or \"walls and doors\"; default everything.",
-            default: Some("everything"),
-        }],
         text: "\
-Review the current level in MapSloth. Focus: {focus}.
+Review the current level in MapSloth. Look hardest at what the user names with this command or \
+in their message, else at everything.
 
 1. get_map, list_objects, list_elements; a full screenshot, then closer screenshots (area) of \
 the busy parts, and one with lighting=true.
@@ -314,13 +251,9 @@ only after the user agrees, except check_walls overlaps, which you may fix right
         name: "prepare_for_vtt",
         title: "Prepare for a VTT",
         description: "Make sure walls, doors, lights and portals work in Foundry or a Universal VTT, then export.",
-        arguments: &[Arg {
-            name: "target",
-            description: "Where it goes, e.g. \"Foundry\" or \"a .dd2vtt for Roll20\".",
-            default: Some("Foundry VTT"),
-        }],
         text: "\
-Prepare the map in MapSloth for {target}.
+Prepare the map in MapSloth for the VTT the user names with this command or in their message \
+(else Foundry VTT).
 
 Only walls, doors, lights and portals reach a VTT as data; everything else is the image.
 1. For each level (get_map lists them; switch_level to each): check_walls with fix=true; \
@@ -342,46 +275,21 @@ choose (.json for Foundry, .dd2vtt for Universal VTT and Roll20).",
 pub fn prompts() -> Vec<Prompt> {
     GUIDES
         .iter()
-        .map(|g| {
-            let arguments = g
-                .arguments
-                .iter()
-                .map(|a| {
-                    PromptArgument::new(a.name)
-                        .with_description(a.description)
-                        .with_required(a.default.is_none())
-                })
-                .collect();
-            Prompt::new(g.name, Some(g.description), Some(arguments)).with_title(g.title)
-        })
+        .map(|g| Prompt::new(g.name, Some(g.description), None).with_title(g.title))
         .collect()
 }
 
-/// The prompt `name` filled in with `arguments`.
-pub fn prompt(
-    name: &str,
-    arguments: Option<&Map<String, Value>>,
-) -> Result<GetPromptResult, McpError> {
+/// The prompt `name` with its shared blocks filled in.
+pub fn prompt(name: &str) -> Result<GetPromptResult, McpError> {
     let guide = GUIDES
         .iter()
         .find(|g| g.name == name)
         .ok_or_else(|| McpError::invalid_params(format!("no prompt named {name}"), None))?;
-    let mut text = guide
+    let text = guide
         .text
         .replace("{look}", LOOK)
         .replace("{furnish}", FURNISH)
         .replace("{craft}", CRAFT);
-    for arg in guide.arguments {
-        let given = arguments
-            .and_then(|a| a.get(arg.name))
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        let value = given.or(arg.default).ok_or_else(|| {
-            McpError::invalid_params(format!("prompt {name} needs `{}`", arg.name), None)
-        })?;
-        text = text.replace(&format!("{{{}}}", arg.name), value);
-    }
     let mut result = GetPromptResult::new(vec![PromptMessage::new_text(Role::User, text)]);
     result.description = Some(guide.description.to_string());
     Ok(result)
@@ -398,46 +306,22 @@ mod tests {
     }
 
     #[test]
-    fn every_prompt_fills_in_its_arguments_and_defaults() {
+    fn every_prompt_is_complete_and_takes_its_request_from_the_user() {
         for p in prompts() {
-            let mut args = Map::new();
-            for a in p.arguments.iter().flatten() {
-                if a.required == Some(true) {
-                    args.insert(a.name.clone(), Value::from("ZZ-given"));
-                }
-            }
-            let text = text_of(&prompt(&p.name, Some(&args)).unwrap());
+            assert!(p.arguments.is_none(), "{} takes arguments", p.name);
+            let text = text_of(&prompt(&p.name).unwrap());
+            assert!(!text.contains('{'), "{}: unfilled block in {text}", p.name);
             assert!(
-                !text.contains('{'),
-                "{}: unfilled placeholder in {text}",
+                text.contains("with this command or in their message"),
+                "{}: doesn't say where the request is",
                 p.name
             );
         }
-        let text = text_of(
-            &prompt(
-                "build_map",
-                Some(&Map::from_iter([(
-                    "brief".to_string(),
-                    Value::from("a mill"),
-                )])),
-            )
-            .unwrap(),
-        );
-        assert!(text.contains("a mill"));
-        assert!(text.contains("keep the map's current size"));
     }
 
     #[test]
-    fn a_missing_required_argument_or_unknown_prompt_is_refused() {
-        assert!(prompt("build_map", None).is_err());
-        assert!(
-            prompt(
-                "build_map",
-                Some(&Map::from_iter([("brief".into(), Value::from(" "))]))
-            )
-            .is_err()
-        );
-        assert!(prompt("no_such_prompt", None).is_err());
+    fn an_unknown_prompt_is_refused() {
+        assert!(prompt("no_such_prompt").is_err());
     }
 
     /// Guidance that names a tool the server doesn't have sends the

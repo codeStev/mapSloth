@@ -675,7 +675,7 @@ impl ServerHandler for MapSlothMcp {
         request: GetPromptRequestParams,
         _: RequestContext<RoleServer>,
     ) -> Result<GetPromptResponse, McpError> {
-        guidance::prompt(&request.name, request.arguments.as_ref()).map(GetPromptResponse::Complete)
+        guidance::prompt(&request.name).map(GetPromptResponse::Complete)
     }
 }
 
