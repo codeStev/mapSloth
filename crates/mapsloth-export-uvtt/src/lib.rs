@@ -146,7 +146,7 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         "line_of_sight": line_of_sight,
         "objects_line_of_sight": [],
         "portals": portals,
-        // ARGB like Dungeondraft: darker maps get a darker gray.
+        // ARGB, as `.dd2vtt` files store it: darker maps get a darker gray.
         "environment": { "baked_lighting": false, "ambient_light": ambient_light(scene.darkness) },
         "lights": lights,
         "image": image,

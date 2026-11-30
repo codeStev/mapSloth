@@ -4,7 +4,7 @@
 - Date: 2026-11-10
 
 ## Context
-M3 needs floors: areas of the map covered with a repeating texture from a pack (stone tiles, wooden planks, grass), so maps aren't empty. `TTRPG_FORMAT_SPEC.md` has polygons only for fluids, and no element for textured ground. Dungeondraft distinguishes tile-based floors from painted terrain. Painted, blended terrain is M6 and will need a different model (splat maps).
+M3 needs floors: areas of the map covered with a repeating texture from a pack (stone tiles, wooden planks, grass), so maps aren't empty. `TTRPG_FORMAT_SPEC.md` has polygons only for fluids, and no element for textured ground. Tile-based floors are separate from painted terrain: painted, blended terrain is M6 and will need a different model (splat maps).
 
 ## Decision
 - A new top-level `fills` array in `map.json`, in draw order:

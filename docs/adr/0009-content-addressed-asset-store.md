@@ -4,7 +4,7 @@
 - Date: 2026-11-09
 
 ## Context
-Dungeondraft becomes slow with huge asset packs because it loads them eagerly. MapSloth's performance thesis: this is an asset-store and rendering problem, not a UI problem.
+Asset packs can hold tens of thousands of images; an editor that loads them eagerly becomes slow. MapSloth's performance thesis: this is an asset-store and rendering problem, not a UI problem.
 
 ## Decision
 - Assets are stored once, named by content hash (`sha256-<hex>.<ext>`), deduplicated across packs.

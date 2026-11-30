@@ -1,6 +1,6 @@
 # MapSloth
 
-A native battlemap editor for tabletop RPGs, built to stay fast with huge asset packs. It imports Dungeondraft packs in place (no copying), draws maps with its own GPU renderer, and exports to Foundry VTT and Universal VTT (`.dd2vtt`).
+A native battlemap editor for tabletop RPGs, built to stay fast with huge asset packs. It opens Dungeondraft packs (indexed in place, no copying) and Dungeondraft maps, draws maps with its own GPU renderer, and exports to Foundry VTT and Universal VTT (`.dd2vtt`).
 
 Status: pre-release (working towards v0.1). Linux and Windows are the target platforms.
 

@@ -4,7 +4,7 @@
 - Date: 2026-11-10
 
 ## Context
-Maps repeat groups of objects: a table with chairs, a shelf with clutter, a torch with its light. Dungeondraft has prefabs; the roadmap lists prefabs/stamps for v0.3. They need a storage format and a way to place copies.
+Maps repeat groups of objects: a table with chairs, a shelf with clutter, a torch with its light. The roadmap lists prefabs/stamps for v0.3. They need a storage format and a way to place copies.
 
 ## Decision
 - A **prefab is a `Scene`**: the selected objects (with appearance and layer kind) and an explicitly selected light, positioned around the origin (lights merely lying near the objects are not taken along: they were caught by accident), with the source map's grid. No new domain type and no new file format: prefabs are stored in the **map file format** as `<scene id>.slothprefab` (ADR-0020 mapping, so unknown fields survive).

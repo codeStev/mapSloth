@@ -5,7 +5,7 @@
 - Amends: [0009](0009-content-addressed-asset-store.md) (storage of asset files)
 
 ## Context
-[ADR-0009](0009-content-addressed-asset-store.md) planned to copy every asset into a content-addressed folder (`sha256-<hex>.<ext>`). With a typical library (48 Forgotten Adventures packs, 7.8 GB, 126k object textures) that duplicates gigabytes on disk and makes every import a long copy. Users keep their pack files anyway; Dungeondraft needs them too.
+[ADR-0009](0009-content-addressed-asset-store.md) planned to copy every asset into a content-addressed folder (`sha256-<hex>.<ext>`). With a typical library (48 Forgotten Adventures packs, 7.8 GB, 126k object textures) that duplicates gigabytes on disk and makes every import a long copy. Users keep their pack files anyway.
 
 ## Decision
 - The store **references assets where they are**: inside `.dungeondraft_pack` files (offset + size) or as files in imported folders. Nothing is copied.

@@ -9,7 +9,7 @@ Every level has four fixed layers (Floor, Objects, Overhead, GM). Objects can on
 ## Considered Options
 - **Free layers holding any art, drawn strictly in order:** each layer draws its floor fills, then its objects; layers are added, renamed, removed, reordered, hidden and faded per level.
 - **More fixed layers:** cheaper, but still can't express a Dungeondraft map or a user's own ordering.
-- **A z-value per object** (like Dungeondraft's layer numbers): ordering without names or visibility per group.
+- **A z-value per object:** ordering without names or visibility per group.
 
 ## Decision
 - A level's layers (`Scene::layers`, already in the format) are the draw order, bottom first. **Any layer holds objects and floor fills**; the layer kind becomes a role: *Floor* (raster) layers are where new fills go by default, *Objects* where new objects go by default, *Overhead* and *GM* as before.

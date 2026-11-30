@@ -4,7 +4,7 @@
 - Date: 2026-11-10
 
 ## Context
-v0.2 adds paths: roads, trails and similar strips drawn with a texture that runs along a line (Dungeondraft's path tool, with its `paths` texture category). The spec mentions path styles but defines no element for placed paths.
+v0.2 adds paths: roads, trails and similar strips drawn with a texture that runs along a line (textures from the packs' `paths` category). The spec mentions path styles but defines no element for placed paths.
 
 ## Decision
 - A new top-level `paths` array in `map.json`, in draw order: `{ "id", "points": [[x,y], …], "width", "texture": "sha256-…", "closed": false, "smooth": true, "fade": 0.3 }`, grid units like everything else. Unknown fields are kept.

@@ -4,7 +4,7 @@
 - Date: 2026-11-10
 
 ## Context
-M6 adds terrain painting: blending several ground textures (grass, dirt, stone) with a soft brush, like Dungeondraft's terrain. Floor fills ([0026](0026-floor-fills-in-the-map-format.md)) cover polygons with one texture each and can't blend. The `.slothmap` container holds only `map.json` ([0008](0008-no-asset-bundling.md) forbids embedded assets; binary side files would need container changes).
+M6 adds terrain painting: blending several ground textures (grass, dirt, stone) with a soft brush. Floor fills ([0026](0026-floor-fills-in-the-map-format.md)) cover polygons with one texture each and can't blend. The `.slothmap` container holds only `map.json` ([0008](0008-no-asset-bundling.md) forbids embedded assets; binary side files would need container changes).
 
 ## Decision
 - A scene has at most one **terrain**: four texture slots (content hashes, each with a scale) and a **weight map** covering the whole map at 4 samples per cell (stored with the map, so other resolutions read fine). Each sample holds one byte per slot; the weights add up to 255.

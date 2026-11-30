@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL map renderer as underlay), the first tool of a TTRPG suite whose tools each stand alone. It replaces Dungeondraft for maps with huge asset packs and exports to Foundry VTT and Universal VTT (Roll20 later). Status: MVP milestones M1–M6.5 are done; M7 (polish for an internal v0.1) is in progress, see the roadmap.
+MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL map renderer as underlay), the first tool of a TTRPG suite whose tools each stand alone. It is built to stay fast with huge asset packs, opens Dungeondraft packs and maps, and exports to Foundry VTT and Universal VTT (Roll20 later). Status: MVP milestones M1–M6.5 are done; M7 (polish for an internal v0.1) is in progress, see the roadmap.
 
 ## Key documents
 - [TTRPG_FORMAT_SPEC.md](TTRPG_FORMAT_SPEC.md) — map and asset pack data format. Its names `.mapx`/`.mapack` are working titles: read them as `.slothmap`/`.slothpack` ([ADR-0003](docs/adr/0003-file-format-and-crate-naming.md)). Portable/embedded mode does not apply ([ADR-0008](docs/adr/0008-no-asset-bundling.md)).
