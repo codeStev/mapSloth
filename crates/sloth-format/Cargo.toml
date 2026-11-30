@@ -13,7 +13,13 @@ serde.workspace = true
 serde_json.workspace = true
 zip.workspace = true
 
+[features]
+# The fixture map and JSON comparison, for other crates' tests.
+test-support = []
+
 [dev-dependencies]
+# Its own integration tests use the test support too.
+sloth-format = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 
 [lints]

@@ -21,18 +21,13 @@ use mapsloth_domain::{
     wall::{Block, Blocking, Wall},
 };
 use serde_json::Value;
-use sloth_format::{MapDocument, read_map_file, write_map_file};
+use sloth_format::{
+    MapDocument, read_map_file,
+    testing::{SUNKEN_TEMPLE, normalize},
+    write_map_file,
+};
 
-const FIXTURE: &str = include_str!("../../sloth-format/tests/fixtures/sunken-temple.json");
-
-fn normalize(v: Value) -> Value {
-    match v {
-        Value::Number(n) => serde_json::json!(n.as_f64().unwrap()),
-        Value::Array(a) => Value::Array(a.into_iter().map(normalize).collect()),
-        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, normalize(v))).collect()),
-        other => other,
-    }
-}
+const FIXTURE: &str = SUNKEN_TEMPLE;
 
 fn fixture_file(dir: &Path) -> std::path::PathBuf {
     let path = dir.join("temple.slothmap");

@@ -8,6 +8,8 @@ pub mod base64;
 pub mod container;
 pub mod error;
 pub mod map;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 pub mod version;
 
 pub use container::{read_map, read_map_file, write_map, write_map_file};

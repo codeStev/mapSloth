@@ -119,7 +119,9 @@ deny = [
     { name = "mapsloth-tools", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-mcp", wrappers = ["mapsloth-app"] },
-    { name = "sloth-format", wrappers = ["mapsloth-adapter-file"] },
+    # The format library sits behind the file adapter (ADR-0020); its own
+    # integration tests use it too, for its `test-support` feature.
+    { name = "sloth-format", wrappers = ["mapsloth-adapter-file", "sloth-format"] },
 ]
 
 [sources]

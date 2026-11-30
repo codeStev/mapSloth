@@ -3,20 +3,14 @@
 use std::io::Cursor;
 
 use serde_json::Value;
-use sloth_format::{FormatError, MapDocument, read_map, read_map_file, write_map, write_map_file};
+use sloth_format::{
+    FormatError, MapDocument, read_map, read_map_file,
+    testing::{SUNKEN_TEMPLE, normalize},
+    write_map, write_map_file,
+};
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-const FIXTURE: &str = include_str!("fixtures/sunken-temple.json");
-
-/// Numbers compared by value (`5` == `5.0`); serde_json keeps them apart.
-fn normalize(v: Value) -> Value {
-    match v {
-        Value::Number(n) => serde_json::json!(n.as_f64().unwrap()),
-        Value::Array(a) => Value::Array(a.into_iter().map(normalize).collect()),
-        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, normalize(v))).collect()),
-        other => other,
-    }
-}
+const FIXTURE: &str = SUNKEN_TEMPLE;
 
 fn container(json: &str) -> Vec<u8> {
     let mut buf = Cursor::new(Vec::new());
