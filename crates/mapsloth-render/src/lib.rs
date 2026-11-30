@@ -18,7 +18,7 @@ use std::{
 
 use mapsloth_application::{
     layers,
-    ports::{AssetLookup, Viewport, ViewportError, ViewportFrame},
+    ports::{AssetLookup, Marks, Viewport, ViewportError, ViewportFrame},
     terrain, walls,
 };
 use mapsloth_domain::{
@@ -41,6 +41,8 @@ pub struct GlViewport {
     uploaded: Option<((u64, u64), u64)>,
     /// (scene state, selection state) the uploaded outlines belong to.
     uploaded_selection: Option<((u64, u64), u64)>,
+    /// (scene state, marks shown) the uploaded marks belong to.
+    uploaded_marks: Option<((u64, u64), Marks)>,
     /// Scene state the uploaded terrain weights belong to.
     uploaded_terrain: Option<(u64, u64)>,
     /// (scene state, origin) the uploaded vision area belongs to.
@@ -71,6 +73,7 @@ impl Viewport for GlViewport {
         self.atlas = atlas::Atlas::default();
         self.uploaded = None;
         self.uploaded_selection = None;
+        self.uploaded_marks = None;
         self.uploaded_vision = None;
         self.uploaded_terrain = None;
         self.uploaded_fluids = None;
@@ -167,6 +170,10 @@ impl Viewport for GlViewport {
                 gpu.upload_vision(&data);
                 self.uploaded_vision = Some((frame.scene_state, vision_key));
             }
+            if self.uploaded_marks != Some((frame.scene_state, frame.marks)) {
+                gpu.upload_marks(&marks(frame));
+                self.uploaded_marks = Some((frame.scene_state, frame.marks));
+            }
             let selection_state = (frame.scene_state, frame.selection_state);
             if self.uploaded_selection != Some(selection_state) {
                 let mut clips = Vec::new();
@@ -232,8 +239,21 @@ unsafe fn stream_textures(
     more
 }
 
+/// The editor's marks the frame asks for (wall lines, doors, lights).
+fn marks(frame: &ViewportFrame) -> Vec<f32> {
+    let mut marks = Vec::new();
+    if frame.marks.walls {
+        marks.extend(instances::wall_instances(frame.scene));
+        marks.extend(instances::door_instances(frame.scene));
+    }
+    if frame.marks.lights {
+        marks.extend(instances::light_markers(frame.scene));
+    }
+    marks
+}
+
 /// Uploads what changes with the scene or the atlas: layers (fills and
-/// objects), marks, lights, wall art and paths.
+/// objects), lights, wall art and paths.
 ///
 /// # Safety
 /// The GL context must be current.
@@ -257,16 +277,12 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
             )
         })
         .collect();
-    let mut marks = instances::wall_instances(frame.scene);
-    marks.extend(instances::door_instances(frame.scene));
-    marks.extend(instances::light_markers(frame.scene));
     let walls = walls::level_art(frame.scene, frame.assets);
     // SAFETY: the context is current (this function's contract).
     unsafe {
         if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
             eprintln!("mapsloth: layer buffers: {e}");
         }
-        gpu.upload_marks(&marks);
         gpu.upload_lights(&lights::light_vertices(frame.scene));
         gpu.upload_walls(&fills::strip_vertices(&walls, frame.assets, &|h| {
             atlas.get(h)

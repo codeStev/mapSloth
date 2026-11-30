@@ -211,6 +211,15 @@ export component MainWindow inherits Window {
     callback resize-light(float);
     // Draw the light preview.
     in-out property <bool> light-preview: true;
+    // Draw the editor's marks: wall lines, doors, lights, Wall check,
+    // portals and notes (off: the map as it will look).
+    in-out property <bool> editor-marks: true;
+    // What is shown of them: all with editor marks on, else what the
+    // current tool works on.
+    out property <bool> show-walls: editor-marks || tool == "mapsloth.wall" || tool == "mapsloth.door";
+    out property <bool> show-lights: editor-marks || tool == "mapsloth.light";
+    out property <bool> show-portals: editor-marks || tool == "mapsloth.portal";
+    out property <bool> show-notes: editor-marks || tool == "mapsloth.note";
     // Show the levels below an upper level under it.
     in-out property <bool> levels-below: true;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
@@ -362,6 +371,7 @@ export component MainWindow inherits Window {
             }
             if (root.tool-shortcut(event.text)) { return accept; }
             if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
+            if (event.text == "h") { root.editor-marks = !root.editor-marks; return accept; }
             if (event.text == "o") { root.toggle-selected(); return accept; }
             if (event.text == "[" || event.text == "]") {
                 // The active tool first (brush size), else the selected light.
@@ -473,6 +483,7 @@ export component MainWindow inherits Window {
                                         MenuEntry { text: "Light preview"; checkable: true; checked: root.light-preview; activated => { view-menu.close(); root.light-preview = !root.light-preview; } }
                                         MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
                                         MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
+                                        MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: root.editor-marks; activated => { view-menu.close(); root.editor-marks = !root.editor-marks; } }
                                         MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
                                     }
                                 }
@@ -592,7 +603,7 @@ export component MainWindow inherits Window {
                         border-color: #ffd040;
                         border-width: 1px;
                     }
-                    if root.wall-check && root.overlap-path != "": Path {
+                    if root.show-walls && root.wall-check && root.overlap-path != "": Path {
                         x: 0; y: 0;
                         width: parent.width;
                         height: parent.height;
@@ -602,7 +613,7 @@ export component MainWindow inherits Window {
                         stroke: #ff3040;
                         stroke-width: 4px;
                     }
-                    if root.wall-check && root.narrow-path != "": Path {
+                    if root.show-walls && root.wall-check && root.narrow-path != "": Path {
                         x: 0; y: 0;
                         width: parent.width;
                         height: parent.height;
@@ -757,7 +768,7 @@ export component MainWindow inherits Window {
                         stroke: #40d0ff;
                         stroke-width: 2px;
                     }
-                    if root.wall-check: Rectangle {
+                    if root.show-walls && root.wall-check: Rectangle {
                         for b in root.issue-badges: Rectangle {
                             x: b.x - self.width / 2;
                             y: b.y - 26px;
@@ -777,20 +788,22 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    for m in root.portal-markers: Rectangle {
-                        x: m.x;
-                        y: m.y;
-                        width: m.width;
-                        height: m.height;
-                        background: m.selected ? #40d0ff30 : #40d0ff14;
-                        border-color: #40d0ff;
-                        border-width: m.selected ? 2px : 1px;
-                        Text {
-                            x: 3px;
-                            y: 2px;
-                            text: m.label;
-                            color: #b8ecff;
-                            font-size: 10px;
+                    if root.show-portals: Rectangle {
+                        for m in root.portal-markers: Rectangle {
+                            x: m.x;
+                            y: m.y;
+                            width: m.width;
+                            height: m.height;
+                            background: m.selected ? #40d0ff30 : #40d0ff14;
+                            border-color: #40d0ff;
+                            border-width: m.selected ? 2px : 1px;
+                            Text {
+                                x: 3px;
+                                y: 2px;
+                                text: m.label;
+                                color: #b8ecff;
+                                font-size: 10px;
+                            }
                         }
                     }
                     for l in root.tool-labels: Text {
@@ -800,7 +813,7 @@ export component MainWindow inherits Window {
                         color: #ffe9a8;
                         font-size: 10px;
                     }
-                    if root.portal-links != "": Path {
+                    if root.show-portals && root.portal-links != "": Path {
                         x: 0; y: 0;
                         width: parent.width;
                         height: parent.height;
@@ -810,24 +823,26 @@ export component MainWindow inherits Window {
                         stroke: #40d0ff;
                         stroke-width: 1.5px;
                     }
-                    for m in root.note-markers: Rectangle {
-                        x: m.x - 11px;
-                        y: m.y - 11px;
-                        width: 22px;
-                        height: 22px;
-                        border-radius: 11px;
-                        background: m.selected ? #ffd040 : #1d1f22e0;
-                        border-color: #ffd040;
-                        border-width: 2px;
-                        Text {
-                            text: m.key;
-                            color: m.selected ? #1d1f22 : #ffd040;
-                            font-size: 11px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            width: parent.width;
-                            height: parent.height;
+                    if root.show-notes: Rectangle {
+                        for m in root.note-markers: Rectangle {
+                            x: m.x - 11px;
+                            y: m.y - 11px;
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: m.selected ? #ffd040 : #1d1f22e0;
+                            border-color: #ffd040;
+                            border-width: 2px;
+                            Text {
+                                text: m.key;
+                                color: m.selected ? #1d1f22 : #ffd040;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: parent.width;
+                                height: parent.height;
+                            }
                         }
                     }
                     if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }

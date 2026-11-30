@@ -154,6 +154,9 @@ pub struct ViewportFrame<'a> {
     pub size: Point,
     /// Whether to draw the light preview.
     pub light_preview: bool,
+    /// Which of the editor's marks to draw; none shows the map as it will
+    /// look.
+    pub marks: Marks,
     /// Vision preview: what can be seen from this point (the rest is
     /// darkened); `None` = off.
     pub vision_from: Option<Point>,
@@ -162,6 +165,23 @@ pub struct ViewportFrame<'a> {
     pub rect_px: [i32; 4],
     /// The levels below the current one, drawn under it; `None` = none.
     pub underlay: Option<Underlay<'a>>,
+}
+
+/// The editor's marks drawn on top of the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marks {
+    /// Wall lines and their points, and doors.
+    pub walls: bool,
+    /// Light markers.
+    pub lights: bool,
+}
+
+impl Marks {
+    /// Every mark.
+    pub const ALL: Self = Self {
+        walls: true,
+        lights: true,
+    };
 }
 
 /// An image of the levels below the current one, covering the map area.

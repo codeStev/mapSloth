@@ -1,7 +1,7 @@
 # MapSloth user guide
 
 ## The window
-- **Menus** at the start of row 2: **File** (new, open, save, save as, export) and **View** (fit the map, light preview, levels below, vision preview, Wall check).
+- **Menus** at the start of row 2: **File** (new, open, save, save as, export) and **View** (fit the map, light preview, levels below, vision preview, editor marks, Wall check). **Editor marks** (H) hides wall lines, doors, light markers, Wall check marks, portals and notes, so you see the map as it will look; what you select or draw still shows, and so do the elements of the current tool (walls and doors with the Wall and Door tools, lights with the Light tool, portals with the Portal tool, notes with the Note tool).
 - **Toolbar, row 1:** Undo/Redo and the tools, in groups: *view* (Select, Pan), *objects* (Place, Scatter, Stamp, Break), *ground* (Fill, Terrain, Liquid, Path), *structure* (Wall, Door, Portal) and *notes* (Light, Note). Their keys follow that order: 1–9 and 0, then W, D, T, L, N.
 - **Toolbar, row 2:** the menus and what stays the same for every tool: fit the view, grid, snapping, export resolution, darkness, light preview and Wall check. In a narrow window both rows scroll sideways.
 - **Tool panel (left):** the current tool's settings. Tools that make things show the settings for **new** ones at the top (*New walls*, *New doors*, *New lights*, …) and, while one is selected, a **Selected …** section below that changes only that one; making something never turns the settings for new ones into settings for it. In the Select tool, a selected wall, door, light, note, path, floor or portal shows just its *Selected …* section. Tools without settings (Select, Pan) don't show the panel. **‹** folds it away, **›** opens it again. Switching tools shows how the tool works in the status bar and lets go of what was selected (objects stay selected for Select, Stamp and Break).
@@ -63,6 +63,7 @@ Snapping (row 2): grid snapping (off, cells, half cells, centers; **G** cycles) 
 | [ / ] | Shrink / grow the brush (Terrain, Scatter, Liquid) or the selected light |
 | Shift / Alt + wheel | Turn what Place or Stamp puts down next (90° / freely) |
 | V | Vision preview: darken what can't be seen from the cursor |
+| H | Editor marks: hide/show wall lines, doors, lights, portals and notes |
 | F | Fit the map into view |
 | G | Next grid snap mode |
 | Enter | Finish the polygon or wall being drawn |

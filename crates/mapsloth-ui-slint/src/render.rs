@@ -1,7 +1,7 @@
 //! Hands the window's OpenGL context to the `Viewport` port and draws the
 //! map underneath the UI every frame (ADR-0021).
 
-use mapsloth_application::ports::ViewportFrame;
+use mapsloth_application::ports::{Marks, ViewportFrame};
 use mapsloth_domain::geometry::Point;
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
@@ -102,6 +102,10 @@ fn draw(ui: &MainWindow, s: &mut State) {
         camera,
         size: *map_size,
         light_preview: ui.get_light_preview(),
+        marks: Marks {
+            walls: ui.get_show_walls(),
+            lights: ui.get_show_lights(),
+        },
         vision_from: vision_from.filter(|_| ui.get_vision_preview()),
         rect_px,
         underlay: below.underlay(ui.get_levels_below()),
