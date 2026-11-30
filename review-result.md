@@ -12,12 +12,12 @@ the user work or crashes the app: undo and transactions, file I/O, parsers of
 foreign files, the MCP service, worker threads (section E), and closed several
 findings the first pass had left open.
 
-**Totals:** 45 findings: 33 solved, 3 solved in part, 0 open, 9 observations
+**Totals:** 45 findings: 34 solved, 2 solved in part, 0 open, 9 observations
 that need no action. The second branch, `feature/review-followups`, took on
 everything the first had left open. What remains of the partly solved ones:
-the asset sidebar as its own Slint component (B8), migration tests once a
-second schema version exists (C3), and tests of the UI's widget rows and
-drop targets (C6).
+migration tests once a second schema version exists (C3), and tests of the
+UI's widget rows and drop targets (C6). The asset sidebar became its own
+Slint components later (B8).
 
 Legend: ✅ solved on the branch · 🔲 open (needs the owner's decision or a
 larger change) · ℹ️ observation, no action needed.
@@ -65,7 +65,7 @@ the code and the documents against each other.
 | B5 | `CLAUDE.md` and the xtask doc described `cargo xtask check` as running a build step; it runs fmt, clippy (all targets), tests and pup. Docs corrected. `cargo deny check` and `pup --fixture` are CI-only; `cargo xtask check --full` now runs both after `check`. | ✅ `597eb95`, `6ff8562` |
 | B6 | `mapsloth-render/src/gl.rs` (1547 lines) has 50 `unsafe` blocks and 5 `// SAFETY:` comments; `lib.rs` documents the context contract once and refers back to it. Acceptable for a GL adapter, but each `unsafe` block should state why it is sound. **Follow-up:** every `unsafe` block has a `// SAFETY:` comment, enforced by `clippy::undocumented_unsafe_blocks` for the workspace. Writing them showed that three texture uploads (terrain weights, liquid mask, levels-below image) trusted their callers on the data length, while GL reads width × height × depth texels from the pointer whatever the slice's length; they check it now. | ✅ `b02c35d` |
 | B7 | `mapsloth-application/src/bake.rs` (1717 lines; 1000 production) and `mapsloth-export-foundry/src/lib.rs` (1094) are the next-largest files. Both are cohesive. The bake's tests moved to `bake/tests.rs` (`bake.rs` is 1003 lines now); `export-foundry` is unchanged. **Follow-up:** the Foundry exporter is `lib.rs` (exporter), `scene.rs` (document from level, grid and light parts), `walls.rs`, `regions.rs`, `tests.rs`; the golden file shows the output unchanged. | ✅ `b278d62` (bake), `121e480` (foundry) |
-| B8 | `mapsloth-ui-slint/ui/main.slint` is one 1445-line file. Slint supports components in separate files; the tool panel and the asset browser are natural cuts. **Follow-up:** structs in `types.slint`, small widgets in `widgets.slint`, the tool panel as `ToolPanel` in `tool-panel.slint` (1445 → 1154 lines). The asset sidebar is bound to the window through 74 properties and callbacks; cutting it out is the next step. | ✅ in part `175f90f`; 🔲 asset sidebar |
+| B8 | `mapsloth-ui-slint/ui/main.slint` is one 1445-line file. Slint supports components in separate files; the tool panel and the asset browser are natural cuts. **Follow-up:** structs in `types.slint`, small widgets in `widgets.slint`, the tool panel as `ToolPanel` in `tool-panel.slint` (1445 → 1154 lines). **Second follow-up:** the asset browser as `AssetBrowser` in `asset-browser.slint` and the colour palette with its wheel as `ColorPalette` in `palette.slint`, slotted into the browser; the window keeps its properties, so the Rust side is unchanged (1154 → 1121 lines; the browser and palette blocks, 167 lines, now live in their own files). Screenshots before and after are pixel-identical. | ✅ `175f90f`, asset browser on `feature/asset-sidebar-component` |
 | B9 | `Mutex::lock().unwrap()` in `application::images` and the UI's asset worker: a panicking worker would poison the mutex and take the UI down with it. Looked at again in the second pass: the locks are only held around queue pushes and pops, so poisoning is not the risk. The risk was the decode itself, see E4. | ✅ via E4 |
 | B10 | Test helpers `normalize(Value)` exist twice (`sloth-format/tests`, `mapsloth-adapter-file/tests`). | ℹ️ |
 | B12 | **Long functions.** Over 150 lines: `ui-slint/edit.rs::connect` (322), `adapter-file/mapping.rs::flat_to_domain` (241) and `flat_to_document` (222), `ui-slint/layers.rs::connect` (230), `export-foundry::foundry` (195), `render::render` (186), `ui-slint/hosted.rs::connect` (172), `import-dungeondraft::convert` (165). The `connect` functions are lists of callback registrations and the mappers one block per element type, so each splits along obvious lines; none of it was done here because the UI ones cannot be checked without clicking through the app. **Follow-up:** mappers split per element type, `convert` and `render` into named steps (`terrain_slots` gained a test), the UI `connect` functions into callback groups. No function in the workspace is over 150 lines; the longest are `tools::select::drag` (143) and `hosted::widget_row` (136). | ✅ `fb8c4a6`, `380d032`, `46c44eb`, `5ca06a8` |
