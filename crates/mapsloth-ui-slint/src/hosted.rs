@@ -430,8 +430,33 @@ fn dot(color: Option<Color>) -> slint::Color {
     })
 }
 
+/// What panel rows show besides the widget itself: asset thumbnails and
+/// names, and pictures as window images (the state; fakes in tests).
+trait RowImages {
+    /// The asset's thumbnail, and whether it was ready (else a placeholder).
+    fn thumbnail(&self, hash: &ContentHash) -> (slint::Image, bool);
+    /// The asset's name.
+    fn name(&self, hash: &ContentHash) -> String;
+    /// `picture` as a window image.
+    fn picture(&self, picture: &Picture) -> slint::Image;
+}
+
+impl RowImages for State {
+    fn thumbnail(&self, hash: &ContentHash) -> (slint::Image, bool) {
+        self.assets.thumbnail(hash)
+    }
+
+    fn name(&self, hash: &ContentHash) -> String {
+        self.assets.name(hash)
+    }
+
+    fn picture(&self, picture: &Picture) -> slint::Image {
+        image(self, picture)
+    }
+}
+
 /// The panel row for `w`, and whether all its thumbnails were ready.
-fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
+fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
     let strings = |v: &[String]| -> ModelRc<SharedString> {
         ModelRc::new(VecModel::from(
             v.iter()
@@ -539,11 +564,11 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
                 .iter()
                 .map(|item| match &item.asset {
                     Some(hash) => {
-                        let (image, done) = s.assets.thumbnail(hash);
+                        let (image, done) = s.thumbnail(hash);
                         ready &= done;
                         PanelAsset {
                             image,
-                            name: s.assets.name(hash).into(),
+                            name: s.name(hash).into(),
                             caption: item.caption.as_str().into(),
                             filled: true,
                             selected: item.selected,
@@ -566,7 +591,7 @@ fn widget_row(s: &State, w: &Widget) -> (PanelWidget, bool) {
         }
         Widget::Image { picture, rotation } => {
             row.kind = 9;
-            row.picture = image(s, picture);
+            row.picture = s.picture(picture);
             row.rotation = *rotation as f32;
         }
         Widget::List { id, rows, empty } => {
@@ -596,9 +621,20 @@ fn number(v: f64) -> String {
 /// A value typed into number widget `id`: `Some(value)` in the tool's
 /// unit, within the widget's range, if `text` is a number.
 fn typed_number(s: &State, id: &str, text: &str) -> Option<f64> {
+    typed_value(s.hosted.shown.borrow().1.iter().flatten(), id, text)
+}
+
+/// A value typed into number widget `id` among `widgets`: `Some(value)` in
+/// the tool's unit (the shown value divided by the widget's scale), at
+/// least its minimum and at most its limit, if `text` is a number (a
+/// decimal comma works too).
+fn typed_value<'a>(
+    widgets: impl IntoIterator<Item = &'a Widget>,
+    id: &str,
+    text: &str,
+) -> Option<f64> {
     let typed = text.trim().replace(',', ".").parse::<f64>().ok()?;
-    let shown = s.hosted.shown.borrow();
-    shown.1.iter().flatten().find_map(|w| match w {
+    widgets.into_iter().find_map(|w| match w {
         Widget::Number {
             id: wid,
             min,
@@ -920,13 +956,20 @@ fn drop_target(ui: &MainWindow, s: &State, p: Point) -> Option<DropSpot> {
         .iter()
         .copied()
         .find(|(_, r)| r.contains(p))?;
+    let panel = panel_tool(ui, s).and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))?;
+    drop_spot(panel.widgets.get(row)?, row, rect, p)
+}
+
+/// Where an asset let go at window point `p` lands on widget `w`, shown
+/// as panel row `row` in `rect`: the row and the entry under `p` for
+/// widgets taking drops on entries, the row alone for whole widgets.
+fn drop_spot(w: &Widget, row: usize, rect: Rect, p: Point) -> Option<DropSpot> {
     // Entries are 48 px high, 4 px apart, inside 4 px of padding.
     let entry = |count: usize| {
         let i = ((p.y - rect.min.y - 4.0) / 52.0).floor();
         (i >= 0.0 && (i as usize) < count).then_some(i as usize)
     };
-    let panel = panel_tool(ui, s).and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))?;
-    match panel.widgets.get(row)? {
+    match w {
         Widget::Assets {
             items,
             drops: Drops::Items,
@@ -1206,12 +1249,18 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::{ports::NoAssets, selection::Selection};
+    use std::sync::Arc;
+
+    use mapsloth_application::{
+        ports::{DecodedImage, NoAssets},
+        selection::Selection,
+    };
     use mapsloth_domain::{
         geometry::Rect,
         id::SceneId,
         scene::{Grid, Scene},
     };
+    use mapsloth_plugin_api::{AssetItem, ListRow};
 
     use super::*;
 
@@ -1289,6 +1338,331 @@ mod tests {
         assert_eq!(
             out[1], "M 46.0 50.0 A 4.0 4.0 0 1 0 54.0 50.0 A 4.0 4.0 0 1 0 46.0 50.0 ",
             "dots are 4 px whatever the zoom, on their own layer"
+        );
+    }
+
+    /// Thumbnails ready or not; names from the hash's first digits.
+    struct FakeImages {
+        ready: bool,
+    }
+
+    impl RowImages for FakeImages {
+        fn thumbnail(&self, _: &ContentHash) -> (slint::Image, bool) {
+            (slint::Image::default(), self.ready)
+        }
+
+        fn name(&self, hash: &ContentHash) -> String {
+            format!("asset {}", &hash.as_str()[7..9])
+        }
+
+        fn picture(&self, _: &Picture) -> slint::Image {
+            slint::Image::default()
+        }
+    }
+
+    fn hash(n: u8) -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap()
+    }
+
+    fn row(w: &Widget) -> PanelWidget {
+        widget_row(&FakeImages { ready: true }, w).0
+    }
+
+    fn texts(m: &ModelRc<SharedString>) -> Vec<String> {
+        m.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn number_widget(value: f64) -> Widget {
+        Widget::Number {
+            id: "width".into(),
+            label: "Width".into(),
+            min: 0.25,
+            max: 4.0,
+            limit: 20.0,
+            value,
+            scale: 5.0,
+            unit: "ft".into(),
+        }
+    }
+
+    #[test]
+    fn captions_hints_and_buttons_get_their_kind_and_text() {
+        let caption = row(&Widget::Caption("New walls".into()));
+        assert_eq!((caption.kind, caption.label.as_str()), (0, "New walls"));
+        let hint = row(&Widget::Hint("Click to place".into()));
+        assert_eq!((hint.kind, hint.label.as_str()), (1, "Click to place"));
+        let button = row(&Widget::Button {
+            id: "fix".into(),
+            label: "Fix overlaps".into(),
+            enabled: false,
+        });
+        assert_eq!(button.kind, 4);
+        assert_eq!(
+            (button.id.as_str(), button.label.as_str()),
+            ("fix", "Fix overlaps")
+        );
+        assert!(!button.enabled);
+    }
+
+    #[test]
+    fn menus_carry_their_options_and_choice() {
+        let menu = row(&Widget::Menu {
+            id: "blocks".into(),
+            options: vec!["Wall".into(), "Terrain".into()],
+            selected: 1,
+        });
+        assert_eq!(
+            (menu.kind, menu.id.as_str(), menu.selected),
+            (2, "blocks", 1)
+        );
+        assert_eq!(texts(&menu.options), ["Wall", "Terrain"]);
+    }
+
+    #[test]
+    fn sliders_carry_their_range_and_value() {
+        let slider = row(&Widget::Slider {
+            id: "strength".into(),
+            label: "Strength".into(),
+            min: 0.05,
+            max: 1.0,
+            value: 0.5,
+        });
+        assert_eq!((slider.kind, slider.label.as_str()), (3, "Strength"));
+        assert_eq!((slider.min, slider.max, slider.value), (0.05, 1.0, 0.5));
+    }
+
+    #[test]
+    fn numbers_show_the_scaled_value_and_keep_the_slider_in_range() {
+        let n = row(&number_widget(1.5));
+        assert_eq!(
+            (n.kind, n.id.as_str(), n.label.as_str()),
+            (10, "width", "Width")
+        );
+        assert_eq!(n.text.as_str(), "7.5", "1.5 cells at 5 ft per cell");
+        assert_eq!(n.placeholder.as_str(), "ft");
+        assert_eq!((n.min, n.max, n.value), (0.25, 4.0, 1.5));
+        let beyond = row(&number_widget(10.0));
+        assert_eq!(
+            beyond.text.as_str(),
+            "50",
+            "the field shows the typed value"
+        );
+        assert_eq!(beyond.value, 4.0, "the slider stops at its end");
+    }
+
+    #[test]
+    fn numbers_show_at_most_two_decimals_and_none_needless() {
+        assert_eq!(number(2.5), "2.5");
+        assert_eq!(number(40.0), "40");
+        assert_eq!(number(1.0 / 3.0), "0.33");
+        assert_eq!(number(-0.0001), "0", "no negative zero");
+    }
+
+    #[test]
+    fn typed_numbers_are_divided_by_the_scale_and_kept_within_bounds() {
+        let widgets = [Widget::Caption("Size".into()), number_widget(1.0)];
+        assert_eq!(
+            typed_value(&widgets, "width", "10"),
+            Some(2.0),
+            "10 ft = 2 cells"
+        );
+        assert_eq!(
+            typed_value(&widgets, "width", " 7,5 "),
+            Some(1.5),
+            "decimal comma"
+        );
+        assert_eq!(
+            typed_value(&widgets, "width", "500"),
+            Some(20.0),
+            "up to the limit"
+        );
+        assert_eq!(
+            typed_value(&widgets, "width", "0"),
+            Some(0.25),
+            "at least the minimum"
+        );
+        assert_eq!(typed_value(&widgets, "width", "wide"), None);
+        assert_eq!(typed_value(&widgets, "width", "inf"), None);
+        assert_eq!(
+            typed_value(&widgets, "height", "10"),
+            None,
+            "another widget"
+        );
+    }
+
+    #[test]
+    fn text_fields_are_single_or_multi_line() {
+        let field = |multiline| {
+            row(&Widget::TextField {
+                id: "label".into(),
+                label: "Label".into(),
+                value: "Stairs".into(),
+                placeholder: "Name".into(),
+                multiline,
+            })
+        };
+        let single = field(false);
+        assert_eq!(single.kind, 5);
+        assert_eq!(
+            (single.text.as_str(), single.placeholder.as_str()),
+            ("Stairs", "Name")
+        );
+        assert_eq!(field(true).kind, 6);
+    }
+
+    #[test]
+    fn asset_entries_show_names_captions_and_colour_dots() {
+        let red = Color::rgb(200, 0, 0);
+        let widget = Widget::Assets {
+            id: "slots".into(),
+            items: vec![
+                AssetItem {
+                    asset: Some(hash(0xab)),
+                    caption: "Slot 1 · base".into(),
+                    empty: String::new(),
+                    selected: true,
+                    color: Some(red),
+                },
+                AssetItem {
+                    asset: None,
+                    caption: "Slot 2".into(),
+                    empty: "Click an asset".into(),
+                    selected: false,
+                    color: None,
+                },
+            ],
+            empty: "No slots".into(),
+            removable: true,
+            drops: Drops::Items,
+        };
+        let (assets, ready) = widget_row(&FakeImages { ready: true }, &widget);
+        assert!(ready);
+        assert_eq!((assets.kind, assets.id.as_str()), (8, "slots"));
+        assert_eq!(assets.placeholder.as_str(), "No slots");
+        assert!(assets.removable);
+        let items: Vec<PanelAsset> = assets.assets.iter().collect();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name.as_str(), "asset ab");
+        assert_eq!(items[0].caption.as_str(), "Slot 1 · base");
+        assert!(items[0].filled && items[0].selected && items[0].has_dot);
+        assert_eq!(items[0].dot, slint::Color::from_rgb_u8(200, 0, 0));
+        assert_eq!(
+            items[1].name.as_str(),
+            "Click an asset",
+            "the empty entry's text"
+        );
+        assert!(!items[1].filled && !items[1].has_dot);
+        assert_eq!(
+            items[1].dot,
+            slint::Color::default(),
+            "no colour: transparent"
+        );
+    }
+
+    #[test]
+    fn asset_rows_are_not_ready_while_a_thumbnail_decodes() {
+        let widget = Widget::Assets {
+            id: "mix".into(),
+            items: vec![AssetItem {
+                asset: Some(hash(1)),
+                ..AssetItem::default()
+            }],
+            empty: String::new(),
+            removable: false,
+            drops: Drops::Widget,
+        };
+        let (_, ready) = widget_row(&FakeImages { ready: false }, &widget);
+        assert!(
+            !ready,
+            "the row is pushed again once the thumbnail is there"
+        );
+        let (_, ready) = widget_row(&FakeImages { ready: false }, &Widget::Hint("x".into()));
+        assert!(ready, "rows without thumbnails are always ready");
+    }
+
+    #[test]
+    fn images_and_lists_get_their_kind() {
+        let picture = Picture(Arc::new(DecodedImage {
+            width: 1,
+            height: 1,
+            rgba: vec![0; 4],
+        }));
+        let image = row(&Widget::Image {
+            picture,
+            rotation: 90.0,
+        });
+        assert_eq!((image.kind, image.rotation), (9, 90.0));
+        let list = row(&Widget::List {
+            id: "notes".into(),
+            rows: vec![ListRow {
+                key: "1".into(),
+                label: "Trap door".into(),
+                selected: true,
+            }],
+            empty: "No notes".into(),
+        });
+        assert_eq!((list.kind, list.id.as_str()), (7, "notes"));
+        assert_eq!(list.placeholder.as_str(), "No notes");
+        let rows: Vec<PanelItem> = list.rows.iter().collect();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (
+                rows[0].key.as_str(),
+                rows[0].label.as_str(),
+                rows[0].selected
+            ),
+            ("1", "Trap door", true)
+        );
+    }
+
+    fn assets_widget(count: usize, drops: Drops) -> Widget {
+        Widget::Assets {
+            id: "slots".into(),
+            items: vec![AssetItem::default(); count],
+            empty: String::new(),
+            removable: false,
+            drops,
+        }
+    }
+
+    /// Panel row 3 at window y 100..300.
+    const AREA: Rect = Rect {
+        min: Point { x: 0.0, y: 100.0 },
+        max: Point { x: 250.0, y: 300.0 },
+    };
+
+    #[test]
+    fn drops_on_entries_land_on_the_entry_under_the_cursor() {
+        let slots = assets_widget(3, Drops::Items);
+        let at = |y| drop_spot(&slots, 3, AREA, Point::new(50.0, y));
+        assert_eq!(
+            at(104.0),
+            Some((3, Some(0))),
+            "first entry, below the padding"
+        );
+        assert_eq!(at(155.0), Some((3, Some(0))), "in the gap after it");
+        assert_eq!(at(156.0), Some((3, Some(1))), "48 px entries, 4 px apart");
+        assert_eq!(at(230.0), Some((3, Some(2))), "the last entry: 208..256");
+        assert_eq!(at(102.0), None, "in the padding above the first entry");
+        assert_eq!(at(260.0), None, "below the last entry");
+    }
+
+    #[test]
+    fn drops_on_whole_widgets_name_only_the_row() {
+        let list = assets_widget(0, Drops::Widget);
+        assert_eq!(
+            drop_spot(&list, 2, AREA, Point::new(5.0, 290.0)),
+            Some((2, None))
+        );
+    }
+
+    #[test]
+    fn other_widgets_take_no_drops() {
+        let p = Point::new(50.0, 150.0);
+        assert_eq!(drop_spot(&assets_widget(3, Drops::None), 0, AREA, p), None);
+        assert_eq!(
+            drop_spot(&Widget::Caption("Slots".into()), 0, AREA, p),
+            None
         );
     }
 
