@@ -12,7 +12,7 @@ Releases are on the [GitHub releases page](https://github.com/codeStev/mapSloth/
 `SHA256SUMS` lists the files' checksums.
 
 ## Run it (from source)
-Requirements: a recent stable Rust toolchain and OpenGL 3.3 (or OpenGL ES 3.0) graphics. On Linux you also need the fontconfig and xkbcommon development packages.
+Requirements: stable Rust 1.92 or newer and OpenGL 3.3 (or OpenGL ES 3.0) graphics. On Linux you also need the fontconfig and xkbcommon development packages.
 
 ```sh
 cargo run --release -p mapsloth-app              # a new map
@@ -23,6 +23,7 @@ Then import your packs with **Import packs…** (Dungeondraft `.dungeondraft_pac
 
 ## Documentation
 - [User guide](docs/user-guide.md): tools, shortcuts, exporting, where files live.
+- [Changelog](CHANGELOG.md): what each version brings.
 - [Roadmap](docs/roadmap.md) and [architecture decisions](docs/adr/README.md).
 - [Map format](TTRPG_FORMAT_SPEC.md) (`.slothmap`).
 - [Contributing](CONTRIBUTING.md): branches, commits, local checks (`cargo xtask check`).

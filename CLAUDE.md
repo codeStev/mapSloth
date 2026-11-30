@@ -10,6 +10,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 - [docs/roadmap.md](docs/roadmap.md) — MVP scope, phases, open questions.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — gitflow branching and commit conventions.
 - [docs/user-guide.md](docs/user-guide.md) — tools, shortcuts, export, file locations (keep it in sync when tools or keys change).
+- [CHANGELOG.md](CHANGELOG.md) — user-visible changes, under *Unreleased* until a release.
 
 ## Decisions at a glance
 | Topic | Decision | ADR |
