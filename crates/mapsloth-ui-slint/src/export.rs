@@ -1,11 +1,14 @@
 //! Exporting the map: pick a format and file, bake on a background thread
 //! with its own library connection, write with the chosen exporter.
 
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use mapsloth_application::bake::{BakeOptions, LibraryLookup, bake_levels, bake_levels_split};
-use mapsloth_plugin_api::export_path;
-use rfd::FileDialog;
+use mapsloth_plugin_api::{existing_export_files, export_path};
+use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::ComponentHandle;
 
 use crate::{MainWindow, Shared, State, action, files::error_dialog};
@@ -26,6 +29,9 @@ fn export(ui: &MainWindow, s: &mut State) {
     let Some(mut path) = dialog.save_file() else {
         return;
     };
+    // The file dialog has asked about replacing the file picked.
+    let picked = path.clone();
+    let picked_existed = picked.exists();
     let extension = path
         .extension()
         .and_then(|e| e.to_str())
@@ -51,6 +57,15 @@ fn export(ui: &MainWindow, s: &mut State) {
     // Each export gets a folder of its own (with all its images).
     let path = export_path(&path);
     let scene = s.document.scene().clone();
+    // Ask once before any file the export writes is replaced, unless the
+    // file dialog already asked about this export's own file (exporting
+    // again over an earlier export).
+    let existing = existing_export_files(exporter.as_ref(), &scene, &path);
+    let asked = picked_existed && picked == path;
+    if !existing.is_empty() && !asked && !confirm_replace(&path, &existing) {
+        s.status = "Export cancelled".into();
+        return;
+    }
     let open_library = s.services.open_library.clone();
     let images = Arc::clone(&s.services.images);
     let weak = ui.as_weak();
@@ -102,6 +117,31 @@ fn export(ui: &MainWindow, s: &mut State) {
             }
         });
     });
+}
+
+/// Asks whether to replace `existing` files of the export to `path`.
+fn confirm_replace(path: &Path, existing: &[PathBuf]) -> bool {
+    let folder = path.parent().unwrap_or(path);
+    let names: Vec<String> = existing
+        .iter()
+        .map(|f| f.strip_prefix(folder).unwrap_or(f).display().to_string())
+        .collect();
+    let answer = MessageDialog::new()
+        .set_level(MessageLevel::Warning)
+        .set_title("Replace files?")
+        .set_description(format!(
+            "The export would replace {} in {}:\n\n{}",
+            if names.len() == 1 {
+                "this file".to_string()
+            } else {
+                format!("these {} files", names.len())
+            },
+            folder.display(),
+            names.join("\n")
+        ))
+        .set_buttons(MessageButtons::YesNo)
+        .show();
+    answer == MessageDialogResult::Yes
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {

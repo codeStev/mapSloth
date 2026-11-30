@@ -54,6 +54,13 @@ pub trait Exporter: Send + Sync {
     /// files next to it if the format needs them (e.g. one per level).
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError>;
 
+    /// Every file [`export`](Self::export) would write for `scene` at
+    /// `path`, known before baking, so none is replaced without asking.
+    /// The default is `path` alone; formats writing more files list them.
+    fn files(&self, _scene: &Scene, path: &Path) -> Vec<PathBuf> {
+        vec![path.to_path_buf()]
+    }
+
     /// Whether the format wants each level split into a background and a
     /// foreground (layers from the first Overhead/GM one on), levels above
     /// the ground transparent (ADR-0044); else one opaque image per level.
@@ -81,15 +88,44 @@ pub fn export_path(chosen: &Path) -> PathBuf {
 /// The file for level `index` when exporting `levels` to `path`: `path`
 /// itself for a single level, else `<stem>-<level name>.<ext>` next to it.
 pub fn level_path(path: &Path, levels: &[LevelBake], index: usize) -> PathBuf {
-    if levels.len() <= 1 {
+    let names: Vec<&str> = levels.iter().map(|l| l.info.name.as_str()).collect();
+    level_file(path, &names, index)
+}
+
+/// [`level_path`] for every level of `scene`, bottom first, before it is
+/// baked.
+pub fn level_paths(path: &Path, scene: &Scene) -> Vec<PathBuf> {
+    let levels = scene.levels();
+    let names: Vec<&str> = levels.iter().map(|l| l.name.as_str()).collect();
+    (0..names.len().max(1))
+        .map(|i| level_file(path, &names, i))
+        .collect()
+}
+
+/// The files `exporter` would write for `scene` at `path` that exist
+/// already, sorted, so the user can be asked once before an export
+/// replaces any of them.
+pub fn existing_export_files(exporter: &dyn Exporter, scene: &Scene, path: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = exporter
+        .files(scene, path)
+        .into_iter()
+        .filter(|f| f.exists())
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+fn level_file(path: &Path, names: &[&str], index: usize) -> PathBuf {
+    if names.len() <= 1 {
         return path.to_path_buf();
     }
     let stem = path
         .file_stem()
         .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
-    let name: String = levels
+    let name: String = names
         .get(index)
-        .map(|l| l.info.name.as_str())
+        .copied()
         .unwrap_or("level")
         .chars()
         .map(|c| {
@@ -175,6 +211,53 @@ mod tests {
             export_path(Path::new("/maps/exports/village/village.json")),
             Path::new("/maps/exports/village/village.json"),
             "exporting again into the folder doesn't nest"
+        );
+    }
+
+    #[test]
+    fn level_files_are_known_before_baking() {
+        use mapsloth_domain::{
+            geometry::Point,
+            id::{LevelId, SceneId},
+            level::{Level, LevelInfo},
+            opaque::Opaque,
+            scene::Grid,
+        };
+        let mut scene = Scene::new(
+            SceneId(1),
+            "t",
+            Grid::default(),
+            Point::new(2.0, 2.0),
+            vec![],
+        );
+        let path = Path::new("/x/crypt/crypt.png");
+        assert_eq!(
+            level_paths(path, &scene),
+            [path],
+            "one level: the file named"
+        );
+        scene.other_levels.push(Level {
+            info: LevelInfo {
+                id: LevelId(2),
+                name: "Upper floor".into(),
+                elevation: 10.0,
+                height: 10.0,
+            },
+            layers: Vec::new(),
+            objects: Vec::new(),
+            fills: Vec::new(),
+            terrain: None,
+            paints: Vec::new(),
+            fluids: Vec::new(),
+            paths: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        assert_eq!(
+            level_paths(path, &scene),
+            [
+                Path::new("/x/crypt/crypt-1-ground-floor.png"),
+                Path::new("/x/crypt/crypt-2-upper-floor.png")
+            ]
         );
     }
 }

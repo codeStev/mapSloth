@@ -481,6 +481,20 @@ pub fn bake_levels_split(
         .collect()
 }
 
+/// The levels an export bakes, bottom first (as [`bake_levels`] and
+/// [`bake_levels_split`] return them), each with whether a split bake gives
+/// it a foreground, so exporters can name their files before baking.
+pub fn export_levels(scene: &Scene) -> Vec<(LevelInfo, bool)> {
+    let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    ids.into_iter()
+        .filter_map(|id| level_view(scene, id))
+        .map(|view| {
+            let foreground = has_overhead_art(&view);
+            (view.level, foreground)
+        })
+        .collect()
+}
+
 /// Whether any visible layer from the first Overhead/GM one on holds art.
 fn has_overhead_art(scene: &Scene) -> bool {
     let plan = layers::draw_plan(scene);

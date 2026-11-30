@@ -176,7 +176,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Everything goes into a folder named like the file next to it (exports/village.json → exports/village/village.json; not nested again inside such a folder); levels go to one file each where the format needs it. The result lists the files written. Never replaces an existing file unless overwrite is true; ask the user first."
+        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Everything goes into a folder named like the file next to it (exports/village.json → exports/village/village.json; not nested again inside such a folder); levels go to one file each where the format needs it. The result lists the files written. Never replaces an existing file (any of the files it writes) unless overwrite is true; ask the user first."
     )]
     pub(super) async fn export_map(&self, Parameters(p): Parameters<ExportMap>) -> CallToolResult {
         let formats: Vec<String> = self
@@ -207,12 +207,7 @@ impl MapSlothMcp {
         }
         // Each export gets a folder of its own (with all its images).
         let path = export_path(&path);
-        if path.exists() && !p.overwrite.unwrap_or(false) {
-            return fail(format!(
-                "{} exists; ask the user, then pass overwrite: true",
-                path.display()
-            ));
-        }
+        let overwrite = p.overwrite.unwrap_or(false);
         let ppc = p.pixels_per_cell.unwrap_or(100).clamp(10, 256);
         self.on_main_then(
             |cx| {
@@ -220,6 +215,17 @@ impl MapSlothMcp {
                 (scene.clone(), AssetFacts::of(scene, cx.assets))
             },
             move |(scene, facts), ports| {
+                // Every file the export writes, not only the one named: an
+                // earlier export of another format may sit in the folder.
+                let existing = existing_export_files(exporter.as_ref(), &scene, &path);
+                if !existing.is_empty() && !overwrite {
+                    let names: Vec<String> =
+                        existing.iter().map(|f| f.display().to_string()).collect();
+                    return fail(format!(
+                        "these files exist and would be replaced: {}; ask the user, then pass overwrite: true",
+                        names.join(", ")
+                    ));
+                }
                 let options = BakeOptions {
                     pixels_per_cell: ppc,
                 };

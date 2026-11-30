@@ -174,8 +174,15 @@ impl Exporter for TextExporter {
     fn extension(&self) -> &str {
         "txt"
     }
+    /// The level count, and an image next to it (like a VTT export's
+    /// background).
     fn export(&self, _: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
-        std::fs::write(path, levels.len().to_string()).map_err(|e| ExportError::Io(e.to_string()))
+        std::fs::write(path, levels.len().to_string())
+            .and_then(|()| std::fs::write(path.with_extension("png"), "image"))
+            .map_err(|e| ExportError::Io(e.to_string()))
+    }
+    fn files(&self, _: &Scene, path: &Path) -> Vec<PathBuf> {
+        vec![path.to_path_buf(), path.with_extension("png")]
     }
 }
 
@@ -1543,10 +1550,26 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
     let text = &unknown.content[0].as_text().unwrap().text;
     assert!(text.contains("Text (.txt)"), "{text}");
     let out = dir.join("map.txt");
+    // An earlier export of another format left an image of the same name
+    // in the folder: the export would replace it, so it asks first.
+    let folder = dir.join("map");
+    let image = folder.join("map.png");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&image, "earlier").unwrap();
+    let blocked = t.export_map(Parameters(export(out.clone(), None))).await;
+    assert_eq!(blocked.is_error, Some(true), "the image exists");
+    let text = &blocked.content[0].as_text().unwrap().text;
+    assert!(text.contains(&image.display().to_string()), "{text}");
+    assert_eq!(std::fs::read_to_string(&image).unwrap(), "earlier", "kept");
+    std::fs::remove_file(&image).unwrap();
+
     let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
     // Into a folder of its own.
-    let written = dir.join("map").join("map.txt");
-    assert_eq!(exported["files"], json!([written.display().to_string()]));
+    let written = folder.join("map.txt");
+    assert_eq!(
+        exported["files"],
+        json!([image.display().to_string(), written.display().to_string()])
+    );
     assert_eq!(std::fs::read_to_string(&written).unwrap(), "1");
     let again = t.export_map(Parameters(export(out.clone(), None))).await;
     assert_eq!(again.is_error, Some(true), "exists");

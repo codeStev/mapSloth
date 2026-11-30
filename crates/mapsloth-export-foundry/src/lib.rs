@@ -12,9 +12,9 @@ mod walls;
 use std::path::{Path, PathBuf};
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::{Baked, LevelBake};
+use mapsloth_application::bake::{Baked, LevelBake, export_levels};
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{ExportError, Exporter, level_path};
+use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
 pub use scene::{FOUNDRY_CORE_VERSION, foundry};
 
 /// Writes Foundry VTT scene data and its background image.
@@ -54,6 +54,20 @@ impl Exporter for FoundryExporter {
         let text = serde_json::to_string_pretty(&document)
             .map_err(|e| ExportError::Encode(e.to_string()))?;
         std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+    }
+
+    /// The JSON, and each level's background and foreground (if its
+    /// overhead layers hold art) next to it.
+    fn files(&self, scene: &Scene, path: &Path) -> Vec<PathBuf> {
+        let backgrounds = level_paths(&path.with_extension("png"), scene);
+        let mut files = vec![path.to_path_buf()];
+        for (background, (_, foreground)) in backgrounds.into_iter().zip(export_levels(scene)) {
+            if foreground {
+                files.push(foreground_path(&background));
+            }
+            files.push(background);
+        }
+        files
     }
 
     /// Levels as Foundry draws them: roofs above tokens, upper floors

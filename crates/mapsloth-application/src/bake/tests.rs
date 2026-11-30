@@ -498,6 +498,11 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
         pixels_per_cell: 10,
     };
     let levels = bake_levels_split(&s, &f, &f, options).unwrap();
+    assert_eq!(
+        foregrounds(&s),
+        foregrounds_of(&levels),
+        "known before baking"
+    );
     let (back, front) = (&levels[0].baked, levels[0].foreground.as_ref().unwrap());
     assert_ne!(
         pixel(back, 5, 5),
@@ -532,6 +537,28 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
     assert_eq!(pixel(&levels[0].baked, 35, 15), BACKGROUND, "the base");
     assert_eq!(pixel(&levels[1].baked, 35, 15)[3], 0, "the level above");
     assert!(levels[1].foreground.is_none(), "nothing overhead");
+    assert_eq!(
+        foregrounds(&s),
+        foregrounds_of(&levels),
+        "known before baking"
+    );
+}
+
+/// Each level's id and whether it gets a foreground, as [`export_levels`]
+/// predicts it.
+fn foregrounds(scene: &Scene) -> Vec<(LevelId, bool)> {
+    export_levels(scene)
+        .into_iter()
+        .map(|(info, foreground)| (info.id, foreground))
+        .collect()
+}
+
+/// The same, as a split bake came out.
+fn foregrounds_of(levels: &[LevelBake]) -> Vec<(LevelId, bool)> {
+    levels
+        .iter()
+        .map(|l| (l.info.id, l.foreground.is_some()))
+        .collect()
 }
 
 #[test]

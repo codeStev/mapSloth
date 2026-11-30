@@ -55,7 +55,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use mapsloth_plugin_api::{DocumentState, Documents, Host, HostContext, HostGone, export_path};
+use mapsloth_plugin_api::{
+    DocumentState, Documents, Host, HostContext, HostGone, existing_export_files, export_path,
+};
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},

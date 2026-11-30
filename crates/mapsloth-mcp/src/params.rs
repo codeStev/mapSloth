@@ -414,7 +414,8 @@ pub struct ExportMap {
     pub path: String,
     /// Pixels per cell; default 100, at most 256.
     pub pixels_per_cell: Option<u32>,
-    /// Replace an existing file; ask the user first.
+    /// Replace existing files (the one named or any other the export
+    /// writes, e.g. level images); ask the user first.
     pub overwrite: Option<bool>,
 }
 

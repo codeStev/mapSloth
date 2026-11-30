@@ -5,7 +5,11 @@
 //! doors become `portals`; lights that are on become `lights`;
 //! the baked map is embedded as a base64 PNG. Coordinates are grid units.
 
-use std::{collections::HashSet, io::Cursor, path::Path};
+use std::{
+    collections::HashSet,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
@@ -18,7 +22,7 @@ use mapsloth_domain::{
     scene::Scene,
     wall::Block,
 };
-use mapsloth_plugin_api::{ExportError, Exporter, level_path};
+use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
 use serde_json::{Value, json};
 
 /// Writes Universal VTT files (`.dd2vtt`).
@@ -49,6 +53,10 @@ impl Exporter for UvttExporter {
                 .map_err(|e| ExportError::Io(format!("{}: {e}", file.display())))?;
         }
         Ok(())
+    }
+
+    fn files(&self, scene: &Scene, path: &Path) -> Vec<PathBuf> {
+        level_paths(path, scene)
     }
 }
 

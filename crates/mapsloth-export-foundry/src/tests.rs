@@ -6,7 +6,7 @@ use mapsloth_domain::{
     fluid::{Fluid, FluidKind},
     geometry::{Point, Rect},
     id::{AnchorId, DoorId, FluidId, LevelId, LightId, PortalId, SceneId, WallId},
-    level::LevelInfo,
+    level::{Level, LevelInfo},
     light::Light,
     opaque::Opaque,
     portal::{Anchor, Portal, Target, Trigger},
@@ -489,4 +489,59 @@ fn portals_become_change_level_and_teleport_regions() {
         "both ways"
     );
     assert_eq!(regions.len(), 3);
+}
+
+#[test]
+fn the_files_it_lists_are_the_files_it_writes() {
+    let root = std::env::temp_dir().join(format!("mapsloth-foundry-files-{}", std::process::id()));
+    let dir = root.join("crypt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("crypt.json");
+    let small = || Baked {
+        image: DecodedImage {
+            width: 2,
+            height: 2,
+            rgba: vec![0; 16],
+        },
+        pixels_per_cell: 1,
+        missing: Vec::new(),
+    };
+    let mut s = scene();
+    let upper = LevelInfo {
+        id: LevelId(0xab),
+        name: "Upper floor".into(),
+        elevation: 10.0,
+        height: 10.0,
+    };
+    s.other_levels.push(Level {
+        info: upper.clone(),
+        layers: Vec::new(),
+        objects: Vec::new(),
+        fills: Vec::new(),
+        terrain: None,
+        paints: Vec::new(),
+        fluids: Vec::new(),
+        paths: Vec::new(),
+        opaque: Opaque::default(),
+    });
+    let levels: Vec<LevelBake> = s
+        .levels()
+        .into_iter()
+        .map(|info| LevelBake {
+            info: info.clone(),
+            baked: small(),
+            foreground: None,
+        })
+        .collect();
+    FoundryExporter.export(&s, &levels, &path).unwrap();
+    let mut written: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    written.sort();
+    let mut listed = FoundryExporter.files(&s, &path);
+    listed.sort();
+    assert_eq!(listed, written);
+    assert_eq!(listed.len(), 3, "the JSON and one image per level");
+    let _ = std::fs::remove_dir_all(root);
 }

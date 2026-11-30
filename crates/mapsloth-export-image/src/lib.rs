@@ -1,11 +1,11 @@
 //! Driven adapter: exports the baked map as a PNG image (ADR-0027).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::bake::LevelBake;
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{ExportError, Exporter, level_path};
+use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
 
 /// Writes the baked map as a PNG file.
 #[derive(Debug, Default, Clone, Copy)]
@@ -34,6 +34,10 @@ impl Exporter for PngExporter {
             .map_err(|e| ExportError::Io(format!("{}: {e}", file.display())))?;
         }
         Ok(())
+    }
+
+    fn files(&self, scene: &Scene, path: &Path) -> Vec<PathBuf> {
+        level_paths(path, scene)
     }
 }
 
