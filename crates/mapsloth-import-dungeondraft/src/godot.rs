@@ -27,8 +27,10 @@ pub fn vector(text: &str) -> Option<Point> {
 /// `PoolVector2Array( x0, y0, x1, y1, … )`.
 pub fn points(text: &str) -> Vec<Point> {
     numbers(text)
-        .chunks_exact(2)
-        .map(|c| Point::new(c[0], c[1]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|[x, y]| Point::new(*x, *y))
         .collect()
 }
 

@@ -732,7 +732,7 @@ fn draw_path(
     // Where triangles meet, a pixel is drawn once.
     let mut drawn = HashSet::new();
     let edge = |a: Point, b: Point, p: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
-    for t in strip.chunks_exact(3) {
+    for t in strip.as_chunks::<3>().0 {
         let [a, b, c] = [t[0].position, t[1].position, t[2].position];
         let area = edge(a, b, c);
         if area.abs() < 1e-12 {

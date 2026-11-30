@@ -68,7 +68,8 @@ impl Canvas<'_> {
     /// Blends the mask over the image (translucent, so the art under walls
     /// and doors stays visible).
     fn blend(self) {
-        for (pixel, rgb) in self.image.rgba.chunks_exact_mut(4).zip(self.mask) {
+        let (pixels, _) = self.image.rgba.as_chunks_mut::<4>();
+        for (pixel, rgb) in pixels.iter_mut().zip(self.mask) {
             let Some(rgb) = rgb else { continue };
             for (channel, value) in pixel.iter_mut().zip(rgb) {
                 *channel = (f64::from(*channel) * (1.0 - OPACITY) + f64::from(value) * OPACITY)

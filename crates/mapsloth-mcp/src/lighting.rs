@@ -37,7 +37,8 @@ pub fn light(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
             }
         }
     }
-    for (pixel, light) in image.rgba.chunks_exact_mut(4).zip(reach) {
+    let (pixels, _) = image.rgba.as_chunks_mut::<4>();
+    for (pixel, light) in pixels.iter_mut().zip(reach) {
         for (channel, amount) in pixel.iter_mut().zip(light) {
             *channel = (f64::from(*channel) * amount.min(1.0)).round() as u8;
         }

@@ -24,7 +24,10 @@ exclude = ["spikes", "xtask/fixtures"]
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.90"
+# What slint 1.18 and rfd 0.18 need. Cargo resolves for this version, so it
+# also keeps slint on 1.18: slint 1.19 needs Rust 1.95 and doesn't build on
+# cargo-pup's nightly-2026-01-22 (it uses `cfg_select!` and `if let` guards).
+rust-version = "1.92"
 publish = false
 # MapSloth's license is not decided yet (see docs/roadmap.md).
 license = "LicenseRef-undecided"
@@ -50,10 +53,10 @@ mapsloth-mcp = { path = "crates/mapsloth-mcp" }
 serde = { version = "1.0", features = ["derive"] }
 # `float_roundtrip`: numbers read back exactly as written (lossless maps).
 serde_json = { version = "1.0", features = ["preserve_order", "float_roundtrip"] }
-zip = { version = "9.5", default-features = false, features = ["deflate"] }
-uuid = "1.29"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+uuid = "1.29.3"
 # Polygon slicing for breaking objects (ADR-0047).
-i_overlay = "9.1"
+i_overlay = "9.2"
 # Rendering (ADR-0021).
 glow = "0.18"
 # UI (ADR-0015) and native dialogs (ADR-0022).
@@ -62,14 +65,14 @@ slint = { version = "1.18", default-features = false, features = ["std", "compat
 slint-build = "1.18"
 rfd = "0.18"
 # MCP server plugin (ADR-0038, ADR-0039).
-rmcp = { version = "3.9", features = ["server", "macros", "transport-streamable-http-server", "client", "transport-io", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server", "client", "transport-io", "transport-streamable-http-client-reqwest"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "macros", "sync", "time"] }
 axum = "0.8"
 schemars = "1"
 # Asset store (ADR-0023, ADR-0024, ADR-0025, ADR-0019).
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
-sha2 = "0.11"
+sha2 = "0.11.3"
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"
 tempfile = "3"
