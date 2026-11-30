@@ -1,9 +1,11 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ListView, ScrollView, Slider, SpinBox, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox } from "std-widgets.slint";
 import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
-import { AssetTile, Caption, FilterItem, Hint, MenuEntry, MenuLine, Swatch } from "widgets.slint";
+import { MenuEntry, MenuLine } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
+import { AssetBrowser } from "asset-browser.slint";
+import { ColorPalette } from "palette.slint";
 
 // The Rust side builds these (`generated::…`).
 export { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
@@ -36,7 +38,7 @@ export component MainWindow inherits Window {
     in property <string> selected-asset;
     in property <bool> importing;
     // Scroll position of the asset list (0 = top).
-    in-out property <length> asset-scroll <=> asset-list.content-y;
+    in-out property <length> asset-scroll;
     callback search-assets(string);
     callback pick-asset(string);
     callback import-packs();
@@ -1059,171 +1061,41 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: #111; }
                         }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Text { text: "Assets"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                            Button { text: "Import packs…"; enabled: !root.importing; clicked => { root.import-packs(); } }
-                            Button { text: "Folder…"; enabled: !root.importing; clicked => { root.import-folder(); } }
-                        }
-                        search := LineEdit {
-                            placeholder-text: "Search assets (name, tag, folder)";
-                            edited(text) => { root.search-assets(text); }
-                        }
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Button {
-                                text: root.browse-open ? "Browse ▾" : "Browse ▸";
-                                clicked => { root.browse-open = !root.browse-open; }
-                            }
-                            Text {
-                                text: root.filter-summary == "" ? "All assets" : root.filter-summary;
-                                color: root.filter-summary == "" ? #8a8a8a : #d8cfff;
-                                font-size: 11px;
-                                vertical-alignment: center;
-                                overflow: elide;
-                                horizontal-stretch: 1;
-                            }
-                            if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
-                        }
-                        // The tree and the asset grid share the height; the grid keeps
-                        // at least two rows.
-                        if root.browse-open: ListView {
-                            min-height: 96px;
-                            max-height: 260px;
-                            vertical-stretch: 1;
-                            for item in root.filter-rows: FilterItem {
-                                item: item;
-                                pick(key) => { root.filter-picked(key); }
-                                toggle(key) => { root.filter-toggled(key); }
-                            }
-                        }
-                        // Ten swatches and the wheel fit the panel's 298 px at 20 px, 3 px apart.
-                        HorizontalLayout {
-                            spacing: 3px;
-                            Text { text: "Color"; color: #9a9a9a; font-size: 11px; vertical-alignment: center; width: 34px; }
-                            for c in root.palette: Swatch { hex: c.hex; fill: c.fill; current: root.current-color; pick(hex) => { root.pick-color(hex); } }
-                            // Any colour: opens the colour wheel.
-                            wheel-swatch := Rectangle {
-                                width: 20px;
-                                height: 20px;
-                                border-radius: 10px;
-                                clip: true;
-                                Image { source: root.wheel-image; width: parent.width; height: parent.height; }
-                                // A custom current colour as a dot in the middle.
-                                if root.custom-current: Rectangle {
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: root.custom-fill;
-                                    border-width: 1px;
-                                    border-color: #2b2d30;
-                                }
-                                Rectangle {
-                                    border-radius: parent.border-radius;
-                                    border-width: root.custom-current ? 2px : 1px;
-                                    border-color: root.custom-current ? white : #555;
-                                }
-                                TouchArea {
-                                    clicked => { root.picker-opened(); color-popup.show(); }
-                                }
-                                color-popup := PopupWindow {
-                                    x: -208px;
-                                    y: 28px;
-                                    width: 228px;
-                                    close-policy: close-on-click-outside;
-                                    Rectangle {
-                                        background: #2b2d30;
-                                        border-radius: 6px;
-                                        border-width: 1px;
-                                        border-color: #555;
-                                        VerticalLayout {
-                                            padding: 10px;
-                                            spacing: 8px;
-                                            Text { text: "Pick any colour"; color: white; font-weight: 700; }
-                                            wheel := Rectangle {
-                                                width: 200px;
-                                                height: 200px;
-                                                Image { source: root.wheel-image; width: parent.width; height: parent.height; }
-                                                // Darker towards value 0.
-                                                Rectangle {
-                                                    border-radius: parent.width / 2;
-                                                    background: black;
-                                                    opacity: 1 - root.picker-value;
-                                                }
-                                                Rectangle {
-                                                    x: parent.width / 2 + cos(root.picker-hue * 1deg) * root.picker-saturation * parent.width / 2 - 7px;
-                                                    y: parent.height / 2 + sin(root.picker-hue * 1deg) * root.picker-saturation * parent.height / 2 - 7px;
-                                                    width: 14px;
-                                                    height: 14px;
-                                                    border-radius: 7px;
-                                                    border-width: 2px;
-                                                    border-color: white;
-                                                    background: root.picker-color;
-                                                }
-                                                wheel-touch := TouchArea {
-                                                    pointer-event(event) => {
-                                                        if (event.kind == PointerEventKind.down) {
-                                                            root.picker-wheel(self.mouse-x, self.mouse-y, self.width);
-                                                        }
-                                                    }
-                                                    moved => {
-                                                        if (self.pressed) {
-                                                            root.picker-wheel(self.mouse-x, self.mouse-y, self.width);
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            Text { text: "Brightness"; color: #9a9a9a; font-size: 11px; }
-                                            Slider {
-                                                minimum: 0;
-                                                maximum: 1;
-                                                value <=> root.picker-value;
-                                                changed(v) => { root.picker-value-changed(v); }
-                                            }
-                                            HorizontalLayout {
-                                                spacing: 6px;
-                                                Rectangle {
-                                                    width: 30px;
-                                                    border-radius: 4px;
-                                                    border-width: 1px;
-                                                    border-color: #555;
-                                                    background: root.picker-color;
-                                                }
-                                                LineEdit {
-                                                    horizontal-stretch: 1;
-                                                    text <=> root.picker-hex;
-                                                    accepted(text) => { root.picker-hex-entered(text); }
-                                                }
-                                            }
-                                            HorizontalLayout {
-                                                spacing: 6px;
-                                                Button {
-                                                    text: "Apply";
-                                                    primary: true;
-                                                    horizontal-stretch: 1;
-                                                    clicked => { root.pick-color(root.picker-hex); color-popup.close(); }
-                                                }
-                                                Button {
-                                                    text: "Cancel";
-                                                    clicked => { color-popup.close(); }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                        }
-                        if root.palette-hint != "": Text { text: root.palette-hint; color: #d8cfff; font-size: 11px; overflow: elide; }
-                        Text { text: root.asset-count; color: #9a9a9a; font-size: 11px; }
-                        asset-list := ListView {
-                            min-height: 104px;
-                            vertical-stretch: 2;
-                            for row in root.asset-rows: HorizontalLayout {
-                                height: 104px;
-                                AssetTile { cell: row.a; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
-                                AssetTile { cell: row.b; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
-                                AssetTile { cell: row.c; selected: root.selected-asset; pick(hash) => { root.pick-asset(hash); } drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); } drop => { root.asset-dropped(); } }
+                        AssetBrowser {
+                            rows: root.asset-rows;
+                            count: root.asset-count;
+                            selected: root.selected-asset;
+                            importing: root.importing;
+                            scroll <=> root.asset-scroll;
+                            browse-open <=> root.browse-open;
+                            filter-rows: root.filter-rows;
+                            filter-summary: root.filter-summary;
+                            import-packs => { root.import-packs(); }
+                            import-folder => { root.import-folder(); }
+                            search(text) => { root.search-assets(text); }
+                            filter-picked(key) => { root.filter-picked(key); }
+                            filter-toggled(key) => { root.filter-toggled(key); }
+                            clear-filters => { root.clear-filters(); }
+                            pick(hash) => { root.pick-asset(hash); }
+                            drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
+                            drop => { root.asset-dropped(); }
+                            ColorPalette {
+                                colors: root.palette;
+                                current: root.current-color;
+                                custom-current: root.custom-current;
+                                custom-fill: root.custom-fill;
+                                hint: root.palette-hint;
+                                wheel-image: root.wheel-image;
+                                hue: root.picker-hue;
+                                saturation: root.picker-saturation;
+                                value <=> root.picker-value;
+                                hex <=> root.picker-hex;
+                                picked: root.picker-color;
+                                pick(hex) => { root.pick-color(hex); }
+                                opened => { root.picker-opened(); }
+                                wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
+                                value-changed(v) => { root.picker-value-changed(v); }
+                                hex-entered(text) => { root.picker-hex-entered(text); }
                             }
                         }
                     }

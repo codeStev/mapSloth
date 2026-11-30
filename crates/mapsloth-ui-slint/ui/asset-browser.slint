@@ -1,0 +1,85 @@
+// The asset browser in the side panel: import buttons, search, the Browse
+// tree and the asset grid. The colour palette goes in as its child, between
+// the tree and the grid. Every event goes back to the window.
+
+import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { AssetRow, FilterRow } from "types.slint";
+import { AssetTile, FilterItem } from "widgets.slint";
+
+export component AssetBrowser inherits VerticalLayout {
+    // The grid: rows of three tiles, how many assets match, the picked one.
+    in property <[AssetRow]> rows;
+    in property <string> count;
+    in property <string> selected;
+    // An import runs: the import buttons wait.
+    in property <bool> importing;
+    // Scroll position of the grid (0 = top).
+    in-out property <length> scroll <=> asset-list.content-y;
+    // Browse tree: whether it is open, its rows and the active filters.
+    in-out property <bool> browse-open;
+    in property <[FilterRow]> filter-rows;
+    in property <string> filter-summary;
+    callback import-packs();
+    callback import-folder();
+    callback search(string);
+    callback filter-picked(string);
+    callback filter-toggled(string);
+    callback clear-filters();
+    // A tile was clicked.
+    callback pick(string);
+    // A tile is dragged: window position while dragging, then released.
+    callback drag(string, length, length, bool);
+    callback drop();
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 6px;
+        Text { text: "Assets"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+        Button { text: "Import packs…"; enabled: !root.importing; clicked => { root.import-packs(); } }
+        Button { text: "Folder…"; enabled: !root.importing; clicked => { root.import-folder(); } }
+    }
+    search := LineEdit {
+        placeholder-text: "Search assets (name, tag, folder)";
+        edited(text) => { root.search(text); }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        Button {
+            text: root.browse-open ? "Browse ▾" : "Browse ▸";
+            clicked => { root.browse-open = !root.browse-open; }
+        }
+        Text {
+            text: root.filter-summary == "" ? "All assets" : root.filter-summary;
+            color: root.filter-summary == "" ? #8a8a8a : #d8cfff;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
+    }
+    // The tree and the asset grid share the height; the grid keeps
+    // at least two rows.
+    if root.browse-open: ListView {
+        min-height: 96px;
+        max-height: 260px;
+        vertical-stretch: 1;
+        for item in root.filter-rows: FilterItem {
+            item: item;
+            pick(key) => { root.filter-picked(key); }
+            toggle(key) => { root.filter-toggled(key); }
+        }
+    }
+    // The colour palette.
+    @children
+    Text { text: root.count; color: #9a9a9a; font-size: 11px; }
+    asset-list := ListView {
+        min-height: 104px;
+        vertical-stretch: 2;
+        for row in root.rows: HorizontalLayout {
+            height: 104px;
+            AssetTile { cell: row.a; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
+            AssetTile { cell: row.b; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
+            AssetTile { cell: row.c; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
+        }
+    }
+}
