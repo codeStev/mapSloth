@@ -12,12 +12,12 @@ the user work or crashes the app: undo and transactions, file I/O, parsers of
 foreign files, the MCP service, worker threads (section E), and closed several
 findings the first pass had left open.
 
-**Totals:** 45 findings: 34 solved, 2 solved in part, 0 open, 9 observations
+**Totals:** 45 findings: 35 solved, 1 solved in part, 0 open, 9 observations
 that need no action. The second branch, `feature/review-followups`, took on
 everything the first had left open. What remains of the partly solved ones:
-migration tests once a second schema version exists (C3), and tests of the
-UI's widget rows and drop targets (C6). The asset sidebar became its own
-Slint components later (B8).
+migration tests once a second schema version exists (C3). The asset sidebar
+became its own Slint components later (B8), and the UI's panel rows and drop
+targets got tests (C6).
 
 Legend: ✅ solved on the branch · 🔲 open (needs the owner's decision or a
 larger change) · ℹ️ observation, no action needed.
@@ -81,7 +81,7 @@ the code and the documents against each other.
 | C3 | **Format**: round-trip tests exist; "migration tests from archived fixtures of every past `schemaVersion`" cannot exist yet (only 1.0.0). Property tests on arbitrary maps are missing. **Follow-up:** a property test saves and loads arbitrary maps (objects, walls, doors, lights, fills). It found a real bug: `serde_json` parses floats approximately without its `float_roundtrip` feature, so coordinates could change in their last bit on every load; fixed. Migration fixtures wait for a second schema version. | ✅ in part `0721434`; 🔲 migrations |
 | C4 | **Export**: unit tests on the JSON exist (Foundry 11, UVTT 7, PNG 1); golden files are planned. **Follow-up:** golden files of the whole Foundry and UVTT documents, compared by `testing::assert_golden`; `MAPSLOTH_BLESS=1` rewrites them; LF on every platform. | ✅ `fa3171b` |
 | C5 | **MCP**: 28 tests for 50 tools, driven through a fake host. The tool-list test guards the router, but roughly half the tools have no direct test (edit_* family, layers, prefabs, files). **Follow-up:** the count was wrong: only `delete_objects`, `recolor_objects` and `redo` had no direct test. They have one now; all 50 tools are tested. | ✅ `1430ba2` |
-| C6 | **UI**: 3 tests in 5354 lines. "Thin by design" holds for routing, but `hosted.rs` (1076 lines: widget rows, overlay path building, drop targets) is logic that could be tested without a window. **Follow-up:** the overlay's screen paths (lines, rects, circles, dots, guides) are tested without a window. `widget_row` and `drop_target` need the window's state. | ✅ in part `0c5d0ca`; 🔲 widget rows, drop targets |
+| C6 | **UI**: 3 tests in 5354 lines. "Thin by design" holds for routing, but `hosted.rs` (1076 lines: widget rows, overlay path building, drop targets) is logic that could be tested without a window. **Follow-up:** the overlay's screen paths (lines, rects, circles, dots, guides) are tested without a window. `widget_row` and `drop_target` need the window's state. **Second follow-up:** `widget_row` gets thumbnails, names and pictures through a small `RowImages` trait (the state; a fake in tests), the drop hit-test is the window-free `drop_spot`, and typed numbers go through `typed_value`; tests cover every widget kind's row, thumbnails still decoding, number formatting and typed values (scale, decimal comma, bounds), and where drops land (entries, whole widgets, padding, none). | ✅ `0c5d0ca`, panel rows and drops on `feature/ui-panel-tests` |
 | C7 | The ignored test in `mapsloth-adapter-assets` runs against real packs from `PACKS_DIR` by hand. It is opt-in and never runs in CI, but sits next to the rule "test only with synthetic packs". Keep it documented as a local smoke test, or move it to an example. | ℹ️ |
 | C8 | Tests per crate at the end of the branch: application 145, tools 59, domain 40 (plus the property tests), mcp 28, adapter-file 24, adapter-assets 22, render 21, import 12, foundry 11, format 10, uvtt 7, plugin-api 5, ui 3, image export 1, app 0 (composition root). | ℹ️ |
 
