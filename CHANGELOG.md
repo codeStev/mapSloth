@@ -4,6 +4,13 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-01
+The first published version: 0.1.0 was tagged, but its Linux package failed to build, so it has no downloads. Everything it brings is listed under [0.1.0](https://github.com/codeStev/mapSloth/blob/main/CHANGELOG.md#010---2026-12-01) in the changelog.
+
+### Fixed
+- The Linux AppImage builds again (the release build lacked the tool that checks the desktop file).
+- MapSloth appears once in application menus, under Graphics (it was also listed under Games).
+
 ## [0.1.0] - 2026-12-01
 The first release: a native battlemap editor for Linux and Windows that stays fast with huge asset packs and exports to Foundry VTT and Universal VTT.
 
@@ -46,5 +53,6 @@ The first release: a native battlemap editor for Linux and Windows that stays fa
 - The Windows build is built and tested in CI but hasn't been tried on real Windows machines yet.
 - There is no About screen yet.
 
-[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.0
+[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.1
+[0.1.0]: https://github.com/codeStev/mapSloth/tree/v0.1.0
