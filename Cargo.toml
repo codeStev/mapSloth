@@ -29,8 +29,9 @@ edition = "2024"
 # cargo-pup's nightly-2026-01-22 (it uses `cfg_select!` and `if let` guards).
 rust-version = "1.92"
 publish = false
-# MapSloth's license is not decided yet (see docs/roadmap.md).
-license = "LicenseRef-undecided"
+# The app is GPL; sloth-format and mapsloth-plugin-api override this with
+# MIT (ADR-0057).
+license = "GPL-3.0-or-later"
 repository = "https://github.com/codeStev/mapSloth"
 
 [workspace.dependencies]

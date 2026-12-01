@@ -12,8 +12,9 @@ unmaintained = "workspace"
 
 [licenses]
 version = 2
-# Permissive licenses only. MapSloth's own license is still open; Slint's
-# licensing is handled by explicit exceptions below (ADR-0015).
+# Dependencies: permissive licenses only, so a closed (paid) build of
+# MapSloth stays possible (ADR-0057). Our own GPL crates and Slint are
+# handled by explicit exceptions below.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -31,13 +32,14 @@ allow = [
 confidence-threshold = 0.9
 # Allowances for licenses our current dependencies happen not to use yet.
 unused-allowed-license = "allow"
-# Our own crates are unpublished and their license is undecided.
-private = { ignore = true }
+# Our own crates are checked too: GPL-3.0-or-later (exceptions below), and
+# MIT for sloth-format and mapsloth-plugin-api (ADR-0057).
+private = { ignore = false }
 
 # Slint is triple-licensed (GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0).
-# WORKING ASSUMPTION until MapSloth's own license is chosen (ADR-0015): the
-# royalty-free license, which works with any project license but requires
-# attribution in the app. Revisit together with the license decision.
+# The public GPL builds use it under GPL-3.0 (ADR-0057). Only the
+# royalty-free license is allowed here on purpose: the check then fails if
+# Slint ever stops offering it, the license a closed build would need.
 [[licenses.exceptions]]
 crate = "slint"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
@@ -81,6 +83,63 @@ allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 [[licenses.exceptions]]
 crate = "i-slint-renderer-skia"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+# Our own crates under the GPL (ADR-0057).
+[[licenses.exceptions]]
+crate = "mapsloth-adapter-assets"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-adapter-file"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-app"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-application"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-domain"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-foundry"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-image"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-uvtt"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-import-dungeondraft"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-mcp"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-render"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-tools"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-ui-slint"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "xtask"
+allow = ["GPL-3.0-or-later"]
 
 [bans]
 multiple-versions = "warn"

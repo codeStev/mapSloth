@@ -68,3 +68,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0054](0054-where-pixels-may-appear.md) | Where pixels may appear | Accepted |
 | [0055](0055-tool-interaction-conventions.md) | Tool interaction conventions | Accepted |
 | [0056](0056-paint-on-layers.md) | Paint sheets on layers | Accepted |
+| [0057](0057-licensing.md) | Licensing: GPL for the app, MIT for the format and plugin API | Accepted |

@@ -68,3 +68,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
+      # The packages' license notices must build too (ADR-0057): fails if a
+      # dependency's license isn't accepted in about.toml.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - run: packaging/third-party-licenses.sh

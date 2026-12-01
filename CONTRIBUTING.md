@@ -37,5 +37,11 @@ Rules:
 - Every ADL file in `docs/architecture/` has exactly one cargo-pup rules file in `xtask/src/rules/` and vice versa ([ADR-0011](docs/adr/0011-architecture-rules-as-adl.md), [ADR-0017](docs/adr/0017-architecture-checks-with-cargo-pup.md)).
 - New pre-1.0 dependencies need an ADR ([ADR-0018](docs/adr/0018-dependency-policy.md)); `deny.toml` enforces bans and licenses.
 
+## License and contributions
+MapSloth is GPL-3.0-or-later; `sloth-format`, `mapsloth-plugin-api` and the format spec are MIT ([ADR-0057](docs/adr/0057-licensing.md)). Contributions from outside the project need a contributor license agreement (CLA) that also allows the project owner to relicense them (e.g. for a closed build); a sign-off (DCO) is not enough. The CLA isn't set up yet, so pull requests from others can't be merged until it is.
+
+- New dependencies must be permissively licensed: `cargo deny check` (`deny.toml`) and the license notices (`packaging/third-party-licenses.sh`, `about.toml`, needs `cargo install cargo-about --locked --features cli`) both fail otherwise.
+- Packages ship `LICENSE`, `LICENSE-MIT` and the generated `THIRD-PARTY-LICENSES.html`.
+
 ## Testing
 See [docs/testing-strategy.md](docs/testing-strategy.md). Never use purchased asset packs in tests; tests build small synthetic packs and image folders themselves.

@@ -29,4 +29,8 @@ Then import your packs with **Import packs…** (Dungeondraft `.dungeondraft_pac
 - [Contributing](CONTRIBUTING.md): branches, commits, local checks (`cargo xtask check`).
 
 ## License
-Not decided yet; the repository is private until it is.
+- The app is licensed under the [GNU General Public License v3.0 or later](LICENSE).
+- The map format (`sloth-format`, [TTRPG_FORMAT_SPEC.md](TTRPG_FORMAT_SPEC.md)) and the plugin API (`mapsloth-plugin-api`) are licensed under the [MIT License](LICENSE-MIT), so other tools and mods can use them freely.
+- The packages include the licenses of all dependencies (`THIRD-PARTY-LICENSES.html`).
+
+See [ADR-0057](docs/adr/0057-licensing.md) for the reasoning. Contributions need a contributor license agreement; see [CONTRIBUTING.md](CONTRIBUTING.md).

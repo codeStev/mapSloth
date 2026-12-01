@@ -51,6 +51,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 | Arch rules | Written in ADL (`docs/architecture/*.adl`); each ADL has exactly one cargo-pup rules file `xtask/src/rules/<name>.rs` and vice versa, one named lint per `ASSERT`. pup runs like Clippy. | [0011](docs/adr/0011-architecture-rules-as-adl.md), [0017](docs/adr/0017-architecture-checks-with-cargo-pup.md) |
 | Dependencies | Frameworks: stable 1.x + broad use. Pre-1.0 de-facto-standard libraries allowed with one ADR each. No WebView. Enforced by `cargo-deny` (`deny.toml`). | [0018](docs/adr/0018-dependency-policy.md) |
 | Branching | Gitflow: `main`, `develop`, `feature/*`, `release/*`, `hotfix/*`. | [0012](docs/adr/0012-gitflow-branching.md) |
+| Licensing | App GPL-3.0-or-later; `sloth-format`, `mapsloth-plugin-api` and the format spec MIT; mods (v0.4) build against an MIT WIT interface; Slint under GPL in public builds (royalty-free kept possible for a closed build); dependencies permissive only; packages ship `THIRD-PARTY-LICENSES.html` (`cargo-about`); outside contributions need a CLA. | [0057](docs/adr/0057-licensing.md) |
 | Scope | MVP = performance + core authoring + Foundry/UVTT export; Linux + Windows; open source. | [0013](docs/adr/0013-mvp-scope-and-platforms.md) |
 
 ## Commands
@@ -71,5 +72,5 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 - Every new pre-1.0 dependency needs its own ADR (ADR-0018).
 - Work on `feature/*` branches from `develop`; never commit directly to `main` or `develop`. Use Conventional Commits.
 - Spikes and prototypes stay on their feature branch forever. Decisions and docs derived from them go to `develop` on a separate docs/feature branch, linking to the spike branch on GitHub.
-- Repository: https://github.com/codeStev/mapSloth (private until a license is chosen).
+- Repository: https://github.com/codeStev/mapSloth (public). License: GPL-3.0-or-later for the app; MIT for `sloth-format`, `mapsloth-plugin-api` and the format spec (ADR-0057). Dependencies must stay permissive (`deny.toml`, `about.toml`).
 - Test only with synthetic asset packs, never purchased ones.

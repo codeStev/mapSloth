@@ -30,9 +30,24 @@ jobs:
             exit 1
           fi
 
+  notices:
+    name: third-party licenses
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - run: packaging/third-party-licenses.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: target/dist/THIRD-PARTY-LICENSES.html
+          if-no-files-found: error
+
   linux:
     name: AppImage (Linux)
-    needs: version
+    needs: [version, notices]
     # The oldest supported glibc: AppImages run on this release and newer.
     runs-on: ubuntu-22.04
     steps:
@@ -41,6 +56,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: target/dist
       - run: packaging/linux/build-appimage.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -50,20 +69,24 @@ jobs:
 
   windows:
     name: zip (Windows)
-    needs: version
+    needs: [version, notices]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked -p mapsloth-app
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+          path: target/notices
       - name: Package
         shell: pwsh
         run: |
           $name = "MapSloth-${{ needs.version.outputs.version }}-windows-x86_64"
           New-Item -ItemType Directory -Force -Path "target/dist/$name" | Out-Null
           Copy-Item target/release/mapsloth-app.exe "target/dist/$name/MapSloth.exe"
-          Copy-Item README.md, docs/user-guide.md "target/dist/$name/"
+          Copy-Item README.md, docs/user-guide.md, LICENSE, LICENSE-MIT, target/notices/THIRD-PARTY-LICENSES.html "target/dist/$name/"
           Compress-Archive -Path "target/dist/$name" -DestinationPath "target/dist/$name.zip"
       - uses: actions/upload-artifact@v4
         with:

@@ -3,8 +3,11 @@
 #
 # The binary links only fontconfig (and glibc); OpenGL, X11, Wayland and
 # xkbcommon are loaded from the system at run time, so the AppImage holds
-# just the binary, the desktop file and the icon. Build it on the oldest
-# distribution it should run on (CI: Ubuntu 22.04, glibc 2.35).
+# just the binary, the desktop file, the icon and the license texts
+# (LICENSE, LICENSE-MIT and the dependencies' THIRD-PARTY-LICENSES.html from
+# target/dist, made by packaging/third-party-licenses.sh if it's missing;
+# ADR-0057). Build it on the oldest distribution it should run on (CI:
+# Ubuntu 22.04, glibc 2.35).
 #
 # Usage: packaging/linux/build-appimage.sh [--no-build]
 set -euo pipefail
@@ -21,6 +24,11 @@ version=$(cargo metadata --no-deps --format-version 1 \
 
 if [[ "${1:-}" != "--no-build" ]]; then
   cargo build --release --locked -p mapsloth-app
+fi
+
+notices=target/dist/THIRD-PARTY-LICENSES.html
+if [[ ! -f "$notices" ]]; then
+  packaging/third-party-licenses.sh
 fi
 
 tool="target/tools/appimagetool-$APPIMAGETOOL_VERSION-x86_64.AppImage"
@@ -41,6 +49,8 @@ strip "$appdir/usr/bin/mapsloth"
 install -m 644 packaging/linux/mapsloth.desktop "$appdir/usr/share/applications/"
 install -m 644 packaging/icons/mapsloth-256.png "$appdir/usr/share/icons/hicolor/256x256/apps/mapsloth.png"
 install -m 644 packaging/icons/mapsloth.svg "$appdir/usr/share/icons/hicolor/scalable/apps/mapsloth.svg"
+install -d "$appdir/usr/share/doc/mapsloth"
+install -m 644 LICENSE LICENSE-MIT "$notices" "$appdir/usr/share/doc/mapsloth/"
 ln -s usr/share/applications/mapsloth.desktop "$appdir/mapsloth.desktop"
 ln -s usr/share/icons/hicolor/256x256/apps/mapsloth.png "$appdir/mapsloth.png"
 ln -s usr/bin/mapsloth "$appdir/AppRun"

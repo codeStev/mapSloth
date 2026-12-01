@@ -1,5 +1,7 @@
 # TTRPG Data Format Spec — Maps & Asset Packs
 
+License: [MIT](LICENSE-MIT) (ADR-0057), so any tool may read and write the format; the MapSloth app itself is GPL.
+
 Context: one shared, engine-agnostic format for native Rust TTRPG tools. Export targets (Foundry VTT, Roll20, AlchemyVTT, Universal VTT) are derived from it. This document covers only the data format: map files and asset packs.
 
 ## Global principles
