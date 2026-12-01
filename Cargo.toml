@@ -22,7 +22,7 @@ members = [
 exclude = ["spikes", "xtask/fixtures"]
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 # What slint 1.18 and rfd 0.18 need. Cargo resolves for this version, so it
 # also keeps slint on 1.18: slint 1.19 needs Rust 1.95 and doesn't build on
