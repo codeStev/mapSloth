@@ -1,0 +1,1 @@
+Deliberately violating workspace for `cargo xtask pup --fixture` (ADR-0017). Each crate breaks one or more architecture lints. The crate names mirror the real ones because pup matches by crate name; `slint`, `glow` etc. are empty stand-ins.

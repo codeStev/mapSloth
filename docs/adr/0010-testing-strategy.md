@@ -1,6 +1,6 @@
 # 0010. Testing strategy
 
-- Status: Accepted
+- Status: Accepted, amended by [0035](0035-parser-fuzzing-after-v0-1.md) (fuzzing after v0.1)
 - Date: 2026-11-09
 
 ## Context

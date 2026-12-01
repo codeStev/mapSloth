@@ -15,12 +15,33 @@ Rules:
 - No direct pushes to `main` or `develop`. Every change goes through a PR with green CI.
 - Release and hotfix branches are merged with `--no-ff`; the merge into `main` gets the tag `vX.Y.Z`.
 - Versions follow [Semantic Versioning](https://semver.org/).
+- Spikes and prototypes (`spikes/`) live only on their `feature/*` branch and are never merged into `develop` or `main` ([ADR-0016](docs/adr/0016-spikes-stay-on-feature-branches.md)). Put resulting decisions and docs on a separate branch from `develop`.
+- Note user-visible changes under *Unreleased* in [CHANGELOG.md](CHANGELOG.md).
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`).
+
+## Releasing
+1. Branch `release/X.Y.Z` from `develop`, set `version` in the workspace `Cargo.toml` to `X.Y.Z`, move the *Unreleased* entries of [CHANGELOG.md](CHANGELOG.md) under the version and finish fixes there.
+2. Optional: run the **release** workflow by hand on the branch (Actions → release → Run workflow) to get the AppImage and the Windows zip as artifacts and try them. Locally, `packaging/linux/build-appimage.sh` builds the AppImage into `target/dist`.
+3. Merge into `main` (`--no-ff`), tag `vX.Y.Z` and push the tag: the release workflow checks the tag against the version, builds both packages and publishes the GitHub release with `SHA256SUMS` (0.x as pre-releases, ADR-0037). Merge back into `develop`.
+
+## Setup
+- Stable Rust (see `rust-version` in `Cargo.toml`).
+- Architecture lints (ADR-0017): `rustup toolchain install nightly-2026-01-22 --profile minimal --component rust-src,rustc-dev,llvm-tools-preview`, then `cargo +nightly-2026-01-22 install cargo_pup --version 0.1.9 --locked`. The nightly is only used by cargo-pup.
+- Dependency policy: `cargo install cargo-deny --locked`.
+- `cargo install` puts both tools into `~/.cargo/bin`; that directory must be on your `PATH` (also in non-login shells and IDE terminals), or `cargo xtask check` fails at the pup step with "no such command: `pup`".
+- Before pushing: `cargo xtask check` (fmt, clippy, tests, architecture lints). `cargo xtask check --full` also runs the violating fixture and `cargo deny check`, i.e. everything CI does.
 
 ## Architecture
 - Read [docs/architecture/overview.md](docs/architecture/overview.md) before changing crate structure.
 - Changes to crate boundaries, ports, the file format, notable dependencies or ADL rules need an ADR in `docs/adr/` (see [docs/adr/README.md](docs/adr/README.md)).
-- Every ADL file in `docs/architecture/` has exactly one test in `tests/architecture/` and vice versa ([ADR-0011](docs/adr/0011-architecture-rules-as-adl.md)).
+- Every ADL file in `docs/architecture/` has exactly one cargo-pup rules file in `xtask/src/rules/` and vice versa ([ADR-0011](docs/adr/0011-architecture-rules-as-adl.md), [ADR-0017](docs/adr/0017-architecture-checks-with-cargo-pup.md)).
+- New pre-1.0 dependencies need an ADR ([ADR-0018](docs/adr/0018-dependency-policy.md)); `deny.toml` enforces bans and licenses.
+
+## License and contributions
+MapSloth is GPL-3.0-or-later; `sloth-format`, `mapsloth-plugin-api` and the format spec are MIT ([ADR-0057](docs/adr/0057-licensing.md)). Contributions from outside the project need a contributor license agreement (CLA) that also allows the project owner to relicense them (e.g. for a closed build); a sign-off (DCO) is not enough. The CLA isn't set up yet, so pull requests from others can't be merged until it is.
+
+- New dependencies must be permissively licensed: `cargo deny check` (`deny.toml`) and the license notices (`packaging/third-party-licenses.sh`, `about.toml`, needs `cargo install cargo-about --locked --features cli`) both fail otherwise.
+- Packages ship `LICENSE`, `LICENSE-MIT` and the generated `THIRD-PARTY-LICENSES.html`.
 
 ## Testing
-See [docs/testing-strategy.md](docs/testing-strategy.md). Never use purchased asset packs in tests; use the synthetic pack generator.
+See [docs/testing-strategy.md](docs/testing-strategy.md). Never use purchased asset packs in tests; tests build small synthetic packs and image folders themselves.

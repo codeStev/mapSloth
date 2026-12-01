@@ -1,0 +1,136 @@
+//! Walls as Foundry wall documents: one per segment piece, door spans as
+//! door walls, shared walls written once.
+
+use std::collections::HashSet;
+
+use mapsloth_application::doors;
+use mapsloth_domain::{
+    door::{Door, DoorKind, DoorState},
+    geometry::Point,
+    scene::Scene,
+    wall::{Block, Blocking},
+};
+use serde_json::{Value, json};
+
+use crate::scene::{Pixels, Placement};
+
+/// Foundry's sense levels: none 0, limited 10, normal 20.
+fn sense(block: Block) -> u8 {
+    match block {
+        Block::None => 0,
+        Block::Limited => 10,
+        Block::Full => 20,
+    }
+}
+
+/// Foundry movement: none 0, normal 20 (no "limited").
+fn movement(block: Block) -> u8 {
+    if block == Block::None { 0 } else { 20 }
+}
+
+/// One wall document from `a` to `b` (pixels).
+pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value {
+    let (mut blocks, mut door_type, mut door_state) = (blocks, 0, 0);
+    if let Some(d) = door {
+        match d.kind {
+            // A window blocks movement but lets sight and light through.
+            DoorKind::Window => {
+                blocks = Blocking {
+                    movement: Block::Full,
+                    sight: Block::None,
+                    light: Block::None,
+                    sound: Block::Limited,
+                };
+            }
+            DoorKind::Secret => door_type = 2,
+            DoorKind::Door | DoorKind::Portcullis | DoorKind::Gate => door_type = 1,
+        }
+        if door_type != 0 {
+            door_state = match d.state {
+                DoorState::Closed => 0,
+                DoorState::Open => 1,
+                DoorState::Locked | DoorState::Jammed => 2,
+            };
+        }
+    }
+    json!({
+        "c": [a.x.round(), a.y.round(), b.x.round(), b.y.round()],
+        "move": movement(blocks.movement),
+        "sight": sense(blocks.sight),
+        "light": sense(blocks.light),
+        "sound": sense(blocks.sound),
+        "door": door_type,
+        "ds": door_state,
+        "dir": 0,
+    })
+}
+
+/// A plain wall's ends in whole pixels, the lower end first.
+type Ends = (i64, i64, i64, i64);
+
+/// Collects wall documents. A plain wall already written (same ends, same
+/// levels) isn't written again: the other room's copy of a shared wall.
+#[derive(Default)]
+pub struct Walls {
+    docs: Vec<Value>,
+    written: HashSet<(Ends, Vec<String>)>,
+}
+
+impl Walls {
+    /// Adds wall document `doc` on `levels`; zero-length and repeated plain
+    /// walls are dropped.
+    pub fn push(&mut self, mut doc: Value, levels: &[String]) {
+        if doc["door"] == 0 {
+            let c: Vec<i64> = (0..4)
+                .map(|i| doc["c"][i].as_f64().unwrap_or(0.0) as i64)
+                .collect();
+            let ends = if (c[0], c[1]) <= (c[2], c[3]) {
+                (c[0], c[1], c[2], c[3])
+            } else {
+                (c[2], c[3], c[0], c[1])
+            };
+            if c[0..2] == c[2..4] || !self.written.insert((ends, levels.to_vec())) {
+                return;
+            }
+        }
+        doc["levels"] = json!(levels);
+        self.docs.push(doc);
+    }
+
+    /// Every wall of `scene`, split at its doors. Doors of walls lying on
+    /// a wall only leave a gap in it: their own wall carries the door.
+    pub fn push_scene(&mut self, scene: &Scene, px: Pixels, on: &Placement) {
+        for w in &scene.walls {
+            let wall_levels = on.levels(&w.levels);
+            for (i, (a, b)) in w.segments().enumerate() {
+                let at = |t: f64| px.at(Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
+                let mut start = 0.0;
+                for gap in doors::gaps(scene, w, i) {
+                    let (g0, g1) = gap.span;
+                    if g1 <= start {
+                        continue;
+                    }
+                    if g0 > start {
+                        self.push(wall(at(start), at(g0), w.blocks, None), &wall_levels);
+                    }
+                    if gap.own {
+                        let from = g0.max(start);
+                        self.push(
+                            wall(at(from), at(g1), w.blocks, Some(gap.door)),
+                            &wall_levels,
+                        );
+                    }
+                    start = g1;
+                }
+                if start < 1.0 {
+                    self.push(wall(at(start), at(1.0), w.blocks, None), &wall_levels);
+                }
+            }
+        }
+    }
+
+    /// The documents, in the order they were added.
+    pub fn into_docs(self) -> Vec<Value> {
+        self.docs
+    }
+}

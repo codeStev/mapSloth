@@ -1,0 +1,1121 @@
+// MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
+// underneath this UI; the map area is transparent so it shows through.
+import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox } from "std-widgets.slint";
+import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
+import { MenuEntry, MenuLine } from "widgets.slint";
+import { ToolPanel } from "tool-panel.slint";
+import { AssetBrowser } from "asset-browser.slint";
+import { ColorPalette } from "palette.slint";
+
+// The Rust side builds these (`generated::…`).
+export { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
+
+export component MainWindow inherits Window {
+    title: root.document-title + " – MapSloth";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: transparent;
+
+    in property <string> document-title;
+    in property <string> status;
+    in property <string> cursor-position;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    // The active tool's id, and the tools in toolbar order.
+    in-out property <string> tool;
+    in property <[ToolButton]> tool-buttons;
+    // Service plugins (e.g. the MCP server): on/off in the toolbar.
+    in property <[ServiceRow]> service-rows;
+    callback service-toggled(string);
+    // A key that may switch tools; true if it did.
+    callback tool-shortcut(string) -> bool;
+    // The active tool's mouse cursor: 0 arrow, 1 cross hairs, 2 hand.
+    in property <int> tool-cursor;
+
+    // Asset browser.
+    in property <[AssetRow]> asset-rows;
+    in property <string> asset-count;
+    in property <string> selected-asset;
+    in property <bool> importing;
+    // Scroll position of the asset list (0 = top).
+    in-out property <length> asset-scroll;
+    callback search-assets(string);
+    callback pick-asset(string);
+    callback import-packs();
+    callback import-folder();
+    // Drag-and-drop from the browser: window position while dragging, then release.
+    callback drag-asset(string, length, length, bool);
+    callback drop-asset();
+    // Snapping: index into the snap menu, and object snapping.
+    in-out property <int> snap-mode: 1;
+    in-out property <bool> snap-objects: true;
+    // Alignment guides (map-area coordinates).
+    in property <bool> guide-v-visible;
+    in property <length> guide-v;
+    in property <bool> guide-h-visible;
+    in property <length> guide-h;
+    // Transform handles around the selection (map-area coordinates).
+    in property <bool> handles-visible;
+    in property <length> handles-x;
+    in property <length> handles-y;
+    in property <length> handles-width;
+    in property <length> handles-height;
+    // Browse tree: rows, active filters, and its callbacks.
+    in property <[FilterRow]> filter-rows;
+    in property <string> filter-summary;
+    in-out property <bool> browse-open: false;
+    // Whether the side panel's Map section (level, size, layers) is open.
+    in-out property <bool> map-open: true;
+    callback filter-picked(string);
+    callback filter-toggled(string);
+    callback clear-filters();
+    // Browse counts for the newest search arrived (background thread).
+    callback facets-ready();
+    // Mask color of colorable assets: for new ones, and the selection.
+    in property <string> current-color;
+    callback pick-color(string);
+    // What picking a colour does now (e.g. "Recolours 2 selected objects").
+    in property <string> palette-hint;
+    // The palette's swatches ("" = the assets' original colours).
+    out property <[PaletteColor]> palette: [
+        { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
+        { hex: "#9b2d2d", fill: #9b2d2d }, { hex: "#2f5d8a", fill: #2f5d8a },
+        { hex: "#3f6b3a", fill: #3f6b3a }, { hex: "#c9a646", fill: #c9a646 },
+        { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
+        { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
+    ];
+    // The current colour isn't one of the palette's: the wheel shows it.
+    in property <bool> custom-current;
+    in property <color> custom-fill;
+    // Colour wheel: the wheel image, the colour being picked (hue in
+    // degrees, saturation and value 0..1), as hex and as a colour.
+    in property <image> wheel-image;
+    in-out property <float> picker-hue;
+    in-out property <float> picker-saturation;
+    in-out property <float> picker-value: 1;
+    in-out property <string> picker-hex;
+    in property <color> picker-color;
+    // The wheel opens with the current colour.
+    callback picker-opened();
+    // A press or drag on the wheel at (x, y), the wheel's size.
+    callback picker-wheel(length, length, length);
+    callback picker-value-changed(float);
+    callback picker-hex-entered(string);
+    // Decoded images arrived (posted from worker threads).
+    callback images-ready();
+    // The background search has a result.
+    callback search-ready();
+    // A background import finished: message for the status bar.
+    callback import-finished(string);
+
+    // Selection box (Select tool), in map-area coordinates.
+    in property <bool> box-visible;
+    in property <length> box-x;
+    in property <length> box-y;
+    in property <length> box-width;
+    in property <length> box-height;
+
+    // Map area in logical pixels; the renderer draws exactly there.
+    out property <length> map-y: map.absolute-position.y;
+    out property <length> map-x: map.absolute-position.x;
+    // The left panel with the current tool's options.
+    in-out property <bool> tool-panel-open: true;
+    in-out property <string> dragged-hash;
+    // An asset dragged from the browser: onto the map or a tool panel widget.
+    function asset-dragged(hash: string, x: length, y: length, ctrl: bool) {
+        root.dragged-hash = hash;
+        root.drag-asset(hash, x, y, ctrl);
+    }
+    function asset-dropped() {
+        root.drop-asset();
+    }
+    out property <string> tool-title: plugin-title;
+    // Tools with options get the tool panel; others only while a selected
+    // wall, door or light has options.
+    out property <bool> tool-has-options: tool-widgets.length > 0 && !tool-widgets-inspect;
+    out property <bool> tool-panel-shown: tool-widgets.length > 0;
+    // The panel of the active tool, or of the tool that edits the selected
+    // element in the Select tool (`tool-widgets-inspect`), described by the
+    // tool (plugin API, ADR-0036).
+    in property <[PanelWidget]> tool-widgets;
+    in property <bool> tool-widgets-inspect;
+    callback tool-menu(string, int);
+    callback tool-slider(string, float);
+    callback tool-slider-done(string);
+    callback tool-button(string);
+    callback tool-text(string, string);
+    callback tool-text-done(string, string);
+    callback tool-number(string, string);
+    callback tool-list-pick(string, int);
+    callback tool-remove(string, int);
+    // Where widget n of the panel is (window coordinates), for dropping assets.
+    callback tool-drop-area(int, length, length, length, length);
+    // A character key for the active tool; true if it used it.
+    callback tool-key(string) -> bool;
+    // How the active tool works, if it's on the plugin API.
+    in property <string> plugin-hint;
+    // Its name and key for the tool panel's title.
+    in property <string> plugin-title;
+    // Overlay of the active tool (path commands in map-area coordinates).
+    in property <string> tool-draft;
+    in property <string> tool-dots;
+    in property <string> tool-next;
+    in property <string> tool-highlight;
+    in property <string> tool-warning;
+    in property <string> tool-notice;
+    in property <string> tool-brush;
+    in property <[ToolLabel]> tool-labels;
+    in property <string> tool-selection;
+    in property <string> tool-guides;
+    // A see-through image of the overlay: size and the point placed at
+    // (x, y) (cells), turn, pixels per cell; (x, y) in map-area coordinates.
+    in property <bool> tool-image-visible;
+    in property <image> tool-image;
+    in property <float> tool-image-width;
+    in property <float> tool-image-height;
+    in property <float> tool-image-origin-x;
+    in property <float> tool-image-origin-y;
+    in property <float> tool-image-turn;
+    in property <length> tool-image-x;
+    in property <length> tool-image-y;
+    in property <float> tool-image-cell-pixels;
+    // The mouse wheel over the map for the active tool (delta, Shift, Alt);
+    // true if it used it (else the view zooms).
+    callback tool-wheel(length, bool, bool) -> bool;
+    // Switching tools puts its how-to into the status bar.
+    callback tool-changed();
+    changed tool => { root.tool-changed(); }
+    out property <string> tool-help: plugin-hint;
+    out property <length> map-width: map.width;
+    out property <length> map-height: map.height;
+
+    // Fill tool: outline of the polygon being drawn and of the selected fill
+    // (path commands in map-area coordinates).
+    in property <string> draft-path;
+    // Dots on the points placed so far, and the line on to the cursor.
+    in property <string> draft-dots;
+    in property <string> draft-next;
+    in property <string> highlight-path;
+    // Wall tool: walls lying on other walls (red), their count, fixing them.
+    in property <string> overlap-path;
+    in-out property <bool> wall-check: true;
+    in property <string> overlap-summary;
+    // Doors narrower than a cell (orange) and whether there is anything to report.
+    in property <string> narrow-path;
+    in property <bool> wall-issues;
+    in property <[IssueBadge]> issue-badges;
+    callback next-wall-issue();
+    in property <int> overlap-count;
+    callback fix-overlaps();
+    // O: open or close the selected door, or switch the selected light.
+    callback toggle-selected();
+    // [ and ]: shrink or grow the selected light.
+    callback resize-light(float);
+    // Draw the light preview.
+    in-out property <bool> light-preview: true;
+    // Draw the editor's marks: wall lines, doors, lights, Wall check,
+    // portals and notes (off: the map as it will look).
+    in-out property <bool> editor-marks: true;
+    // What is shown of them: all with editor marks on, else what the
+    // current tool works on.
+    out property <bool> show-walls: editor-marks || tool == "mapsloth.wall" || tool == "mapsloth.door";
+    out property <bool> show-lights: editor-marks || tool == "mapsloth.light";
+    out property <bool> show-portals: editor-marks || tool == "mapsloth.portal";
+    out property <bool> show-notes: editor-marks || tool == "mapsloth.note";
+    // Show the levels below an upper level under it.
+    in-out property <bool> levels-below: true;
+    // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
+    in property <int> darkness-index;
+    callback darkness-changed(int);
+    // Keyed notes: markers on the map.
+    in property <[NoteMarker]> note-markers;
+    // Darken what can't be seen from the cursor (walls block sight).
+    in-out property <bool> vision-preview: false;
+    // Enter: finish what is being drawn.
+    callback confirm();
+
+    // Grid kind (index: square, hex rows, hex columns, none), from the map.
+    in property <int> grid-kind;
+    callback grid-kind-changed(int);
+    // Portals: areas and same-map links on the map, and the panel.
+    in property <[PortalMarker]> portal-markers;
+    in property <string> portal-links;
+    in property <bool> portal-selected;
+    in property <string> portal-target;
+    in property <[string]> link-choices;
+    callback portal-choose-map();
+    callback portal-link(int);
+    callback portal-follow();
+    // Layers: rows, show/hide, choose the layer new objects go on.
+    in property <[LayerRow]> layer-rows;
+    // Levels: names (bottom first), the current one, and editing them.
+    in property <[string]> level-names;
+    in-out property <int> level-index;
+    in-out property <string> level-name;
+    callback level-switched(int);
+    callback level-added();
+    callback level-added-below();
+    // Elevation and height of the current level, as typed (grid unit).
+    in-out property <string> level-elevation;
+    in-out property <string> level-height;
+    in property <string> level-unit;
+    callback level-heights(string, string);
+    callback level-removed();
+    callback level-renamed(string);
+    // Moves the selection to the level at this index (the current one stays).
+    callback selection-to-level(int);
+    in-out property <int> move-level-index: -1;
+    callback layer-visible-toggled(string);
+    callback layer-targeted(string);
+    // The highlighted (target) layer: its name, role and opacity (ADR-0043).
+    in-out property <string> layer-name;
+    in-out property <int> layer-kind-index;
+    in-out property <float> layer-opacity: 1;
+    in property <bool> can-remove-layer;
+    callback layer-added();
+    callback layer-removed();
+    // +1: up (drawn later), -1: down.
+    callback layer-moved(int);
+    callback layer-renamed(string);
+    callback layer-kind-changed(int);
+    callback layer-opacity-done(float);
+    callback selection-to-layer();
+    // Export: resolution (index into the menu), start, and the outcome.
+    in-out property <int> export-resolution: 2;
+    callback export-map();
+    callback export-finished(string);
+
+    // New map popup: size in cells. Map size row: the open map's size.
+    callback new-map(int, int);
+    in-out property <int> new-map-width: 40;
+    in-out property <int> new-map-height: 30;
+    in-out property <int> map-cells-x: 40;
+    in-out property <int> map-cells-y: 30;
+    callback map-resized(int, int);
+    callback open-map();
+    callback save-map();
+    callback save-map-as();
+    callback undo();
+    callback redo();
+    callback fit-view();
+    callback select-all();
+    callback cancel();
+    callback delete-selection();
+    // 0 one step back, 1 one step forward, 2 to the back, 3 to the front.
+    callback arrange-selection(int);
+    // true: cut.
+    callback copy-selection(bool);
+    callback paste();
+    callback rotate-selection(float);
+    callback scale-selection(float);
+    callback nudge-selection(float, float);
+    // button, x, y, shift, control
+    callback map-press(PointerEventButton, length, length, bool, bool);
+    callback map-release(PointerEventButton, length, length, bool, bool);
+    callback map-move(length, length, bool, bool);
+    callback map-zoom(length, length, length);
+
+    init => { keys.focus(); }
+
+    new-map-popup := PopupWindow {
+        x: 8px;
+        y: 40px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #2b2d30;
+            border-color: #111;
+            border-width: 1px;
+            border-radius: 4px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                Text { text: "New map"; color: white; font-weight: 700; }
+                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: #9a9a9a; font-size: 11px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: "Width"; color: #ddd; vertical-alignment: center; }
+                    SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-width; }
+                    Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                    SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: end;
+                    Button { text: "Cancel"; clicked => { new-map-popup.close(); keys.focus(); } }
+                    Button {
+                        text: "Create";
+                        primary: true;
+                        clicked => {
+                            new-map-popup.close();
+                            root.new-map(root.new-map-width, root.new-map-height);
+                            keys.focus();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control) {
+                if (event.text == "z" && !event.modifiers.shift) { root.undo(); return accept; }
+                if (event.text == "y" || event.text == "Z" || (event.text == "z" && event.modifiers.shift)) { root.redo(); return accept; }
+                if (event.text == "s" && !event.modifiers.shift) { root.save-map(); return accept; }
+                if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
+                if (event.text == "o") { root.open-map(); return accept; }
+                if (event.text == "n") { new-map-popup.show(); return accept; }
+                if (event.text == "a") { root.select-all(); return accept; }
+                if (event.text == "c") { root.copy-selection(false); return accept; }
+                if (event.text == "x") { root.copy-selection(true); return accept; }
+                if (event.text == "v") { root.paste(); return accept; }
+                return reject;
+            }
+            if (root.tool-shortcut(event.text)) { return accept; }
+            if (event.text == "v") { root.vision-preview = !root.vision-preview; return accept; }
+            if (event.text == "h") { root.editor-marks = !root.editor-marks; return accept; }
+            if (event.text == "o") { root.toggle-selected(); return accept; }
+            if (event.text == "[" || event.text == "]") {
+                // The active tool first (brush size), else the selected light.
+                if (!root.tool-key(event.text)) {
+                    root.resize-light(event.text == "[" ? 0.8 : 1.25);
+                }
+                return accept;
+            }
+            if (event.text == Key.Return) { root.confirm(); return accept; }
+            if (event.text == "f") { root.fit-view(); return accept; }
+            if (event.text == "g") { root.snap-mode = mod(root.snap-mode + 1, 4); return accept; }
+            if (event.text == Key.Escape) { root.cancel(); return accept; }
+            if (event.text == Key.Delete || event.text == Key.Backspace) { root.delete-selection(); return accept; }
+            if (event.text == Key.PageDown) { root.arrange-selection(event.modifiers.shift ? 2 : 0); return accept; }
+            if (event.text == Key.PageUp) { root.arrange-selection(event.modifiers.shift ? 3 : 1); return accept; }
+            if (event.text == "r") { root.rotate-selection(15); return accept; }
+            if (event.text == "R") { root.rotate-selection(-15); return accept; }
+            if (event.text == "+" || event.text == "=") { root.scale-selection(1.1); return accept; }
+            if (event.text == "-") { root.scale-selection(1 / 1.1); return accept; }
+            if (event.text == Key.LeftArrow) { root.nudge-selection(event.modifiers.shift ? -0.1 : -0.5, 0); return accept; }
+            if (event.text == Key.RightArrow) { root.nudge-selection(event.modifiers.shift ? 0.1 : 0.5, 0); return accept; }
+            if (event.text == Key.UpArrow) { root.nudge-selection(0, event.modifiers.shift ? -0.1 : -0.5); return accept; }
+            if (event.text == Key.DownArrow) { root.nudge-selection(0, event.modifiers.shift ? 0.1 : 0.5); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            toolbar := Rectangle {
+                height: 82px;
+                background: #2b2d30;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+                    // Row 1: file, history and tools. Both rows scroll sideways in
+                    // a narrow window instead of making it wider than the screen.
+                    row1 := Flickable {
+                        height: 32px;
+                        content-width: row1-items.width;
+                        row1-items := HorizontalLayout {
+                        width: max(row1.width, self.preferred-width);
+                        height: row1.height;
+                        spacing: 6px;
+                        Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
+                        Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
+                        Rectangle { width: 10px; }
+                        for t in root.tool-buttons: HorizontalLayout {
+                            // Only the spacer at the end takes the room left over.
+                            horizontal-stretch: 0;
+                            spacing: 6px;
+                            // Tools of another group: a thin divider before them.
+                            if t.gap: Rectangle { width: 1px; background: #4a4c50; }
+                            Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                    // Row 2: view, snapping and checks (the same for every tool).
+                    row2 := Flickable {
+                        height: 32px;
+                        content-width: row2-items.width;
+                        row2-items := HorizontalLayout {
+                        width: max(row2.width, self.preferred-width);
+                        height: row2.height;
+                        spacing: 6px;
+                        // File actions and the rarer view toggles, as drop-down menus
+                        // in the app's own look (the shortcuts work as before).
+                        Rectangle {
+                            width: file-button.preferred-width;
+                            file-button := Button { text: "File ▾"; clicked => { file-menu.show(); } }
+                            file-menu := PopupWindow {
+                                x: 0;
+                                y: parent.height + 2px;
+                                width: 240px;
+                                Rectangle {
+                                    background: #2b2d30;
+                                    border-color: #555;
+                                    border-width: 1px;
+                                    border-radius: 4px;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); new-map-popup.show(); } }
+                                        MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); root.open-map(); } }
+                                        MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
+                                        MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
+                                        MenuLine { }
+                                        MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export-map(); } }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: view-button.preferred-width;
+                            view-button := Button { text: "View ▾"; clicked => { view-menu.show(); } }
+                            view-menu := PopupWindow {
+                                x: 0;
+                                y: parent.height + 2px;
+                                width: 220px;
+                                Rectangle {
+                                    background: #2b2d30;
+                                    border-color: #555;
+                                    border-width: 1px;
+                                    border-radius: 4px;
+                                    VerticalLayout {
+                                        padding: 4px;
+                                        spacing: 2px;
+                                        MenuEntry { text: "Fit the map"; shortcut: "F"; activated => { view-menu.close(); root.fit-view(); } }
+                                        MenuLine { }
+                                        MenuEntry { text: "Light preview"; checkable: true; checked: root.light-preview; activated => { view-menu.close(); root.light-preview = !root.light-preview; } }
+                                        MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
+                                        MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
+                                        MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: root.editor-marks; activated => { view-menu.close(); root.editor-marks = !root.editor-marks; } }
+                                        MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { width: 4px; }
+                        Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
+                        ComboBox {
+                            width: 160px;
+                            model: ["Grid: square", "Grid: hex rows", "Grid: hex columns", "Grid: none"];
+                            current-index: root.grid-kind;
+                            selected => { root.grid-kind-changed(self.current-index); keys.focus(); }
+                        }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];
+                            current-index <=> root.snap-mode;
+                            selected => { keys.focus(); }
+                        }
+                        CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Export: 50 px", "Export: 70 px", "Export: 100 px", "Export: 140 px", "Export: 200 px", "Export: 256 px"];
+                            current-index <=> root.export-resolution;
+                            selected => { keys.focus(); }
+                        }
+                        ComboBox {
+                            width: 150px;
+                            model: ["Daylight", "Dusk", "Night", "Pitch dark"];
+                            current-index: root.darkness-index;
+                            selected => { root.darkness-changed(self.current-index); keys.focus(); }
+                        }
+                        CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
+                        CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
+                        for svc in root.service-rows: CheckBox {
+                            text: svc.name;
+                            checked: svc.on;
+                            toggled => { root.service-toggled(svc.id); keys.focus(); }
+                        }
+                        if root.wall-check && root.wall-issues: Text {
+                            text: root.overlap-summary;
+                            color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
+                            vertical-alignment: center;
+                        }
+                        if root.wall-check && root.wall-issues: Button {
+                            text: "▶ Next";
+                            clicked => { root.next-wall-issue(); keys.focus(); }
+                        }
+                        if root.wall-check && root.overlap-count > 0: Button {
+                            text: "Fix overlaps";
+                            clicked => { root.fix-overlaps(); keys.focus(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                if root.tool-panel-shown && root.tool-panel-open: ToolPanel {
+                    has-options: root.tool-has-options;
+                    title: root.tool-title;
+                    widgets: root.tool-widgets;
+                    close => { root.tool-panel-open = false; keys.focus(); }
+                    done => { keys.focus(); }
+                    menu(id, index) => { root.tool-menu(id, index); }
+                    slider(id, value) => { root.tool-slider(id, value); }
+                    slider-done(id) => { root.tool-slider-done(id); }
+                    button(id) => { root.tool-button(id); }
+                    text(id, text) => { root.tool-text(id, text); }
+                    text-done(id, text) => { root.tool-text-done(id, text); }
+                    number(id, text) => { root.tool-number(id, text); }
+                    list-pick(id, index) => { root.tool-list-pick(id, index); }
+                    remove(id, index) => { root.tool-remove(id, index); }
+                    drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                }
+                if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
+                    width: 22px;
+                    background: #2b2d30;
+                    TouchArea { clicked => { root.tool-panel-open = true; keys.focus(); } }
+                    Text { text: "›"; color: #ddd; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                map := Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    // Overlays (portal outlines, handles, labels) near the edge
+                    // must not spill over the toolbar or the panels.
+                    clip: true;
+                    TouchArea {
+                        mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) {
+                                keys.focus();
+                                root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                            } else if (event.kind == PointerEventKind.up) {
+                                root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                            } else if (event.kind == PointerEventKind.move) {
+                                root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                            }
+                        }
+                        scroll-event(event) => {
+                            // The active tool first (e.g. Shift + wheel turns stamps;
+                            // Shift + wheel often arrives as horizontal scrolling).
+                            if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
+                                return accept;
+                            }
+                            root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
+                            accept
+                        }
+                    }
+                    if root.box-visible: Rectangle {
+                        x: root.box-x;
+                        y: root.box-y;
+                        width: root.box-width;
+                        height: root.box-height;
+                        background: #ffd04020;
+                        border-color: #ffd040;
+                        border-width: 1px;
+                    }
+                    if root.show-walls && root.wall-check && root.overlap-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.overlap-path;
+                        stroke: #ff3040;
+                        stroke-width: 4px;
+                    }
+                    if root.show-walls && root.wall-check && root.narrow-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.narrow-path;
+                        stroke: #ffa020;
+                        stroke-width: 5px;
+                    }
+                    if root.highlight-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.highlight-path;
+                        stroke: #ffd040;
+                        stroke-width: 2px;
+                    }
+                    if root.tool-selection != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-selection;
+                        fill: #ffd04020;
+                        stroke: #ffd040;
+                        stroke-width: 1px;
+                    }
+                    if root.tool-guides != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-guides;
+                        stroke: #40d0ff;
+                        stroke-width: 1px;
+                    }
+                    if root.tool-brush != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-brush;
+                        stroke: #ffffffcc;
+                        stroke-width: 1.5px;
+                    }
+                    if root.tool-warning != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-warning;
+                        stroke: #ff3040;
+                        stroke-width: 4px;
+                    }
+                    if root.tool-notice != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-notice;
+                        stroke: #ffa020;
+                        stroke-width: 5px;
+                    }
+                    if root.tool-highlight != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-highlight;
+                        stroke: #ffd040;
+                        stroke-width: 2px;
+                    }
+                    if root.tool-next != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-next;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
+                        opacity: 0.6;
+                    }
+                    if root.tool-draft != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-draft;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
+                    }
+                    if root.tool-dots != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.tool-dots;
+                        fill: #40d0ff;
+                        stroke: #0b2a36;
+                        stroke-width: 1px;
+                    }
+                    if root.tool-image-visible: Image {
+                        source: root.tool-image;
+                        width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
+                        height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
+                        x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
+                        y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
+                        transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
+                        transform-rotation: root.tool-image-turn * 1deg;
+                        opacity: 0.6;
+                    }
+                    if root.draft-next != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-next;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
+                        opacity: 0.6;
+                    }
+                    if root.draft-dots != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-dots;
+                        fill: #40d0ff;
+                        stroke: #0b2a36;
+                        stroke-width: 1px;
+                    }
+                    if root.draft-path != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.draft-path;
+                        stroke: #40d0ff;
+                        stroke-width: 2px;
+                    }
+                    if root.show-walls && root.wall-check: Rectangle {
+                        for b in root.issue-badges: Rectangle {
+                            x: b.x - self.width / 2;
+                            y: b.y - 26px;
+                            width: badge-text.preferred-width + 10px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: b.current ? #ffa020 : #c06a08e0;
+                            border-color: b.current ? white : #ffd090;
+                            border-width: b.current ? 2px : 1px;
+                            badge-text := Text {
+                                text: b.label;
+                                color: white;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    if root.show-portals: Rectangle {
+                        for m in root.portal-markers: Rectangle {
+                            x: m.x;
+                            y: m.y;
+                            width: m.width;
+                            height: m.height;
+                            background: m.selected ? #40d0ff30 : #40d0ff14;
+                            border-color: #40d0ff;
+                            border-width: m.selected ? 2px : 1px;
+                            Text {
+                                x: 3px;
+                                y: 2px;
+                                text: m.label;
+                                color: #b8ecff;
+                                font-size: 10px;
+                            }
+                        }
+                    }
+                    for l in root.tool-labels: Text {
+                        x: l.x + 3px;
+                        y: l.y + 2px;
+                        text: l.text;
+                        color: #ffe9a8;
+                        font-size: 10px;
+                    }
+                    if root.show-portals && root.portal-links != "": Path {
+                        x: 0; y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        viewbox-width: self.width / 1px;
+                        viewbox-height: self.height / 1px;
+                        commands: root.portal-links;
+                        stroke: #40d0ff;
+                        stroke-width: 1.5px;
+                    }
+                    if root.show-notes: Rectangle {
+                        for m in root.note-markers: Rectangle {
+                            x: m.x - 11px;
+                            y: m.y - 11px;
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: m.selected ? #ffd040 : #1d1f22e0;
+                            border-color: #ffd040;
+                            border-width: 2px;
+                            Text {
+                                text: m.key;
+                                color: m.selected ? #1d1f22 : #ffd040;
+                                font-size: 11px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                width: parent.width;
+                                height: parent.height;
+                            }
+                        }
+                    }
+                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
+                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
+                    if root.handles-visible: Rectangle {
+                        x: root.handles-x;
+                        y: root.handles-y;
+                        width: root.handles-width;
+                        height: root.handles-height;
+                        border-color: #ffd04080;
+                        border-width: 1px;
+                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: #ffd04080; }
+                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: #ffd040; border-color: #2b2d30; border-width: 1px; }
+                        for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
+                            x: parent.width * c.x - 4px;
+                            y: parent.height * c.y - 4px;
+                            width: 8px;
+                            height: 8px;
+                            background: white;
+                            border-color: #2b2d30;
+                            border-width: 1px;
+                        }
+                    }
+                }
+                Rectangle { width: 1px; background: #111; }
+                Rectangle {
+                    width: 310px;
+                    background: #2b2d30;
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 6px;
+                        // Level, map size and layers fold away to leave room for the assets.
+                        map-header := Rectangle {
+                            height: 24px;
+                            map-header-touch := TouchArea { clicked => { root.map-open = !root.map-open; } }
+                            HorizontalLayout {
+                                Text {
+                                    text: (root.map-open ? "▾ " : "▸ ") + "Map";
+                                    color: white;
+                                    font-weight: 700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                if !root.map-open: Text {
+                                    text: root.level-name;
+                                    color: #8a8a8a;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                        // Scrolls in a low window, so the assets keep their room.
+                        if root.map-open: map-scroll := ScrollView {
+                            min-height: 120px;
+                            preferred-height: map-section.preferred-height;
+                            map-section := VerticalLayout {
+                            width: map-scroll.visible-width;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    min-width: 80px;
+                                    model: root.level-names;
+                                    current-index <=> root.level-index;
+                                    selected => { root.level-switched(self.current-index); keys.focus(); }
+                                }
+                                Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "+ Above"; horizontal-stretch: 1; clicked => { root.level-added(); keys.focus(); } }
+                                Button { text: "+ Below"; horizontal-stretch: 1; clicked => { root.level-added-below(); keys.focus(); } }
+                            }
+                            LineEdit {
+                                property <bool> dirty;
+                                text <=> root.level-name;
+                                placeholder-text: "Level name";
+                                edited => { self.dirty = true; }
+                                accepted(text) => { self.dirty = false; root.level-renamed(text); keys.focus(); }
+                                changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-renamed(self.text); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Floor at"; color: #ddd; vertical-alignment: center; }
+                                LineEdit {
+                                    min-width: 48px;
+                                    horizontal-stretch: 1;
+                                    input-type: decimal;
+                                    property <bool> dirty;
+                                    text <=> root.level-elevation;
+                                    edited => { self.dirty = true; }
+                                    accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
+                                }
+                                Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                                LineEdit {
+                                    min-width: 48px;
+                                    horizontal-stretch: 1;
+                                    input-type: decimal;
+                                    property <bool> dirty;
+                                    text <=> root.level-height;
+                                    edited => { self.dirty = true; }
+                                    accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
+                                    changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
+                                }
+                                Text { text: root.level-unit; color: #ddd; vertical-alignment: center; }
+                            }
+                            if root.level-names.length > 1: HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Move selection to"; color: #ddd; vertical-alignment: center; }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    min-width: 80px;
+                                    model: root.level-names;
+                                    current-index <=> root.move-level-index;
+                                }
+                                Button { text: "Move"; clicked => { root.selection-to-level(root.move-level-index); keys.focus(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
+                                Text { text: "×"; color: #ddd; vertical-alignment: center; }
+                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
+                            }
+                            Text { text: "Layers"; color: white; font-weight: 700; }
+                            Text {
+                                text: "Top layers are drawn over lower ones. Click a layer to put new objects on it and edit it below; the checkbox shows or hides it.";
+                                color: #8a8a8a;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            for layer in root.layer-rows: Rectangle {
+                                height: 24px;
+                                border-radius: 3px;
+                                background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
+                                row-touch := TouchArea {
+                                    enabled: layer.holds-objects;
+                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 2px;
+                                    padding-right: 6px;
+                                    spacing: 6px;
+                                    CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
+                                    Text {
+                                        text: layer.name;
+                                        color: !layer.visible ? #777 : layer.target ? white : #ddd;
+                                        font-weight: layer.target ? 700 : 400;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                    Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "+"; clicked => { root.layer-added(); keys.focus(); } }
+                                Button { text: "−"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
+                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
+                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
+                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
+                            }
+                            LineEdit {
+                                property <bool> dirty;
+                                text <=> root.layer-name;
+                                placeholder-text: "Layer name";
+                                edited => { self.dirty = true; }
+                                accepted(text) => { self.dirty = false; root.layer-renamed(text); keys.focus(); }
+                                changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.layer-renamed(self.text); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+                                    current-index <=> root.layer-kind-index;
+                                    selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
+                                }
+                                Text { text: "Opacity"; color: #ddd; vertical-alignment: center; }
+                                Slider {
+                                    width: 80px;
+                                    minimum: 0;
+                                    maximum: 1;
+                                    value <=> root.layer-opacity;
+                                    released(v) => { root.layer-opacity-done(v); keys.focus(); }
+                                }
+                            }
+                            }
+                        }
+                        Rectangle { height: 1px; background: #111; }
+                        if root.portal-selected: VerticalLayout {
+                            spacing: 4px;
+                            // Label and trigger are in the Portal tool's panel; linking
+                            // to other maps needs the file dialog, so it is here.
+                            Text { text: "Portal link"; color: white; font-weight: 700; }
+                            Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
+                                Button { horizontal-stretch: 1; text: "Go to"; clicked => { root.portal-follow(); } }
+                            }
+                            if root.link-choices.length > 0: HorizontalLayout {
+                                spacing: 4px;
+                                choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
+                                Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
+                            }
+                            Rectangle { height: 1px; background: #111; }
+                        }
+                        AssetBrowser {
+                            rows: root.asset-rows;
+                            count: root.asset-count;
+                            selected: root.selected-asset;
+                            importing: root.importing;
+                            scroll <=> root.asset-scroll;
+                            browse-open <=> root.browse-open;
+                            filter-rows: root.filter-rows;
+                            filter-summary: root.filter-summary;
+                            import-packs => { root.import-packs(); }
+                            import-folder => { root.import-folder(); }
+                            search(text) => { root.search-assets(text); }
+                            filter-picked(key) => { root.filter-picked(key); }
+                            filter-toggled(key) => { root.filter-toggled(key); }
+                            clear-filters => { root.clear-filters(); }
+                            pick(hash) => { root.pick-asset(hash); }
+                            drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
+                            drop => { root.asset-dropped(); }
+                            ColorPalette {
+                                colors: root.palette;
+                                current: root.current-color;
+                                custom-current: root.custom-current;
+                                custom-fill: root.custom-fill;
+                                hint: root.palette-hint;
+                                wheel-image: root.wheel-image;
+                                hue: root.picker-hue;
+                                saturation: root.picker-saturation;
+                                value <=> root.picker-value;
+                                hex <=> root.picker-hex;
+                                picked: root.picker-color;
+                                pick(hex) => { root.pick-color(hex); }
+                                opened => { root.picker-opened(); }
+                                wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
+                                value-changed(v) => { root.picker-value-changed(v); }
+                                hex-entered(text) => { root.picker-hex-entered(text); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Two lines, so tool explanations fit; fixed so the map doesn't jump.
+            Rectangle {
+                height: 40px;
+                background: #2b2d30;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 3px;
+                    spacing: 16px;
+                    // Long texts show their start; the end is elided.
+                    Text { text: root.status; color: #c8c8c8; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
+                    Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}

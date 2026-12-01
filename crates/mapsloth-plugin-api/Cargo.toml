@@ -1,0 +1,17 @@
+[package]
+name = "mapsloth-plugin-api"
+description = "Published plugin surface of MapSloth: Tool, Service, Exporter, Importer (AssetSource to come)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# MIT, unlike the app (ADR-0057): other tools and mods may use it freely.
+license = "MIT"
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,28 @@
+[package]
+name = "mapsloth-app"
+description = "MapSloth application binary: composition root wiring adapters to ports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+mapsloth-adapter-file.workspace = true
+mapsloth-adapter-assets.workspace = true
+mapsloth-render.workspace = true
+mapsloth-export-uvtt.workspace = true
+mapsloth-export-foundry.workspace = true
+mapsloth-export-image.workspace = true
+mapsloth-import-dungeondraft.workspace = true
+mapsloth-ui-slint.workspace = true
+mapsloth-tools.workspace = true
+mapsloth-mcp.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

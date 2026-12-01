@@ -1,0 +1,143 @@
+// Small widgets of the main window.
+
+import { AssetCell, FilterRow } from "types.slint";
+
+export component FilterItem inherits Rectangle {
+    in property <FilterRow> item;
+    callback pick(string);
+    callback toggle(string);
+    height: 22px;
+    border-radius: 3px;
+    background: item.selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
+    touch := TouchArea { clicked => { root.pick(item.key); } }
+    HorizontalLayout {
+        padding-left: 4px + item.depth * 14px;
+        padding-right: 6px;
+        spacing: 4px;
+        Rectangle {
+            width: 14px;
+            if item.expandable: Text {
+                text: item.expanded ? "▾" : "▸";
+                color: #bbb;
+                vertical-alignment: center;
+                horizontal-alignment: center;
+                width: parent.width;
+                height: parent.height;
+                TouchArea { clicked => { root.toggle(item.key); } }
+            }
+        }
+        Text {
+            text: item.label;
+            color: item.depth == 0 ? white : #ddd;
+            font-weight: item.depth == 0 ? 700 : 400;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        Text { text: item.count; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+    }
+}
+
+
+export component Swatch inherits Rectangle {
+    in property <string> hex;
+    in property <color> fill;
+    in property <string> current;
+    callback pick(string);
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    background: hex == "" ? #00000000 : fill;
+    border-width: hex == current ? 2px : 1px;
+    border-color: hex == current ? white : #555;
+    if hex == "": Text { text: "∅"; color: #ddd; horizontal-alignment: center; vertical-alignment: center; }
+    TouchArea { clicked => { root.pick(hex); } }
+}
+
+export component AssetTile inherits Rectangle {
+    in property <AssetCell> cell;
+    in property <string> selected;
+    callback pick(string);
+    // Dragged out of the tile: window position, Ctrl held.
+    callback drag(string, length, length, bool);
+    callback drop();
+    visible: cell.valid;
+    border-radius: 4px;
+    background: cell.hash == selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
+    VerticalLayout {
+        padding: 4px;
+        spacing: 2px;
+        Rectangle {
+            height: 80px;
+            Image { source: cell.image; width: parent.width; height: parent.height; image-fit: contain; }
+        }
+        Text { text: cell.name; color: #ddd; font-size: 11px; overflow: elide; horizontal-alignment: center; }
+    }
+    touch := TouchArea {
+        clicked => { root.pick(cell.hash); }
+        moved => {
+            if (self.pressed && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px)) {
+                root.drag(cell.hash, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y, false);
+            }
+        }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) { root.drop(); }
+        }
+    }
+}
+
+// Small grey explanation text in panels.
+export component Hint inherits Text {
+    color: #8a8a8a;
+    font-size: 11px;
+    wrap: word-wrap;
+}
+
+// A label above a control in the tool panel.
+export component Caption inherits Text {
+    color: #ddd;
+    font-size: 12px;
+}
+
+// An entry of a drop-down menu in the toolbar (File, View), in the app's
+// own look; `checkable` entries show a tick while `checked`.
+export component MenuEntry inherits Rectangle {
+    in property <string> text;
+    in property <string> shortcut;
+    in property <bool> enabled: true;
+    in property <bool> checkable;
+    in property <bool> checked;
+    callback activated();
+    height: 26px;
+    border-radius: 3px;
+    background: touch.has-hover && root.enabled ? #4a3f8c : transparent;
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.activated(); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            width: 14px;
+            text: root.checkable && root.checked ? "✓" : "";
+            color: white;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? #ddd : #777;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Text { text: root.shortcut; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+    }
+}
+
+// A separator line between groups of menu entries.
+export component MenuLine inherits Rectangle {
+    height: 1px;
+    background: #44464a;
+}

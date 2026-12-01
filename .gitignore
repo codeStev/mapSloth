@@ -3,3 +3,10 @@
 *.swp
 .idea/
 .vscode/
+/spikes/results/
+
+# cargo-pup build output (ADR-0017)
+/.pup/
+/xtask/fixtures/violating/pup.ron
+/xtask/fixtures/violating/.pup/
+/xtask/fixtures/violating/target/

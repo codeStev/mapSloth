@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- MapSloth app icon: a battlemap sheet on a dark tile. -->
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#26332d"/>
+  <g transform="rotate(-6 128 128)">
+    <rect x="48" y="52" width="160" height="152" rx="10" fill="#d9c49a"/>
+    <g stroke="#a88f5f" stroke-width="2" opacity="0.7">
+      <path d="M48 90H208M48 128H208M48 166H208M88 52V204M128 52V204M168 52V204"/>
+    </g>
+    <path d="M70 182 C 96 150, 120 170, 140 140 S 170 104, 186 86" fill="none"
+          stroke="#8f3b2e" stroke-width="7" stroke-linecap="round" stroke-dasharray="2 14"/>
+    <path d="M176 76 l20 20 M196 76 l-20 20" stroke="#8f3b2e" stroke-width="8" stroke-linecap="round"/>
+    <circle cx="70" cy="182" r="9" fill="#3f6b55"/>
+  </g>
+</svg>

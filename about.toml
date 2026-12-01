@@ -1,0 +1,27 @@
+# Third-party license notices for the packages (ADR-0057):
+# cargo about generate -m crates/mapsloth-app/Cargo.toml about.hbs -o THIRD-PARTY-LICENSES.html
+# Where a crate offers several licenses, the first accepted one is used.
+# Keep the permissive list in step with deny.toml. GPL-3.0-only is listed
+# for Slint, which the public builds use under the GPL.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unlicense",
+    "0BSD",
+    "MIT-0",
+    "GPL-3.0-only",
+]
+# Our own crates are covered by LICENSE and LICENSE-MIT.
+private = { ignore = true }
+# Only what the shipped binary contains, not build tools or tests.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

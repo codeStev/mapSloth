@@ -1,5 +1,7 @@
 # TTRPG Data Format Spec — Maps & Asset Packs
 
+License: [MIT](LICENSE-MIT) (ADR-0057), so any tool may read and write the format; the MapSloth app itself is GPL.
+
 Context: one shared, engine-agnostic format for native Rust TTRPG tools. Export targets (Foundry VTT, Roll20, AlchemyVTT, Universal VTT) are derived from it. This document covers only the data format: map files and asset packs.
 
 ## Global principles
@@ -58,15 +60,16 @@ Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
   "pos": [5.5, 3.0], "rotation": 90, "scale": [1, 1], "mirror": false,
   "tint": "#ffffff", "colorMask": { "primary": "#3a5f2b" } }
 ```
+Optional `"clip": [[u, v], …]` shows only part of the asset (a broken piece, ADR-0047): a polygon in the asset image's coordinates (0..1, x right, y down, before mirroring by the object); absent = the whole asset.
 
 ### Walls
 ```json
 { "id": "uuid", "points": [[3,4],[3,9],[8,9]],
   "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
   "oneWay": null | "left" | "right",
-  "height": [0, 10], "style": "sha256-…" }
+  "height": [0, 10], "style": "sha256-…", "thickness": 0.3 }
 ```
-Blocking values: `none | limited | full`. `height` = elevation range in units.
+Blocking values: `none | limited | full`. `height` = elevation range in units. `style` is the wall texture it is drawn with (ADR-0042); `thickness` how thick it is drawn, in grid units (absent: as thick as the texture is high; ADR-0048).
 
 ### Doors
 Separate objects that sit in a wall segment:
@@ -94,7 +97,7 @@ Separate objects that sit in a wall segment:
   "elevationChange": 0,
   "state": "active|dormant", "condition": "free-text" }
 ```
-Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are portals with `elevationChange`.
+Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are portals with `elevationChange`. A same-map end on another level of the map names it: `"b": { "id": "anchor-uuid", "scene": "self", "shape": { … }, "level": "level-uuid" }` (ADR-0033); without `level` it is on the portal's own levels.
 
 ### Lights
 ```json
@@ -104,6 +107,50 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
   "elevation": 0, "state": "on" }
 ```
 Radii are in grid units.
+
+### Levels
+Floors of a map (ADR-0032). Maps with one level keep their art at the top level. With several levels, the art moves into `levels` (bottom first) and map-wide elements (walls, lights, notes, portals) name their levels:
+```json
+"levels": [
+  { "id": "uuid", "name": "Ground floor", "elevation": 0, "height": 10,
+    "layers": [ … ], "objects": [ … ], "fills": [ … ], "terrain": { … }, "fluids": [ … ], "paths": [ … ] },
+  { "id": "uuid", "name": "Upper floor", "elevation": 10, "height": 10, "layers": [ … ], "objects": [ … ] }
+],
+"walls": [ { "id": "uuid", "points": [ … ], "levels": ["uuid"] } ]
+```
+A missing or empty `levels` set on an element means every level.
+
+### Terrain
+Painted ground: tileable textures (any number of slots, up to 32) blended by a weight map over the whole map (ADR-0028, ADR-0049):
+```json
+"terrain": { "slots": ["sha256-…", "sha256-…", null, null], "scales": [1, 1, 1, 1],
+             "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" }
+```
+`weights` is base64 of row-major samples, one byte per slot (as many slots as `slots` lists; `scales` has one entry each; optional `colors` — `"#rrggbb"` or null per slot — paints a slot without a texture in a plain colour, ADR-0051), summing to at most 255: the sum is how much the terrain covers there (255 opaque, less partly transparent, 0 transparent; ADR-0045).
+
+### Paint sheets
+A layer may carry `paints`: sheets, each a splat map exactly like `terrain` (slots, scales, colors, weights) under `terrain`, drawn above the layer's fills and in the layer's object order right above object `above` (absent, or an object no longer on the layer: under all its objects); sheets on the same object are drawn in list order (ADR-0056). Unlike terrain a sheet starts transparent (weights 0 where nothing was painted) and slot 1 never shows through other slots' see-through textures. Readers that don't know `paints` keep it as an unknown layer field.
+```json
+"layers": [ { "id": "uuid", "name": "Objects", "kind": "objects",
+              "paints": [ { "id": "uuid", "above": "object-uuid",
+                            "terrain": { "slots": [null], "colors": ["#780000"], "scales": [1],
+                                         "samplesPerCell": 4, "width": 161, "height": 121, "weights": "<base64>" } } ] } ]
+```
+
+### Paths
+Roads and trails: a texture running along a (smoothed) line, in draw order (ADR-0030):
+```json
+{ "id": "uuid", "points": [[2,26],[12,20],[22,24]], "width": 2, "texture": "sha256-…",
+  "closed": false, "smooth": true, "fade": 0.3 }
+```
+
+### Fills
+Floors and ground areas covered with a repeating texture, on raster layers, in draw order (ADR-0026):
+```json
+{ "id": "uuid", "layer": "layer-id", "polygon": [[0,0],[12,0],[12,8],[0,8]], "holes": [],
+  "texture": "sha256-…", "scale": 1.0, "tint": "#ffffff" }
+```
+`scale` 1.0 repeats the texture at its native size (256 px per grid cell). `holes` is reserved.
 
 ### Fluids
 ```json

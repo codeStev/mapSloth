@@ -1,6 +1,6 @@
 # 0007. Plugin traits from day one, WASM later
 
-- Status: Accepted
+- Status: Accepted, amended by [0038](0038-mcp-server-plugin.md) (Service plugins)
 - Date: 2026-11-09
 
 ## Context

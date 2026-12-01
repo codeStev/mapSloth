@@ -1,0 +1,4 @@
+# Inline paths into other crates bypass cargo-pup's import rules (ADR-0017);
+# only the standard library may be used with absolute paths.
+absolute-paths-allowed-crates = ["std", "core", "alloc"]
+absolute-paths-max-segments = 2

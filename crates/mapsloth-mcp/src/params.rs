@@ -1,0 +1,573 @@
+//! Parameters of the tools for levels, ground, notes, portals and editing
+//! elements (the first tools' parameters live next to them in `tools.rs`).
+
+use rmcp::schemars;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddLevel {
+    /// The new level's name.
+    pub name: String,
+    /// Add it below the current level (a cellar) instead of above; default false.
+    pub below: Option<bool>,
+    /// Switch to it afterwards; default true.
+    pub switch_to: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SwitchLevel {
+    /// The level's name (as get_map lists it).
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddFill {
+    /// A floor texture's hash (search_assets, e.g. category "tilesets" or "terrain").
+    pub texture: String,
+    /// The area as a polygon in cells, [[x, y], …]; or use `rect`.
+    pub polygon: Option<Vec<[f64; 2]>>,
+    /// The area as [x, y, width, height] in cells.
+    pub rect: Option<[f64; 4]>,
+    /// Texture scale; default 1.
+    pub scale: Option<f64>,
+    /// Tint for grey textures, "#rrggbb".
+    pub color: Option<String>,
+    /// The layer (by name); default the first floor layer. Fills on upper
+    /// layers cover objects below them (e.g. roofs).
+    pub layer: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DrawPath {
+    /// The path texture's hash (search_assets, e.g. category "paths").
+    pub texture: String,
+    /// Points along the path in cells, at least two; it is drawn smooth.
+    pub points: Vec<[f64; 2]>,
+    /// Width in cells; default 1.5.
+    pub width: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetTerrainSlot {
+    /// Slot number from 1 (the base that covers the map); one past the
+    /// last adds a slot (up to 32).
+    pub slot: usize,
+    /// A terrain texture's hash to put there (any asset works; see-through
+    /// parts show slot 1).
+    pub texture: Option<String>,
+    /// Or a plain colour "#rrggbb" to paint with instead of a texture.
+    pub color: Option<String>,
+    /// Remove the slot instead (on the ground what was painted with it goes
+    /// to the base, on a layer it disappears).
+    pub remove: Option<bool>,
+    /// Paint on a sheet on this layer (by name) instead of the ground
+    /// terrain: over the layer's floors and the layers below, under all its
+    /// objects (or see `above`); transparent where nothing is painted.
+    pub layer: Option<String>,
+    /// With a layer (or alone, then on the object's layer): the sheet
+    /// right above this object (an id from list_objects): over it and what
+    /// is below it, under the objects above it. Made on first use.
+    pub above: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PaintTerrain {
+    /// Slot to paint towards, from 1 (get_map lists the slots).
+    pub slot: usize,
+    /// The brush stroke in cells, [[x, y], …]; one point paints one dab.
+    pub points: Vec<[f64; 2]>,
+    /// Brush radius in cells; default 2.
+    pub radius: Option<f64>,
+    /// 0.05 to 1: how much the stroke covers (dabs within one stroke
+    /// don't add up); default 1.
+    pub strength: Option<f64>,
+    /// 0 to 1: how much of the radius is fully covered, the rest fades
+    /// out; default 0.5.
+    pub hardness: Option<f64>,
+    /// Erase instead of painting: the terrain gets transparent there (the
+    /// levels below show through in VTTs); `slot` is ignored.
+    pub erase: Option<bool>,
+    /// Paint on a sheet on this layer (by name) instead of the ground
+    /// terrain, with the sheet's own slots (set_terrain_slot with the same
+    /// layer and above).
+    pub layer: Option<String>,
+    /// The sheet right above this object (see set_terrain_slot).
+    pub above: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct RemovePaint {
+    /// The layer (by name) of the sheet.
+    pub layer: Option<String>,
+    /// The object the sheet lies on; absent: the layer's sheet under all
+    /// its objects.
+    pub above: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PaintLiquid {
+    /// "water" (default), "lava", "swamp" or "acid". Erasing without a
+    /// kind removes every liquid.
+    pub kind: Option<String>,
+    /// The brush stroke in cells, [[x, y], …].
+    pub points: Vec<[f64; 2]>,
+    /// Brush radius in cells; default 2.
+    pub radius: Option<f64>,
+    /// Remove liquid instead (every kind unless `kind` is given).
+    pub erase: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddNote {
+    /// Position in cells.
+    pub x: f64,
+    pub y: f64,
+    /// The note's key (default: the next number).
+    pub key: Option<String>,
+    pub title: Option<String>,
+    /// Text to read to the players.
+    pub read_aloud: Option<String>,
+    /// Notes only the GM sees.
+    pub gm_notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditNote {
+    /// The note's id.
+    pub id: String,
+    pub key: Option<String>,
+    pub title: Option<String>,
+    pub read_aloud: Option<String>,
+    pub gm_notes: Option<String>,
+    /// Move it to [x, y] (cells).
+    pub position: Option<[f64; 2]>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddPortal {
+    /// The entrance on the current level, [x, y, width, height] in cells.
+    pub entrance: [f64; 4],
+    /// Where it leads, [x, y, width, height] in cells; none: unlinked.
+    pub target: Option<[f64; 4]>,
+    /// The level the target is on (stairs); default the current level.
+    pub target_level: Option<String>,
+    /// Its name; default "Portal <n>".
+    pub label: Option<String>,
+    /// "enter" (default), "interact" or "gm".
+    pub trigger: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLight {
+    /// The light's id.
+    pub id: String,
+    /// Move it to [x, y] (cells).
+    pub position: Option<[f64; 2]>,
+    /// Bright radius in cells.
+    pub bright: Option<f64>,
+    /// Dim radius in cells.
+    pub dim: Option<f64>,
+    /// "#rrggbb".
+    pub color: Option<String>,
+    /// Switch it on or off.
+    pub on: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditDoor {
+    /// The door's id.
+    pub id: String,
+    /// "door", "window", "secret", "portcullis" or "gate".
+    pub kind: Option<String>,
+    /// Open (true) or close (false) it.
+    pub open: Option<bool>,
+    /// Width in cells, around its middle.
+    pub width: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeleteElements {
+    /// "walls", "doors", "lights", "notes", "paths", "fills" or "portals".
+    pub kind: String,
+    /// Their ids.
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SelectObjects {
+    /// The objects to select in the app (empty: select nothing).
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetMap {
+    /// New width in cells (keeps the top-left corner).
+    pub width: Option<f64>,
+    /// New height in cells.
+    pub height: Option<f64>,
+    /// "square", "hex_row", "hex_column" or "none".
+    pub grid: Option<String>,
+    /// How much distance one cell stands for (e.g. 5 feet).
+    pub cell_size: Option<f64>,
+    /// 0 (daylight) to 1 (night) without lights; used by VTT exports.
+    pub darkness: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ScatterObjects {
+    /// Asset hashes to mix (one picked at random per copy).
+    pub assets: Vec<String>,
+    /// Colour per asset (same order; "#rrggbb" or null) for colourable assets.
+    pub colors: Option<Vec<Option<String>>>,
+    /// The brush stroke in cells, [[x, y], …]: the points are joined into
+    /// one stroke covering everything between them (a single point is one
+    /// dab). For separate spots use `separate` or one call per spot.
+    pub points: Vec<[f64; 2]>,
+    /// Scatter one dab at each point only, not along the lines between
+    /// them (e.g. clumps in a few corners); default false.
+    pub separate: Option<bool>,
+    /// Brush radius in cells; default 3.
+    pub radius: Option<f64>,
+    /// Copies per square cell under the brush; default 0.3. A dab places
+    /// about density × 3.14 × radius², a stroke about density × (length ×
+    /// 2 × radius + 3.14 × radius²) (fewer where copies would touch).
+    pub density: Option<f64>,
+    /// Random size change, e.g. 0.15 = ±15 %; default 0.15.
+    pub scale_jitter: Option<f64>,
+    /// Seed for repeatable results; default 1.
+    pub seed: Option<u64>,
+    /// The layer's name (e.g. "Overhead"); default the app's object layer.
+    pub layer: Option<String>,
+    /// Remove instead: copies of these assets on the layer whose centre
+    /// lies under the brush go (like Shift-drag with the Scatter brush).
+    pub erase: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLevel {
+    /// The level's current name.
+    pub name: String,
+    /// Its new name.
+    pub new_name: Option<String>,
+    /// Elevation of its floor, in the grid's unit (e.g. ft; negative below ground).
+    pub elevation: Option<f64>,
+    /// Height up to the next floor, in the grid's unit (above 0).
+    pub height: Option<f64>,
+    /// Remove all its painted terrain, so it is transparent where nothing
+    /// else is drawn (upper levels in VTTs).
+    pub remove_terrain: Option<bool>,
+    /// Remove all its liquid (water, lava, swamp, acid).
+    pub remove_liquids: Option<bool>,
+    /// Remove the level with what is only on it.
+    pub remove: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SetLayer {
+    /// The layer's name (as get_map lists it).
+    pub name: String,
+    /// Show (true) or hide (false) it.
+    pub visible: bool,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct PreviewAssets {
+    /// Asset hashes from search_assets, at most 12.
+    pub assets: Vec<String>,
+    /// Longest side of each thumbnail in pixels; default 128, at most 256.
+    pub size: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AssetOverview {
+    /// Only count assets matching these search words; empty = the whole library.
+    pub query: Option<String>,
+    /// Only count this category.
+    pub category: Option<String>,
+    /// List this tag set's tags (by name, as the overview lists the sets).
+    pub tag_set: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditWall {
+    /// The wall's id.
+    pub id: String,
+    /// New corner points in cells, at least two; its doors move along.
+    pub points: Option<Vec<[f64; 2]>>,
+    /// What it blocks: "wall", "terrain", "invisible" or "ethereal".
+    pub blocks: Option<String>,
+    /// A wall texture's hash to draw it with, or "none" for a logical wall only.
+    pub texture: Option<String>,
+    /// How thick it is drawn, in cells; 0 = as thick as its texture is high.
+    pub thickness: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPath {
+    /// The path's id.
+    pub id: String,
+    /// New points in cells, at least two.
+    pub points: Option<Vec<[f64; 2]>>,
+    /// Width in cells.
+    pub width: Option<f64>,
+    /// Another path texture's hash.
+    pub texture: Option<String>,
+    /// Drawn as a smooth curve (true) or with corners.
+    pub smooth: Option<bool>,
+    /// 0 to 1: how soft its edges are.
+    pub fade: Option<f64>,
+    /// Joined into a loop.
+    pub closed: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditFill {
+    /// The fill's id.
+    pub id: String,
+    /// New outline in cells, [[x, y], …]; or use `rect`.
+    pub polygon: Option<Vec<[f64; 2]>>,
+    /// New outline as [x, y, width, height] in cells.
+    pub rect: Option<[f64; 4]>,
+    /// Another floor texture's hash.
+    pub texture: Option<String>,
+    /// Texture scale.
+    pub scale: Option<f64>,
+    /// Tint "#rrggbb", or "none" to remove it.
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPortal {
+    /// The portal's id.
+    pub id: String,
+    /// Its name.
+    pub label: Option<String>,
+    /// "enter", "interact" or "gm".
+    pub trigger: Option<String>,
+    /// Move the entrance to [x, y, width, height] in cells.
+    pub entrance: Option<[f64; 4]>,
+    /// Move its same-map target to [x, y, width, height] in cells (on the
+    /// level it is on); a portal without a target gets one on this level.
+    pub target: Option<[f64; 4]>,
+    /// Remove its target (unlinked).
+    pub unlink: Option<bool>,
+    /// Usable both ways.
+    pub bidirectional: Option<bool>,
+    /// Switched on (true) or off.
+    pub active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct StampPrefab {
+    /// The prefab's name or key (list_prefabs lists them).
+    pub prefab: String,
+    /// Centre in cells.
+    pub x: f64,
+    pub y: f64,
+    /// Clockwise turn in degrees; default 0.
+    pub rotation: Option<f64>,
+    /// The layer's name for its objects; default the app's object layer.
+    pub layer: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SavePrefab {
+    /// The prefab's name.
+    pub name: String,
+    /// The objects it holds (their ids).
+    pub objects: Vec<String>,
+    /// Lights it carries along (their ids); default none.
+    pub lights: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SaveMap {
+    /// Save to this file (".slothmap"); default the map's own file.
+    pub path: Option<String>,
+    /// Replace an existing file at `path`; ask the user first.
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct OpenMap {
+    /// The map file (".slothmap", or another tool's map the app imports,
+    /// e.g. ".dungeondraft_map").
+    pub path: String,
+    /// Drop unsaved changes of the open map; ask the user first.
+    pub discard_changes: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct NewMap {
+    /// Width in cells.
+    pub width: f64,
+    /// Height in cells.
+    pub height: f64,
+    /// Drop unsaved changes of the open map; ask the user first.
+    pub discard_changes: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportMap {
+    /// The file to write; its extension picks the format (list in the
+    /// error when it fits none), e.g. ".dd2vtt" or ".png".
+    pub path: String,
+    /// Pixels per cell; default 100, at most 256.
+    pub pixels_per_cell: Option<u32>,
+    /// Replace existing files (the one named or any other the export
+    /// writes, e.g. level images); ask the user first.
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddLayer {
+    /// The new layer's name.
+    pub name: String,
+    /// Its role: "floor", "objects" (default), "overhead" or "gm".
+    pub kind: Option<String>,
+    /// Put it right above this layer (by name); default on top.
+    pub above: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditLayer {
+    /// The layer's name.
+    pub name: String,
+    /// Its new name.
+    pub new_name: Option<String>,
+    /// Its role: "floor", "objects", "overhead" or "gm".
+    pub kind: Option<String>,
+    /// Show (true) or hide (false) it.
+    pub visible: Option<bool>,
+    /// 0 to 1.
+    pub opacity: Option<f64>,
+    /// Move it this many places up (drawn later) or down (negative).
+    pub move_by: Option<i32>,
+    /// Remove it; its objects and fills move to the layer below.
+    pub remove: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MoveToLevel {
+    /// The level to move them to (its name, as get_map lists it).
+    pub level: String,
+    /// Objects to move (their ids).
+    pub objects: Option<Vec<String>>,
+    /// Floor fills to move (their ids).
+    pub fills: Option<Vec<String>>,
+    /// Paths to move (their ids).
+    pub paths: Option<Vec<String>>,
+    /// Walls to move, with their doors (their ids).
+    pub walls: Option<Vec<String>>,
+    /// Lights to move (their ids).
+    pub lights: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MoveToLayer {
+    /// The layer's name.
+    pub layer: String,
+    /// Objects to move (their ids).
+    pub objects: Option<Vec<String>>,
+    /// Floor fills to move (their ids).
+    pub fills: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct BreakObject {
+    /// The object to break (its id).
+    pub id: String,
+    /// Impact points in cells, [[x, y], …]: cracks radiate from them, small
+    /// shards near them. Give these or `line`.
+    pub impacts: Option<Vec<[f64; 2]>>,
+    /// A crack line in cells, [[x, y], …] (at least two points) to split
+    /// the object along, with a few branch cracks.
+    pub line: Option<Vec<[f64; 2]>>,
+    /// Roughly how many pieces, 3 to 40; default 8.
+    pub pieces: Option<u32>,
+    /// 0 to 1: how jagged the cracks are; default 0.5.
+    pub roughness: Option<f64>,
+    /// Pattern seed; another value gives another crack pattern; default 1.
+    pub seed: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ArrangeObjects {
+    /// The objects' ids (list_objects).
+    pub ids: Vec<String>,
+    /// "back" (one step, below the next lower object they overlap),
+    /// "forward" (one step up), "to_back" (below every object of their
+    /// layer) or "to_front".
+    pub how: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DuplicateObjects {
+    /// The objects' ids (list_objects).
+    pub ids: Vec<String>,
+    /// Offset of the copies in cells; default 1.
+    pub dx: Option<f64>,
+    /// Offset of the copies in cells; default 1.
+    pub dy: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct MovePaint {
+    /// The sheet's layer (by name).
+    pub layer: Option<String>,
+    /// The object the sheet lies on; absent: the layer's sheet under all
+    /// its objects.
+    pub above: Option<String>,
+    /// "up" (over the next object of its layer) or "down" (under the
+    /// object it lies on).
+    pub direction: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct CheckWalls {
+    /// Cut the redundant pieces of overlapping walls (overlaps where both
+    /// walls have a door are left alone). One undo step.
+    pub fix: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct LinkPortal {
+    /// The portal's id (list_elements kind "portals").
+    pub id: String,
+    /// The other map (absolute path to a .slothmap).
+    pub map: String,
+    /// The portal there to arrive at, by label; may be left out if the
+    /// other map has only one. Answers with the choices otherwise.
+    pub target: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ScaleLights {
+    /// Factor for every light's bright and dim radius on the current
+    /// level, e.g. 0.5 or 2 (0.25 to 4).
+    pub factor: f64,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct DeletePrefab {
+    /// The prefab's name or key (list_prefabs).
+    pub prefab: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EditPrefab {
+    /// The prefab's name or key (list_prefabs).
+    pub prefab: String,
+    /// Take every copy of this asset (hash) out of it.
+    pub remove_asset: Option<String>,
+    /// Take its lights out.
+    pub remove_lights: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SelectElement {
+    /// "wall", "door", "light", "note", "path", "fill" or "portal".
+    pub kind: String,
+    /// Its id (list_elements); absent: select none of that kind.
+    pub id: Option<String>,
+}

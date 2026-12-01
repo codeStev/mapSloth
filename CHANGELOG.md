@@ -1,0 +1,50 @@
+# Changelog
+
+All notable changes to MapSloth. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/). Details on every feature are in the [user guide](docs/user-guide.md).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+The first release: a native battlemap editor for Linux and Windows that stays fast with huge asset packs and exports to Foundry VTT and Universal VTT.
+
+### Added
+- **Asset library**
+  - Dungeondraft packs (`.dungeondraft_pack`) and folders of images are indexed where they are; nothing is copied.
+  - Search ranked by relevance, and browsing by category, pack, tag set and tag.
+  - Pack authors' wishes about other tools reading their packs are shown before importing.
+  - Assets missing from the library show as placeholders and come back once their pack is imported.
+- **Maps**
+  - The `.slothmap` format: assets are referenced, never bundled.
+  - Levels with their own art; walls, doors, lights, notes and portals belong to the level they were drawn on.
+  - Free layers with roles (Floor, Objects, Overhead, GM), opacity and visibility.
+  - Square and hex grids, map resizing, undo and redo for every change, copy and paste between maps.
+  - Autosave every 30 seconds, with recovery after a crash.
+- **Tools**
+  - Objects: Select, Place, Scatter, Stamp (prefabs) and Break.
+  - Ground: Fill, Terrain (texture or colour slots, paint sheets on layers), Liquid (water, lava, swamp, acid) and Path.
+  - Structure: Wall (textured walls, Wall check for overlaps and narrow doors), Door and Portal (stairs between levels, links to other maps).
+  - Light and Note.
+- **View**
+  - Light and vision previews, the levels below the current one, and editor marks that can be hidden to see the map as it will look.
+- **Dungeondraft maps**
+  - `.dungeondraft_map` files open with their levels, layers, objects, floors, walls, doors, roofs, terrain, water and lights.
+- **Export**
+  - Foundry VTT v14 scenes with Scene Levels, foregrounds, surfaces and stairs.
+  - Universal VTT (`.dd2vtt`, also for Roll20) and PNG, one file per level.
+  - 50 to 256 px per cell; exports ask once before replacing any file they write.
+- **AI assistants**
+  - An MCP server (opt-in, local only) that lets assistants such as Claude read and edit the whole map, with guided prompts for whole tasks.
+  - `--mcp-stdio` bridges clients that only start programs.
+  - Never drops unsaved work or replaces files without an explicit option; values beyond the editor's limits are refused.
+- **Packages**
+  - Linux AppImage and Windows zip, with the licenses of all dependencies.
+- **License**
+  - The app is GPL-3.0-or-later; the map format (`sloth-format`, the format spec) and the plugin API are MIT.
+
+### Known limitations
+- Dungeondraft maps open without their caves, texts and paths, and without Dungeondraft's built-in assets; MapSloth doesn't write `.dungeondraft_map` files.
+- The Windows build is built and tested in CI but hasn't been tried on real Windows machines yet.
+- There is no About screen yet.
+
+[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.0

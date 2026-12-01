@@ -1,0 +1,126 @@
+//! Driven adapter: Foundry VTT exporter (ADR-0027).
+//!
+//! Writes scene data for Foundry's "Import Data" (`<name>.json`) and the
+//! baked background next to it (`<name>.png`). Walls become wall documents
+//! per segment (door spans become door walls), lights become ambient
+//! lights. Coordinates are pixels; light radii are in the grid's units.
+
+mod regions;
+mod scene;
+mod walls;
+
+use std::path::{Path, PathBuf};
+
+use image::{ImageFormat, RgbaImage};
+use mapsloth_application::bake::{Baked, LevelBake, export_levels};
+use mapsloth_domain::scene::Scene;
+use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
+pub use scene::{FOUNDRY_CORE_VERSION, foundry};
+
+/// Writes Foundry VTT scene data and its background image.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FoundryExporter;
+
+impl Exporter for FoundryExporter {
+    fn name(&self) -> &str {
+        "Foundry VTT scene"
+    }
+
+    fn extension(&self) -> &str {
+        "json"
+    }
+
+    /// One Foundry v14 scene with a level per MapSloth level; each level's
+    /// background and foreground images are written next to the JSON.
+    fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        let mut images = Vec::with_capacity(levels.len());
+        for (i, level) in levels.iter().enumerate() {
+            let background = level_path(&path.with_extension("png"), levels, i);
+            let foreground = level
+                .foreground
+                .as_ref()
+                .map(|baked| {
+                    let file = foreground_path(&background);
+                    save_png(baked, &file).map(|()| image_src(&file))
+                })
+                .transpose()?;
+            save_png(&level.baked, &background)?;
+            images.push(LevelImages {
+                background: image_src(&background),
+                foreground,
+            });
+        }
+        let document = foundry(scene, levels, &images);
+        let text = serde_json::to_string_pretty(&document)
+            .map_err(|e| ExportError::Encode(e.to_string()))?;
+        std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+    }
+
+    /// The JSON, and each level's background and foreground (if its
+    /// overhead layers hold art) next to it.
+    fn files(&self, scene: &Scene, path: &Path) -> Vec<PathBuf> {
+        let backgrounds = level_paths(&path.with_extension("png"), scene);
+        let mut files = vec![path.to_path_buf()];
+        for (background, (_, foreground)) in backgrounds.into_iter().zip(export_levels(scene)) {
+            if foreground {
+                files.push(foreground_path(&background));
+            }
+            files.push(background);
+        }
+        files
+    }
+
+    /// Levels as Foundry draws them: roofs above tokens, upper floors
+    /// transparent (ADR-0044).
+    fn split_overhead(&self) -> bool {
+        true
+    }
+}
+
+/// A level's image files, as paths in Foundry's user data (see
+/// [`image_src`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelImages {
+    /// Drawn below tokens.
+    pub background: String,
+    /// Drawn above tokens (roofs, canopies), if the level has such art.
+    pub foreground: Option<String>,
+}
+
+fn save_png(baked: &Baked, path: &Path) -> Result<(), ExportError> {
+    RgbaImage::from_raw(
+        baked.image.width,
+        baked.image.height,
+        baked.image.rgba.clone(),
+    )
+    .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
+    .save_with_format(path, ImageFormat::Png)
+    .map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+}
+
+/// Where exports go in Foundry's user data: the export folder is copied
+/// into `Data/mapsloth/` as it is (e.g. `Data/mapsloth/village/`).
+pub const DATA_FOLDER: &str = "mapsloth";
+
+/// The path Foundry finds image `path` at once its export folder is copied
+/// into `Data/mapsloth/`: `mapsloth/<export folder>/<file>`.
+fn image_src(path: &Path) -> String {
+    let file = path
+        .file_name()
+        .map_or_else(|| "map.png".into(), |n| n.to_string_lossy().into_owned());
+    match path.parent().and_then(Path::file_name) {
+        Some(folder) => format!("{DATA_FOLDER}/{}/{file}", folder.to_string_lossy()),
+        None => file,
+    }
+}
+
+/// `map-1-ground.png` → `map-1-ground-foreground.png`.
+fn foreground_path(background: &Path) -> PathBuf {
+    let stem = background
+        .file_stem()
+        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
+    background.with_file_name(format!("{stem}-foreground.png"))
+}
+
+#[cfg(test)]
+mod tests;

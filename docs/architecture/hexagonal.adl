@@ -1,0 +1,18 @@
+TYPE Structural
+DESCRIPTION Hexagonal dependency rule: adapters -> application -> domain (ADR-0002)
+REQUIRES cargo-pup, rules in xtask/src/rules/hexagonal.rs (ADR-0017)
+PROMPT Based on this pseudo-code, write cargo-pup module lints with restricted imports in Rust
+DEFINE SYSTEM MapSloth AS mapsloth
+DEFINE DOMAIN Domain AS mapsloth_domain
+DEFINE DOMAIN Application AS mapsloth_application
+DEFINE DOMAIN PluginApi AS mapsloth_plugin_api
+DEFINE DOMAIN Adapters AS mapsloth_adapter_file, mapsloth_adapter_assets, mapsloth_render, mapsloth_export_uvtt, mapsloth_export_foundry, mapsloth_export_image, mapsloth_import_dungeondraft, mapsloth_ui_slint, mapsloth_tools, mapsloth_mcp
+DEFINE DOMAIN App AS mapsloth_app
+DEFINE LIBRARY SlothFormat AS sloth_format
+ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Adapters, App, SlothFormat})
+ASSERT(Application has NO DEPENDENCY on {PluginApi, Adapters, App, SlothFormat})
+ASSERT(PluginApi has NO DEPENDENCY on {Adapters, App, SlothFormat})
+FOREACH $X IN Adapters DO
+   ASSERT($X has NO DEPENDENCY on other Adapters or App)
+END
+ASSERT(SlothFormat has NO DEPENDENCY on {Domain, Application, PluginApi, Adapters, App})

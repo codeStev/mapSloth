@@ -1,0 +1,188 @@
+# Dependency policy (ADR-0018), checked by `cargo deny check` in CI.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Vulnerabilities fail for the whole tree; "unmaintained" notices only for our
+# direct dependencies (transitive ones are the upstream crate's to replace).
+unmaintained = "workspace"
+
+[licenses]
+version = 2
+# Dependencies: permissive licenses only, so a closed (paid) build of
+# MapSloth stays possible (ADR-0057). Our own GPL crates and Slint are
+# handled by explicit exceptions below.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unlicense",
+]
+confidence-threshold = 0.9
+# Allowances for licenses our current dependencies happen not to use yet.
+unused-allowed-license = "allow"
+# Our own crates are checked too: GPL-3.0-or-later (exceptions below), and
+# MIT for sloth-format and mapsloth-plugin-api (ADR-0057).
+private = { ignore = false }
+
+# Slint is triple-licensed (GPL-3.0-only OR Royalty-free-2.0 OR Software-3.0).
+# The public GPL builds use it under GPL-3.0 (ADR-0057). Only the
+# royalty-free license is allowed here on purpose: the check then fails if
+# Slint ever stops offering it, the license a closed build would need.
+[[licenses.exceptions]]
+crate = "slint"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "slint-build"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "slint-macros"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-backend-selector"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-backend-winit"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-common"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-compiler"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-core"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-core-macros"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-renderer-femtovg"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+[[licenses.exceptions]]
+crate = "i-slint-renderer-skia"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+# Our own crates under the GPL (ADR-0057).
+[[licenses.exceptions]]
+crate = "mapsloth-adapter-assets"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-adapter-file"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-app"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-application"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-domain"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-foundry"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-image"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-export-uvtt"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-import-dungeondraft"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-mcp"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-render"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-tools"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-ui-slint"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "xtask"
+allow = ["GPL-3.0-or-later"]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Frameworks that fail the maturity bar, and WebViews (ADR-0014, ADR-0018).
+    { name = "gpui" },
+    { name = "egui" },
+    { name = "eframe" },
+    { name = "iced" },
+    { name = "bevy" },
+    { name = "tauri" },
+    { name = "wry" },
+    { name = "webkit2gtk" },
+    # Platform libraries only as direct dependencies of their adapter. (`glow` is
+    # covered by the cargo-pup rules instead: Slint's own renderer depends on it.)
+    { name = "slint", wrappers = ["mapsloth-ui-slint"] },
+    { name = "rfd", wrappers = ["mapsloth-ui-slint"] },
+    { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
+    # (`image` too: Slint depends on it, so `external-libraries.adl` keeps it to
+    # the asset adapter, the exporters and the MCP plugin; ADR-0025.)
+    # The MCP stack lives in its plugin crate only (ADR-0038, ADR-0039).
+    { name = "rmcp", wrappers = ["mapsloth-mcp"] },
+    { name = "axum", wrappers = ["mapsloth-mcp"] },
+    { name = "schemars", wrappers = ["mapsloth-mcp", "rmcp"] },
+    # Second line of defence for the hexagon at Cargo level (ADR-0002):
+    # adapters are wired only by the composition root.
+    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-adapter-assets", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-render", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-image", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-tools", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-mcp", wrappers = ["mapsloth-app"] },
+    # The format library sits behind the file adapter (ADR-0020); its own
+    # integration tests use it too, for its `test-support` feature.
+    { name = "sloth-format", wrappers = ["mapsloth-adapter-file", "sloth-format"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -1,0 +1,17 @@
+[package]
+name = "mapsloth-domain"
+description = "MapSloth domain model: scene, layers, objects, walls, doors, lights, commands, geometry. Depends only on std."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

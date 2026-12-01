@@ -1,0 +1,9 @@
+[package]
+name = "mapsloth_plugin_api"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_adapter_file = { path = "../mapsloth_adapter_file" }
+glow = { path = "../glow" }

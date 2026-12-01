@@ -1,6 +1,6 @@
 # 0011. Architecture rules as ADL with 1:1 architecture tests
 
-- Status: Accepted
+- Status: Accepted, amended by [0017](0017-architecture-checks-with-cargo-pup.md) (tool and test layout)
 - Date: 2026-11-09
 
 ## Context

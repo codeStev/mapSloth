@@ -1,10 +1,10 @@
 # 0004. GPUI as UI framework, rendering decided by spike
 
-- Status: Accepted
+- Status: Superseded by [0014](0014-own-gpu-renderer-in-native-toolkit.md)
 - Date: 2026-11-09
 
 ## Context
-MapSloth is a native Rust desktop app built with GPUI (Zed's UI framework). The main motivation for the project is Dungeondraft's poor performance with huge asset packs, so the map viewport is the most performance-critical part.
+MapSloth is a native Rust desktop app built with GPUI (Zed's UI framework). The main goal of the project is staying fast with huge asset packs, so the map viewport is the most performance-critical part.
 
 GPUI offers a `canvas` element with prepaint/paint callbacks and primitive painting (quads, paths, images, text). A public hook for custom shaders or an embedded wgpu surface could not be confirmed. GPUI and `gpui-component` are pre-1.0 and have breaking releases.
 

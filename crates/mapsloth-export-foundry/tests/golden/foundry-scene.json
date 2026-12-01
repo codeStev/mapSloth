@@ -1,0 +1,166 @@
+{
+  "name": "Crypt",
+  "width": 1000,
+  "height": 800,
+  "padding": 0,
+  "levels": [
+    {
+      "_id": "0000000000000000",
+      "name": "Ground floor",
+      "elevation": {
+        "bottom": 0.0,
+        "top": 10.0
+      },
+      "background": {
+        "src": "crypt.png"
+      },
+      "foreground": {
+        "src": null
+      },
+      "visibility": {
+        "levels": []
+      },
+      "sort": 0
+    }
+  ],
+  "initialLevel": "0000000000000000",
+  "grid": {
+    "type": 1,
+    "size": 100,
+    "distance": 5.0,
+    "units": "ft"
+  },
+  "_id": "0000000000000001",
+  "tokenVision": true,
+  "environment": {
+    "darknessLevel": 0.0,
+    "globalLight": {
+      "enabled": false
+    }
+  },
+  "walls": [
+    {
+      "c": [
+        0.0,
+        0.0,
+        100.0,
+        0.0
+      ],
+      "move": 20,
+      "sight": 10,
+      "light": 10,
+      "sound": 10,
+      "door": 0,
+      "ds": 0,
+      "dir": 0,
+      "levels": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "c": [
+        100.0,
+        0.0,
+        200.0,
+        0.0
+      ],
+      "move": 20,
+      "sight": 10,
+      "light": 10,
+      "sound": 10,
+      "door": 2,
+      "ds": 2,
+      "dir": 0,
+      "levels": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "c": [
+        200.0,
+        0.0,
+        300.0,
+        0.0
+      ],
+      "move": 20,
+      "sight": 10,
+      "light": 10,
+      "sound": 10,
+      "door": 0,
+      "ds": 0,
+      "dir": 0,
+      "levels": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "c": [
+        300.0,
+        0.0,
+        400.0,
+        0.0
+      ],
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 10,
+      "door": 0,
+      "ds": 0,
+      "dir": 0,
+      "levels": [
+        "0000000000000000"
+      ]
+    }
+  ],
+  "lights": [
+    {
+      "levels": [
+        "0000000000000000"
+      ],
+      "x": 200.0,
+      "y": 200.0,
+      "hidden": false,
+      "config": {
+        "bright": 20.0,
+        "dim": 40.0,
+        "color": "#ffb060",
+        "alpha": 0.4
+      }
+    }
+  ],
+  "regions": [
+    {
+      "name": "Water",
+      "color": "#3a7bb0",
+      "shapes": [
+        {
+          "type": "polygon",
+          "points": [
+            600.0,
+            400.0,
+            900.0,
+            400.0,
+            900.0,
+            700.0
+          ],
+          "hole": false
+        }
+      ],
+      "levels": [
+        "0000000000000000"
+      ],
+      "flags": {
+        "mapsloth": {
+          "gameplay": [
+            "swim"
+          ],
+          "depth": 1.0,
+          "flow": null
+        }
+      }
+    }
+  ],
+  "_stats": {
+    "coreVersion": "14.362"
+  }
+}

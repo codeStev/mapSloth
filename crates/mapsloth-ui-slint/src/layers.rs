@@ -1,0 +1,359 @@
+//! The Layers section of the side panel (ADR-0043): show or hide layers,
+//! choose the layer new objects go on, add, remove, reorder, rename and
+//! change layers, move the selection onto one; and switching levels.
+
+use mapsloth_application::{layers, levels};
+use mapsloth_domain::{command::SetLayerCommand, id::LayerId, scene::LayerKind};
+use slint::{ModelRc, SharedString, VecModel};
+
+use crate::{MainWindow, Shared, State, action, generated::LayerRow, wall, with_state};
+
+fn id_text(id: LayerId) -> SharedString {
+    format!("{:032x}", id.0).into()
+}
+
+fn parse_id(text: &str) -> Option<LayerId> {
+    u128::from_str_radix(text, 16).ok().map(LayerId)
+}
+
+/// Pushes the layer rows when the scene or the target layer changed.
+pub fn show(ui: &MainWindow, s: &State) {
+    let target = s.document.object_layer().ok();
+    let key = (
+        s.document.generation(),
+        s.document.editor().revision(),
+        target,
+    );
+    if s.shown_layers.get() == Some(key) {
+        return;
+    }
+    s.shown_layers.set(Some(key));
+    let rows: Vec<LayerRow> = s
+        .document
+        .scene()
+        .layers
+        .iter()
+        .rev()
+        .map(|l| LayerRow {
+            id: id_text(l.id),
+            name: l.name.as_str().into(),
+            // What the layer is for, in plain words (its name says which one).
+            kind: match l.kind {
+                LayerKind::Raster => "floors and terrain",
+                LayerKind::Vector => "shapes",
+                LayerKind::Objects => "",
+                LayerKind::Overhead => "above tokens",
+                LayerKind::Gm => "only the GM sees it",
+            }
+            .into(),
+            visible: l.visible,
+            target: Some(l.id) == target,
+            holds_objects: true,
+        })
+        .collect();
+    ui.set_layer_rows(ModelRc::new(VecModel::from(rows)));
+    if let Some(layer) = target.and_then(|id| s.document.scene().layer(id)) {
+        ui.set_layer_name(layer.name.as_str().into());
+        ui.set_layer_kind_index(kind_index(layer.kind));
+        ui.set_layer_opacity(layer.opacity as f32);
+    }
+    ui.set_can_remove_layer(s.document.scene().layers.len() > 1);
+    let scene = s.document.scene();
+    let names: Vec<SharedString> = scene
+        .levels()
+        .iter()
+        .map(|l| SharedString::from(l.name.as_str()))
+        .collect();
+    ui.set_level_names(ModelRc::new(VecModel::from(names)));
+    ui.set_level_index(scene.level_index as i32);
+    // Offer a level other than the current one to move the selection to.
+    let count = scene.levels().len() as i32;
+    let pick = ui.get_move_level_index();
+    if count > 1 && (pick == scene.level_index as i32 || !(0..count).contains(&pick)) {
+        let above = scene.level_index as i32 + 1;
+        ui.set_move_level_index(if above < count { above } else { above - 2 });
+    }
+    ui.set_level_name(scene.level.name.as_str().into());
+    ui.set_level_elevation(number(scene.level.elevation).into());
+    ui.set_level_height(number(scene.level.height).into());
+    ui.set_level_unit(wall::unit_label(&scene.grid.unit).into());
+}
+
+/// `v` without needless decimals ("10", "-12.5").
+fn number(v: f64) -> String {
+    let rounded = (v * 100.0).round() / 100.0;
+    format!("{rounded}")
+}
+
+/// Roles in the layer menu's order.
+const KINDS: [LayerKind; 4] = [
+    LayerKind::Raster,
+    LayerKind::Objects,
+    LayerKind::Overhead,
+    LayerKind::Gm,
+];
+
+fn kind_index(kind: LayerKind) -> i32 {
+    KINDS.iter().position(|k| *k == kind).unwrap_or(0) as i32
+}
+
+/// The highlighted layer and its name, for the layer buttons.
+fn target(s: &State) -> Option<(LayerId, String)> {
+    let id = s.document.object_layer().ok()?;
+    let name = s.document.scene().layer(id)?.name.clone();
+    Some((id, name))
+}
+
+/// After switching levels: what was selected lives on the old level.
+fn forget_selection(s: &mut State) {
+    s.selection.clear();
+    s.selection.set_fill(None);
+    s.selection.set_wall(None);
+    s.selection.set_door(None);
+    s.selection.set_light(None);
+    s.selection.set_note(None);
+    s.selection.set_path(None);
+    s.selection.set_portal(None);
+}
+
+pub fn connect(ui: &MainWindow, state: &Shared) {
+    connect_levels(ui, state);
+    connect_layers(ui, state);
+}
+
+/// Switching, adding, removing, renaming levels and moving the selection to one.
+fn connect_levels(ui: &MainWindow, state: &Shared) {
+    ui.on_level_switched(with_state(ui, state, |_, s, index: i32| {
+        let Some(id) = usize::try_from(index)
+            .ok()
+            .and_then(|i| s.document.scene().levels().get(i).map(|l| l.id))
+        else {
+            return;
+        };
+        forget_selection(s);
+        s.status = match levels::switch_level(s.document.editor_mut(), id) {
+            Ok(()) => format!("Level: {}", s.document.scene().level.name),
+            Err(e) => format!("Could not switch the level: {e}"),
+        };
+    }));
+    ui.on_level_added(action(ui, state, |_, s| {
+        let name = format!("Level {}", s.document.scene().levels().len() + 1);
+        forget_selection(s);
+        let State {
+            services, document, ..
+        } = s;
+        s.status = match levels::add_level(document.editor_mut(), services.ids.as_mut(), &name) {
+            Ok(_) => format!("Added {name} above – walls and lights stay on their own levels"),
+            Err(e) => format!("Could not add a level: {e}"),
+        };
+    }));
+    ui.on_selection_to_level(with_state(ui, state, |_, s, index: i32| {
+        let Some(level) = usize::try_from(index)
+            .ok()
+            .and_then(|i| s.document.scene().levels().get(i).map(|l| (*l).clone()))
+        else {
+            return;
+        };
+        let what = levels::Moving {
+            objects: s.selection.ids().to_vec(),
+            fills: s.selection.fill().into_iter().collect(),
+            paths: s.selection.path().into_iter().collect(),
+            walls: s.selection.wall().into_iter().collect(),
+            lights: s.selection.light().into_iter().collect(),
+        };
+        if what == levels::Moving::default() {
+            s.status = "Select objects, a floor, path, wall or light first".into();
+            return;
+        }
+        if level.id == s.document.scene().level.id {
+            s.status = format!("Already on {}", level.name);
+            return;
+        }
+        let State {
+            services,
+            document,
+            selection,
+            ..
+        } = s;
+        s.status = match levels::move_to_level(
+            document.editor_mut(),
+            services.ids.as_mut(),
+            &what,
+            level.id,
+        ) {
+            Ok(n) => {
+                // What was selected is on the other level now.
+                selection.clear();
+                selection.clear_element();
+                format!("Moved {n} to {}", level.name)
+            }
+            Err(e) => format!("Could not move to the level: {e}"),
+        };
+    }));
+    ui.on_level_added_below(action(ui, state, |_, s| {
+        let name = format!("Level {}", s.document.scene().levels().len() + 1);
+        forget_selection(s);
+        let State {
+            services, document, ..
+        } = s;
+        s.status =
+            match levels::add_level_below(document.editor_mut(), services.ids.as_mut(), &name) {
+                Ok(_) => format!("Added {name} below – set its floor and height under the name"),
+                Err(e) => format!("Could not add a level: {e}"),
+            };
+    }));
+    let heights = with_state(
+        ui,
+        state,
+        |_, s, (elevation, height): (SharedString, SharedString)| {
+            let parse = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
+            let (Some(elevation), Some(height)) = (parse(&elevation), parse(&height)) else {
+                s.status = "Type numbers for the floor and the height".into();
+                // Show the current values again.
+                s.shown_layers.set(None);
+                return;
+            };
+            let id = s.document.scene().level.id;
+            s.status =
+                match levels::set_level_heights(s.document.editor_mut(), id, elevation, height) {
+                    Ok(()) => format!("Floor at {elevation}, {height} high"),
+                    Err(e) => {
+                        s.shown_layers.set(None);
+                        format!("Could not change the level: {e}")
+                    }
+                };
+        },
+    );
+    ui.on_level_heights(move |elevation, height| heights((elevation, height)));
+    ui.on_level_removed(action(ui, state, |_, s| {
+        let id = s.document.scene().level.id;
+        let name = s.document.scene().level.name.clone();
+        forget_selection(s);
+        s.status = match levels::remove_level(s.document.editor_mut(), id) {
+            Ok(()) => format!("Removed {name}"),
+            Err(e) => format!("Could not remove the level: {e}"),
+        };
+    }));
+    ui.on_level_renamed(with_state(ui, state, |_, s, name: SharedString| {
+        let id = s.document.scene().level.id;
+        if let Err(e) = levels::rename_level(s.document.editor_mut(), id, name.trim()) {
+            s.status = format!("Could not rename the level: {e}");
+        }
+    }));
+}
+
+/// Showing, adding, removing, ordering, renaming and targeting layers.
+fn connect_layers(ui: &MainWindow, state: &Shared) {
+    ui.on_layer_visible_toggled(with_state(ui, state, |_, s, id: SharedString| {
+        let Some(mut layer) = parse_id(&id).and_then(|id| s.document.scene().layer(id).cloned())
+        else {
+            return;
+        };
+        layer.visible = !layer.visible;
+        let name = layer.name.clone();
+        let shown = layer.visible;
+        s.status = match s.document.editor_mut().execute(&SetLayerCommand { layer }) {
+            Ok(()) => format!("{name} {}", if shown { "shown" } else { "hidden" }),
+            Err(e) => format!("Could not change the layer: {e}"),
+        };
+        let scene = s.document.scene().clone();
+        s.selection.retain_visible(&scene);
+    }));
+    ui.on_layer_added(action(ui, state, |_, s| {
+        let above = target(s).map(|(id, _)| id);
+        let name = format!("Layer {}", s.document.scene().layers.len() + 1);
+        let State {
+            services, document, ..
+        } = s;
+        let result = layers::add_layer(
+            document.editor_mut(),
+            services.ids.as_mut(),
+            &name,
+            LayerKind::Objects,
+            above,
+        );
+        s.status = match result {
+            Ok(id) => {
+                s.document.set_target_layer(id);
+                format!("Added {name} – new objects go on it; rename it below")
+            }
+            Err(e) => format!("Could not add a layer: {e}"),
+        };
+    }));
+    ui.on_layer_removed(action(ui, state, |_, s| {
+        let Some((id, name)) = target(s) else { return };
+        s.status = match layers::remove_layer(s.document.editor_mut(), id) {
+            Ok(to) => {
+                let into = s.document.scene().layer(to).map(|l| l.name.clone());
+                s.document.set_target_layer(to);
+                format!(
+                    "Removed {name}; its content is on {}",
+                    into.unwrap_or_default()
+                )
+            }
+            Err(e) => format!("Could not remove the layer: {e}"),
+        };
+    }));
+    ui.on_layer_moved(with_state(ui, state, |_, s, steps: i32| {
+        let Some((id, name)) = target(s) else { return };
+        s.status = match layers::move_layer(s.document.editor_mut(), id, steps) {
+            Ok(true) if steps > 0 => format!("{name} moved up"),
+            Ok(true) => format!("{name} moved down"),
+            Ok(false) => format!(
+                "{name} is already at the {}",
+                if steps > 0 { "top" } else { "bottom" }
+            ),
+            Err(e) => format!("Could not move the layer: {e}"),
+        };
+    }));
+    ui.on_layer_renamed(with_state(ui, state, |_, s, name: SharedString| {
+        let Some((id, _)) = target(s) else { return };
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return;
+        }
+        if let Err(e) = layers::edit_layer(s.document.editor_mut(), id, |l| l.name = name) {
+            s.status = format!("Could not rename the layer: {e}");
+        }
+    }));
+    ui.on_layer_kind_changed(with_state(ui, state, |_, s, index: i32| {
+        let (Some((id, _)), Some(&kind)) = (
+            target(s),
+            usize::try_from(index).ok().and_then(|i| KINDS.get(i)),
+        ) else {
+            return;
+        };
+        if let Err(e) = layers::edit_layer(s.document.editor_mut(), id, |l| l.kind = kind) {
+            s.status = format!("Could not change the layer: {e}");
+        }
+    }));
+    ui.on_layer_opacity_done(with_state(ui, state, |_, s, opacity: f32| {
+        let Some((id, _)) = target(s) else { return };
+        let opacity = f64::from(opacity);
+        if let Err(e) = layers::edit_layer(s.document.editor_mut(), id, |l| l.opacity = opacity) {
+            s.status = format!("Could not change the layer: {e}");
+        }
+    }));
+    ui.on_selection_to_layer(action(ui, state, |_, s| {
+        let Some((id, name)) = target(s) else { return };
+        let objects = s.selection.ids().to_vec();
+        let fills: Vec<_> = s.selection.fill().into_iter().collect();
+        if objects.is_empty() && fills.is_empty() {
+            s.status = "Select objects or a floor first".into();
+            return;
+        }
+        s.status = match layers::move_to_layer(s.document.editor_mut(), &objects, &fills, id) {
+            Ok(0) => format!("Already on {name}"),
+            Ok(n) => format!("Moved {n} to {name}"),
+            Err(e) => format!("Could not move to the layer: {e}"),
+        };
+    }));
+    ui.on_layer_targeted(with_state(ui, state, |_, s, id: SharedString| {
+        if let Some(id) = parse_id(&id) {
+            s.document.set_target_layer(id);
+            if let Some(l) = s.document.scene().layer(id) {
+                s.status = format!("New objects go on {}", l.name);
+            }
+        }
+    }));
+}

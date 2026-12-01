@@ -1,0 +1,12 @@
+[package]
+name = "mapsloth_tools"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_app = { path = "../mapsloth_app" }
+slint = { path = "../slint" }
+image = { path = "../image" }
+rfd = { path = "../rfd" }
+rmcp = { path = "../rmcp" }

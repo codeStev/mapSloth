@@ -15,13 +15,57 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
 | [0002](0002-hexagonal-architecture.md) | Hexagonal architecture (ports & adapters) | Accepted |
 | [0003](0003-file-format-and-crate-naming.md) | File format and crate naming | Accepted |
-| [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Accepted |
+| [0004](0004-gpui-and-render-spike.md) | GPUI as UI framework, rendering decided by spike | Superseded by 0014 |
 | [0005](0005-domain-model-separate-from-file-dtos.md) | Domain model separate from file DTOs | Accepted |
 | [0006](0006-command-based-editing.md) | Command-based editing | Accepted |
-| [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted |
+| [0007](0007-plugin-traits-from-day-one.md) | Plugin traits from day one, WASM later | Accepted, amended by 0038 |
 | [0008](0008-no-asset-bundling.md) | No asset bundling in map files | Accepted |
-| [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted |
-| [0010](0010-testing-strategy.md) | Testing strategy | Accepted |
-| [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted |
+| [0009](0009-content-addressed-asset-store.md) | Content-addressed asset store with SQLite index | Accepted, amended by 0023 |
+| [0010](0010-testing-strategy.md) | Testing strategy | Accepted, amended by 0035 |
+| [0011](0011-architecture-rules-as-adl.md) | Architecture rules as ADL with 1:1 architecture tests | Accepted, amended by 0017 |
 | [0012](0012-gitflow-branching.md) | Gitflow branching and release process | Accepted |
 | [0013](0013-mvp-scope-and-platforms.md) | MVP scope and target platforms | Accepted |
+| [0014](0014-own-gpu-renderer-in-native-toolkit.md) | Own GPU map renderer hosted in a mature native toolkit | Accepted |
+| [0015](0015-ui-toolkit.md) | UI toolkit | Accepted |
+| [0016](0016-spikes-stay-on-feature-branches.md) | Spikes and prototypes stay on feature branches | Accepted |
+| [0017](0017-architecture-checks-with-cargo-pup.md) | Architecture checks with cargo-pup, run like Clippy | Accepted |
+| [0018](0018-dependency-policy.md) | Dependency policy | Accepted |
+| [0019](0019-sha2-for-adl-hashing.md) | `sha2` for ADL hashing | Accepted |
+| [0020](0020-file-format-libraries.md) | Libraries for the map file format | Accepted, amended by 0038 |
+| [0021](0021-glow-opengl-bindings.md) | OpenGL via `glow`, and why not Vulkan | Accepted |
+| [0022](0022-rfd-native-dialogs.md) | Native file and message dialogs via `rfd` | Accepted |
+| [0023](0023-asset-store-indexes-packs-in-place.md) | The asset store indexes packs in place | Accepted |
+| [0024](0024-rusqlite-for-the-asset-index.md) | `rusqlite` for the asset index | Accepted |
+| [0025](0025-image-for-decoding-assets.md) | `image` for decoding assets | Accepted |
+| [0026](0026-floor-fills-in-the-map-format.md) | Floor fills in the map format | Accepted |
+| [0027](0027-cpu-baking-and-exporters.md) | Baking on the CPU, exporters as plugin-API adapters | Accepted |
+| [0028](0028-painted-terrain-as-splat-map.md) | Painted terrain as a splat map in the map file | Accepted |
+| [0029](0029-autosave-with-recovery-copies.md) | Autosave with recovery copies | Accepted |
+| [0030](0030-paths-in-the-map-format.md) | Paths in the map format | Accepted |
+| [0031](0031-pack-reading-wishes-are-informational.md) | Pack authors' reading wishes are shown, not enforced | Accepted |
+| [0032](0032-levels.md) | Levels: per-level art, map-wide VTT elements with level sets | Accepted |
+| [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Accepted |
+| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Accepted |
+| [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
+| [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
+| [0037](0037-release-packaging.md) | Release packages and publishing | Accepted |
+| [0038](0038-mcp-server-plugin.md) | MCP server as a service plugin | Accepted |
+| [0039](0039-axum-for-the-mcp-http-server.md) | `axum` for the MCP HTTP server | Accepted |
+| [0040](0040-mcp-stdio-bridge.md) | A stdio bridge for MCP clients without HTTP | Accepted |
+| [0041](0041-file-actions-for-service-plugins.md) | File actions for service plugins | Accepted |
+| [0042](0042-wall-art.md) | Wall art: walls drawn with wall textures | Accepted |
+| [0043](0043-layer-system.md) | A full layer system | Accepted |
+| [0044](0044-foundry-scene-levels-in-full.md) | Foundry v14 Scene Levels in full | Accepted |
+| [0045](0045-transparent-terrain.md) | Transparent terrain | Accepted |
+| [0046](0046-levels-below-as-a-baked-underlay.md) | Levels below as a baked underlay in the editor | Accepted |
+| [0047](0047-broken-objects-as-clipped-pieces.md) | Broken objects as clipped pieces | Accepted |
+| [0048](0048-wall-thickness.md) | Wall thickness | Accepted |
+| [0049](0049-any-number-of-terrain-slots.md) | Any number of terrain slots | Accepted |
+| [0050](0050-objects-as-terrain-textures.md) | Objects as terrain textures | Accepted |
+| [0051](0051-plain-colour-terrain-slots.md) | Plain colour terrain slots | Accepted |
+| [0052](0052-looking-down-and-standing-on-upper-levels.md) | Looking down and standing on upper levels | Accepted |
+| [0053](0053-serde-in-adapters-for-their-own-formats.md) | serde in adapters for their own formats | Accepted |
+| [0054](0054-where-pixels-may-appear.md) | Where pixels may appear | Accepted |
+| [0055](0055-tool-interaction-conventions.md) | Tool interaction conventions | Accepted |
+| [0056](0056-paint-on-layers.md) | Paint sheets on layers | Accepted |
+| [0057](0057-licensing.md) | Licensing: GPL for the app, MIT for the format and plugin API | Accepted |

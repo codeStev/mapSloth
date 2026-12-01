@@ -3,47 +3,67 @@
 MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-architecture.md)). Dependency rule: **adapters → application → domain**.
 
 ```
-            driving adapters                        driven adapters
-   ┌──────────────────────────┐            ┌──────────────────────────────┐
-   │ mapsloth-ui-gpui (UI)    │            │ mapsloth-adapter-file        │ SceneRepository → sloth-format
-   │ plugin tools (Tool)      │            │ mapsloth-adapter-assets      │ AssetCatalog, SQLite + CAS, importers
-   │ future: CLI / WASM host  │            │ mapsloth-export-foundry/uvtt │ Exporter
-   └────────────┬─────────────┘            │ mapsloth-render              │ Viewport / draw-list backend
-                │ driving ports (in)       └───────────────▲──────────────┘
-        ┌───────▼────────────────────────────────────────────┴─────┐
-        │ mapsloth-application: use cases, command bus, ports       │
-        │ ┌────────────────────────────────────────────────────┐    │
-        │ │ mapsloth-domain: Scene, Layer, Wall, Door, Light,  │    │
-        │ │ Command (apply/invert), geometry, spatial index    │    │
-        │ └────────────────────────────────────────────────────┘    │
-        └───────────────────────────────────────────────────────────┘
-   mapsloth-plugin-api  published subset of ports (Tool, Exporter, Importer, AssetSource)
-   mapsloth-app         composition root, the only crate that sees everything
-   sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
+ driving adapters                         driven adapters
+ ┌──────────────────────────┐             ┌──────────────────────────────┐
+ │ mapsloth-ui-slint (UI)   │             │ mapsloth-adapter-file        │  scenes, recovery, prefabs, settings
+ │ mapsloth-tools (built-in │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
+ │ tools), mapsloth-mcp     │             │ mapsloth-import-dungeondraft │  Importer
+ └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter
+              │ calls use cases           │   -uvtt, -image              │
+              │                           │ mapsloth-render              │  Viewport (OpenGL)
+              │                           └──────────────┬───────────────┘
+              │                                          │ implements ports
+ ┌────────────▼──────────────────────────────────────────▼───────────────┐
+ │ mapsloth-application: use cases, ports, bake                          │
+ │ ┌───────────────────────────────────────────────────────────────────┐ │
+ │ │ mapsloth-domain: Scene, Level, Layer, PlacedObject, Wall, Door,   │ │
+ │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
+ │ └───────────────────────────────────────────────────────────────────┘ │
+ └───────────────────────────────────────────────────────────────────────┘
+ mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, Importer; AssetSource to come)
+ mapsloth-app         composition root, the only crate that sees everything
+ sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
 ```
 
 ## Ports
-- **Driving (in):** `EditScene` (execute / undo / redo), `OpenMap`, `SaveMap`, `ExportMap`, `ImportPack`, `QueryAssets`.
-- **Driven (out):** `SceneRepository`, `AssetCatalog`, `AssetBlobStore`, `Exporter`, `Importer`, `Viewport`, `Clock`, `IdGenerator`.
+- **Driving (in):** use-case types in `mapsloth-application`: `Document` (new, open, save, save as, unsaved changes), `SceneEditor` (execute, undo, redo), plus per-feature use cases (walls, doors, lights, fills, paths, fluids, terrain, portals, levels, prefabs, scatter, selection, snapping, autosave, `bake`).
+- **Driven (out)**, in `mapsloth-application::ports` unless noted:
+
+| Port | Implemented by |
+|---|---|
+| `SceneRepository` | `FileSceneRepository` (`mapsloth-adapter-file`) |
+| `RecoveryStore` | `FileRecoveryStore` (`mapsloth-adapter-file`, ADR-0029) |
+| `PrefabStore` | `FilePrefabStore` (`mapsloth-adapter-file`, ADR-0034) |
+| `SettingsStore` (`application::settings`) | `FileSettingsStore` (`mapsloth-adapter-file`) |
+| `AssetLibrary` | `SqliteAssetLibrary` (`mapsloth-adapter-assets`, ADR-0023/0024) |
+| `AssetImages` | `AssetImageDecoder` (`mapsloth-adapter-assets`, ADR-0025) |
+| `AssetLookup` | the UI's asset cache; `LibraryLookup` for baking |
+| `Viewport` | `GlViewport` (`mapsloth-render`) |
+| `IdGenerator` | `RandomIdGenerator` (`mapsloth-app`); `SequentialIdGenerator` in tests |
+| `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
+| `Importer` (plugin API) | `DungeondraftImporter` |
+| `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
 
 ## Key rules
 | Rule | ADR |
 |---|---|
-| Domain model is separate from file DTOs; mapping lives in `mapsloth-adapter-file`. Unknown fields/extensions travel as opaque `Extensions`. | [0005](../adr/0005-domain-model-separate-from-file-dtos.md) |
+| Domain model is separate from file DTOs; mapping lives in `mapsloth-adapter-file`. Unknown fields travel losslessly as `extra` in the DTOs and as `Opaque` in the domain. | [0005](../adr/0005-domain-model-separate-from-file-dtos.md), [0020](../adr/0020-file-format-libraries.md) |
 | Every scene mutation is an invertible `Command`. | [0006](../adr/0006-command-based-editing.md) |
-| Built-in features are implemented through plugin traits. | [0007](../adr/0007-plugin-traits-from-day-one.md) |
+| Built-in features are implemented through plugin traits: exporters, importers and all tools (`mapsloth-tools`); the UI only routes input to the active tool and draws its overlay and panel. | [0007](../adr/0007-plugin-traits-from-day-one.md), [0036](../adr/0036-tool-interface.md) |
 | Map files reference assets by hash + pack id/version; no bundling. | [0008](../adr/0008-no-asset-bundling.md) |
-| Grid-unit floats everywhere; pixels only in `mapsloth-render` and exporters. | [0002](../adr/0002-hexagonal-architecture.md) |
-| Rendering sits behind the `Viewport` port; backend chosen by spike. | [0004](../adr/0004-gpui-and-render-spike.md) |
+| The scene is in grid-unit floats; pixels only in `mapsloth-render`, the CPU bake (`application::bake`) and the exporters, the `Viewport` frame, the plugin API's pointer input and pick distances, and asset images. | [0002](../adr/0002-hexagonal-architecture.md), [0054](../adr/0054-where-pixels-may-appear.md) |
+| Rendering sits behind the `Viewport` port: our own instanced OpenGL renderer, drawn as underlay of the Slint UI. | [0014](../adr/0014-own-gpu-renderer-in-native-toolkit.md), [0015](../adr/0015-ui-toolkit.md) |
+| Exports are baked on the CPU (`application::bake`) and written by `Exporter` adapters. | [0027](../adr/0027-cpu-baking-and-exporters.md) |
 
 ## Performance strategy
-([ADR-0009](../adr/0009-content-addressed-asset-store.md))
-- Index packs once into SQLite; content-addressed, deduplicated files.
-- Thumbnail-first, virtualized asset browser.
-- On-demand texture decode on background threads, LRU atlas, mip/LOD by zoom.
-- Spatial index for culling and hit-testing.
-- Per-layer baked tile cache, invalidated per command.
-- Budgets: 60 fps pan/zoom at 20k visible sprites; cold start under 2 s with 100k indexed assets.
+([ADR-0009](../adr/0009-content-addressed-asset-store.md), [ADR-0023](../adr/0023-asset-store-indexes-packs-in-place.md))
+- Index packs once into SQLite, in place (no copying), with FTS5 full-text search.
+- Thumbnail-first, virtualized asset browser; no index queries on the UI thread.
+- Decoding on background threads with a shared LRU image cache; GPU texture slots reused least-recently-used, with mipmaps.
+- Planned: spatial index for culling and hit-testing, per-layer baked tile cache.
+- Budgets: 60 fps pan/zoom at 20k visible sprites; cold start under 2 s with 100k indexed assets (to be measured by the performance benchmark, see the roadmap).
 
 ## Architecture rules
-Rules are written in ADL in this directory (`*.adl`), each with exactly one test in `tests/architecture/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md)). The first ADL file (`hexagonal.adl`) is created together with its test in Phase 0.
+`mapsloth-tools` is listed with the adapters in `hexagonal.adl` (it sits outside the application and is wired by the composition root) and with the core in `external-libraries.adl` (it is pure Rust: no toolkit, OpenGL, SQLite or serialization). Both are meant.
+
+Rules are written in ADL in this directory: [`hexagonal.adl`](hexagonal.adl), [`external-libraries.adl`](external-libraries.adl), [`naming.adl`](naming.adl). Each has exactly one cargo-pup rules file in `xtask/src/rules/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md), [ADR-0017](../adr/0017-architecture-checks-with-cargo-pup.md)). Run `cargo xtask pup`.
