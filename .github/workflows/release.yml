@@ -118,5 +118,16 @@ jobs:
           # 0.x versions are pre-releases.
           flags=()
           [[ "$VERSION" == 0.* ]] && flags+=(--prerelease)
+          # The notes are this version's section of CHANGELOG.md.
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [[ ! -s notes.md ]]; then
+            echo "::error::CHANGELOG.md has no section for $VERSION"
+            exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "MapSloth $VERSION" --generate-notes --verify-tag "${flags[@]}"
+            --title "MapSloth $VERSION" --notes-file notes.md --verify-tag "${flags[@]}"
