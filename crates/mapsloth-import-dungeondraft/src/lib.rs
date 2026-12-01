@@ -18,6 +18,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
+    command::MAX_MAP_CELLS,
     door::{Door, DoorKind, DoorState},
     fill::Fill,
     fluid::{Fluid, FluidKind},
@@ -246,6 +247,13 @@ pub fn convert(
         world.get("width").and_then(Value::as_f64).unwrap_or(30.0),
         world.get("height").and_then(Value::as_f64).unwrap_or(20.0),
     );
+    // A damaged file could ask for more terrain than fits in memory.
+    if !(1.0..=MAX_MAP_CELLS).contains(&size.x) || !(1.0..=MAX_MAP_CELLS).contains(&size.y) {
+        return Err(ImportError::Invalid(format!(
+            "the map is {} × {} cells (MapSloth maps are 1 to {MAX_MAP_CELLS} cells along each side)",
+            size.x, size.y
+        )));
+    }
     let mut scene = new_scene(ids);
     scene.name = name.to_string();
     scene.size = size;

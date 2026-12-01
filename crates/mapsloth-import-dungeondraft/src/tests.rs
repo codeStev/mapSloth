@@ -405,3 +405,18 @@ fn levels_get_heights_from_their_names() {
     );
     assert_eq!(elevations(&labels(&["Level 1", "Level 2"])), [0.0, 10.0]);
 }
+
+#[test]
+fn a_map_too_large_for_memory_is_refused() {
+    for (width, height) in [(1e9, 1.0), (2.0, 0.0), (-3.0, 4.0)] {
+        let mut huge = map();
+        huge["world"]["width"] = json!(width);
+        huge["world"]["height"] = json!(height);
+        let mut ids = SequentialIdGenerator::default();
+        let result = convert(&huge, "Huge", &mut ids, &OneAssetLibrary);
+        assert!(
+            matches!(&result, Err(ImportError::Invalid(e)) if e.contains("1 to 1000")),
+            "{width} × {height}"
+        );
+    }
+}

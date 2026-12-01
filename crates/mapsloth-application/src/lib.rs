@@ -15,6 +15,7 @@ pub mod images;
 pub mod layers;
 pub mod levels;
 pub mod lights;
+pub mod limits;
 pub mod notes;
 pub mod paths;
 pub mod portals;

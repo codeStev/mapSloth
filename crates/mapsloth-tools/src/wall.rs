@@ -4,6 +4,7 @@
 //! drawn with (ADR-0042; a slot like the Path tool's, empty = logical only).
 
 use mapsloth_application::{
+    limits,
     selection::Element,
     walls::{self, WallLook, WallSnap},
 };
@@ -47,7 +48,7 @@ pub struct WallTool {
 /// Range of the Thickness slider, in grid cells.
 const THICKNESS: (f64, f64) = (0.05, 1.5);
 /// The thickest wall that may be typed, in grid cells.
-const THICKNESS_LIMIT: f64 = 4.0;
+const THICKNESS_LIMIT: f64 = limits::MAX_WALL_THICKNESS;
 
 /// `world` snapped for walls (Ctrl: grid snapping off, walls still attract).
 fn wall_point(view: &ToolView, world: Point, modifiers: Modifiers) -> WallSnap {

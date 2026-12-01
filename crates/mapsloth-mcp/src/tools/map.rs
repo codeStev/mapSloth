@@ -29,6 +29,12 @@ impl MapSlothMcp {
         description = "Change the map: size in cells (keeps the top-left corner), grid kind and cell size, darkness (0 day … 1 night). One undo step."
     )]
     pub(super) async fn set_map(&self, Parameters(p): Parameters<SetMap>) -> CallToolResult {
+        check!(checked(p.cell_size, |c| limits::within(
+            "cell_size",
+            c,
+            0.001,
+            10_000.0
+        )));
         self.on_main(move |cx| {
             let scene = cx.editor.scene();
             let size = Point::new(
@@ -122,6 +128,7 @@ impl MapSlothMcp {
                 let longest = area[2].max(area[3]).max(0.1);
                 let ppc = f64::from(p.pixels_per_cell.unwrap_or(32))
                     .min(MAX_SIDE / longest)
+                    .min(MAX_BAKE_SIDE / scene.size.x.max(scene.size.y).max(1.0))
                     .max(1.0) as u32;
                 let options = BakeOptions {
                     pixels_per_cell: ppc,

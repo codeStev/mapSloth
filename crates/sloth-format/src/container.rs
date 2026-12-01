@@ -39,12 +39,19 @@ fn read_map_up_to(reader: impl Read + Seek, limit: u64) -> Result<MapDocument, F
     Ok(serde_json::from_value(version::migrate(raw)?)?)
 }
 
-/// Writes a `.slothmap` container holding `doc` as `map.json`.
+/// Writes a `.slothmap` container holding `doc` as `map.json`. Refuses
+/// (writing nothing) if `map.json` wouldn't read back: JSON has no
+/// infinite numbers, so they would be written as `null` and the map
+/// could never be opened again.
 pub fn write_map(writer: impl Write + Seek, doc: &MapDocument) -> Result<(), FormatError> {
+    let json = serde_json::to_vec_pretty(doc)?;
+    if let Err(e) = serde_json::from_slice::<MapDocument>(&json) {
+        return Err(FormatError::Unwritable(e.to_string()));
+    }
     let mut zip = ZipWriter::new(writer);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     zip.start_file(MANIFEST, options)?;
-    serde_json::to_writer_pretty(&mut zip, doc)?;
+    zip.write_all(&json)?;
     zip.finish()?;
     Ok(())
 }

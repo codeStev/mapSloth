@@ -87,6 +87,30 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<TransformObjects>,
     ) -> CallToolResult {
+        check!(checked(p.dx, |d| limits::within(
+            "dx",
+            d,
+            -2.0 * limits::MAX_COORD,
+            2.0 * limits::MAX_COORD
+        )));
+        check!(checked(p.dy, |d| limits::within(
+            "dy",
+            d,
+            -2.0 * limits::MAX_COORD,
+            2.0 * limits::MAX_COORD
+        )));
+        check!(checked(p.rotation, |r| limits::within(
+            "a rotation",
+            r,
+            -3600.0,
+            3600.0
+        )));
+        check!(checked(p.scale, |s| limits::within(
+            "a scale",
+            s,
+            limits::OBJECT_SCALE.0,
+            limits::OBJECT_SCALE.1
+        )));
         self.on_main(move |cx| {
             let scene = cx.editor.scene();
             let selection = match selection_of(scene, &p.ids) {
@@ -111,6 +135,13 @@ impl MapSlothMcp {
                     (id, t)
                 })
                 .collect();
+            if let Some(Err(e)) = transforms
+                .iter()
+                .map(|(_, t)| limits::point(t.position))
+                .find(Result::is_err)
+            {
+                return fail(e.to_string());
+            }
             let n = transforms.len();
             match selection::set_transforms(cx.editor, "transform objects", transforms) {
                 Ok(()) => ok(json!({ "changed": n })),
@@ -151,6 +182,8 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<BreakObject>,
     ) -> CallToolResult {
+        check!(checked(p.impacts.as_deref(), checked_points));
+        check!(checked(p.line.as_deref(), checked_points));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => ObjectId(id),
@@ -236,6 +269,7 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<ScatterObjects>,
     ) -> CallToolResult {
+        check!(checked_points(&p.points));
         self.on_main(move |cx| {
             let layer = match object_layer(cx, p.layer.as_deref()) {
                 Ok(l) => l,
@@ -261,17 +295,22 @@ impl MapSlothMcp {
             let points = points_of(&p.points);
             let dabs = |spacing: f64| {
                 if p.separate.unwrap_or(false) {
-                    points.clone()
+                    Ok(points.clone())
                 } else {
                     stroke(&points, spacing)
                 }
             };
-            if p.erase.unwrap_or(false) {
+            let erase = p.erase.unwrap_or(false);
+            let dabs = match dabs(if erase { radius * 0.5 } else { radius }) {
+                Ok(dabs) => dabs,
+                Err(e) => return fail(e),
+            };
+            if erase {
                 let assets: Vec<ContentHash> = mix.into_iter().map(|(h, _)| h).collect();
                 cx.editor.begin_transaction("remove scattered objects");
                 let mut removed = 0;
                 let mut result = Ok(());
-                for at in dabs(radius * 0.5) {
+                for &at in &dabs {
                     match unscatter(cx.editor, layer, &assets, at, radius) {
                         Ok(n) => removed += n,
                         Err(e) => {
@@ -286,7 +325,7 @@ impl MapSlothMcp {
             cx.editor.begin_transaction("scatter");
             let mut placed = 0;
             let mut result = Ok(());
-            for at in dabs(radius) {
+            for &at in &dabs {
                 let brush = Scatter {
                     center: at,
                     radius,
@@ -415,6 +454,18 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<DuplicateObjects>,
     ) -> CallToolResult {
+        check!(checked(p.dx, |d| limits::within(
+            "dx",
+            d,
+            -2.0 * limits::MAX_COORD,
+            2.0 * limits::MAX_COORD
+        )));
+        check!(checked(p.dy, |d| limits::within(
+            "dy",
+            d,
+            -2.0 * limits::MAX_COORD,
+            2.0 * limits::MAX_COORD
+        )));
         self.on_main(move |cx| {
             let selection = match selection_of(cx.editor.scene(), &p.ids) {
                 Ok(s) => s,
@@ -424,6 +475,13 @@ impl MapSlothMcp {
                 return fail("give at least one object");
             }
             let offset = Point::new(p.dx.unwrap_or(1.0), p.dy.unwrap_or(1.0));
+            let scene = cx.editor.scene();
+            for id in selection.ids() {
+                if let Some(o) = scene.object(*id) {
+                    let to = o.transform.position;
+                    check!(limits::point(Point::new(to.x + offset.x, to.y + offset.y)));
+                }
+            }
             match selection::duplicate(cx.editor, cx.ids, selection.ids(), offset) {
                 Ok(copies) => ok(json!({
                     "copies": copies.iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
@@ -509,8 +567,16 @@ fn place_one(cx: &mut HostContext, p: &PlaceObject) -> Result<Value, String> {
         Some(_) => parse_color(p.color.as_deref())?,
         None => cx.color,
     };
-    let scale = p.scale.unwrap_or(1.0);
-    let at = Point::new(p.x, p.y);
+    let scale = limits::within(
+        "a scale",
+        p.scale.unwrap_or(1.0),
+        limits::OBJECT_SCALE.0,
+        limits::OBJECT_SCALE.1,
+    )
+    .map_err(|e| e.to_string())?;
+    let at = limits::point(Point::new(p.x, p.y)).map_err(|e| e.to_string())?;
+    limits::within("a rotation", p.rotation.unwrap_or(0.0), -3600.0, 3600.0)
+        .map_err(|e| e.to_string())?;
     let size = cx.assets.base_size(&asset);
     let size = Point::new(size.x * scale, size.y * scale);
     let hung = (p.on_wall.unwrap_or(true) && cx.assets.wall_mounted(&asset))

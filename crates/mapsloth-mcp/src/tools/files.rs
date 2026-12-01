@@ -28,6 +28,13 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<StampPrefab>,
     ) -> CallToolResult {
+        check!(checked_xy(p.x, p.y));
+        check!(checked(p.rotation, |r| limits::within(
+            "a rotation",
+            r,
+            -3600.0,
+            3600.0
+        )));
         let ports = self.ports.clone();
         let wanted = p.prefab.clone();
         let loaded = task::spawn_blocking(move || {

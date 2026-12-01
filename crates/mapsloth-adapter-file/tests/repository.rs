@@ -211,6 +211,15 @@ fn errors_are_mapped() {
     assert!(
         matches!(repo.load(&bad_hash).unwrap_err(), RepositoryError::Invalid(e) if e.contains("asset hash"))
     );
+
+    // A map this large would run the editor out of memory.
+    let huge = dir.path().join("huge.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    doc.bounds.width = 1e9;
+    write_map_file(&huge, &doc).unwrap();
+    assert!(
+        matches!(repo.load(&huge).unwrap_err(), RepositoryError::Invalid(e) if e.contains("1 to 1000"))
+    );
 }
 
 #[test]
@@ -716,4 +725,29 @@ fn saving_settings_leaves_no_temporary_file_behind() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(files, ["settings.json"]);
+}
+
+#[test]
+fn a_map_that_would_not_open_again_is_not_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("map.slothmap");
+    let repo = FileSceneRepository;
+    let mut scene = Scene::new(
+        SceneId(1),
+        "t",
+        Grid::default(),
+        Point::new(5.0, 5.0),
+        vec![],
+    );
+    repo.save(&scene, &path).unwrap();
+    for bad in [f64::INFINITY, f64::NAN] {
+        scene.level.elevation = bad;
+        let e = repo.save(&scene, &path).unwrap_err();
+        assert!(
+            matches!(&e, RepositoryError::Io(m) if m.contains("can't be saved")),
+            "{e}"
+        );
+        // The file saved before is kept as it was.
+        assert_eq!(repo.load(&path).unwrap().level.elevation, 0.0);
+    }
 }

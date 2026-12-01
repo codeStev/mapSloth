@@ -53,6 +53,18 @@ impl MapSlothMcp {
         description = "Rename a level, set its elevation and height (grid unit, e.g. ft; get_map lists them), remove its painted terrain so it is transparent where nothing else is drawn (upper levels: the ones below show through in VTTs), remove all its liquid, or remove the level (with what is only on it; the last level stays). One undo step."
     )]
     pub(super) async fn edit_level(&self, Parameters(p): Parameters<EditLevel>) -> CallToolResult {
+        check!(checked(p.elevation, |e| limits::within(
+            "a floor height",
+            e,
+            -limits::MAX_COORD,
+            limits::MAX_COORD
+        )));
+        check!(checked(p.height, |h| limits::within(
+            "a level height",
+            h,
+            0.01,
+            limits::MAX_COORD
+        )));
         self.on_main(move |cx| {
             let Some(id) = level_named(cx.editor.scene(), &p.name) else {
                 return fail(format!("no level named {}", p.name));
@@ -145,6 +157,9 @@ impl MapSlothMcp {
         description = "Change a layer: rename it, set its role, show or hide it, set its opacity, move it up or down, or remove it (its content moves to the layer below). One undo step."
     )]
     pub(super) async fn edit_layer(&self, Parameters(p): Parameters<EditLayer>) -> CallToolResult {
+        check!(checked(p.opacity, |o| limits::within(
+            "opacity", o, 0.0, 1.0
+        )));
         self.on_main(move |cx| {
             let Some(id) = layer_named(cx.editor.scene(), &p.name) else {
                 return fail(format!("no layer named {}", p.name));

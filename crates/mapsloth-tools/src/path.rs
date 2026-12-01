@@ -2,7 +2,7 @@
 //! the tool's slot (ADR-0030); the selected path's texture and width can
 //! be changed below the settings for new paths.
 
-use mapsloth_application::{paths, selection::Element, snap};
+use mapsloth_application::{limits, paths, selection::Element, snap};
 use mapsloth_domain::{geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
@@ -16,7 +16,7 @@ const OLD_WIDTHS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
 /// Range of the width slider, in grid cells.
 const WIDTH: (f64, f64) = (0.25, 6.0);
 /// The widest path that may be typed, in grid cells.
-const WIDTH_LIMIT: f64 = 40.0;
+const WIDTH_LIMIT: f64 = limits::MAX_PATH_WIDTH;
 /// How close (logical pixels) a click must be to the last point to finish.
 const REACH: f64 = 10.0;
 

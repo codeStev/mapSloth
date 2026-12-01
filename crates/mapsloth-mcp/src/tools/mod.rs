@@ -18,7 +18,9 @@ use mapsloth_application::{
     document::place_object,
     doors, fills,
     fluids::{self, FluidField, LiquidBrush, LiquidEraser},
-    layers, levels, lights, notes, paths, portals,
+    layers, levels, lights,
+    limits::{self, OutOfRange},
+    notes, paths, portals,
     ports::{AssetQuery, DecodedImage, FacetCount},
     prefabs,
     scatter::{Rng, Scatter, scatter, unscatter},
@@ -81,6 +83,10 @@ const WALL_REACH: f64 = 1.0;
 
 /// Longest side of a screenshot in pixels.
 const MAX_SIDE: f64 = 2048.0;
+/// Longest side of the whole-map bake a screenshot is cut from: an area
+/// shot bakes the whole map at its resolution, so a close-up of a large
+/// map would otherwise bake hundreds of millions of pixels.
+const MAX_BAKE_SIDE: f64 = 4096.0;
 
 /// The MCP server's tools, one instance per client session.
 #[derive(Clone)]
@@ -88,6 +94,41 @@ pub struct MapSlothMcp {
     host: Host,
     /// Images, prefabs and exporters, used on the server's threads.
     ports: Arc<Ports>,
+}
+
+/// Refuses a tool call whose value is beyond the editor's limits
+/// (`limits`): returns the tool's error at once.
+macro_rules! check {
+    ($e:expr) => {
+        if let Err(e) = $e {
+            return fail(e.to_string());
+        }
+    };
+}
+use check;
+
+/// Points as MCP sends them, if within the limits.
+fn checked_points(points: &[[f64; 2]]) -> Result<(), OutOfRange> {
+    limits::points(points_of(points)).map(|_| ())
+}
+
+/// `[x, y]` within the limits.
+fn checked_xy(x: f64, y: f64) -> Result<(), OutOfRange> {
+    limits::point(Point::new(x, y)).map(|_| ())
+}
+
+/// `[x, y, width, height]` within the limits.
+fn checked_rect([x, y, w, h]: [f64; 4]) -> Result<(), OutOfRange> {
+    checked_xy(x, y)?;
+    checked_xy(x + w, y + h)
+}
+
+/// `value` (if given) checked by `check`.
+fn checked<T: Copy, R>(
+    value: Option<T>,
+    check: impl FnOnce(T) -> Result<R, OutOfRange>,
+) -> Result<(), OutOfRange> {
+    value.map(check).transpose().map(|_| ())
 }
 
 fn ok(value: Value) -> CallToolResult {
@@ -260,18 +301,35 @@ fn points_of(points: &[[f64; 2]]) -> Vec<Point> {
     points.iter().map(|&[x, y]| Point::new(x, y)).collect()
 }
 
-/// Dabs along `points`, at most `spacing` apart, starting at the first.
-fn stroke(points: &[Point], spacing: f64) -> Vec<Point> {
-    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
+/// Most dabs one stroke may have (about 20 map sides at the smallest
+/// brush).
+const MAX_DABS: usize = 200_000;
+
+/// Dabs along `points`, at most `spacing` apart, starting at the first;
+/// an error if that would be more than [`MAX_DABS`].
+fn stroke(points: &[Point], spacing: f64) -> Result<Vec<Point>, String> {
+    let too_long = || format!("the stroke is too long (at most {MAX_DABS} dabs); split it");
+    let mut steps = Vec::with_capacity(points.len());
+    let mut total = 1.0;
     for pair in points.windows(2) {
         let (a, b) = (pair[0], pair[1]);
-        let steps = ((b.x - a.x).hypot(b.y - a.y) / spacing).ceil().max(1.0) as usize;
+        let n = ((b.x - a.x).hypot(b.y - a.y) / spacing).ceil().max(1.0);
+        total += n;
+        // `max` turned NaN into 1; an infinite length is caught here.
+        if total > MAX_DABS as f64 {
+            return Err(too_long());
+        }
+        steps.push(n as usize);
+    }
+    let mut out: Vec<Point> = points.first().copied().into_iter().collect();
+    for (pair, steps) in points.windows(2).zip(steps) {
+        let (a, b) = (pair[0], pair[1]);
         out.extend((1..=steps).map(|i| {
             let t = i as f64 / steps as f64;
             Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
         }));
     }
-    out
+    Ok(out)
 }
 
 fn level_name(scene: &Scene, id: LevelId) -> Option<String> {
@@ -562,7 +620,8 @@ pub struct Steps {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct Screenshot {
-    /// Pixels per cell; default 32 (lowered so the longest side stays ≤ 2048).
+    /// Pixels per cell; default 32 (lowered so the longest side stays ≤ 2048,
+    /// and the map's longest side ≤ 4096).
     pub pixels_per_cell: Option<u32>,
     /// Only this area, [x, y, width, height] in cells; default the whole map.
     pub area: Option<[f64; 4]>,

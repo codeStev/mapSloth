@@ -3,6 +3,7 @@
 
 use mapsloth_domain::{
     color::{Appearance, Color},
+    command::MAX_MAP_CELLS,
     door::{Door, DoorKind, DoorState},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
@@ -262,6 +263,12 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
     let fluids = doc.fluids.iter().map(fluid).collect::<Result<Vec<_>>>()?;
     let paths = doc.paths.iter().map(path).collect::<Result<Vec<_>>>()?;
     let portals = doc.portals.iter().map(portal).collect::<Result<Vec<_>>>()?;
+    let (width, height) = (doc.bounds.width, doc.bounds.height);
+    if !(1.0..=MAX_MAP_CELLS).contains(&width) || !(1.0..=MAX_MAP_CELLS).contains(&height) {
+        return Err(format!(
+            "the map is {width} × {height} cells (it must be 1 to {MAX_MAP_CELLS} along each side)"
+        ));
+    }
     let mut scene = Scene::new(
         SceneId(id(&doc.id, "map")?),
         doc.name.clone(),

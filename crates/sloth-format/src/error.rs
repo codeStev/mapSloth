@@ -19,6 +19,9 @@ pub enum FormatError {
     UnsupportedVersion(String),
     /// `map.json` unpacks to more than this many bytes.
     TooLarge(u64),
+    /// The map wouldn't load again once written (e.g. a number that isn't
+    /// finite, which JSON can't hold); nothing was written.
+    Unwritable(String),
 }
 
 impl fmt::Display for FormatError {
@@ -30,6 +33,10 @@ impl fmt::Display for FormatError {
             Self::Json(e) => write!(f, "invalid map.json: {e}"),
             Self::UnsupportedVersion(v) => write!(f, "unsupported schema version: {v}"),
             Self::TooLarge(limit) => write!(f, "map.json is larger than {limit} bytes"),
+            Self::Unwritable(e) => write!(
+                f,
+                "the map holds a value that can't be saved ({e}); undo the last changes and save again"
+            ),
         }
     }
 }

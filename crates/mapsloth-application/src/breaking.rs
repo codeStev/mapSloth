@@ -250,6 +250,28 @@ pub fn fracture(
         .map(|&p| space.image_to_space(p))
         .collect();
     let to_space = |p: Point| space.image_to_space(object.transform.image_coords(base, p));
+    // Cut points far outside the object (or not numbers at all) can't
+    // split it, and would overflow the slicing's integer space.
+    let (lo, hi) = domain
+        .iter()
+        .fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| {
+            (
+                [lo[0].min(p[0]), lo[1].min(p[1])],
+                [hi[0].max(p[0]), hi[1].max(p[1])],
+            )
+        });
+    let reach = 10.0 * (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    let near = |p: &[f64; 2]| {
+        p.iter().all(|v| v.is_finite())
+            && (lo[0] - reach..=hi[0] + reach).contains(&p[0])
+            && (lo[1] - reach..=hi[1] + reach).contains(&p[1])
+    };
+    let points = match cut {
+        Cut::Impacts(points) | Cut::Line(points) => points,
+    };
+    if !points.iter().all(|&p| near(&to_space(p))) {
+        return Vec::new();
+    }
     let mut rng = Rng::new(options.seed ^ 0x9e37_79b9_7f4a_7c15);
     let pieces = options.pieces.clamp(2, 60);
     let cracks = match cut {
@@ -481,6 +503,18 @@ mod tests {
         // Branches are short; the main line is far away.
         let pieces = fracture(&object(), BASE, &cut, options);
         assert!(pieces.is_empty(), "{} pieces", pieces.len());
+    }
+
+    #[test]
+    fn cut_points_far_away_break_nothing() {
+        for cut in [
+            Cut::Impacts(vec![Point::new(1e308, 1e308)]),
+            Cut::Impacts(vec![Point::new(5.0, 5.0), Point::new(1e4, -1e4)]),
+            Cut::Line(vec![Point::new(-1e308, 5.0), Point::new(1e308, 5.0)]),
+            Cut::Impacts(vec![Point::new(f64::NAN, 5.0)]),
+        ] {
+            assert!(fracture(&object(), BASE, &cut, BreakOptions::default()).is_empty());
+        }
     }
 
     #[test]

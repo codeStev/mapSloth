@@ -19,6 +19,8 @@ use mapsloth_application::{
 };
 use mapsloth_plugin_api::{DocumentError, ExportError, Exporter, HostJob};
 
+use serde::de::DeserializeOwned;
+
 use super::*;
 
 fn hash() -> ContentHash {
@@ -2141,4 +2143,114 @@ async fn walls_and_other_elements_are_selected() {
         }))
         .await;
     assert_eq!(missing.is_error, Some(true));
+}
+
+/// Tool parameters from JSON, as a client sends them.
+fn args<T: DeserializeOwned>(value: Value) -> Parameters<T> {
+    Parameters(serde_json::from_value(value).unwrap())
+}
+
+/// The error text of a refused call.
+fn refusal(result: &CallToolResult) -> String {
+    assert_eq!(result.is_error, Some(true), "{result:?}");
+    result.content[0].as_text().unwrap().text.clone()
+}
+
+#[tokio::test]
+async fn values_beyond_the_editors_limits_are_refused() {
+    let t = tools();
+    let asset = hash().as_str().to_string();
+    let far = 1e308;
+    let refused = [
+        refusal(
+            &t.add_light(args(json!({ "x": 3, "y": 3, "dim": far })))
+                .await,
+        ),
+        refusal(
+            &t.add_light(args(json!({ "x": 3, "y": 3, "bright": -5 })))
+                .await,
+        ),
+        refusal(&t.add_light(args(json!({ "x": far, "y": 3 }))).await),
+        refusal(
+            &t.draw_wall(args(json!({ "points": [[far, 0], [0, far]] })))
+                .await,
+        ),
+        refusal(
+            &t.draw_wall(args(json!({ "points": [[1, 1], [4, 1]], "thickness": 9 })))
+                .await,
+        ),
+        refusal(
+            &t.add_portal(args(json!({ "entrance": [2, 2, far, 1] })))
+                .await,
+        ),
+        refusal(
+            &t.paint_liquid(args(json!({ "points": [[1e9, 1e9]] })))
+                .await,
+        ),
+        refusal(
+            &t.place_object(args(json!({ "asset": asset, "x": 1, "y": 1, "scale": 0 })))
+                .await,
+        ),
+        refusal(
+            &t.edit_layer(args(json!({ "name": "Objects", "opacity": -2 })))
+                .await,
+        ),
+    ];
+    assert!(
+        refused[0].contains("light radius must be 0 to 400"),
+        "{}",
+        refused[0]
+    );
+    assert!(refused[2].contains("coordinates"), "{}", refused[2]);
+    assert_eq!(listed(&t, "lights").await, json!([]), "nothing was added");
+
+    // Moving or copying beyond the limits is refused too.
+    let placed = json_of(
+        &t.place_object(args(json!({ "asset": asset, "x": 1, "y": 1 })))
+            .await,
+    );
+    let id = placed["id"].as_str().unwrap();
+    let moved = t
+        .transform_objects(args(json!({ "ids": [id], "dx": 15_000 })))
+        .await;
+    assert!(refusal(&moved).contains("coordinates"));
+    let copied = t
+        .duplicate_objects(args(json!({ "ids": [id], "dx": 15_000 })))
+        .await;
+    assert!(refusal(&copied).contains("coordinates"));
+}
+
+#[tokio::test]
+async fn a_stroke_too_long_is_refused_instead_of_filling_memory() {
+    let t = tools();
+    // 20 000 cells at the smallest brush: far more dabs than allowed.
+    let long = json!({ "points": [[-10_000, 0], [10_000, 0]], "radius": 0.25 });
+    let text = refusal(&t.paint_liquid(args(long)).await);
+    assert!(text.contains("too long"), "{text}");
+    let short = json!({ "points": [[1, 1], [3, 1]] });
+    json_of(&t.paint_liquid(args(short)).await);
+}
+
+#[tokio::test]
+async fn a_close_up_doesnt_bake_the_whole_map_at_its_resolution() {
+    let t = tools();
+    let map = json_of(&t.get_map().await);
+    let longest = map["size_cells"][0]
+        .as_f64()
+        .unwrap()
+        .max(map["size_cells"][1].as_f64().unwrap());
+    let shot = t
+        .screenshot(args(
+            json!({ "pixels_per_cell": 100_000, "area": [1, 1, 1, 1] }),
+        ))
+        .await;
+    assert_ne!(shot.is_error, Some(true), "{shot:?}");
+    let text = &shot.content[1].as_text().unwrap().text;
+    let ppc: f64 = text
+        .split(", ")
+        .nth(1)
+        .and_then(|s| s.split(' ').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap();
+    assert!(ppc <= 4096.0 / longest, "{text}");
 }

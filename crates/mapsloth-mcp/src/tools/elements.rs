@@ -125,6 +125,13 @@ impl MapSlothMcp {
         description = "Draw a wall through points (cells); points on existing walls join them. closed=true makes a room. With a wall texture (category \"walls\") it is also drawn on the map, as thick as the texture is high or `thickness` cells, else it only blocks. One undo step."
     )]
     pub(super) async fn draw_wall(&self, Parameters(p): Parameters<DrawWall>) -> CallToolResult {
+        check!(checked_points(&p.points));
+        check!(checked(p.thickness, |t| limits::within(
+            "a wall thickness",
+            t,
+            0.0,
+            limits::MAX_WALL_THICKNESS
+        )));
         self.on_main(move |cx| {
             if p.points.len() < 2 {
                 return fail("a wall needs at least two points");
@@ -166,6 +173,13 @@ impl MapSlothMcp {
         description = "Change a wall: new corner points (its doors move along), what it blocks, its texture and/or its thickness (cells; 0 = the texture's). One undo step."
     )]
     pub(super) async fn edit_wall(&self, Parameters(p): Parameters<EditWall>) -> CallToolResult {
+        check!(checked(p.points.as_deref(), checked_points));
+        check!(checked(p.thickness, |t| limits::within(
+            "a wall thickness",
+            t,
+            0.0,
+            limits::MAX_WALL_THICKNESS
+        )));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => WallId(id),
@@ -210,6 +224,13 @@ impl MapSlothMcp {
         description = "Put a door (or window, secret door, portcullis, gate) into the wall at (x, y). One undo step."
     )]
     pub(super) async fn add_door(&self, Parameters(p): Parameters<AddDoor>) -> CallToolResult {
+        check!(checked_xy(p.x, p.y));
+        check!(checked(p.width, |w| limits::within(
+            "a door width",
+            w,
+            0.0,
+            limits::MAX_DOOR_WIDTH
+        )));
         self.on_main(move |cx| {
             let kind = match door_kind(p.kind.as_deref()) {
                 Ok(k) => k,
@@ -227,6 +248,12 @@ impl MapSlothMcp {
 
     #[tool(description = "Change a door's kind or width, or open/close it. One undo step.")]
     pub(super) async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
+        check!(checked(p.width, |w| limits::within(
+            "a door width",
+            w,
+            0.0,
+            limits::MAX_DOOR_WIDTH
+        )));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => DoorId(id),
@@ -261,6 +288,9 @@ impl MapSlothMcp {
         description = "Add a light at (x, y) with bright and dim radii in cells. One undo step."
     )]
     pub(super) async fn add_light(&self, Parameters(p): Parameters<AddLight>) -> CallToolResult {
+        check!(checked_xy(p.x, p.y));
+        check!(checked(p.bright, limits::light_radius));
+        check!(checked(p.dim, limits::light_radius));
         self.on_main(move |cx| {
             let color = match parse_color(p.color.as_deref()) {
                 Ok(c) => c,
@@ -299,6 +329,9 @@ impl MapSlothMcp {
         description = "Change a light: position, bright/dim radius (cells), colour, on/off. One undo step."
     )]
     pub(super) async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
+        check!(checked(p.position, |[x, y]| checked_xy(x, y)));
+        check!(checked(p.bright, limits::light_radius));
+        check!(checked(p.dim, limits::light_radius));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => LightId(id),
@@ -338,6 +371,7 @@ impl MapSlothMcp {
         description = "Add a keyed note (numbered marker) with title, read-aloud text and GM notes. One undo step."
     )]
     pub(super) async fn add_note(&self, Parameters(p): Parameters<AddNote>) -> CallToolResult {
+        check!(checked_xy(p.x, p.y));
         self.on_main(move |cx| {
             cx.editor.begin_transaction("add note");
             let result =
@@ -354,6 +388,7 @@ impl MapSlothMcp {
 
     #[tool(description = "Change a note's key, title, texts or position. One undo step.")]
     pub(super) async fn edit_note(&self, Parameters(p): Parameters<EditNote>) -> CallToolResult {
+        check!(checked(p.position, |[x, y]| checked_xy(x, y)));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => NoteId(id),
@@ -377,6 +412,8 @@ impl MapSlothMcp {
         description = "Add a portal: an entrance area on the current level leading to a target area on this level or (stairs) on target_level. One undo step."
     )]
     pub(super) async fn add_portal(&self, Parameters(p): Parameters<AddPortal>) -> CallToolResult {
+        check!(checked_rect(p.entrance));
+        check!(checked(p.target, checked_rect));
         self.on_main(move |cx| {
             let trigger = match parse_trigger(p.trigger.as_deref().unwrap_or("enter")) {
                 Ok(t) => t,
@@ -426,6 +463,8 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<EditPortal>,
     ) -> CallToolResult {
+        check!(checked(p.entrance, checked_rect));
+        check!(checked(p.target, checked_rect));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => PortalId(id),

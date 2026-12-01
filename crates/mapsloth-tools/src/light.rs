@@ -2,7 +2,7 @@
 //! panel sets the radii and colour of new lights, edits the selected
 //! light's radii, switches it on or off, and scales every light on the level.
 
-use mapsloth_application::{lights, selection::Element};
+use mapsloth_application::{lights, limits, selection::Element};
 use mapsloth_domain::{color::Color, geometry::Point, id::LightId, light::Light};
 use mapsloth_plugin_api::{
     Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
@@ -17,7 +17,7 @@ pub const LIGHT_REACH: f64 = 10.0;
 /// Slider ranges of the radii in grid cells; typed values may go to the limit.
 const BRIGHT: (f64, f64) = (0.0, 20.0);
 const DIM: (f64, f64) = (0.5, 40.0);
-const RADIUS_LIMIT: f64 = 400.0;
+const RADIUS_LIMIT: f64 = limits::MAX_LIGHT_RADIUS;
 
 /// What the pointer is doing between press and release.
 #[derive(Debug)]

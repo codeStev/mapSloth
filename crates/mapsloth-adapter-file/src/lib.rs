@@ -49,6 +49,7 @@ fn error(e: FormatError) -> RepositoryError {
     match e {
         FormatError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => RepositoryError::NotFound,
         FormatError::Io(e) => RepositoryError::Io(e.to_string()),
+        unwritable @ FormatError::Unwritable(_) => RepositoryError::Io(unwritable.to_string()),
         FormatError::UnsupportedVersion(v) => RepositoryError::UnsupportedVersion(v),
         other => RepositoryError::Invalid(other.to_string()),
     }

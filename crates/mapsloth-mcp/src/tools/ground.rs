@@ -8,6 +8,14 @@ impl MapSlothMcp {
         description = "Cover a polygon or rectangle with a repeating floor texture (on the floor layer, under objects). One undo step."
     )]
     pub(super) async fn add_fill(&self, Parameters(p): Parameters<AddFill>) -> CallToolResult {
+        check!(checked(p.polygon.as_deref(), checked_points));
+        check!(checked(p.rect, checked_rect));
+        check!(checked(p.scale, |s| limits::within(
+            "a texture scale",
+            s,
+            limits::TEXTURE_SCALE.0,
+            limits::TEXTURE_SCALE.1
+        )));
         self.on_main(move |cx| {
             let Some(texture) = ContentHash::parse(&p.texture) else {
                 return fail(format!("not an asset hash: {}", p.texture));
@@ -46,6 +54,14 @@ impl MapSlothMcp {
         description = "Change a floor fill: outline (polygon or rect), texture, scale, tint. One undo step."
     )]
     pub(super) async fn edit_fill(&self, Parameters(p): Parameters<EditFill>) -> CallToolResult {
+        check!(checked(p.polygon.as_deref(), checked_points));
+        check!(checked(p.rect, checked_rect));
+        check!(checked(p.scale, |s| limits::within(
+            "a texture scale",
+            s,
+            limits::TEXTURE_SCALE.0,
+            limits::TEXTURE_SCALE.1
+        )));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => FillId(id),
@@ -98,6 +114,13 @@ impl MapSlothMcp {
 
     #[tool(description = "Draw a road or trail through points with a path texture. One undo step.")]
     pub(super) async fn draw_path(&self, Parameters(p): Parameters<DrawPath>) -> CallToolResult {
+        check!(checked_points(&p.points));
+        check!(checked(p.width, |w| limits::within(
+            "a path width",
+            w,
+            0.0,
+            limits::MAX_PATH_WIDTH
+        )));
         self.on_main(move |cx| {
             let Some(texture) = ContentHash::parse(&p.texture) else {
                 return fail(format!("not an asset hash: {}", p.texture));
@@ -118,6 +141,13 @@ impl MapSlothMcp {
         description = "Change a path: points, width, texture, smoothness, edge softness, loop. One undo step."
     )]
     pub(super) async fn edit_path(&self, Parameters(p): Parameters<EditPath>) -> CallToolResult {
+        check!(checked(p.points.as_deref(), checked_points));
+        check!(checked(p.width, |w| limits::within(
+            "a path width",
+            w,
+            0.0,
+            limits::MAX_PATH_WIDTH
+        )));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => PathId(id),
@@ -220,11 +250,17 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<PaintTerrain>,
     ) -> CallToolResult {
+        check!(checked_points(&p.points));
         self.on_main(move |cx| {
             let erase = p.erase.unwrap_or(false);
             if p.points.is_empty() {
                 return fail("give at least one point");
             }
+            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
+            let dabs = match stroke(&points_of(&p.points), radius * 0.1) {
+                Ok(dabs) => dabs,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("paint terrain");
             let surface = match surface(cx, p.layer.as_deref(), p.above.as_deref()) {
                 Ok(s) => s,
@@ -238,7 +274,6 @@ impl MapSlothMcp {
             if !erase && !(1..=count).contains(&p.slot) {
                 return done(cx, Err(format!("slot must be 1 to {count}")));
             }
-            let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
             let strength = p.strength.unwrap_or(1.0).clamp(0.05, 1.0);
             let mut result = if erase {
                 Ok(())
@@ -258,7 +293,7 @@ impl MapSlothMcp {
                     hardness: p.hardness.unwrap_or(terrain::HARDNESS).clamp(0.0, 1.0),
                 },
             );
-            for at in stroke(&points_of(&p.points), radius * 0.1) {
+            for at in dabs {
                 if result.is_err() {
                     break;
                 }
@@ -339,6 +374,7 @@ impl MapSlothMcp {
         &self,
         Parameters(p): Parameters<PaintLiquid>,
     ) -> CallToolResult {
+        check!(checked_points(&p.points));
         self.on_main(move |cx| {
             let erase = p.erase.unwrap_or(false);
             let kind = match p.kind.as_deref() {
@@ -355,6 +391,10 @@ impl MapSlothMcp {
             }
             let radius = p.radius.unwrap_or(2.0).clamp(0.25, 16.0);
             let spacing = (radius * 0.25).max(0.1);
+            let dabs = match stroke(&points_of(&p.points), spacing) {
+                Ok(dabs) => dabs,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction(if erase {
                 "erase liquid"
             } else {
@@ -364,7 +404,7 @@ impl MapSlothMcp {
             match kind {
                 Some(kind) => {
                     let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
-                    for at in stroke(&points_of(&p.points), spacing) {
+                    for &at in &dabs {
                         let brush = LiquidBrush {
                             center: at,
                             radius,
@@ -379,7 +419,7 @@ impl MapSlothMcp {
                 }
                 None => {
                     let mut eraser = LiquidEraser::of(cx.editor.scene());
-                    for at in stroke(&points_of(&p.points), spacing) {
+                    for &at in &dabs {
                         result = fluids::erase(cx.editor, cx.ids, &mut eraser, at, radius);
                         if result.is_err() {
                             break;
