@@ -1,6 +1,6 @@
 # 0058. No vsync wait in the buffer swap on Wayland
 
-- Status: Proposed
+- Status: Accepted (accepted by the project owner on 2026-12-02)
 - Date: 2026-12-02
 
 ## Context
