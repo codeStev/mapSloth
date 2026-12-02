@@ -1,6 +1,6 @@
 # 0061. Bundled fonts and their licences
 
-- Status: Proposed
+- Status: Accepted (decided by the project owner on 2026-12-02)
 - Date: 2026-12-02
 - Settles: the font question left open in [0060](0060-sloth-ui-component-library.md)
 
