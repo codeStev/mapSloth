@@ -80,9 +80,9 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
   - Small conveniences: a saved/unsaved indicator, the current level and layer shown on the map, key caps next to every hint.
 - **Usability backlog** (from the project owner's list, 2026-12-02), in the recommended order:
   1. **Right after UI2 (small):**
-     - **Stamps, one name:** the UI says *stamp* everywhere (the tool is Stamp); *prefab* stays in code, file format (ADR-0034) and MCP. Stamps can be **renamed** in the Stamp tool's panel.
-     - **Growing and shrinking the map on any side:** add or remove cells at the left, right, top or bottom (content shifts so it stays where it is); shrinking never deletes silently: it says what would end up outside and asks, or refuses where content is.
-     - **Notes in exports:** decided to stay as they are: notes don't leave MapSloth (user guide, *AI assistants*); Foundry journal pins stay a possible follow-up.
+     - **Stamps, one name** (done): the UI says *stamp* everywhere (the tool is Stamp); *prefab* stays in code, file format (ADR-0034) and MCP. The picked stamp's **name is editable** in the Stamp tool's panel.
+     - **Growing and shrinking the map on any side** (done: `ResizeMapCommand` with an offset in whole cells, even on hex grids; `application::map_size`): add or remove cells at the left, right, top or bottom (content shifts so it stays where it is); shrinking never deletes silently: it says what would end up outside and asks, or refuses where content is.
+     - **Notes in exports** (decided): stay as they are: notes don't leave MapSloth (user guide, *AI assistants*); Foundry journal pins stay a possible follow-up.
   2. **With the UI overhaul:**
      - **Levels and layers more intuitive** (UI3): the right dock's tree of levels and their layers, with object counts, show/hide, roles, drag to reorder and move between levels.
      - **Adding slots by drag** (UI4): in Scatter and Terrain an asset is dragged from the always-visible library onto the slot list or onto a visible "+" slot; a click on a slot then a library asset still works.
