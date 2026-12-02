@@ -294,7 +294,11 @@ export component MainWindow inherits Window {
     in-out property <int> new-map-height: 30;
     in-out property <int> map-cells-x: 40;
     in-out property <int> map-cells-y: 30;
-    callback map-resized(int, int);
+    // Adds (positive) or removes (negative) cells at a side: 0 left,
+    // 1 right, 2 top, 3 bottom; content moves along at the left and top.
+    callback map-edge(int, int);
+    in-out property <int> map-edge-side: 1;
+    in-out property <int> map-edge-cells: 1;
     callback open-map();
     callback save-map();
     callback save-map-as();
@@ -1006,14 +1010,23 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "Map size (cells)"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                                Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
+                                Text { text: "Map size"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; }
+                                Text { text: root.map-cells-x + " × " + root.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: right; }
                             }
+                            // Cells where they're needed, at any side; at the left
+                            // and top the content moves along.
                             HorizontalLayout {
                                 spacing: 4px;
-                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
-                                Text { text: "×"; color: Tokens.ink; vertical-alignment: center; }
-                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
+                                ComboBox {
+                                    min-width: 80px;
+                                    horizontal-stretch: 1;
+                                    model: ["Left", "Right", "Top", "Bottom"];
+                                    current-index <=> root.map-edge-side;
+                                    selected => { keys.focus(); }
+                                }
+                                SpinBox { min-width: 56px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-edge-cells; }
+                                Button { text: "Add"; clicked => { root.map-edge(root.map-edge-side, root.map-edge-cells); keys.focus(); } }
+                                Button { text: "Remove"; clicked => { root.map-edge(root.map-edge-side, -root.map-edge-cells); keys.focus(); } }
                             }
                             Text { text: "Layers"; color: Tokens.ink; font-weight: 700; }
                             Text {

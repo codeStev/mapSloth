@@ -10,6 +10,11 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
 - The tools sit in a column at the left edge, with icons, names and keys.
 - Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.
+- Prefabs are called stamps everywhere in the app, after the tool that places them.
+
+### Added
+- The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
+- Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ## [0.1.2] - 2026-12-02
 

@@ -108,15 +108,19 @@ impl Terrain {
     /// This terrain for a map of `size` cells, anchored at the top left:
     /// samples outside are cut off, new ones get all weight on slot 0.
     pub fn resized(&self, size: Point) -> Self {
-        self.resized_with(size, true)
+        self.reframed(size, (0, 0), true)
     }
 
     /// [`Terrain::resized`] for paint: new samples are transparent.
     pub fn resized_transparent(&self, size: Point) -> Self {
-        self.resized_with(size, false)
+        self.reframed(size, (0, 0), false)
     }
 
-    fn resized_with(&self, size: Point, base: bool) -> Self {
+    /// This terrain for a map of `size` cells whose content moved by
+    /// `offset` whole cells (right and down positive), e.g. after cells were
+    /// added at the left or top: samples that end up outside are cut off,
+    /// new ones get all weight on slot 0 (`base`) or none (paint).
+    pub fn reframed(&self, size: Point, offset: (i64, i64), base: bool) -> Self {
         let n = self.slot_count();
         let spc = self.samples_per_cell.max(1);
         let width = (size.x.max(0.0) * spc as f64).ceil() as u32 + 1;
@@ -135,11 +139,20 @@ impl Terrain {
             },
             opaque: self.opaque.clone(),
         };
-        for y in 0..height.min(self.height) {
-            for x in 0..width.min(self.width) {
+        let (dx, dy) = (offset.0 * i64::from(spc), offset.1 * i64::from(spc));
+        for y in 0..height {
+            let from_y = i64::from(y) - dy;
+            if from_y < 0 || from_y >= i64::from(self.height) {
+                continue;
+            }
+            for x in 0..width {
+                let from_x = i64::from(x) - dx;
+                if from_x < 0 || from_x >= i64::from(self.width) {
+                    continue;
+                }
                 let to = out.index(x, y);
                 out.sample_mut(to)
-                    .copy_from_slice(self.sample(self.index(x, y)));
+                    .copy_from_slice(self.sample(self.index(from_x as u32, from_y as u32)));
             }
         }
         out
