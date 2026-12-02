@@ -23,6 +23,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
+ sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
 ```
 
 ## Ports

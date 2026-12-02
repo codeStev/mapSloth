@@ -2,4 +2,4 @@
 # (`cargo xtask pup --fixture`, ADR-0017). Never part of the real workspace.
 [workspace]
 resolver = "3"
-members = ["glow", "image", "rfd", "rmcp", "mapsloth_adapter_assets", "mapsloth_adapter_file", "mapsloth_app", "mapsloth_application", "mapsloth_domain", "mapsloth_export_foundry", "mapsloth_export_image", "mapsloth_import_dungeondraft", "mapsloth_export_uvtt", "mapsloth_plugin_api", "mapsloth_render", "mapsloth_tools", "mapsloth_mcp", "mapsloth_ui_slint", "rusqlite", "serde", "serde_json", "slint", "sloth_format", "zip"]
+members = ["glow", "image", "rfd", "rmcp", "mapsloth_adapter_assets", "mapsloth_adapter_file", "mapsloth_app", "mapsloth_application", "mapsloth_domain", "mapsloth_export_foundry", "mapsloth_export_image", "mapsloth_import_dungeondraft", "mapsloth_export_uvtt", "mapsloth_plugin_api", "mapsloth_render", "mapsloth_tools", "mapsloth_mcp", "mapsloth_ui_slint", "rusqlite", "serde", "serde_json", "slint", "sloth_format", "sloth_ui", "zip"]

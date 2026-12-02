@@ -543,5 +543,19 @@
                 MustBeNamed("^.*SettingsStore$", Error),
             ],
         )),
+        Module((
+            name: "suite-ui::assert_1",
+            matches: Module("^sloth_ui(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_",
+                        "^sloth_format(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
     ],
 )

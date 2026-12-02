@@ -84,6 +84,12 @@ allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 crate = "i-slint-renderer-skia"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
+# sloth-ui: its code is MIT, its bundled font files OFL-1.1 (ADR-0060,
+# ADR-0061). OFL is accepted for this crate's fonts only, never for code.
+[[licenses.exceptions]]
+crate = "sloth-ui"
+allow = ["MIT", "OFL-1.1"]
+
 # Our own crates under the GPL (ADR-0057).
 [[licenses.exceptions]]
 crate = "mapsloth-adapter-assets"
@@ -159,6 +165,8 @@ deny = [
     # covered by the cargo-pup rules instead: Slint's own renderer depends on it.)
     { name = "slint", wrappers = ["mapsloth-ui-slint"] },
     { name = "rfd", wrappers = ["mapsloth-ui-slint"] },
+    # The suite's components are used by the UI adapter only (ADR-0060).
+    { name = "sloth-ui", wrappers = ["mapsloth-ui-slint"] },
     { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
     # (`image` too: Slint depends on it, so `external-libraries.adl` keeps it to
     # the asset adapter, the exporters and the MCP plugin; ADR-0025.)

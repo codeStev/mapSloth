@@ -147,5 +147,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sloth_ui"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_domain",
+ "sloth_format",
+]
+
+[[package]]
 name = "zip"
 version = "0.0.0"

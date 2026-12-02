@@ -15,6 +15,7 @@ members = [
     "crates/mapsloth-tools",
     "crates/mapsloth-mcp",
     "crates/mapsloth-ui-slint",
+    "crates/sloth-ui",
     "crates/mapsloth-app",
     "xtask",
 ]
@@ -47,6 +48,7 @@ mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
 mapsloth-export-image = { path = "crates/mapsloth-export-image" }
 mapsloth-import-dungeondraft = { path = "crates/mapsloth-import-dungeondraft" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
+sloth-ui = { path = "crates/sloth-ui" }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
 

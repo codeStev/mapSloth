@@ -3164,6 +3164,7 @@ dependencies = [
  "rfd",
  "slint",
  "slint-build",
+ "sloth-ui",
 ]
 
 [[package]]
@@ -4983,6 +4984,14 @@ dependencies = [
  "sloth-format",
  "tempfile",
  "zip",
+]
+
+[[package]]
+name = "sloth-ui"
+version = "0.1.2"
+dependencies = [
+ "serde_json",
+ "slint-build",
 ]
 
 [[package]]
