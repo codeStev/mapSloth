@@ -109,7 +109,7 @@ impl StampTool {
     fn reload(&mut self, cx: &mut ToolContext) {
         match self.store.list() {
             Ok(list) => self.list = list,
-            Err(e) => cx.say(format!("Could not read the prefabs: {e}")),
+            Err(e) => cx.say(format!("Could not read the stamps: {e}")),
         }
         self.picked = None;
         self.preview = None;
@@ -127,19 +127,19 @@ impl StampTool {
                 // Every pick starts unturned.
                 self.rotation = 0.0;
             }
-            Err(e) => cx.say(format!("Could not open the prefab: {e}")),
+            Err(e) => cx.say(format!("Could not open the stamp: {e}")),
         }
     }
 
     fn save(&mut self, cx: &mut ToolContext) {
         let name = self.name.trim();
-        let name = if name.is_empty() { "Prefab" } else { name }.to_string();
+        let name = if name.is_empty() { "Stamp" } else { name }.to_string();
         // Only a light the user selected comes along, never ones lying nearby.
         let lights: Vec<LightId> = cx.selection.light().into_iter().collect();
         let Some(prefab) =
             prefabs::capture(cx.editor.scene(), cx.selection, &lights, &name, cx.ids)
         else {
-            cx.say("Select the objects for the prefab first (Select tool)");
+            cx.say("Select the objects for the stamp first (Select tool)");
             return;
         };
         match self.store.save(&prefab) {
@@ -149,12 +149,41 @@ impl StampTool {
                     self.pick(cx, index);
                 }
                 cx.say(format!(
-                    "Saved prefab “{name}” ({} objects, {} lights) – click to stamp it",
+                    "Saved stamp “{name}” ({} objects, {} lights) – click to place it",
                     prefab.objects.len(),
                     prefab.lights.len()
                 ));
             }
-            Err(e) => cx.say(format!("Could not save the prefab: {e}")),
+            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
+        }
+    }
+
+    /// Renames the picked stamp (same id, so the same file) and keeps it picked.
+    fn rename(&mut self, cx: &mut ToolContext, name: &str) {
+        let name = name.trim();
+        let Some((_, picked)) = &self.picked else {
+            return;
+        };
+        if name.is_empty() {
+            cx.say("A stamp needs a name");
+            return;
+        }
+        if picked.name == name {
+            return;
+        }
+        let mut prefab = picked.clone();
+        let old = std::mem::replace(&mut prefab.name, name.to_string());
+        match self.store.save(&prefab) {
+            Ok(key) => {
+                match self.store.list() {
+                    Ok(list) => self.list = list,
+                    Err(e) => cx.say(format!("Could not read the stamps: {e}")),
+                }
+                let index = self.list.iter().position(|p| p.key == key).unwrap_or(0);
+                self.picked = Some((index, prefab));
+                cx.say(format!("Renamed “{old}” to “{name}”"));
+            }
+            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
         }
     }
 
@@ -166,8 +195,8 @@ impl StampTool {
             return;
         };
         match self.store.remove(&info.key) {
-            Ok(()) => cx.say(format!("Deleted prefab “{}”", info.name)),
-            Err(e) => cx.say(format!("Could not delete the prefab: {e}")),
+            Ok(()) => cx.say(format!("Deleted stamp “{}”", info.name)),
+            Err(e) => cx.say(format!("Could not delete the stamp: {e}")),
         }
         self.reload(cx);
     }
@@ -197,9 +226,9 @@ impl StampTool {
                 if let Some((_, picked)) = self.picked.as_mut() {
                     *picked = prefab;
                 }
-                cx.say(format!("Took {what} out of the prefab"));
+                cx.say(format!("Took {what} out of the stamp"));
             }
-            Err(e) => cx.say(format!("Could not save the prefab: {e}")),
+            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
         }
     }
 
@@ -217,7 +246,7 @@ impl StampTool {
     fn place(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let at = target(&cx.view(), event.world, event.modifiers);
         let Some((_, prefab)) = &self.picked else {
-            cx.say("Pick a prefab in the tool panel first");
+            cx.say("Pick a stamp in the tool panel first");
             return;
         };
         let Some(layer) = cx.target_layer else {
@@ -230,7 +259,7 @@ impl StampTool {
                 cx.selection.set(placed);
                 format!("Stamped “{}”", prefab.name)
             }
-            Err(e) => format!("Could not stamp the prefab: {e}"),
+            Err(e) => format!("Could not place the stamp: {e}"),
         };
         cx.say(message);
     }
@@ -258,7 +287,7 @@ impl Tool for StampTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick a prefab, then click the map to stamp a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
+        "Pick a stamp, then click the map to place a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Save new stamps from the selection in the tool panel; rename the picked one under Picked stamp."
     }
 
     fn keeps_objects(&self) -> bool {
@@ -282,7 +311,7 @@ impl Tool for StampTool {
         self.picked = None;
         self.preview = None;
         self.rotation = 0.0;
-        cx.say("No prefab picked");
+        cx.say("No stamp picked");
         Handled::Yes
     }
 
@@ -336,12 +365,12 @@ impl Tool for StampTool {
                 id: "name".into(),
                 label: String::new(),
                 value: self.name.clone(),
-                placeholder: "Prefab name".into(),
+                placeholder: "Stamp name".into(),
                 multiline: false,
             },
             Widget::Button {
                 id: "save".into(),
-                label: "Save the selection as a prefab".into(),
+                label: "Save the selection as a stamp".into(),
                 enabled: !view.selection.is_empty(),
             },
             Widget::List {
@@ -356,7 +385,7 @@ impl Tool for StampTool {
                         selected: picked == Some(i),
                     })
                     .collect(),
-                empty: "No prefabs yet".into(),
+                empty: "No stamps yet".into(),
             },
         ];
         if let Some(p) = &self.preview {
@@ -391,7 +420,15 @@ impl Tool for StampTool {
                 });
             }
             widgets.extend([
-                Widget::Caption("In this prefab (× takes it out)".into()),
+                Widget::Caption("Picked stamp".into()),
+                Widget::TextField {
+                    id: "rename".into(),
+                    label: String::new(),
+                    value: prefab.name.clone(),
+                    placeholder: "Stamp name".into(),
+                    multiline: false,
+                },
+                Widget::Caption("In this stamp (× takes it out)".into()),
                 Widget::Assets {
                     id: "parts".into(),
                     items,
@@ -420,7 +457,7 @@ impl Tool for StampTool {
             },
             Widget::Button {
                 id: "delete".into(),
-                label: "Delete prefab".into(),
+                label: "Delete stamp".into(),
                 enabled: picked.is_some(),
             },
         ]);
@@ -436,6 +473,7 @@ impl Tool for StampTool {
                     self.save(cx);
                 }
             }
+            PanelEvent::TextDone { id, text } if id == "rename" => self.rename(cx, text),
             PanelEvent::Button { id } => match id.as_str() {
                 "save" => self.save(cx),
                 "turn-left" => self.turn(cx, -90.0),
@@ -496,6 +534,49 @@ mod tests {
             Default::default(),
         );
         id.unwrap()
+    }
+
+    #[test]
+    fn the_picked_stamp_is_renamed_in_place_and_stays_picked() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "turn-right".into(),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "rename".into(),
+                text: "  Crate stack ".into(),
+            },
+        );
+        assert_eq!(tool.list.len(), 1, "renamed, not copied");
+        assert_eq!(tool.list[0].name, "Crate stack");
+        let (_, picked) = tool.picked.as_ref().expect("still picked");
+        assert_eq!(picked.name, "Crate stack");
+        assert_eq!(tool.rotation, 90.0, "the turn stays");
+        // An empty name is refused.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "rename".into(),
+                text: " ".into(),
+            },
+        );
+        assert_eq!(tool.list[0].name, "Crate stack");
     }
 
     #[test]
