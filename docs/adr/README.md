@@ -74,3 +74,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0060](0060-sloth-ui-component-library.md) | `sloth-ui`: the suite's component library | Accepted |
 | [0061](0061-bundled-fonts.md) | Bundled fonts and their licences | Accepted |
 | [0062](0062-space-grotesk-bold.md) | Space Grotesk Bold for headings | Accepted |
+| [0063](0063-themes-and-density.md) | Themes and density | Accepted |
