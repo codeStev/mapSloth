@@ -8,6 +8,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
 - The package's third-party licences now also list the bundled fonts.
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
+- Levels and layers are a tree in the right dock: levels top first with their floor height, the current level's layers under it with an eye to show or hide them and how many objects and floors they hold; click to switch levels or pick the layer for new objects, **+** adds levels and layers, their settings are below the tree.
+- Map size moved to **Map › Map size…**.
 - What is selected is changed in the new inspector at the top of the right dock (its *Selected …* section), in the tool that made it as well as in the Select tool; the left dock keeps the settings for new things.
 - The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map, levels, layers and assets are in the right dock. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
 - Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.

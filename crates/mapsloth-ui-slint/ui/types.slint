@@ -58,7 +58,11 @@ export struct PortalMarker { x: length, y: length, width: length, height: length
 
 // One row of the Layers section (top layer first).
 // `kind` is a short hint on what the layer is for (e.g. "above tokens").
-export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
+export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool, count: string }
+
+// A level in the levels and layers tree (top first): its index in the
+// level list (bottom first), name, floor height, whether it is the current one.
+export struct LevelRow { index: int, name: string, meta: string, current: bool }
 
 // A keyed note's marker on the map (map-area coordinates of its center).
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
