@@ -220,6 +220,10 @@ impl Tool for WallTool {
         "structure"
     }
 
+    fn icon(&self) -> &str {
+        "M3 6h18v12H3zM3 12h18M9 6v6M15 12v6"
+    }
+
     fn hint(&self) -> &str {
         "Click wall points; click the last point again or press Enter to finish, the first point to close a room; Backspace takes a point back, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw new walls with it."
     }

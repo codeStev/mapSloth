@@ -185,6 +185,10 @@ impl Tool for FillTool {
         "ground"
     }
 
+    fn icon(&self) -> &str {
+        "M3 3h18v18H3zM3 9l6-6M3 15L15 3M3 21L21 3M9 21l12-12M15 21l6-6"
+    }
+
     fn hint(&self) -> &str {
         "Drag a rectangle, or click polygon points (Enter, the first or the last point again fills it; Backspace takes a point back, Esc cancels), to floor it with the texture in the slot. Ctrl: snapping on/off."
     }

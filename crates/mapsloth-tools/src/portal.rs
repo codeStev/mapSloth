@@ -114,6 +114,10 @@ impl Tool for PortalTool {
         "structure"
     }
 
+    fn icon(&self) -> &str {
+        "M8 21V9a4 4 0 0 1 8 0v12M4 21h16"
+    }
+
     fn hint(&self) -> &str {
         "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; Backspace or Esc drops the entrance. Link it to another map on the right. Ctrl: snapping on/off."
     }

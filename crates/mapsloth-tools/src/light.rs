@@ -176,6 +176,10 @@ impl Tool for LightTool {
         "notes"
     }
 
+    fn icon(&self) -> &str {
+        "M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 21h6"
+    }
+
     fn hint(&self) -> &str {
         "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). Click a light to select it: [ and ] resize it, O switches it on or off, the palette recolours it."
     }

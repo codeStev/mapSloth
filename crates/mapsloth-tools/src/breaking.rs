@@ -178,6 +178,10 @@ impl Tool for BreakTool {
         "objects"
     }
 
+    fn icon(&self) -> &str {
+        "M4 4l7 7-3 3 5 7M14 4l-2 6 5 2-1 8"
+    }
+
     fn hint(&self) -> &str {
         "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over."
     }

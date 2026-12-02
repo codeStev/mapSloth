@@ -1,4 +1,4 @@
-//! Undo/redo, view and selection commands (toolbar buttons and shortcuts).
+//! Undo/redo, view and selection commands (menus, buttons and shortcuts).
 
 use mapsloth_application::{
     arrange::{self, Arrange},

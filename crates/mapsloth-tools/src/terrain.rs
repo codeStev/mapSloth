@@ -224,6 +224,10 @@ impl Tool for TerrainTool {
         "ground"
     }
 
+    fn icon(&self) -> &str {
+        "M18 3l3 3-9 9-3-3zM9 12c-3 0-5 2-5 5 0 2-1 3-1 4 4 0 9-1 9-6"
+    }
+
     fn hint(&self) -> &str {
         "Drag to paint the chosen slot, or erase in Erase mode (Shift: the other one), on the ground terrain or the paint sheet chosen under Paint on (a sheet lies over a layer's floors, under its objects or right above one of them). Click an asset to put it into the chosen slot. [ and ] change the brush size."
     }

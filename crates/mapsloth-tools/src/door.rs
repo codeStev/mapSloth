@@ -157,6 +157,10 @@ impl Tool for DoorTool {
         "structure"
     }
 
+    fn icon(&self) -> &str {
+        "M6 21V3h12v18M3 21h18M14 11v2"
+    }
+
     fn hint(&self) -> &str {
         "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to select it; O opens or closes it, drag its end dots to resize it (Ctrl: snapping on/off)."
     }

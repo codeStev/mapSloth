@@ -49,7 +49,7 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
 
-/// The built-in tools on the plugin API, in toolbar order and grouped
+/// The built-in tools on the plugin API, in the order the UI lists them and grouped
 /// (view, objects, ground, structure, notes); their shortcuts follow that
 /// order, digits first, then letters. Prefabs are
 /// kept in `prefabs`; their previews decode assets with `images`.
@@ -88,5 +88,46 @@ fn unit(scene: &Scene) -> String {
         DistanceUnit::Feet => "ft".into(),
         DistanceUnit::Meters => "m".into(),
         DistanceUnit::Other(u) => u.clone(),
+    }
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    /// Every built-in tool but Stamp (it needs a prefab store) by its default.
+    fn tools() -> Vec<Box<dyn Tool>> {
+        vec![
+            Box::new(SelectTool::default()),
+            Box::new(PanTool::default()),
+            Box::new(PlaceTool::default()),
+            Box::new(ScatterTool::default()),
+            Box::new(BreakTool::default()),
+            Box::new(FillTool::default()),
+            Box::new(TerrainTool::default()),
+            Box::new(LiquidTool::default()),
+            Box::new(PathTool::default()),
+            Box::new(WallTool::default()),
+            Box::new(DoorTool::default()),
+            Box::new(PortalTool::default()),
+            Box::new(LightTool::default()),
+            Box::new(NoteTool::default()),
+        ]
+    }
+
+    #[test]
+    fn every_tool_has_an_icon_of_real_shapes() {
+        for tool in tools() {
+            let icon = tool.icon();
+            assert!(icon.starts_with('M'), "{}: no icon", tool.name());
+            // Zero-length segments ("dots") don't render in Slint's Path.
+            for dot in ["h.01", "v.01", "h0", "v0"] {
+                assert!(
+                    !icon.contains(dot),
+                    "{}: icon has a dot ({dot})",
+                    tool.name()
+                );
+            }
+        }
     }
 }

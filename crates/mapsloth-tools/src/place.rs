@@ -110,6 +110,10 @@ impl Tool for PlaceTool {
         "objects"
     }
 
+    fn icon(&self) -> &str {
+        "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"
+    }
+
     fn hint(&self) -> &str {
         "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: snapping on/off); wall-mounted assets hang on nearby walls. Shift + wheel turns it by 90°, Alt + wheel freely."
     }
