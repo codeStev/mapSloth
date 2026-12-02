@@ -4,6 +4,10 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
+- The package's third-party licences now also list the bundled fonts.
+
 ## [0.1.2] - 2026-12-02
 
 ### Fixed

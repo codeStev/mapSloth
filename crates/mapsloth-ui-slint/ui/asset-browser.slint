@@ -2,7 +2,8 @@
 // tree and the asset grid. The colour palette goes in as its child, between
 // the tree and the grid. Every event goes back to the window.
 
-import { Button, LineEdit, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
+import { Button, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { AssetRow, FilterRow } from "types.slint";
 import { AssetTile, FilterItem } from "widgets.slint";
 
@@ -33,7 +34,7 @@ export component AssetBrowser inherits VerticalLayout {
     spacing: 6px;
     HorizontalLayout {
         spacing: 6px;
-        Text { text: "Assets"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: "Assets"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
         Button { text: "Import packs…"; enabled: !root.importing; clicked => { root.import-packs(); } }
         Button { text: "Folder…"; enabled: !root.importing; clicked => { root.import-folder(); } }
     }
@@ -49,7 +50,7 @@ export component AssetBrowser inherits VerticalLayout {
         }
         Text {
             text: root.filter-summary == "" ? "All assets" : root.filter-summary;
-            color: root.filter-summary == "" ? #8a8a8a : #d8cfff;
+            color: root.filter-summary == "" ? Tokens.ink-muted : Tokens.rune;
             font-size: 11px;
             vertical-alignment: center;
             overflow: elide;
@@ -71,7 +72,7 @@ export component AssetBrowser inherits VerticalLayout {
     }
     // The colour palette.
     @children
-    Text { text: root.count; color: #9a9a9a; font-size: 11px; }
+    Text { text: root.count; color: Tokens.ink-muted; font-size: 11px; }
     asset-list := ListView {
         min-height: 104px;
         vertical-stretch: 2;

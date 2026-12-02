@@ -1,4 +1,5 @@
 // Small widgets of the main window.
+import { Tokens } from "@sloth-ui/components.slint";
 
 import { AssetCell, FilterRow } from "types.slint";
 
@@ -8,7 +9,7 @@ export component FilterItem inherits Rectangle {
     callback toggle(string);
     height: 22px;
     border-radius: 3px;
-    background: item.selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
+    background: item.selected ? Tokens.moss-wash : touch.has-hover ? Tokens.raised : transparent;
     touch := TouchArea { clicked => { root.pick(item.key); } }
     HorizontalLayout {
         padding-left: 4px + item.depth * 14px;
@@ -18,7 +19,7 @@ export component FilterItem inherits Rectangle {
             width: 14px;
             if item.expandable: Text {
                 text: item.expanded ? "▾" : "▸";
-                color: #bbb;
+                color: Tokens.ink-muted;
                 vertical-alignment: center;
                 horizontal-alignment: center;
                 width: parent.width;
@@ -28,14 +29,14 @@ export component FilterItem inherits Rectangle {
         }
         Text {
             text: item.label;
-            color: item.depth == 0 ? white : #ddd;
+            color: item.depth == 0 ? Tokens.ink : Tokens.ink;
             font-weight: item.depth == 0 ? 700 : 400;
             font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
         }
-        Text { text: item.count; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+        Text { text: item.count; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
     }
 }
 
@@ -50,8 +51,8 @@ export component Swatch inherits Rectangle {
     border-radius: 4px;
     background: hex == "" ? #00000000 : fill;
     border-width: hex == current ? 2px : 1px;
-    border-color: hex == current ? white : #555;
-    if hex == "": Text { text: "∅"; color: #ddd; horizontal-alignment: center; vertical-alignment: center; }
+    border-color: hex == current ? Tokens.ink : Tokens.edge;
+    if hex == "": Text { text: "∅"; color: Tokens.ink; horizontal-alignment: center; vertical-alignment: center; }
     TouchArea { clicked => { root.pick(hex); } }
 }
 
@@ -64,7 +65,7 @@ export component AssetTile inherits Rectangle {
     callback drop();
     visible: cell.valid;
     border-radius: 4px;
-    background: cell.hash == selected ? #4a3f8c : touch.has-hover ? #3a3c40 : transparent;
+    background: cell.hash == selected ? Tokens.moss-wash : touch.has-hover ? Tokens.raised : transparent;
     VerticalLayout {
         padding: 4px;
         spacing: 2px;
@@ -72,7 +73,7 @@ export component AssetTile inherits Rectangle {
             height: 80px;
             Image { source: cell.image; width: parent.width; height: parent.height; image-fit: contain; }
         }
-        Text { text: cell.name; color: #ddd; font-size: 11px; overflow: elide; horizontal-alignment: center; }
+        Text { text: cell.name; color: Tokens.ink; font-size: 11px; overflow: elide; horizontal-alignment: center; }
     }
     touch := TouchArea {
         clicked => { root.pick(cell.hash); }
@@ -89,14 +90,14 @@ export component AssetTile inherits Rectangle {
 
 // Small grey explanation text in panels.
 export component Hint inherits Text {
-    color: #8a8a8a;
+    color: Tokens.ink-muted;
     font-size: 11px;
     wrap: word-wrap;
 }
 
 // A label above a control in the tool panel.
 export component Caption inherits Text {
-    color: #ddd;
+    color: Tokens.ink;
     font-size: 12px;
 }
 
@@ -111,7 +112,7 @@ export component MenuEntry inherits Rectangle {
     callback activated();
     height: 26px;
     border-radius: 3px;
-    background: touch.has-hover && root.enabled ? #4a3f8c : transparent;
+    background: touch.has-hover && root.enabled ? Tokens.moss-wash : transparent;
     touch := TouchArea {
         enabled: root.enabled;
         clicked => { root.activated(); }
@@ -123,21 +124,21 @@ export component MenuEntry inherits Rectangle {
         Text {
             width: 14px;
             text: root.checkable && root.checked ? "✓" : "";
-            color: white;
+            color: Tokens.ink;
             vertical-alignment: center;
         }
         Text {
             text: root.text;
-            color: root.enabled ? #ddd : #777;
+            color: root.enabled ? Tokens.ink : Tokens.ink-muted;
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
-        Text { text: root.shortcut; color: #8a8a8a; font-size: 11px; vertical-alignment: center; }
+        Text { text: root.shortcut; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
     }
 }
 
 // A separator line between groups of menu entries.
 export component MenuLine inherits Rectangle {
     height: 1px;
-    background: #44464a;
+    background: Tokens.raised;
 }

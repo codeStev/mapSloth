@@ -13,6 +13,8 @@ mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 mapsloth-plugin-api.workspace = true
 slint.workspace = true
+# The suite's components and tokens, imported as @sloth-ui (ADR-0060).
+sloth-ui.workspace = true
 raw-window-handle.workspace = true
 rfd.workspace = true
 

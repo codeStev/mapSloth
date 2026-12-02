@@ -1,7 +1,7 @@
 // The colour palette: swatches for the mask colour of colorable assets and
 // a wheel that picks any colour. Every event goes back to the window.
 
-import { Button, LineEdit, Slider } from "std-widgets.slint";
+import { Button, Slider, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { PaletteColor } from "types.slint";
 import { Swatch } from "widgets.slint";
 
@@ -34,7 +34,7 @@ export component ColorPalette inherits VerticalLayout {
     // Ten swatches and the wheel fit the panel's 298 px at 20 px, 3 px apart.
     HorizontalLayout {
         spacing: 3px;
-        Text { text: "Color"; color: #9a9a9a; font-size: 11px; vertical-alignment: center; width: 34px; }
+        Text { text: "Color"; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; width: 34px; }
         for c in root.colors: Swatch { hex: c.hex; fill: c.fill; current: root.current; pick(hex) => { root.pick(hex); } }
         // Any colour: opens the colour wheel.
         wheel-swatch := Rectangle {
@@ -50,12 +50,12 @@ export component ColorPalette inherits VerticalLayout {
                 border-radius: 5px;
                 background: root.custom-fill;
                 border-width: 1px;
-                border-color: #2b2d30;
+                border-color: Tokens.panel;
             }
             Rectangle {
                 border-radius: parent.border-radius;
                 border-width: root.custom-current ? 2px : 1px;
-                border-color: root.custom-current ? white : #555;
+                border-color: root.custom-current ? Tokens.ink : Tokens.edge;
             }
             TouchArea {
                 clicked => { root.opened(); color-popup.show(); }
@@ -66,14 +66,14 @@ export component ColorPalette inherits VerticalLayout {
                 width: 228px;
                 close-policy: close-on-click-outside;
                 Rectangle {
-                    background: #2b2d30;
+                    background: Tokens.panel;
                     border-radius: 6px;
                     border-width: 1px;
-                    border-color: #555;
+                    border-color: Tokens.edge;
                     VerticalLayout {
                         padding: 10px;
                         spacing: 8px;
-                        Text { text: "Pick any colour"; color: white; font-weight: 700; }
+                        Text { text: "Pick any colour"; color: Tokens.ink; font-weight: 700; }
                         wheel := Rectangle {
                             width: 200px;
                             height: 200px;
@@ -91,7 +91,7 @@ export component ColorPalette inherits VerticalLayout {
                                 height: 14px;
                                 border-radius: 7px;
                                 border-width: 2px;
-                                border-color: white;
+                                border-color: Tokens.ink;
                                 background: root.picked;
                             }
                             wheel-touch := TouchArea {
@@ -107,7 +107,7 @@ export component ColorPalette inherits VerticalLayout {
                                 }
                             }
                         }
-                        Text { text: "Brightness"; color: #9a9a9a; font-size: 11px; }
+                        Text { text: "Brightness"; color: Tokens.ink-muted; font-size: 11px; }
                         Slider {
                             minimum: 0;
                             maximum: 1;
@@ -120,7 +120,7 @@ export component ColorPalette inherits VerticalLayout {
                                 width: 30px;
                                 border-radius: 4px;
                                 border-width: 1px;
-                                border-color: #555;
+                                border-color: Tokens.edge;
                                 background: root.picked;
                             }
                             LineEdit {
@@ -148,5 +148,5 @@ export component ColorPalette inherits VerticalLayout {
         }
         Rectangle { horizontal-stretch: 1; }
     }
-    if root.hint != "": Text { text: root.hint; color: #d8cfff; font-size: 11px; overflow: elide; }
+    if root.hint != "": Text { text: root.hint; color: Tokens.rune; font-size: 11px; overflow: elide; }
 }
