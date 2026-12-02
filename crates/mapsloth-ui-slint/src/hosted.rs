@@ -17,7 +17,7 @@ use mapsloth_plugin_api::{
     Button, Cursor, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase,
     Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State,
@@ -465,6 +465,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
         ))
     };
     let mut row = PanelWidget {
+        inspector: false,
         kind: 0,
         id: SharedString::new(),
         label: SharedString::new(),
@@ -676,11 +677,24 @@ fn show_panel(ui: &MainWindow, s: &State) {
             })
         })
         .unwrap_or_default();
+    // Rows from here on are the "Selected …" part: the inspector shows them,
+    // the tools dock the rest (ADR-0059). An inspected panel is all selected.
+    let split = if target.is_some_and(|(_, inspects)| inspects) {
+        0
+    } else {
+        panel.selected_from.unwrap_or(panel.widgets.len())
+    };
     ui.set_tool_widgets_inspect(target.is_some_and(|(_, inspects)| inspects));
     let hosted = &s.hosted;
     let mut shown = hosted.shown.borrow_mut();
     let same_shape = shown.0 == target.map(|(i, _)| i)
         && shown.1.len() == panel.widgets.len()
+        && (0..shown.1.len()).all(|row| {
+            hosted
+                .model
+                .row_data(row)
+                .is_some_and(|d| d.inspector == (row >= split))
+        })
         && shown.1.iter().zip(&panel.widgets).all(|(old, new)| {
             old.as_ref().is_none_or(|old| {
                 std::mem::discriminant(old) == std::mem::discriminant(new)
@@ -691,6 +705,7 @@ fn show_panel(ui: &MainWindow, s: &State) {
     let hover = hosted.dragging.as_ref().and_then(|(_, over)| *over);
     let push = |row: usize, w: &Widget| {
         let (mut data, ready) = widget_row(s, w);
+        data.inspector = row >= split;
         if let Some((r, entry)) = hover
             && r == row
         {
@@ -1188,7 +1203,18 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
         );
     });
     ui.on_tool_remove(move |id, index| remove((id, index)));
-    ui.set_tool_widgets(ModelRc::from(state.borrow().hosted.model.clone()));
+    let model = state.borrow().hosted.model.clone();
+    ui.set_tool_widgets(ModelRc::from(model.clone()));
+    // The tools dock shows the settings for new things, the inspector the
+    // "Selected …" part (rows keep their order, so the inspector's rows
+    // start at the dock's count).
+    ui.set_tool_widgets_new(ModelRc::new(FilterModel::new(
+        model.clone(),
+        |w: &PanelWidget| !w.inspector,
+    )));
+    ui.set_tool_widgets_selected(ModelRc::new(FilterModel::new(model, |w: &PanelWidget| {
+        w.inspector
+    })));
     let menu = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(

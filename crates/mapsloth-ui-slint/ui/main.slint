@@ -144,6 +144,10 @@ export component MainWindow inherits Window {
     // wall, door or light has options.
     out property <bool> tool-has-options: tool-widgets.length > 0 && !tool-widgets-inspect;
     out property <bool> tool-panel-shown: tool-widgets.length > 0;
+    // The panel split in two (ADR-0059): settings for new things in the
+    // tools dock, the "Selected …" part in the inspector.
+    in property <[PanelWidget]> tool-widgets-new;
+    in property <[PanelWidget]> tool-widgets-selected;
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -593,12 +597,12 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle { height: 1px; background: Tokens.line; }
-                        if root.tool-panel-shown: ToolPanel {
+                        if root.tool-widgets-new.length > 0: ToolPanel {
                             vertical-stretch: 1;
                             foldable: false;
                             has-options: root.tool-has-options;
                             title: root.tool-title;
-                            widgets: root.tool-widgets;
+                            widgets: root.tool-widgets-new;
                             close => { root.tool-panel-open = false; keys.focus(); }
                             done => { keys.focus(); }
                             menu(id, index) => { root.tool-menu(id, index); }
@@ -612,7 +616,7 @@ export component MainWindow inherits Window {
                             remove(id, index) => { root.tool-remove(id, index); }
                             drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
                         }
-                        if !root.tool-panel-shown: Rectangle {
+                        if root.tool-widgets-new.length == 0: Rectangle {
                             vertical-stretch: 1;
                             Caption {
                                 x: 12px;
@@ -988,6 +992,41 @@ export component MainWindow inherits Window {
                     width: root.right-dock-width;
                     background: Tokens.panel;
                     VerticalLayout {
+                      // The inspector (ADR-0059): what is selected, changed only
+                      // there; the "Selected …" part of the tool's panel.
+                      if root.tool-widgets-selected.length > 0: VerticalLayout {
+                        DockHeader {
+                            title: "INSPECTOR";
+                            fold-glyph: "›";
+                            fold => { root.right-folded = true; keys.focus(); }
+                        }
+                        ToolPanel {
+                            // As tall as its rows, up to 380px; taller ones scroll,
+                            // so the dock below keeps room.
+                            vertical-stretch: 0;
+                            min-height: min(self.preferred-height, 80px);
+                            max-height: 380px;
+                            foldable: false;
+                            show-title: false;
+                            row-offset: root.tool-widgets-new.length;
+                            has-options: true;
+                            title: root.tool-title;
+                            widgets: root.tool-widgets-selected;
+                            close => { keys.focus(); }
+                            done => { keys.focus(); }
+                            menu(id, index) => { root.tool-menu(id, index); }
+                            slider(id, value) => { root.tool-slider(id, value); }
+                            slider-done(id) => { root.tool-slider-done(id); }
+                            button(id) => { root.tool-button(id); }
+                            text(id, text) => { root.tool-text(id, text); }
+                            text-done(id, text) => { root.tool-text-done(id, text); }
+                            number(id, text) => { root.tool-number(id, text); }
+                            list-pick(id, index) => { root.tool-list-pick(id, index); }
+                            remove(id, index) => { root.tool-remove(id, index); }
+                            drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                        }
+                        Rectangle { height: 1px; background: Tokens.line; }
+                      }
                       DockHeader {
                         title: "MAP AND ASSETS";
                         fold-glyph: "›";
