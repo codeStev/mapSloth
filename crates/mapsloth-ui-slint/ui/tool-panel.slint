@@ -25,7 +25,10 @@ export component ToolPanel inherits Rectangle {
     callback remove(string, int);
     // Where a widget taking dropped assets is: row, window x, y, width, height.
     callback drop-area(int, length, length, length, length);
-    width: 250px;
+    // Its width comes from the dock it sits in (ADR-0059).
+    horizontal-stretch: 1;
+    // A dock folds itself; then the panel's own fold button hides.
+    in property <bool> foldable: true;
     background: Tokens.panel;
     panel-scroll := ScrollView {
         // As wide as the panel: rows shrink (names elide)
@@ -38,7 +41,7 @@ export component ToolPanel inherits Rectangle {
             HorizontalLayout {
                 spacing: 4px;
                 Text { text: root.has-options ? root.title : "Selection"; color: Tokens.ink; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
-                Button { text: "‹"; clicked => { root.close(); } }
+                if root.foldable: Button { text: "‹"; clicked => { root.close(); } }
             }
             Rectangle { height: 1px; background: Tokens.line; }
 

@@ -2,7 +2,7 @@
 //! or, for stairs, after switching levels), or press Enter to leave it
 //! unlinked (ADR-0033). The panel sets the trigger of new portals and the
 //! selected portal's label and trigger; linking to other maps happens in
-//! the side panel (it needs the file dialog).
+//! the right dock (it needs the file dialog).
 
 use mapsloth_application::{portals, selection::Element, snap};
 use mapsloth_domain::{
@@ -247,7 +247,7 @@ impl Tool for PortalTool {
                     enabled: portal.target != Target::None,
                 },
                 Widget::Hint(
-                    "Link it to another map, or go to where it leads, in the side panel (Portal link)."
+                    "Link it to another map, or go to where it leads, in the right dock (Portal link)."
                         .into(),
                 ),
             ]);

@@ -8,7 +8,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
 - The package's third-party licences now also list the bundled fonts.
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
-- The tools sit in a column at the left edge, with icons, names and keys.
+- The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map, levels, layers and assets are in the right dock. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
 - Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.
 - Prefabs are called stamps everywhere in the app, after the tool that places them.
 

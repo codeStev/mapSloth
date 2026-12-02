@@ -1,5 +1,7 @@
 //! Applying and collecting user settings (tool and view options).
 
+use std::collections::BTreeMap;
+
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::color::Color;
 
@@ -20,6 +22,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_export_resolution(settings.export_resolution as i32);
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
+    apply_layout(ui, &settings.layout);
     s.color = Color::from_hex(&settings.color);
     s.autosave_seconds = settings.autosave_seconds;
     hosted::restore(s, &settings.tools);
@@ -42,9 +45,47 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         autosave_seconds: s.autosave_seconds,
         tools: hosted::settings(s),
         services: services::settings(s),
+        layout: layout(ui),
     }
     .sanitized()
 }
+
+/// Dock widths (logical pixels) and the folded right dock (ADR-0059);
+/// the left dock's folding is `tool_panel_open`.
+fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
+    let width = |key: &str, min: f32, max: f32| {
+        layout
+            .get(key)
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(min, max))
+    };
+    if let Some(w) = width(LEFT_DOCK, 260.0, 480.0) {
+        ui.set_left_dock_width(w);
+    }
+    if let Some(w) = width(RIGHT_DOCK, 240.0, 560.0) {
+        ui.set_right_dock_width(w);
+    }
+    ui.set_right_folded(layout.get(RIGHT_FOLDED).is_some_and(|v| v == "true"));
+}
+
+fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (
+            LEFT_DOCK.to_string(),
+            ui.get_left_dock_width().round().to_string(),
+        ),
+        (
+            RIGHT_DOCK.to_string(),
+            ui.get_right_dock_width().round().to_string(),
+        ),
+        (RIGHT_FOLDED.to_string(), ui.get_right_folded().to_string()),
+    ])
+}
+
+const LEFT_DOCK: &str = "leftDockWidth";
+const RIGHT_DOCK: &str = "rightDockWidth";
+const RIGHT_FOLDED: &str = "rightDockFolded";
 
 /// Stores the current settings; failures only go to the status bar.
 pub fn save(ui: &MainWindow, s: &mut State) {

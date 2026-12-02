@@ -25,7 +25,7 @@ pub struct Settings {
     pub color: String,
     /// Whether the asset browser's Browse tree is open.
     pub browse_open: bool,
-    /// Whether the side panel's Map section (level, size, layers) is open.
+    /// Whether the right dock's Map section (level, size, layers) is open.
     pub map_open: bool,
     /// Seconds between autosaves (at least 5).
     pub autosave_seconds: u32,
@@ -33,6 +33,9 @@ pub struct Settings {
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
     /// Options of service plugins (incl. whether they run), by id.
     pub services: BTreeMap<String, BTreeMap<String, String>>,
+    /// Window layout the UI keeps for itself (e.g. dock sizes, folded docks;
+    /// ADR-0059): not interpreted here.
+    pub layout: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -51,6 +54,7 @@ impl Default for Settings {
             autosave_seconds: 30,
             tools: BTreeMap::new(),
             services: BTreeMap::new(),
+            layout: BTreeMap::new(),
         }
     }
 }

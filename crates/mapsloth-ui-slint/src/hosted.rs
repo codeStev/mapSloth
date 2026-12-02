@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
-    generated::{PanelAsset, PanelItem, PanelWidget, ToolEntry, ToolLabel},
+    generated::{PanelAsset, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow},
     with_state,
 };
 
@@ -1032,7 +1032,43 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     connect_panel(ui, state);
 }
 
-/// The tools rail and the tools' shortcuts.
+/// Tools in a row of the tools dock.
+const TOOLS_PER_ROW: usize = 4;
+
+/// The tools by group (in order), each group in rows, for the tools dock.
+fn tool_groups(tools: &[Box<dyn Tool>], entries: &[ToolEntry]) -> Vec<ToolGroup> {
+    let mut groups: Vec<(String, Vec<ToolEntry>)> = Vec::new();
+    for (tool, entry) in tools.iter().zip(entries) {
+        match groups.last_mut() {
+            Some((g, list)) if g == tool.group() => list.push(entry.clone()),
+            _ => groups.push((tool.group().to_string(), vec![entry.clone()])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(group, list)| ToolGroup {
+            name: group_title(&group).into(),
+            rows: ModelRc::new(VecModel::from(
+                list.chunks(TOOLS_PER_ROW)
+                    .map(|row| ToolRow {
+                        tools: ModelRc::new(VecModel::from(row.to_vec())),
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+        })
+        .collect()
+}
+
+/// A group's title in the tools dock.
+fn group_title(group: &str) -> String {
+    match group {
+        "notes" => "LIGHT AND NOTES".into(),
+        "" => "MORE".into(),
+        other => other.to_uppercase(),
+    }
+}
+
+/// The tools column, the tools dock and the tools' shortcuts.
 fn connect_tools(ui: &MainWindow, state: &Shared) {
     {
         let s = state.borrow();
@@ -1060,6 +1096,7 @@ fn connect_tools(ui: &MainWindow, state: &Shared) {
                 gap: i > 0 && tools[i - 1].group() != t.group(),
             })
             .collect();
+        ui.set_tool_groups(ModelRc::new(VecModel::from(tool_groups(tools, &buttons))));
         ui.set_tool_buttons(ModelRc::new(VecModel::from(buttons)));
     }
     ui.set_tool(SELECT.into());

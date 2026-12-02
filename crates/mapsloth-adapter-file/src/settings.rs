@@ -24,6 +24,16 @@ fn error(e: impl ToString) -> SettingsError {
     SettingsError(e.to_string())
 }
 
+/// An object of strings; anything else is dropped.
+fn strings(v: Option<&Value>) -> BTreeMap<String, String> {
+    let Some(Value::Object(map)) = v else {
+        return BTreeMap::new();
+    };
+    map.iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect()
+}
+
 /// Tool options: an object of objects of strings; anything else is dropped.
 fn tools(v: Option<&Value>) -> BTreeMap<String, BTreeMap<String, String>> {
     let Some(Value::Object(tools)) = v else {
@@ -74,6 +84,7 @@ impl SettingsStore for FileSettingsStore {
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
             tools: tools(v.get("tools")),
             services: tools(v.get("services")),
+            layout: strings(v.get("layout")),
         }
         .sanitized())
     }
@@ -98,6 +109,7 @@ impl SettingsStore for FileSettingsStore {
             "autosaveSeconds": s.autosave_seconds,
             "tools": s.tools,
             "services": s.services,
+            "layout": s.layout,
         });
         if let Value::Object(map) = ours {
             out.extend(map);
