@@ -1,6 +1,6 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox } from "std-widgets.slint";
+import { Button, CheckBox, ScrollArea as ScrollView, Select as ComboBox, Slider, SpinBox, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
 import { MenuEntry, MenuLine } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
@@ -15,6 +15,9 @@ export component MainWindow inherits Window {
     preferred-width: 1280px;
     preferred-height: 800px;
     background: transparent;
+    // The suite's typefaces, bundled by sloth-ui (ADR-0061).
+    default-font-family: Tokens.font-sans;
+    default-font-size: 13px;
 
     in property <string> document-title;
     in property <string> status;
@@ -322,20 +325,20 @@ export component MainWindow inherits Window {
         y: 40px;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: #2b2d30;
-            border-color: #111;
+            background: Tokens.panel;
+            border-color: Tokens.line;
             border-width: 1px;
             border-radius: 4px;
             VerticalLayout {
                 padding: 10px;
                 spacing: 8px;
-                Text { text: "New map"; color: white; font-weight: 700; }
-                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: #9a9a9a; font-size: 11px; }
+                Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
+                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: Tokens.ink-muted; font-size: 11px; }
                 HorizontalLayout {
                     spacing: 6px;
-                    Text { text: "Width"; color: #ddd; vertical-alignment: center; }
+                    Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-width; }
-                    Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                    Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
                 }
                 HorizontalLayout {
@@ -403,7 +406,7 @@ export component MainWindow inherits Window {
         VerticalLayout {
             toolbar := Rectangle {
                 height: 82px;
-                background: #2b2d30;
+                background: Tokens.panel;
                 VerticalLayout {
                     padding: 6px;
                     spacing: 4px;
@@ -424,7 +427,7 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 0;
                             spacing: 6px;
                             // Tools of another group: a thin divider before them.
-                            if t.gap: Rectangle { width: 1px; background: #4a4c50; }
+                            if t.gap: Rectangle { width: 1px; background: Tokens.line; }
                             Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
                         }
                         Rectangle { horizontal-stretch: 1; }
@@ -448,8 +451,8 @@ export component MainWindow inherits Window {
                                 y: parent.height + 2px;
                                 width: 240px;
                                 Rectangle {
-                                    background: #2b2d30;
-                                    border-color: #555;
+                                    background: Tokens.panel;
+                                    border-color: Tokens.edge;
                                     border-width: 1px;
                                     border-radius: 4px;
                                     VerticalLayout {
@@ -473,8 +476,8 @@ export component MainWindow inherits Window {
                                 y: parent.height + 2px;
                                 width: 220px;
                                 Rectangle {
-                                    background: #2b2d30;
-                                    border-color: #555;
+                                    background: Tokens.panel;
+                                    border-color: Tokens.edge;
                                     border-width: 1px;
                                     border-radius: 4px;
                                     VerticalLayout {
@@ -527,7 +530,7 @@ export component MainWindow inherits Window {
                         }
                         if root.wall-check && root.wall-issues: Text {
                             text: root.overlap-summary;
-                            color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
+                            color: root.overlap-count > 0 ? Tokens.ember : Tokens.ink-muted;
                             vertical-alignment: center;
                         }
                         if root.wall-check && root.wall-issues: Button {
@@ -564,9 +567,9 @@ export component MainWindow inherits Window {
                 }
                 if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
                     width: 22px;
-                    background: #2b2d30;
+                    background: Tokens.panel;
                     TouchArea { clicked => { root.tool-panel-open = true; keys.focus(); } }
-                    Text { text: "›"; color: #ddd; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "›"; color: Tokens.ink; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 map := Rectangle {
                     horizontal-stretch: 1;
@@ -601,8 +604,8 @@ export component MainWindow inherits Window {
                         y: root.box-y;
                         width: root.box-width;
                         height: root.box-height;
-                        background: #ffd04020;
-                        border-color: #ffd040;
+                        background: Tokens.torch.with-alpha(0.125);
+                        border-color: Tokens.torch;
                         border-width: 1px;
                     }
                     if root.show-walls && root.wall-check && root.overlap-path != "": Path {
@@ -612,7 +615,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.overlap-path;
-                        stroke: #ff3040;
+                        stroke: Tokens.ember;
                         stroke-width: 4px;
                     }
                     if root.show-walls && root.wall-check && root.narrow-path != "": Path {
@@ -632,7 +635,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.highlight-path;
-                        stroke: #ffd040;
+                        stroke: Tokens.torch;
                         stroke-width: 2px;
                     }
                     if root.tool-selection != "": Path {
@@ -642,8 +645,8 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-selection;
-                        fill: #ffd04020;
-                        stroke: #ffd040;
+                        fill: Tokens.torch.with-alpha(0.125);
+                        stroke: Tokens.torch;
                         stroke-width: 1px;
                     }
                     if root.tool-guides != "": Path {
@@ -653,7 +656,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-guides;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 1px;
                     }
                     if root.tool-brush != "": Path {
@@ -673,7 +676,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-warning;
-                        stroke: #ff3040;
+                        stroke: Tokens.ember;
                         stroke-width: 4px;
                     }
                     if root.tool-notice != "": Path {
@@ -693,7 +696,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-highlight;
-                        stroke: #ffd040;
+                        stroke: Tokens.torch;
                         stroke-width: 2px;
                     }
                     if root.tool-next != "": Path {
@@ -703,7 +706,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-next;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 2px;
                         opacity: 0.6;
                     }
@@ -714,7 +717,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-draft;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 2px;
                     }
                     if root.tool-dots != "": Path {
@@ -724,7 +727,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.tool-dots;
-                        fill: #40d0ff;
+                        fill: Tokens.rune;
                         stroke: #0b2a36;
                         stroke-width: 1px;
                     }
@@ -745,7 +748,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.draft-next;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 2px;
                         opacity: 0.6;
                     }
@@ -756,7 +759,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.draft-dots;
-                        fill: #40d0ff;
+                        fill: Tokens.rune;
                         stroke: #0b2a36;
                         stroke-width: 1px;
                     }
@@ -767,7 +770,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.draft-path;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 2px;
                     }
                     if root.show-walls && root.wall-check: Rectangle {
@@ -778,11 +781,11 @@ export component MainWindow inherits Window {
                             height: 18px;
                             border-radius: 9px;
                             background: b.current ? #ffa020 : #c06a08e0;
-                            border-color: b.current ? white : #ffd090;
+                            border-color: b.current ? Tokens.ink : #ffd090;
                             border-width: b.current ? 2px : 1px;
                             badge-text := Text {
                                 text: b.label;
-                                color: white;
+                                color: Tokens.ink;
                                 font-size: 11px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
@@ -796,8 +799,8 @@ export component MainWindow inherits Window {
                             y: m.y;
                             width: m.width;
                             height: m.height;
-                            background: m.selected ? #40d0ff30 : #40d0ff14;
-                            border-color: #40d0ff;
+                            background: m.selected ? Tokens.rune.with-alpha(0.19) : Tokens.rune.with-alpha(0.08);
+                            border-color: Tokens.rune;
                             border-width: m.selected ? 2px : 1px;
                             Text {
                                 x: 3px;
@@ -822,7 +825,7 @@ export component MainWindow inherits Window {
                         viewbox-width: self.width / 1px;
                         viewbox-height: self.height / 1px;
                         commands: root.portal-links;
-                        stroke: #40d0ff;
+                        stroke: Tokens.rune;
                         stroke-width: 1.5px;
                     }
                     if root.show-notes: Rectangle {
@@ -832,12 +835,12 @@ export component MainWindow inherits Window {
                             width: 22px;
                             height: 22px;
                             border-radius: 11px;
-                            background: m.selected ? #ffd040 : #1d1f22e0;
-                            border-color: #ffd040;
+                            background: m.selected ? Tokens.torch : #1d1f22e0;
+                            border-color: Tokens.torch;
                             border-width: 2px;
                             Text {
                                 text: m.key;
-                                color: m.selected ? #1d1f22 : #ffd040;
+                                color: m.selected ? Tokens.ground : Tokens.torch;
                                 font-size: 11px;
                                 font-weight: 700;
                                 horizontal-alignment: center;
@@ -847,32 +850,32 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
-                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
+                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.rune; }
+                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.rune; }
                     if root.handles-visible: Rectangle {
                         x: root.handles-x;
                         y: root.handles-y;
                         width: root.handles-width;
                         height: root.handles-height;
-                        border-color: #ffd04080;
+                        border-color: Tokens.torch.with-alpha(0.5);
                         border-width: 1px;
-                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: #ffd04080; }
-                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: #ffd040; border-color: #2b2d30; border-width: 1px; }
+                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.torch.with-alpha(0.5); }
+                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.torch; border-color: Tokens.panel; border-width: 1px; }
                         for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
                             x: parent.width * c.x - 4px;
                             y: parent.height * c.y - 4px;
                             width: 8px;
                             height: 8px;
-                            background: white;
-                            border-color: #2b2d30;
+                            background: Tokens.ink;
+                            border-color: Tokens.panel;
                             border-width: 1px;
                         }
                     }
                 }
-                Rectangle { width: 1px; background: #111; }
+                Rectangle { width: 1px; background: Tokens.line; }
                 Rectangle {
                     width: 310px;
-                    background: #2b2d30;
+                    background: Tokens.panel;
                     VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
@@ -883,14 +886,14 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 Text {
                                     text: (root.map-open ? "▾ " : "▸ ") + "Map";
-                                    color: white;
+                                    color: Tokens.ink;
                                     font-weight: 700;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
                                 if !root.map-open: Text {
                                     text: root.level-name;
-                                    color: #8a8a8a;
+                                    color: Tokens.ink-muted;
                                     font-size: 11px;
                                     vertical-alignment: center;
                                     overflow: elide;
@@ -906,7 +909,7 @@ export component MainWindow inherits Window {
                             spacing: 6px;
                             HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
+                                Text { text: "Level"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; }
                                 ComboBox {
                                     horizontal-stretch: 1;
                                     min-width: 80px;
@@ -931,7 +934,7 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "Floor at"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "Floor at"; color: Tokens.ink; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
@@ -942,7 +945,7 @@ export component MainWindow inherits Window {
                                     accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
                                     changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
-                                Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
@@ -953,11 +956,11 @@ export component MainWindow inherits Window {
                                     accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
                                     changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
-                                Text { text: root.level-unit; color: #ddd; vertical-alignment: center; }
+                                Text { text: root.level-unit; color: Tokens.ink; vertical-alignment: center; }
                             }
                             if root.level-names.length > 1: HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "Move selection to"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "Move selection to"; color: Tokens.ink; vertical-alignment: center; }
                                 ComboBox {
                                     horizontal-stretch: 1;
                                     min-width: 80px;
@@ -968,26 +971,26 @@ export component MainWindow inherits Window {
                             }
                             HorizontalLayout {
                                 spacing: 4px;
-                                Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: "Map size (cells)"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
                                 Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
                             }
                             HorizontalLayout {
                                 spacing: 4px;
                                 SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
-                                Text { text: "×"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "×"; color: Tokens.ink; vertical-alignment: center; }
                                 SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
                             }
-                            Text { text: "Layers"; color: white; font-weight: 700; }
+                            Text { text: "Layers"; color: Tokens.ink; font-weight: 700; }
                             Text {
                                 text: "Top layers are drawn over lower ones. Click a layer to put new objects on it and edit it below; the checkbox shows or hides it.";
-                                color: #8a8a8a;
+                                color: Tokens.ink-muted;
                                 font-size: 11px;
                                 wrap: word-wrap;
                             }
                             for layer in root.layer-rows: Rectangle {
                                 height: 24px;
                                 border-radius: 3px;
-                                background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
+                                background: layer.target ? Tokens.moss-wash : layer.holds-objects && row-touch.has-hover ? Tokens.raised : transparent;
                                 row-touch := TouchArea {
                                     enabled: layer.holds-objects;
                                     clicked => { root.layer-targeted(layer.id); keys.focus(); }
@@ -999,12 +1002,12 @@ export component MainWindow inherits Window {
                                     CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
                                     Text {
                                         text: layer.name;
-                                        color: !layer.visible ? #777 : layer.target ? white : #ddd;
+                                        color: !layer.visible ? Tokens.ink-muted : layer.target ? Tokens.ink : Tokens.ink;
                                         font-weight: layer.target ? 700 : 400;
                                         vertical-alignment: center;
                                         horizontal-stretch: 1;
                                     }
-                                    Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
+                                    Text { text: layer.kind; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
                                 }
                             }
                             HorizontalLayout {
@@ -1031,7 +1034,7 @@ export component MainWindow inherits Window {
                                     current-index <=> root.layer-kind-index;
                                     selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
                                 }
-                                Text { text: "Opacity"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "Opacity"; color: Tokens.ink; vertical-alignment: center; }
                                 Slider {
                                     width: 80px;
                                     minimum: 0;
@@ -1042,13 +1045,13 @@ export component MainWindow inherits Window {
                             }
                             }
                         }
-                        Rectangle { height: 1px; background: #111; }
+                        Rectangle { height: 1px; background: Tokens.line; }
                         if root.portal-selected: VerticalLayout {
                             spacing: 4px;
                             // Label and trigger are in the Portal tool's panel; linking
                             // to other maps needs the file dialog, so it is here.
-                            Text { text: "Portal link"; color: white; font-weight: 700; }
-                            Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
+                            Text { text: "Portal link"; color: Tokens.ink; font-weight: 700; }
+                            Text { text: root.portal-target; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
                             HorizontalLayout {
                                 spacing: 4px;
                                 Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
@@ -1059,7 +1062,7 @@ export component MainWindow inherits Window {
                                 choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
                             }
-                            Rectangle { height: 1px; background: #111; }
+                            Rectangle { height: 1px; background: Tokens.line; }
                         }
                         AssetBrowser {
                             rows: root.asset-rows;
@@ -1105,15 +1108,15 @@ export component MainWindow inherits Window {
             // Two lines, so tool explanations fit; fixed so the map doesn't jump.
             Rectangle {
                 height: 40px;
-                background: #2b2d30;
+                background: Tokens.panel;
                 HorizontalLayout {
                     padding-left: 8px;
                     padding-right: 8px;
                     padding-top: 3px;
                     spacing: 16px;
                     // Long texts show their start; the end is elided.
-                    Text { text: root.status; color: #c8c8c8; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
-                    Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
+                    Text { text: root.status; color: Tokens.ink-muted; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
+                    Text { text: root.cursor-position; color: Tokens.ink-muted; vertical-alignment: center; }
                 }
             }
         }

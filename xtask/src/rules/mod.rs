@@ -4,6 +4,7 @@
 mod external_libraries;
 mod hexagonal;
 mod naming;
+mod suite_ui;
 
 use crate::Rules;
 
@@ -33,5 +34,10 @@ pub const FILES: &[RulesFile] = &[
         adl: "naming",
         source: "xtask/src/rules/naming.rs",
         rules: naming::rules,
+    },
+    RulesFile {
+        adl: "suite-ui",
+        source: "xtask/src/rules/suite_ui.rs",
+        rules: suite_ui::rules,
     },
 ];
