@@ -6,7 +6,11 @@ use mapsloth_application::{layers, levels};
 use mapsloth_domain::{command::SetLayerCommand, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::LayerRow, wall, with_state};
+use crate::{
+    MainWindow, Shared, State, action,
+    generated::{LayerRow, LevelRow},
+    wall, with_state,
+};
 
 fn id_text(id: LayerId) -> SharedString {
     format!("{:032x}", id.0).into()
@@ -28,13 +32,17 @@ pub fn show(ui: &MainWindow, s: &State) {
         return;
     }
     s.shown_layers.set(Some(key));
-    let rows: Vec<LayerRow> = s
-        .document
-        .scene()
+    let scene = s.document.scene();
+    let rows: Vec<LayerRow> = scene
         .layers
         .iter()
         .rev()
         .map(|l| LayerRow {
+            count: count(
+                scene.objects.iter().filter(|o| o.layer == l.id).count(),
+                scene.fills.iter().filter(|f| f.layer == l.id).count(),
+            )
+            .into(),
             id: id_text(l.id),
             name: l.name.as_str().into(),
             // What the layer is for, in plain words (its name says which one).
@@ -65,6 +73,26 @@ pub fn show(ui: &MainWindow, s: &State) {
         .map(|l| SharedString::from(l.name.as_str()))
         .collect();
     ui.set_level_names(ModelRc::new(VecModel::from(names)));
+    // The tree lists levels top first.
+    let unit = wall::unit_label(&scene.grid.unit);
+    let levels: Vec<LevelRow> = scene
+        .levels()
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, l)| LevelRow {
+            index: i as i32,
+            name: l.name.as_str().into(),
+            meta: format!(
+                "{}{} {unit}",
+                if l.elevation > 0.0 { "+" } else { "" },
+                number(l.elevation)
+            )
+            .into(),
+            current: i == scene.level_index,
+        })
+        .collect();
+    ui.set_level_rows(ModelRc::new(VecModel::from(levels)));
     ui.set_level_index(scene.level_index as i32);
     // Offer a level other than the current one to move the selection to.
     let count = scene.levels().len() as i32;
@@ -77,6 +105,23 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_level_elevation(number(scene.level.elevation).into());
     ui.set_level_height(number(scene.level.height).into());
     ui.set_level_unit(wall::unit_label(&scene.grid.unit).into());
+}
+
+/// What a layer holds, e.g. "12 objects", "3 floors", "4 objects · 1 floor".
+fn count(objects: usize, floors: usize) -> String {
+    let part = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    [
+        part(objects, "object", "objects"),
+        part(floors, "floor", "floors"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 /// `v` without needless decimals ("10", "-12.5").

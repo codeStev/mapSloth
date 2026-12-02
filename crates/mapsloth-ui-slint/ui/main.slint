@@ -1,14 +1,14 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, Caption, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, TextField as LineEdit, ToolButton, Tokens, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
+import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
 import { MenuEntry, MenuLine } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
 
 // The Rust side builds these (`generated::…`).
-export { ServiceRow, ToolEntry, ToolGroup, ToolRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
+export { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -262,6 +262,8 @@ export component MainWindow inherits Window {
     callback portal-follow();
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
+    // The levels and layers tree's levels, top first.
+    in property <[LevelRow]> level-rows;
     // Levels: names (bottom first), the current one, and editing them.
     in property <[string]> level-names;
     in-out property <int> level-index;
@@ -334,6 +336,40 @@ export component MainWindow inherits Window {
     callback map-zoom(length, length, length);
 
     init => { keys.focus(); }
+
+    // Map › Map size…: cells added or removed at any side.
+    map-size-popup := PopupWindow {
+        x: (root.width - 320px) / 2;
+        y: 90px;
+        width: 320px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: 8px;
+                spacing: 8px;
+                HorizontalLayout {
+                    Heading { text: "Map size"; horizontal-stretch: 1; }
+                    Text { text: root.map-cells-x + " × " + root.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; }
+                }
+                            // Cells where they're needed, at any side; at the left
+                            // and top the content moves along.
+                            HorizontalLayout {
+                                spacing: 4px;
+                                ComboBox {
+                                    min-width: 80px;
+                                    horizontal-stretch: 1;
+                                    model: ["Left", "Right", "Top", "Bottom"];
+                                    current-index <=> root.map-edge-side;
+                                    selected => { keys.focus(); }
+                                }
+                                SpinBox { min-width: 56px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-edge-cells; }
+                                Button { text: "Add"; clicked => { root.map-edge(root.map-edge-side, root.map-edge-cells); keys.focus(); } }
+                                Button { text: "Remove"; clicked => { root.map-edge(root.map-edge-side, -root.map-edge-cells); keys.focus(); } }
+                            }
+                Caption { text: "At the left and top, everything moves along. Removing cells deletes nothing; MapSloth asks first if something would end up outside."; }
+            }
+        }
+    }
 
     new-map-popup := PopupWindow {
         x: 8px;
@@ -498,6 +534,8 @@ export component MainWindow inherits Window {
                             y: parent.height;
                             width: 240px;
                             MenuSurface {
+                                MenuEntry { text: "Map size…"; activated => { map-menu.close(); map-size-popup.show(); } }
+                                MenuLine { }
                                 SectionTitle { text: "GRID"; height: 22px; vertical-alignment: center; x: 6px; }
                                 for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {
                                     text: g;
@@ -1035,51 +1073,94 @@ export component MainWindow inherits Window {
                       VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
-                        // Level, map size and layers fold away to leave room for the assets.
-                        map-header := Rectangle {
-                            height: 24px;
-                            map-header-touch := TouchArea { clicked => { root.map-open = !root.map-open; } }
-                            HorizontalLayout {
-                                Text {
-                                    text: (root.map-open ? "▾ " : "▸ ") + "Map";
-                                    color: Tokens.ink;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
+                        // Levels and layers (ADR-0059): a tree, top level first; the
+                        // current level's layers below it. Folds away (`map-open`).
+                        HorizontalLayout {
+                            height: 28px;
+                            spacing: 4px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                TouchArea { clicked => { root.map-open = !root.map-open; } }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Text { text: root.map-open ? "▾" : "▸"; color: Tokens.ink-muted; font-size: 10px; vertical-alignment: center; }
+                                    SectionTitle { text: "LEVELS AND LAYERS"; vertical-alignment: center; }
+                                    if !root.map-open: Text { text: root.level-name; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 }
-                                if !root.map-open: Text {
-                                    text: root.level-name;
-                                    color: Tokens.ink-muted;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: add-button.width;
+                                    height: add-button.height;
+                                    add-button := IconButton { glyph: "+"; label: "Add a level or layer"; clicked => { add-menu.show(); } }
+                                    add-menu := PopupWindow {
+                                        x: parent.width - 260px;
+                                        y: parent.height + 2px;
+                                        width: 260px;
+                                        MenuSurface {
+                                            MenuEntry { text: "Level above the current one"; activated => { add-menu.close(); root.level-added(); keys.focus(); } }
+                                            MenuEntry { text: "Level below the current one"; activated => { add-menu.close(); root.level-added-below(); keys.focus(); } }
+                                            MenuLine { }
+                                            MenuEntry { text: "Layer above the highlighted one"; activated => { add-menu.close(); root.layer-added(); keys.focus(); } }
+                                        }
+                                    }
                                 }
                             }
                         }
-                        // Scrolls in a low window, so the assets keep their room.
                         if root.map-open: map-scroll := ScrollView {
                             min-height: 120px;
                             preferred-height: map-section.preferred-height;
                             map-section := VerticalLayout {
                             width: map-scroll.visible-width;
-                            spacing: 6px;
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Level"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; }
-                                ComboBox {
-                                    horizontal-stretch: 1;
-                                    min-width: 80px;
-                                    model: root.level-names;
-                                    current-index <=> root.level-index;
-                                    selected => { root.level-switched(self.current-index); keys.focus(); }
+                            spacing: 2px;
+                            for lv in root.level-rows: VerticalLayout {
+                                spacing: 2px;
+                                Rectangle {
+                                    height: 28px;
+                                    border-radius: Tokens.radius-md;
+                                    background: level-touch.has-hover && !lv.current ? Tokens.raised : transparent;
+                                    level-touch := TouchArea { clicked => { if !lv.current { root.level-switched(lv.index); } keys.focus(); } }
+                                    TreeRow { caret: lv.current ? "open" : "closed"; text: lv.name; meta: lv.meta; current: lv.current; }
                                 }
-                                Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                                if lv.current: VerticalLayout {
+                                spacing: 2px;
+                                for layer in root.layer-rows: Rectangle {
+                                    height: 28px;
+                                    border-radius: Tokens.radius-md;
+                                    background: layer.target ? Tokens.raised : row-touch.has-hover ? Tokens.raised.with-alpha(0.5) : transparent;
+                                    row-touch := TouchArea {
+                                        enabled: layer.holds-objects;
+                                        clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 24px;
+                                        padding-right: 6px;
+                                        spacing: 6px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                icon: layer.visible ? "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z" : "M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 5.4-1.6";
+                                                label: layer.visible ? "Hide the layer" : "Show the layer";
+                                                clicked => { root.layer-visible-toggled(layer.id); keys.focus(); }
+                                            }
+                                        }
+                                        Text {
+                                            text: layer.name;
+                                            color: !layer.visible ? Tokens.ink-muted : layer.target ? Tokens.moss : Tokens.ink;
+                                            font-weight: layer.target ? 600 : 400;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+                                        Text { text: layer.count != "" ? layer.count : layer.kind; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
+                                    }
+                                }
+                                }
                             }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Button { text: "+ Above"; horizontal-stretch: 1; clicked => { root.level-added(); keys.focus(); } }
-                                Button { text: "+ Below"; horizontal-stretch: 1; clicked => { root.level-added-below(); keys.focus(); } }
-                            }
+                            // The current level's properties.
+                            SectionTitle { text: "LEVEL"; height: 26px; vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.level-name;
@@ -1126,63 +1207,11 @@ export component MainWindow inherits Window {
                                 Button { text: "Move"; clicked => { root.selection-to-level(root.move-level-index); keys.focus(); } }
                             }
                             HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Map size"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; }
-                                Text { text: root.map-cells-x + " × " + root.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; horizontal-stretch: 1; horizontal-alignment: right; }
+                                alignment: end;
+                                Button { text: "Remove level"; kind: "danger"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); keys.focus(); } }
                             }
-                            // Cells where they're needed, at any side; at the left
-                            // and top the content moves along.
-                            HorizontalLayout {
-                                spacing: 4px;
-                                ComboBox {
-                                    min-width: 80px;
-                                    horizontal-stretch: 1;
-                                    model: ["Left", "Right", "Top", "Bottom"];
-                                    current-index <=> root.map-edge-side;
-                                    selected => { keys.focus(); }
-                                }
-                                SpinBox { min-width: 56px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-edge-cells; }
-                                Button { text: "Add"; clicked => { root.map-edge(root.map-edge-side, root.map-edge-cells); keys.focus(); } }
-                                Button { text: "Remove"; clicked => { root.map-edge(root.map-edge-side, -root.map-edge-cells); keys.focus(); } }
-                            }
-                            Text { text: "Layers"; color: Tokens.ink; font-weight: 700; }
-                            Text {
-                                text: "Top layers are drawn over lower ones. Click a layer to put new objects on it and edit it below; the checkbox shows or hides it.";
-                                color: Tokens.ink-muted;
-                                font-size: 11px;
-                                wrap: word-wrap;
-                            }
-                            for layer in root.layer-rows: Rectangle {
-                                height: 24px;
-                                border-radius: 3px;
-                                background: layer.target ? Tokens.moss-wash : layer.holds-objects && row-touch.has-hover ? Tokens.raised : transparent;
-                                row-touch := TouchArea {
-                                    enabled: layer.holds-objects;
-                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
-                                }
-                                HorizontalLayout {
-                                    padding-left: 2px;
-                                    padding-right: 6px;
-                                    spacing: 6px;
-                                    CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
-                                    Text {
-                                        text: layer.name;
-                                        color: !layer.visible ? Tokens.ink-muted : layer.target ? Tokens.ink : Tokens.ink;
-                                        font-weight: layer.target ? 700 : 400;
-                                        vertical-alignment: center;
-                                        horizontal-stretch: 1;
-                                    }
-                                    Text { text: layer.kind; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Button { text: "+"; clicked => { root.layer-added(); keys.focus(); } }
-                                Button { text: "−"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
-                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
-                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
-                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
-                            }
+                            // The highlighted layer's properties: new objects go on it.
+                            SectionTitle { text: "LAYER"; height: 26px; vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.layer-name;
@@ -1207,6 +1236,13 @@ export component MainWindow inherits Window {
                                     value <=> root.layer-opacity;
                                     released(v) => { root.layer-opacity-done(v); keys.focus(); }
                                 }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
+                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
+                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
+                                Button { text: "Remove"; kind: "danger"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
                             }
                             }
                         }
