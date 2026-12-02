@@ -69,3 +69,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0055](0055-tool-interaction-conventions.md) | Tool interaction conventions | Accepted |
 | [0056](0056-paint-on-layers.md) | Paint sheets on layers | Accepted |
 | [0057](0057-licensing.md) | Licensing: GPL for the app, MIT for the format and plugin API | Accepted |
+| [0058](0058-no-vsync-wait-on-wayland.md) | No vsync wait in the buffer swap on Wayland | Proposed |
