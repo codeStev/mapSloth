@@ -201,6 +201,75 @@ fn resizing_crops_and_extends_terrain_and_undo_restores_it() {
 }
 
 #[test]
+fn growing_at_the_left_and_top_moves_everything_and_undo_puts_it_back() {
+    let mut s = scene();
+    s.size = Point::new(4.0, 4.0);
+    s.objects.push(object(2));
+    s.fills.push(floor_fill(1, FLOOR));
+    s.walls.push(wall(1));
+    let mut terrain = Terrain::with_slots(s.size, 2);
+    let painted = terrain.index(0, 0);
+    terrain.sample_mut(painted).copy_from_slice(&[0, 255]);
+    s.terrain = Some(terrain);
+    let before = s.clone();
+
+    // Two columns at the left, one row at the top.
+    let undo = ResizeMapCommand::shifted(Point::new(6.0, 5.0), Point::new(2.0, 1.0))
+        .apply(&mut s)
+        .unwrap();
+    assert_eq!(s.size, Point::new(6.0, 5.0));
+    assert_eq!(s.objects[0].transform.position, Point::new(4.0, 2.0));
+    assert_eq!(s.fills[0].polygon[0], Point::new(2.0, 1.0));
+    assert_eq!(s.walls[0].points[1], Point::new(5.0, 1.0));
+    let t = s.terrain.as_ref().unwrap();
+    let spc = t.samples_per_cell;
+    assert_eq!(
+        t.sample(t.index(2 * spc, spc)),
+        [0, 255],
+        "the painted sample moved along"
+    );
+    assert_eq!(t.sample(t.index(0, 0)), [255, 0], "new cells: slot 1");
+    undo.apply(&mut s).unwrap();
+    assert_eq!(s, before);
+
+    // Removing them again (negative offset) is the same as undo, apart from terrain.
+    ResizeMapCommand::shifted(Point::new(6.0, 5.0), Point::new(2.0, 1.0))
+        .apply(&mut s)
+        .unwrap();
+    ResizeMapCommand::shifted(Point::new(4.0, 4.0), Point::new(-2.0, -1.0))
+        .apply(&mut s)
+        .unwrap();
+    assert_eq!(s.objects, before.objects);
+    assert_eq!(s.walls, before.walls);
+}
+
+#[test]
+fn map_content_moves_only_by_whole_cells_and_keeps_hex_rows_aligned() {
+    let mut s = scene();
+    for bad in [Point::new(0.5, 0.0), Point::new(f64::NAN, 0.0)] {
+        assert_eq!(
+            ResizeMapCommand::shifted(Point::new(30.0, 20.0), bad)
+                .apply(&mut s)
+                .unwrap_err(),
+            CommandError::InvalidMapShift
+        );
+    }
+    s.grid.kind = GridKind::HexRow;
+    assert_eq!(
+        ResizeMapCommand::shifted(Point::new(30.0, 21.0), Point::new(0.0, 1.0))
+            .apply(&mut s)
+            .unwrap_err(),
+        CommandError::InvalidMapShift,
+        "an odd row would put content between the hexes"
+    );
+    assert!(
+        ResizeMapCommand::shifted(Point::new(31.0, 22.0), Point::new(1.0, 2.0))
+            .apply(&mut s)
+            .is_ok()
+    );
+}
+
+#[test]
 fn grid_changes_are_inverse() {
     let mut s = scene();
     let before = s.clone();

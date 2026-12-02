@@ -16,6 +16,7 @@ pub mod layers;
 pub mod levels;
 pub mod lights;
 pub mod limits;
+pub mod map_size;
 pub mod notes;
 pub mod paths;
 pub mod portals;

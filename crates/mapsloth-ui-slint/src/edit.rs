@@ -2,6 +2,7 @@
 
 use mapsloth_application::{
     arrange::{self, Arrange},
+    map_size::{self, Side},
     prefabs, selection,
 };
 use mapsloth_domain::{
@@ -12,8 +13,8 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    MainWindow, Shared, State, action, door, fill, hosted, input::Gesture, light, note, path,
-    portal, wall, with_state,
+    MainWindow, Shared, State, action, door, files, fill, hosted, input::Gesture, light, note,
+    path, portal, wall, with_state,
 };
 use mapsloth_plugin_api::ToolKey;
 
@@ -111,20 +112,50 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
         };
     }));
 
-    let resize = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
-        let size = Point::new(f64::from(width), f64::from(height));
-        if s.document.scene().size == size {
-            return;
-        }
-        s.status = match s.document.editor_mut().execute(&ResizeMapCommand::to(size)) {
-            Ok(()) => {
-                s.camera = None;
-                format!("Map resized to {width} × {height} cells")
+    let edge = with_state(ui, state, |_, s, (side, cells): (i32, i32)| {
+        let side = match side {
+            0 => Side::Left,
+            1 => Side::Right,
+            2 => Side::Top,
+            _ => Side::Bottom,
+        };
+        let scene = s.document.scene();
+        let (size, offset) = map_size::change(scene.size, side, f64::from(cells));
+        if cells < 0 {
+            let outside = map_size::outside(scene, size, offset);
+            if !outside.is_empty() && !files::confirm_outside(&outside.describe()) {
+                s.status = "The map keeps its size".into();
+                return;
             }
-            Err(e) => format!("Could not resize the map: {e}"),
+        }
+        s.status = match s
+            .document
+            .editor_mut()
+            .execute(&ResizeMapCommand::shifted(size, offset))
+        {
+            Ok(()) => {
+                // The view moves with the content, so what was on screen stays.
+                if let Some(camera) = s.camera.as_mut() {
+                    camera.center =
+                        Point::new(camera.center.x + offset.x, camera.center.y + offset.y);
+                }
+                let what = if cells > 0 { "Added" } else { "Removed" };
+                let n = cells.unsigned_abs();
+                let unit = match (side, n) {
+                    (Side::Left | Side::Right, 1) => "column",
+                    (Side::Left | Side::Right, _) => "columns",
+                    (_, 1) => "row",
+                    _ => "rows",
+                };
+                format!(
+                    "{what} {n} {unit}; the map is {} × {} cells",
+                    size.x, size.y
+                )
+            }
+            Err(e) => format!("Could not change the map's size: {e}"),
         };
     });
-    ui.on_map_resized(move |width, height| resize((width, height)));
+    ui.on_map_edge(move |side, cells| edge((side, cells)));
 
     ui.on_darkness_changed(with_state(ui, state, |_, s, index: i32| {
         let Some(&darkness) = usize::try_from(index).ok().and_then(|i| DARKNESS.get(i)) else {

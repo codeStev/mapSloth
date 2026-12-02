@@ -14,6 +14,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ### Added
 - The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
+- Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ## [0.1.2] - 2026-12-02
 

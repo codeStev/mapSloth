@@ -22,6 +22,22 @@ pub fn error_dialog(title: &str, message: &str) {
 
 /// Asks to save unsaved changes and drops the autosave copy unless the
 /// user cancelled. Returns `false` if the user cancelled.
+/// Asks before cells are removed that would leave `what` (e.g. "4 objects
+/// and 1 wall") outside the map. Nothing is deleted: they stay in the file
+/// and come back if the map grows again; painted terrain there is cut off
+/// (Undo brings it back).
+pub fn confirm_outside(what: &str) -> bool {
+    MessageDialog::new()
+        .set_level(MessageLevel::Warning)
+        .set_title("Remove cells?")
+        .set_description(format!(
+            "This leaves {what} outside the map. They stay in the map file and come back when the map grows again; terrain painted there is cut off (Undo brings it back).\n\nRemove the cells?"
+        ))
+        .set_buttons(MessageButtons::YesNo)
+        .show()
+        == MessageDialogResult::Yes
+}
+
 pub fn confirm_discard(state: &mut State) -> bool {
     let go_on = ask_to_save(state);
     if go_on {
