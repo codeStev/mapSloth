@@ -76,7 +76,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
     if first || moved {
         crate::refresh(ui, s);
     }
-    // The map area starts right of the tool panel and below the toolbar.
+    // The map area starts right of the tools and the tool panel, below the menu bar.
     let rect_px = [
         (left * scale).round() as i32,
         (window_h - (top + h) * scale).round() as i32,

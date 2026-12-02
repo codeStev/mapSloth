@@ -64,7 +64,7 @@ impl State {
         self.camera().world_to_screen(p, size)
     }
 
-    /// Snap settings from the toolbar; held Ctrl toggles snapping, like in
+    /// Snap settings from the status bar; held Ctrl toggles snapping, like in
     /// the tools ([`ToolView::snap`]).
     fn snap_settings(&mut self, ui: &MainWindow, keys: Keys) -> SnapSettings {
         let mode = usize::try_from(ui.get_snap_mode())

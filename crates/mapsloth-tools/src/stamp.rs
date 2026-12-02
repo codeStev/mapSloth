@@ -253,6 +253,10 @@ impl Tool for StampTool {
         "objects"
     }
 
+    fn icon(&self) -> &str {
+        "M9 3h6v5l3 3v3H6v-3l3-3zM5 18h14v3H5z"
+    }
+
     fn hint(&self) -> &str {
         "Pick a prefab, then click the map to stamp a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Save new prefabs from the selection in the tool panel."
     }

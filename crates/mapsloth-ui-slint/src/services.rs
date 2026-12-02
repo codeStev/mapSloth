@@ -1,6 +1,6 @@
 //! Hosts service plugins (ADR-0038): starts the enabled ones, runs their
 //! calls on the main thread between frames, and lets the user switch them
-//! on and off in the toolbar.
+//! on and off in the status bar.
 
 use std::{
     cell::OnceCell,

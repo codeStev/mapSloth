@@ -5,7 +5,9 @@ export struct ServiceRow { id: string, name: string, on: bool }
 
 // A tool in the toolbar: its id, its button text and whether a gap
 // separates it from the tool before (another group; plugin API, ADR-0036).
-export struct ToolButton { id: string, label: string, gap: bool }
+// A tool in the tools rail: its id, name, key, icon (SVG path data, 24 grid),
+// a letter for tools without an icon, and whether a new group starts with it.
+export struct ToolEntry { id: string, name: string, key: string, icon: string, letter: string, gap: bool }
 
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }

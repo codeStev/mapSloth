@@ -22,7 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
-    generated::{PanelAsset, PanelItem, PanelWidget, ToolButton, ToolLabel},
+    generated::{PanelAsset, PanelItem, PanelWidget, ToolEntry, ToolLabel},
     with_state,
 };
 
@@ -84,7 +84,7 @@ impl Hosted {
     }
 }
 
-/// Snapping as set in the toolbar, without Ctrl.
+/// Snapping as set in the status bar, without Ctrl.
 fn snap(ui: &MainWindow, zoom: f64) -> SnapSettings {
     SnapSettings {
         mode: usize::try_from(ui.get_snap_mode())
@@ -266,7 +266,7 @@ pub fn settle(ui: &MainWindow, s: &mut State) {
     }
 }
 
-/// The toolbar switched tools: deactivates the old one, activates the new one.
+/// The user switched tools: deactivates the old one, activates the new one.
 pub fn switched(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
     if let Some(old) = s.hosted.active.take() {
@@ -1027,26 +1027,35 @@ pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    connect_toolbar(ui, state);
+    connect_tools(ui, state);
     connect_input(ui, state);
     connect_panel(ui, state);
 }
 
-/// The toolbar's tool buttons and shortcuts.
-fn connect_toolbar(ui: &MainWindow, state: &Shared) {
+/// The tools rail and the tools' shortcuts.
+fn connect_tools(ui: &MainWindow, state: &Shared) {
     {
         let s = state.borrow();
         let tools = &s.hosted.tools;
-        let buttons: Vec<ToolButton> = tools
+        let buttons: Vec<ToolEntry> = tools
             .iter()
             .enumerate()
-            .map(|(i, t)| ToolButton {
+            .map(|(i, t)| ToolEntry {
                 id: t.id().into(),
-                label: match t.shortcut() {
-                    Some(key) => format!("{} {}", t.name(), key.to_uppercase()),
-                    None => t.name().to_string(),
-                }
-                .into(),
+                name: t.name().into(),
+                key: t
+                    .shortcut()
+                    .map(|key| key.to_uppercase().to_string())
+                    .unwrap_or_default()
+                    .into(),
+                icon: t.icon().into(),
+                letter: t
+                    .name()
+                    .chars()
+                    .next()
+                    .map(|c| c.to_uppercase().to_string())
+                    .unwrap_or_default()
+                    .into(),
                 // A gap before the first tool of each group.
                 gap: i > 0 && tools[i - 1].group() != t.group(),
             })

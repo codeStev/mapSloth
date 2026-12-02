@@ -181,6 +181,10 @@ impl Tool for PathTool {
         "ground"
     }
 
+    fn icon(&self) -> &str {
+        "M4 21c2-6 6-6 8-9s2-6 8-9"
+    }
+
     fn hint(&self) -> &str {
         "Click points of a road with the texture in the slot; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off). In the Select tool, drag a selected path's points."
     }

@@ -141,7 +141,7 @@ impl Click {
     }
 }
 
-/// What a tool sees: the scene, the selection, the view and the toolbar
+/// What a tool sees: the scene, the selection, the view and the view settings
 /// settings. Given to the read-only calls ([`Tool::overlay`], [`Tool::panel`]).
 #[derive(Clone, Copy)]
 pub struct ToolView<'a> {
@@ -153,7 +153,7 @@ pub struct ToolView<'a> {
     pub camera: Camera,
     /// Map area size in logical pixels.
     pub view_size: Point,
-    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    /// Snapping as set in the status bar (see [`ToolView::snap`]).
     pub snap: SnapSettings,
     /// Asset sizes and properties.
     pub assets: &'a dyn AssetLookup,
@@ -191,7 +191,7 @@ impl ToolView<'_> {
     }
 
     /// The snapping that applies with `modifiers`: holding Ctrl toggles it,
-    /// off when the toolbar snaps, to grid cells and objects when it doesn't.
+    /// off when snapping is on, to grid cells and objects when it is off.
     pub fn snap(&self, modifiers: Modifiers) -> SnapSettings {
         if !modifiers.ctrl {
             return self.snap;
@@ -226,7 +226,7 @@ pub struct ToolContext<'a> {
     pub ids: &'a mut dyn IdGenerator,
     /// Map area size in logical pixels.
     pub view_size: Point,
-    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    /// Snapping as set in the status bar (see [`ToolView::snap`]).
     pub snap: SnapSettings,
     /// Asset sizes and properties.
     pub assets: &'a dyn AssetLookup,
@@ -646,9 +646,17 @@ pub trait Tool {
         None
     }
 
-    /// The toolbar group the tool belongs to (e.g. `ground`); the toolbar
-    /// separates tools of different groups. Empty: no group.
+    /// The group the tool belongs to (e.g. `ground`); the UI separates
+    /// tools of different groups. Empty: no group.
     fn group(&self) -> &str {
+        ""
+    }
+
+    /// The tool's icon: SVG path data on a 24 × 24 grid, drawn as lines
+    /// with round caps (the Sloth Suite's line icons). Use real shapes:
+    /// zero-length segments (dots) don't render. Empty: the UI shows the
+    /// first letter of the name.
+    fn icon(&self) -> &str {
         ""
     }
 
@@ -813,7 +821,7 @@ mod tests {
         });
         assert_eq!((off.mode, off.objects), (SnapMode::Off, false));
         assert_eq!(view.reach(32.0), 1.0);
-        // With snapping off in the toolbar, Ctrl turns it on.
+        // With snapping off, Ctrl turns it on.
         let free = ToolView {
             snap: SnapSettings {
                 mode: SnapMode::Off,
