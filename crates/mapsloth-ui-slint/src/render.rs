@@ -5,7 +5,7 @@ use mapsloth_application::ports::{Marks, ViewportFrame};
 use mapsloth_domain::geometry::Point;
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
-use crate::{MainWindow, Shared, State, below, files::error_dialog};
+use crate::{MainWindow, Shared, State, below, files::error_dialog, vsync};
 
 pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
     let (weak, state) = (ui.as_weak(), state.clone());
@@ -22,6 +22,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
                         );
                         return;
                     };
+                    vsync::stop_waiting_on_wayland(&ui, get_proc_address);
                     if let Err(e) = s.services.viewport.init(get_proc_address) {
                         error_dialog(
                             "Rendering",

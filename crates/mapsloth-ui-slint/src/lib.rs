@@ -24,6 +24,7 @@ mod portal;
 mod render;
 mod services;
 mod settings;
+mod vsync;
 mod wall;
 
 use std::{

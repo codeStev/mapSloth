@@ -4,6 +4,11 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-02
+
+### Fixed
+- On Linux with Wayland (seen with NVIDIA drivers), MapSloth no longer freezes after the screen was locked and the display turned off.
+
 ## [0.1.1] - 2026-12-01
 The first published version: 0.1.0 was tagged, but its Linux package failed to build, so it has no downloads. Everything it brings is listed under [0.1.0](https://github.com/codeStev/mapSloth/blob/main/CHANGELOG.md#010---2026-12-01) in the changelog.
 
@@ -53,6 +58,7 @@ The first release: a native battlemap editor for Linux and Windows that stays fa
 - The Windows build is built and tested in CI but hasn't been tried on real Windows machines yet.
 - There is no About screen yet.
 
-[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/codeStev/mapSloth/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codeStev/mapSloth/tree/v0.1.0
