@@ -70,3 +70,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0056](0056-paint-on-layers.md) | Paint sheets on layers | Accepted |
 | [0057](0057-licensing.md) | Licensing: GPL for the app, MIT for the format and plugin API | Accepted |
 | [0058](0058-no-vsync-wait-on-wayland.md) | No vsync wait in the buffer swap on Wayland | Accepted |
+| [0059](0059-workbench-desktop-layout.md) | The workbench desktop layout | Accepted |
+| [0060](0060-sloth-ui-component-library.md) | `sloth-ui`: the suite's component library | Accepted |

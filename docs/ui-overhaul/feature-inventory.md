@@ -1,6 +1,6 @@
 # UI overhaul: feature inventory
 
-Input for redesigning MapSloth's window and workflow. It lists everything the UI has to give access to today (from the [user guide](../user-guide.md), v0.1.2), how it is laid out now, and where the current layout gets in the way. Nothing here is decided; designs and an ADR follow.
+Input for redesigning MapSloth's window and workflow. It lists everything the UI has to give access to today (from the [user guide](../user-guide.md), v0.1.2), how it is laid out now, and where the current layout gets in the way. The chosen layout is the workbench ([ADR-0059](../adr/0059-workbench-desktop-layout.md)), built from `sloth-ui` ([ADR-0060](../adr/0060-sloth-ui-component-library.md)).
 
 ## Who uses it and how
 A game master builds battlemaps for a tabletop session: import asset packs once, then per map: rough out the structure (walls, rooms, levels), lay the ground (terrain, floors, paths, water), furnish (place, scatter, stamp prefabs), light it, check it, export to the VTT. Sessions are long and mouse-heavy with one hand on the keyboard; the map should get as much of the screen as possible. Huge asset libraries (tens of thousands of assets) must stay quick to search and browse. Desktop only (Linux, Windows), mouse + keyboard, dark UI expected for long sessions.
