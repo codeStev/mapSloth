@@ -1,4 +1,4 @@
-//! The Layers section of the side panel (ADR-0043): show or hide layers,
+//! The Layers section of the right dock (ADR-0043): show or hide layers,
 //! choose the layer new objects go on, add, remove, reorder, rename and
 //! change layers, move the selection onto one; and switching levels.
 

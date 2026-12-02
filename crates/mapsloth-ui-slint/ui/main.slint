@@ -1,14 +1,14 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, Icon, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, TextField as LineEdit, ToolButton, Tokens } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
+import { Button, Caption, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, TextField as LineEdit, ToolButton, Tokens, VerticalTab } from "@sloth-ui/components.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
 import { MenuEntry, MenuLine } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
 
 // The Rust side builds these (`generated::…`).
-export { ServiceRow, ToolEntry, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
+export { ServiceRow, ToolEntry, ToolGroup, ToolRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -27,6 +27,13 @@ export component MainWindow inherits Window {
     // The active tool's id, and the tools in toolbar order.
     in-out property <string> tool;
     in property <[ToolEntry]> tool-buttons;
+    // The same tools by group, in rows, for the tools dock.
+    in property <[ToolGroup]> tool-groups;
+    // Docks (ADR-0059): widths in logical pixels, the right one folded;
+    // the left one folds with `tool-panel-open`. Saved in the settings.
+    in-out property <length> left-dock-width: 260px;
+    in-out property <length> right-dock-width: 310px;
+    in-out property <bool> right-folded;
     // Service plugins (e.g. the MCP server): on/off in the toolbar.
     in property <[ServiceRow]> service-rows;
     callback service-toggled(string);
@@ -67,7 +74,7 @@ export component MainWindow inherits Window {
     in property <[FilterRow]> filter-rows;
     in property <string> filter-summary;
     in-out property <bool> browse-open: false;
-    // Whether the side panel's Map section (level, size, layers) is open.
+    // Whether the right dock's Map section (level, size, layers) is open.
     in-out property <bool> map-open: true;
     callback filter-picked(string);
     callback filter-toggled(string);
@@ -337,7 +344,7 @@ export component MainWindow inherits Window {
                 padding: 10px;
                 spacing: 8px;
                 Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
-                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: Tokens.ink-muted; font-size: 11px; }
+                Text { text: "Size in grid cells (add or remove cells later under Map size, in the right dock)."; color: Tokens.ink-muted; font-size: 11px; }
                 HorizontalLayout {
                     spacing: 6px;
                     Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
@@ -554,26 +561,27 @@ export component MainWindow inherits Window {
             }
 
             HorizontalLayout {
-                // The tools, grouped (ADR-0059); in UI3 this becomes the tools dock.
-                Rectangle {
-                    width: 64px;
+                // Left dock (ADR-0059): the tools in groups and the current
+                // tool's settings. Folded, a column of the tools.
+                if root.tool-panel-open: Rectangle {
+                    width: root.left-dock-width;
                     background: Tokens.panel;
-                    ScrollArea {
+                    VerticalLayout {
+                        DockHeader {
+                            title: "TOOLS";
+                            fold => { root.tool-panel-open = false; keys.focus(); }
+                        }
                         VerticalLayout {
-                            padding-top: 6px;
-                            padding-bottom: 6px;
-                            spacing: 2px;
-                            for t in root.tool-buttons: VerticalLayout {
-                                spacing: 2px;
-                                if t.gap: HorizontalLayout {
-                                    alignment: center;
-                                    padding-top: 3px;
-                                    padding-bottom: 3px;
-                                    Rectangle { width: 28px; height: 1px; background: Tokens.line; }
-                                }
-                                HorizontalLayout {
-                                    alignment: center;
-                                    ToolButton {
+                            padding: 10px;
+                            spacing: 8px;
+                            vertical-stretch: 0;
+                            for g in root.tool-groups: VerticalLayout {
+                                spacing: 4px;
+                                SectionTitle { text: g.name; }
+                                for r in g.rows: HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    for t in r.tools: ToolButton {
                                         icon: t.icon;
                                         letter: t.letter;
                                         label: t.name;
@@ -584,31 +592,80 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                        Rectangle { height: 1px; background: Tokens.line; }
+                        if root.tool-panel-shown: ToolPanel {
+                            vertical-stretch: 1;
+                            foldable: false;
+                            has-options: root.tool-has-options;
+                            title: root.tool-title;
+                            widgets: root.tool-widgets;
+                            close => { root.tool-panel-open = false; keys.focus(); }
+                            done => { keys.focus(); }
+                            menu(id, index) => { root.tool-menu(id, index); }
+                            slider(id, value) => { root.tool-slider(id, value); }
+                            slider-done(id) => { root.tool-slider-done(id); }
+                            button(id) => { root.tool-button(id); }
+                            text(id, text) => { root.tool-text(id, text); }
+                            text-done(id, text) => { root.tool-text-done(id, text); }
+                            number(id, text) => { root.tool-number(id, text); }
+                            list-pick(id, index) => { root.tool-list-pick(id, index); }
+                            remove(id, index) => { root.tool-remove(id, index); }
+                            drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                        }
+                        if !root.tool-panel-shown: Rectangle {
+                            vertical-stretch: 1;
+                            Caption {
+                                x: 12px;
+                                y: 12px;
+                                width: parent.width - 24px;
+                                text: "This tool has no settings. What you select can be changed here.";
+                            }
+                        }
+                    }
+                }
+                if root.tool-panel-open: DockDivider {
+                    // Never narrower than a row of four tools (4 × 56px + gaps + padding).
+                    dragged(d) => { root.left-dock-width = clamp(root.left-dock-width + d, 260px, 480px); }
+                    released => { keys.focus(); }
+                }
+                if !root.tool-panel-open: Rectangle {
+                    width: 64px;
+                    background: Tokens.panel;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: 6px;
+                            IconButton { glyph: "›"; label: "Unfold the tools dock"; clicked => { root.tool-panel-open = true; keys.focus(); } }
+                        }
+                        ScrollArea {
+                            VerticalLayout {
+                                padding-top: 4px;
+                                padding-bottom: 6px;
+                                spacing: 2px;
+                                for t in root.tool-buttons: VerticalLayout {
+                                    spacing: 2px;
+                                    if t.gap: HorizontalLayout {
+                                        alignment: center;
+                                        padding-top: 3px;
+                                        padding-bottom: 3px;
+                                        Rectangle { width: 28px; height: 1px; background: Tokens.line; }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        ToolButton {
+                                            icon: t.icon;
+                                            letter: t.letter;
+                                            label: t.name;
+                                            key: t.key;
+                                            active: root.tool == t.id;
+                                            clicked => { root.tool = t.id; keys.focus(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
-                }
-                if root.tool-panel-shown && root.tool-panel-open: ToolPanel {
-                    has-options: root.tool-has-options;
-                    title: root.tool-title;
-                    widgets: root.tool-widgets;
-                    close => { root.tool-panel-open = false; keys.focus(); }
-                    done => { keys.focus(); }
-                    menu(id, index) => { root.tool-menu(id, index); }
-                    slider(id, value) => { root.tool-slider(id, value); }
-                    slider-done(id) => { root.tool-slider-done(id); }
-                    button(id) => { root.tool-button(id); }
-                    text(id, text) => { root.tool-text(id, text); }
-                    text-done(id, text) => { root.tool-text-done(id, text); }
-                    number(id, text) => { root.tool-number(id, text); }
-                    list-pick(id, index) => { root.tool-list-pick(id, index); }
-                    remove(id, index) => { root.tool-remove(id, index); }
-                    drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
-                }
-                if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
-                    width: 22px;
-                    background: Tokens.panel;
-                    TouchArea { clicked => { root.tool-panel-open = true; keys.focus(); } }
-                    Text { text: "›"; color: Tokens.ink; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 map := Rectangle {
                     horizontal-stretch: 1;
@@ -911,11 +968,32 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Rectangle { width: 1px; background: Tokens.line; }
-                Rectangle {
-                    width: 310px;
+                if !root.right-folded: DockDivider {
+                    dragged(d) => { root.right-dock-width = clamp(root.right-dock-width - d, 240px, 560px); }
+                    released => { keys.focus(); }
+                }
+                if root.right-folded: Rectangle {
+                    width: 36px;
+                    background: Tokens.panel;
+                    Rectangle { x: 0; width: 1px; background: Tokens.line; }
+                    VerticalLayout {
+                        padding-top: 6px;
+                        spacing: 6px;
+                        alignment: start;
+                        HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.right-folded = false; keys.focus(); } } }
+                        HorizontalLayout { alignment: center; VerticalTab { text: "Map and assets"; clicked => { root.right-folded = false; keys.focus(); } } }
+                    }
+                }
+                if !root.right-folded: Rectangle {
+                    width: root.right-dock-width;
                     background: Tokens.panel;
                     VerticalLayout {
+                      DockHeader {
+                        title: "MAP AND ASSETS";
+                        fold-glyph: "›";
+                        fold => { root.right-folded = true; keys.focus(); }
+                      }
+                      VerticalLayout {
                         padding: 6px;
                         spacing: 6px;
                         // Level, map size and layers fold away to leave room for the assets.
@@ -1149,6 +1227,7 @@ export component MainWindow inherits Window {
                                 hex-entered(text) => { root.picker-hex-entered(text); }
                             }
                         }
+                    }
                     }
                 }
             }

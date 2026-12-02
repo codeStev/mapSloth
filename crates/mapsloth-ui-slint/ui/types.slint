@@ -9,6 +9,10 @@ export struct ServiceRow { id: string, name: string, on: bool }
 // a letter for tools without an icon, and whether a new group starts with it.
 export struct ToolEntry { id: string, name: string, key: string, icon: string, letter: string, gap: bool }
 
+// Tools of one group, in rows (the tools dock shows four per row).
+export struct ToolRow { tools: [ToolEntry] }
+export struct ToolGroup { name: string, rows: [ToolRow] }
+
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
