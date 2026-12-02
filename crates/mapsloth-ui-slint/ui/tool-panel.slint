@@ -29,21 +29,28 @@ export component ToolPanel inherits Rectangle {
     horizontal-stretch: 1;
     // A dock folds itself; then the panel's own fold button hides.
     in property <bool> foldable: true;
+    // Index of the first row in the tool's whole panel (the inspector shows
+    // a later part of it).
+    in property <int> row-offset;
+    // The title row (the inspector has its own header).
+    in property <bool> show-title: true;
     background: Tokens.panel;
+    // As tall as its rows would like; a dock may give it less (it scrolls).
+    preferred-height: content.preferred-height;
     panel-scroll := ScrollView {
         // As wide as the panel: rows shrink (names elide)
         // instead of pushing buttons out of view.
-        VerticalLayout {
+        content := VerticalLayout {
             width: panel-scroll.visible-width;
             padding: 8px;
             spacing: 6px;
             alignment: start;
-            HorizontalLayout {
+            if root.show-title: HorizontalLayout {
                 spacing: 4px;
                 Text { text: root.has-options ? root.title : "Selection"; color: Tokens.ink; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
                 if root.foldable: Button { text: "‹"; clicked => { root.close(); } }
             }
-            Rectangle { height: 1px; background: Tokens.line; }
+            if root.show-title: Rectangle { height: 1px; background: Tokens.line; }
 
 
             for w[wi] in root.widgets: VerticalLayout {
@@ -159,10 +166,10 @@ export component ToolPanel inherits Rectangle {
                     }
                 }
                 if w.kind == 8: Rectangle {
-                    init => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                    changed absolute-position => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                    changed width => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                    changed height => { root.drop-area(wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    init => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed absolute-position => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed width => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed height => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                     border-radius: 4px;
                     border-width: 2px;
                     border-color: w.drop-hover == -1 ? Tokens.torch : Tokens.raised;
