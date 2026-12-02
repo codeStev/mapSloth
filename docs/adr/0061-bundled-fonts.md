@@ -1,6 +1,6 @@
 # 0061. Bundled fonts and their licences
 
-- Status: Accepted (decided by the project owner on 2026-12-02)
+- Status: Accepted (decided by the project owner on 2026-12-02), amended by [0062](0062-space-grotesk-bold.md) (Space Grotesk Bold instead of SemiBold)
 - Date: 2026-12-02
 - Settles: the font question left open in [0060](0060-sloth-ui-component-library.md)
 
