@@ -12,6 +12,9 @@ export { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAs
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
+    // Smaller than this, the docks and the map can't share the window.
+    min-width: 800px;
+    min-height: 560px;
     preferred-width: 1280px;
     preferred-height: 800px;
     background: transparent;
@@ -34,6 +37,28 @@ export component MainWindow inherits Window {
     in-out property <length> left-dock-width: 260px;
     in-out property <length> right-dock-width: 310px;
     in-out property <bool> right-folded;
+    // Small windows (ADR-0059): the map keeps at least this width; a right
+    // dock that doesn't fit beside it gets narrower, down to its minimum,
+    // and below that shows only its strip (not saved: on a larger screen
+    // it comes back).
+    out property <length> min-map-width: 360px;
+    property <length> left-shown-width: root.tool-panel-open ? root.left-dock-width + 5px : 64px;
+    // The window's width, remembered when it changes (a binding to `width`
+    // would loop: the layout's minimum width depends on the docks).
+    property <length> window-width: 1280px;
+    changed width => { root.window-width = self.width; }
+    property <length> right-room: root.window-width - root.left-shown-width - 5px - root.min-map-width;
+    out property <bool> right-squeezed: root.right-room < 240px;
+    property <bool> right-shown: !root.right-folded && !root.right-squeezed;
+    property <length> right-shown-width: min(root.right-dock-width, root.right-room);
+    // Unfolds the right dock; in a narrow window the tools dock folds into
+    // its column first, to make room.
+    function unfold-right() {
+        root.right-folded = false;
+        if root.right-squeezed && root.tool-panel-open {
+            root.tool-panel-open = false;
+        }
+    }
     // Service plugins (e.g. the MCP server): on/off in the toolbar.
     in property <[ServiceRow]> service-rows;
     callback service-toggled(string);
@@ -335,7 +360,10 @@ export component MainWindow inherits Window {
     callback map-move(length, length, bool, bool);
     callback map-zoom(length, length, length);
 
-    init => { keys.focus(); }
+    init => {
+        keys.focus();
+        root.window-width = self.width;
+    }
 
     // Map › Map size…: cells added or removed at any side.
     map-size-popup := PopupWindow {
@@ -1010,11 +1038,11 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                if !root.right-folded: DockDivider {
+                if root.right-shown: DockDivider {
                     dragged(d) => { root.right-dock-width = clamp(root.right-dock-width - d, 240px, 560px); }
                     released => { keys.focus(); }
                 }
-                if root.right-folded: Rectangle {
+                if !root.right-shown: Rectangle {
                     width: 36px;
                     background: Tokens.panel;
                     Rectangle { x: 0; width: 1px; background: Tokens.line; }
@@ -1022,12 +1050,12 @@ export component MainWindow inherits Window {
                         padding-top: 6px;
                         spacing: 6px;
                         alignment: start;
-                        HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.right-folded = false; keys.focus(); } } }
-                        HorizontalLayout { alignment: center; VerticalTab { text: "Map and assets"; clicked => { root.right-folded = false; keys.focus(); } } }
+                        HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.unfold-right(); keys.focus(); } } }
+                        HorizontalLayout { alignment: center; VerticalTab { text: "Map and assets"; clicked => { root.unfold-right(); keys.focus(); } } }
                     }
                 }
-                if !root.right-folded: Rectangle {
-                    width: root.right-dock-width;
+                if root.right-shown: Rectangle {
+                    width: root.right-shown-width;
                     background: Tokens.panel;
                     VerticalLayout {
                       // The inspector (ADR-0059): what is selected, changed only
