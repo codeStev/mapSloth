@@ -1,6 +1,6 @@
 # 0057. Licensing: GPL for the app, MIT for the format and plugin API
 
-- Status: Accepted (decided by the project owner on 2026-12-01)
+- Status: Accepted (decided by the project owner on 2026-12-01), amended by [0060](0060-sloth-ui-component-library.md) (`sloth-ui` is MIT)
 - Date: 2026-12-01
 - Settles: the license question left open in [0013](0013-mvp-scope-and-platforms.md) (open source) and the working assumption on Slint's license in [0015](0015-ui-toolkit.md)
 
