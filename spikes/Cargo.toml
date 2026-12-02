@@ -1,0 +1,16 @@
+# UI workbench spike (ADR-0016: stays on feature/ui-spike, never merged).
+# Its own workspace, so the product workspace is untouched.
+[workspace]
+resolver = "3"
+members = ["sloth-ui-proto", "ui-workbench"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[workspace.dependencies]
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg"] }
+slint-build = "1.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

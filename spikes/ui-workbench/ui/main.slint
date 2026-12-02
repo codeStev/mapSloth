@@ -1,0 +1,433 @@
+// Spike: the workbench desktop layout (ADR-0059) built from sloth-ui-proto.
+
+import { Tokens, Icon, KeyCap, Button, IconButton, ToolButton, SectionTitle, Heading, Caption, Slider, NumberField, Select, SearchField, Chip, Tab, DockHeader, DockDivider, VerticalTab, ScrollArea, AssetTile, TreeRow, InspectorField, StatusItem, MenuItem } from "@sloth-ui/components.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct ToolItem { id: string, label: string, key: string, icon: string }
+export struct ToolGroup { name: string, tools: [ToolItem] }
+// kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 number, 5 button, 6 text, 7 assets, 8 image, 9 list
+export struct PanelRow {
+    kind: int,
+    id: string,
+    label: string,
+    options: [string],
+    selected: int,
+    min: float,
+    max: float,
+    value: float,
+    scale: float,
+    unit: string,
+    enabled: bool,
+    text: string,
+}
+
+// A tool panel described as data (plugin API `Panel`), drawn with the suite's components.
+component PanelRows inherits VerticalLayout {
+    in property <[PanelRow]> rows;
+    spacing: Tokens.space-2;
+    for r in root.rows: VerticalLayout {
+        spacing: Tokens.space-1;
+        if r.kind == 0: SectionTitle { text: r.label; }
+        if r.kind == 1: Caption { text: r.label; }
+        if r.kind == 2: Select { options: r.options; current-index: r.selected; }
+        if r.kind == 3: VerticalLayout {
+            spacing: Tokens.space-1;
+            Text { text: r.label; font-size: 12px; color: Tokens.ink-muted; }
+            Slider { minimum: r.min; maximum: r.max; value: r.value; }
+        }
+        if r.kind == 4: NumberField { label: r.label; minimum: r.min; maximum: r.max; value: r.value; scale: r.scale; unit: r.unit; }
+        if r.kind == 5: HorizontalLayout { alignment: start; Button { text: r.label; enabled: r.enabled; } }
+        if r.kind == 6: InspectorField { name: r.label; value: r.text; }
+        if r.kind == 7: Rectangle {
+            height: 44px;
+            border-radius: Tokens.radius-md;
+            border-width: 1px;
+            border-color: Tokens.edge;
+            HorizontalLayout {
+                padding: Tokens.space-1;
+                spacing: Tokens.space-2;
+                Rectangle { width: 36px; border-radius: Tokens.radius-sm; background: Tokens.raised; }
+                Text { text: r.text; color: Tokens.ink-muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            }
+        }
+        if r.kind >= 8: Caption { text: "(" + r.label + ": not drawn in the spike)"; }
+    }
+}
+
+component LibraryGrid inherits Rectangle {
+    in property <int> count;
+    in property <length> thumb;
+    in property <int> picked: 0;
+    property <int> cols: max(1, floor((self.width - 20px) / (root.thumb + 10px)));
+    property <int> rows: ceil(root.count / root.cols);
+    lv := ListView {
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        for row in root.rows: HorizontalLayout {
+            padding-left: 10px;
+            padding-top: 10px;
+            spacing: 10px;
+            alignment: start;
+            for c in root.cols: AssetTile {
+                size: root.thumb;
+                visible: row * root.cols + c < root.count;
+                fill: rgb(60 + Math.mod((row * root.cols + c) * 37, 80), 48 + Math.mod((row * root.cols + c) * 53, 70), 36 + Math.mod((row * root.cols + c) * 29, 60));
+                name: "Asset " + (row * root.cols + c + 1);
+                picked: row * root.cols + c == root.picked;
+            }
+        }
+    }
+    // The suite's scrollbar over the list (the std ListView's is switched off).
+    property <length> content: lv.content-height;
+    property <length> thumb-h: max(24px, root.height * root.height / max(1px, root.content));
+    if root.content > root.height + 1px: Rectangle {
+        x: root.width - 6px;
+        y: (-lv.content-y) / max(1px, root.content - root.height) * (root.height - root.thumb-h);
+        width: 4px;
+        height: root.thumb-h;
+        border-radius: 2px;
+        background: ta.has-hover || ta.pressed ? Tokens.ink-muted : Tokens.edge;
+        ta := TouchArea {
+            width: 8px;
+            x: -2px;
+            moved => {
+                if self.pressed {
+                    lv.content-y = clamp(lv.content-y - (self.mouse-y - self.pressed-y) * root.content / root.height, root.height - root.content, 0);
+                }
+            }
+        }
+    }
+}
+
+component Library inherits VerticalLayout {
+    in property <int> count;
+    in-out property <length> thumb;
+    in property <bool> compact;
+    in property <string> fold-glyph;
+    callback fold();
+    callback move-to(string);
+    Rectangle {
+        height: 38px;
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: Tokens.space-2;
+            Tab { text: "Assets"; active: true; }
+            Tab { text: "Prefabs"; }
+            if !root.compact: VerticalLayout { alignment: center; SearchField { width: 300px; placeholder: "Search " + root.count + " assets"; } }
+            if !root.compact: VerticalLayout { alignment: center; Chip { text: "For this tool"; on: true; } }
+            if !root.compact: VerticalLayout { alignment: center; Chip { text: "Recent"; } }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.compact: VerticalLayout { alignment: center; Slider { width: 90px; minimum: 56; maximum: 140; value: root.thumb / 1px; changed(v) => { root.thumb = v * 1px; } } }
+            VerticalLayout { alignment: center; menu-btn := IconButton { glyph: "⋮"; clicked => { menu.show(); } } }
+            VerticalLayout { alignment: center; IconButton { glyph: root.fold-glyph; clicked => { root.fold(); } } }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+        menu := PopupWindow {
+            x: parent.width - 240px;
+            y: 34px;
+            width: 220px;
+            Rectangle {
+                background: Tokens.raised;
+                border-radius: Tokens.radius-lg;
+                border-width: 1px;
+                border-color: Tokens.line;
+                drop-shadow-blur: 24px;
+                drop-shadow-offset-y: 8px;
+                drop-shadow-color: #0000008c;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    SectionTitle { text: "MOVE LIBRARY TO"; height: 22px; vertical-alignment: center; }
+                    MenuItem { text: "Bottom dock"; checked: !root.compact; activated => { root.move-to("bottom"); } }
+                    MenuItem { text: "Right dock"; checked: root.compact; activated => { root.move-to("right"); } }
+                }
+            }
+        }
+    }
+    if root.compact: Rectangle {
+        height: 44px;
+        HorizontalLayout { padding: Tokens.space-2; SearchField { placeholder: "Search " + root.count + " assets"; } }
+    }
+    HorizontalLayout {
+        if !root.compact: ScrollArea {
+            width: 180px;
+            for c in [["All", "20 000"], ["Walls", "380"], ["Floors", "412"], ["Terrain", "640"], ["Furniture", "2 310"], ["Clutter", "4 120"], ["Nature", "3 905"], ["Lights", "212"], ["Doors", "96"], ["Roofs", "144"], ["Paths", "96"], ["Water", "40"]]: Rectangle {
+                height: 26px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text { text: c[0]; color: c[0] == "Walls" ? Tokens.moss : Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: c[1]; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
+                }
+            }
+        }
+        if !root.compact: Rectangle { width: 1px; background: Tokens.line; }
+        LibraryGrid { count: root.count; thumb: root.compact ? 76px : root.thumb; }
+    }
+}
+
+export component Workbench inherits Window {
+    title: "MapSloth UI workbench spike";
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    background: Tokens.ground;
+    default-font-family: Tokens.font-sans;
+    default-font-size: 13px;
+
+    in property <[ToolGroup]> groups;
+    in property <string> tool: "mapsloth.wall";
+    in property <string> tool-label: "Wall";
+    in property <string> tool-key: "W";
+    in property <string> hint;
+    in property <[PanelRow]> new-rows;
+    in property <[PanelRow]> selected-rows;
+    callback pick-tool(string);
+
+    in-out property <length> left-w: 300px;
+    in-out property <length> right-w: 340px;
+    in-out property <length> bottom-h: 320px;
+    in-out property <length> inspector-h: 360px;
+    in-out property <bool> left-folded;
+    in-out property <bool> right-folded;
+    in-out property <bool> bottom-folded;
+    in-out property <string> library-side: "bottom";
+    callback layout-changed();
+
+    in property <int> asset-count: 20000;
+    in-out property <length> thumb: 96px;
+
+    VerticalLayout {
+        // Menu bar
+        Rectangle {
+            height: 44px;
+            background: Tokens.panel;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 4px;
+                VerticalLayout { alignment: center; Rectangle { width: 20px; height: 20px; border-radius: 6px; background: Tokens.moss; } }
+                for m in ["File", "Edit", "View", "Map", "Help"]: Rectangle {
+                    width: mt.preferred-width + 16px;
+                    border-radius: Tokens.radius-md;
+                    mt := Text { text: m; color: Tokens.ink; vertical-alignment: center; horizontal-alignment: center; width: parent.width; height: parent.height; }
+                }
+                Text { text: "Harbour warehouse"; color: Tokens.ink-muted; vertical-alignment: center; }
+                VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 4px; background: Tokens.torch; } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 420px;
+                        height: 30px;
+                        border-radius: Tokens.radius-md;
+                        border-width: 1px;
+                        border-color: Tokens.line;
+                        background: Tokens.raised;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
+                            Text { text: "Find a tool, command or asset"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                            VerticalLayout { alignment: center; KeyCap { text: "Ctrl K"; } }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Button { text: "Ready for the VTT?  2"; } }
+                VerticalLayout { alignment: center; Button { text: "Export…"; kind: "primary"; } }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // Left dock: tools and the current tool's settings
+            if !root.left-folded: Rectangle {
+                width: root.left-w;
+                background: Tokens.panel;
+                VerticalLayout {
+                    DockHeader { title: "TOOLS"; fold => { root.left-folded = true; root.layout-changed(); } }
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 10px;
+                        vertical-stretch: 0;
+                        alignment: start;
+                        for g in root.groups: VerticalLayout {
+                            spacing: 4px;
+                            SectionTitle { text: g.name; }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                alignment: start;
+                                for t in g.tools: ToolButton {
+                                    icon: t.icon;
+                                    label: t.label;
+                                    key: t.key;
+                                    active: t.id == root.tool;
+                                    clicked => { root.pick-tool(t.id); }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Tokens.line; }
+                    ScrollArea {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                Heading { text: "New " + root.tool-label; horizontal-stretch: 1; }
+                                VerticalLayout { alignment: center; KeyCap { text: root.tool-key; } }
+                            }
+                            PanelRows { rows: root.new-rows; }
+                        }
+                    }
+                }
+            }
+            if !root.left-folded: DockDivider {
+                dragged(d) => { root.left-w = clamp(root.left-w + d, 220px, 480px); }
+                released => { root.layout-changed(); }
+            }
+            if root.left-folded: Rectangle {
+                width: 48px;
+                background: Tokens.panel;
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 2px;
+                    alignment: start;
+                    HorizontalLayout { alignment: center; IconButton { glyph: "›"; clicked => { root.left-folded = false; root.layout-changed(); } } }
+                    for g in root.groups: VerticalLayout {
+                        spacing: 2px;
+                        for t in g.tools: HorizontalLayout {
+                            alignment: center;
+                            ToolButton { compact: true; icon: t.icon; label: t.label; key: t.key; active: t.id == root.tool; clicked => { root.pick-tool(t.id); } }
+                        }
+                    }
+                }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
+            }
+
+            // Map and the bottom dock
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #33452f;
+                    Text { text: "Map (the OpenGL underlay in the app)"; color: #ffffff80; font-size: 14px; }
+                }
+                if root.library-side == "bottom" && !root.bottom-folded: DockDivider {
+                    vertical: false;
+                    dragged(d) => { root.bottom-h = clamp(root.bottom-h - d, 140px, 700px); }
+                    released => { root.layout-changed(); }
+                }
+                if root.library-side == "bottom": Rectangle {
+                    height: root.bottom-folded ? 38px : root.bottom-h;
+                    background: Tokens.panel;
+                    Library {
+                        count: root.asset-count;
+                        thumb <=> root.thumb;
+                        fold-glyph: root.bottom-folded ? "▴" : "▾";
+                        fold => { root.bottom-folded = !root.bottom-folded; root.layout-changed(); }
+                        move-to(side) => { root.library-side = side; root.layout-changed(); }
+                    }
+                }
+            }
+
+            // Right dock: inspector, levels and layers (and the library, if moved here)
+            if !root.right-folded: DockDivider {
+                dragged(d) => { root.right-w = clamp(root.right-w - d, 240px, 560px); }
+                released => { root.layout-changed(); }
+            }
+            if !root.right-folded: Rectangle {
+                width: root.right-w;
+                background: Tokens.panel;
+                VerticalLayout {
+                    DockHeader { title: "INSPECTOR"; fold-glyph: "›"; fold => { root.right-folded = true; root.layout-changed(); } }
+                    ScrollArea {
+                        height: root.library-side == "right" ? 220px : root.inspector-h;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            if root.selected-rows.length == 0: Caption { text: "Nothing selected. Click a thing on the map to edit it here."; }
+                            PanelRows { rows: root.selected-rows; }
+                            SectionTitle { text: "SELECTED OBJECT (EXAMPLE)"; }
+                            HorizontalLayout { spacing: 8px; InspectorField { name: "X"; value: "7.5"; unit: "cells"; } InspectorField { name: "Y"; value: "5.2"; unit: "cells"; } }
+                            HorizontalLayout { spacing: 8px; InspectorField { name: "Turn"; value: "0"; unit: "°"; } InspectorField { name: "Scale"; value: "1.0"; unit: "×"; } }
+                            HorizontalLayout { spacing: 6px; Button { text: "Move to level…"; horizontal-stretch: 1; } Button { text: "Delete"; kind: "danger"; } }
+                        }
+                    }
+                    if root.library-side != "right": DockDivider {
+                        vertical: false;
+                        dragged(d) => { root.inspector-h = clamp(root.inspector-h + d, 120px, 700px); }
+                        released => { root.layout-changed(); }
+                    }
+                    if root.library-side != "right": Rectangle {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            DockHeader { title: "LEVELS AND LAYERS"; fold-glyph: "+"; }
+                            ScrollArea {
+                                VerticalLayout {
+                                    padding: 8px;
+                                    spacing: 2px;
+                                    TreeRow { caret: "closed"; text: "Roofs"; meta: "+10 ft"; }
+                                    TreeRow { caret: "open"; text: "Ground floor"; meta: "0 ft"; current: true; }
+                                    TreeRow { depth: 1; text: "Overhead"; meta: "12 objects"; }
+                                    TreeRow { depth: 1; text: "Objects"; meta: "128 objects"; selected: true; }
+                                    TreeRow { depth: 1; text: "Rugs"; meta: "9 objects"; }
+                                    TreeRow { depth: 1; text: "Floor"; meta: "4 floors"; }
+                                    TreeRow { caret: "closed"; text: "Cellar"; meta: "−10 ft"; }
+                                }
+                            }
+                        }
+                    }
+                    if root.library-side == "right": Rectangle {
+                        vertical-stretch: 1;
+                        Rectangle { y: 0; height: 1px; background: Tokens.line; }
+                        Library {
+                            compact: true;
+                            count: root.asset-count;
+                            thumb <=> root.thumb;
+                            fold-glyph: "›";
+                            fold => { root.right-folded = true; root.layout-changed(); }
+                            move-to(side) => { root.library-side = side; root.layout-changed(); }
+                        }
+                    }
+                }
+            }
+            if root.right-folded: Rectangle {
+                width: 36px;
+                background: Tokens.panel;
+                Rectangle { x: 0; width: 1px; background: Tokens.line; }
+                VerticalLayout {
+                    padding-top: 6px;
+                    spacing: 6px;
+                    alignment: start;
+                    HorizontalLayout { alignment: center; IconButton { glyph: "‹"; clicked => { root.right-folded = false; root.layout-changed(); } } }
+                    HorizontalLayout { alignment: center; VerticalTab { text: "Inspector"; active: true; clicked => { root.right-folded = false; root.layout-changed(); } } }
+                    HorizontalLayout { alignment: center; VerticalTab { text: "Levels and layers"; clicked => { root.right-folded = false; root.layout-changed(); } } }
+                    if root.library-side == "right": HorizontalLayout { alignment: center; VerticalTab { text: "Library"; clicked => { root.right-folded = false; root.layout-changed(); } } }
+                }
+            }
+        }
+
+        // Status bar
+        Rectangle {
+            height: 28px;
+            background: Tokens.panel;
+            Rectangle { y: 0; height: 1px; background: Tokens.line; }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 14px;
+                Text { text: root.hint; color: Tokens.ink; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: "x 14.5  y 8.0"; font-family: Tokens.font-mono; font-size: 11px; color: Tokens.ink-muted; vertical-alignment: center; }
+                StatusItem { text: "Grid: square 5 ft"; }
+                StatusItem { text: "Snap: cells"; on: true; }
+                StatusItem { text: "Lights: off"; }
+                StatusItem { text: "Marks: on"; }
+                StatusItem { text: "100 %"; }
+            }
+        }
+    }
+}

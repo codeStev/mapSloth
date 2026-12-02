@@ -1,0 +1,527 @@
+// Spike: sloth-ui components (ADR-0060), after the Sloth Suite design system.
+// Only tokens, no literal colours or sizes a token holds.
+
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/JetBrainsMono-Medium.ttf";
+import "fonts/SpaceGrotesk-wght.ttf";
+import { Tokens } from "tokens.slint";
+
+export { Tokens }
+
+// A line icon on a 24 grid (SVG path data, 1.75 stroke, round caps).
+export component Icon {
+    in property <string> icon;
+    in property <brush> color: Tokens.ink;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: transparent;
+        stroke: root.color;
+        stroke-width: root.size * 1.75 / 24;
+        stroke-line-cap: round;
+    }
+}
+
+export component KeyCap inherits Rectangle {
+    in property <string> text;
+    border-width: 1px;
+    border-color: Tokens.edge;
+    border-radius: Tokens.radius-sm;
+    height: 18px;
+    width: t.preferred-width + 8px;
+    t := Text {
+        x: 4px;
+        text: root.text;
+        font-family: Tokens.font-mono;
+        font-size: 11px;
+        font-weight: 500;
+        color: Tokens.ink;
+        vertical-alignment: center;
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    // primary | secondary | ghost | danger
+    in property <string> kind: "secondary";
+    in property <bool> enabled: true;
+    callback clicked();
+    height: Tokens.control-h;
+    min-width: label.preferred-width + 2 * Tokens.space-3;
+    border-radius: Tokens.radius-md;
+    border-width: kind == "secondary" || kind == "danger" ? 1px : 0;
+    border-color: kind == "danger" ? Tokens.ember : Tokens.edge;
+    background: kind == "primary" ? Tokens.moss : (ta.has-hover && kind != "danger" ? Tokens.raised : transparent);
+    opacity: enabled ? 1 : 0.45;
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: root.kind == "primary" ? Tokens.ground : (root.kind == "danger" ? Tokens.ember : Tokens.ink);
+        font-size: 12px;
+        font-weight: root.kind == "primary" ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> glyph;
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    border-radius: Tokens.radius-md;
+    background: ta.has-hover ? Tokens.raised : transparent;
+    if root.icon != "": Icon { icon: root.icon; size: 16px; color: ta.has-hover ? Tokens.ink : Tokens.ink-muted; }
+    if root.icon == "": Text {
+        text: root.glyph;
+        color: ta.has-hover ? Tokens.ink : Tokens.ink-muted;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component ToolButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> key;
+    in property <bool> active;
+    in property <bool> compact;
+    callback clicked();
+    width: compact ? Tokens.tool-size : 56px;
+    height: compact ? Tokens.tool-size : 48px;
+    border-radius: Tokens.radius-md;
+    background: active ? Tokens.moss-wash : (ta.has-hover ? Tokens.raised : transparent);
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { icon: root.icon; size: root.compact ? 20px : 18px; color: root.active ? Tokens.moss : Tokens.ink; }
+        }
+        if !root.compact: Text {
+            text: root.label;
+            font-size: 10px;
+            color: root.active ? Tokens.moss : Tokens.ink-muted;
+            horizontal-alignment: center;
+        }
+    }
+    if !root.compact: Text {
+        x: parent.width - self.width - 3px;
+        y: 2px;
+        text: root.key;
+        font-family: Tokens.font-mono;
+        font-size: 9px;
+        color: Tokens.ink-muted;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A section title in capitals.
+export component SectionTitle inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06 * 11px;
+    color: Tokens.ink-muted;
+}
+
+export component Heading inherits Text {
+    font-family: Tokens.font-display;
+    font-size: 15px;
+    font-weight: 600;
+    color: Tokens.ink;
+}
+
+export component Caption inherits Text {
+    font-size: 11px;
+    color: Tokens.ink-muted;
+    wrap: word-wrap;
+}
+
+// A slider of the suite's look (the std one follows the platform style).
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    callback changed(float);
+    callback done();
+    height: 20px;
+    property <float> frac: (value - minimum) / max(0.0001, maximum - minimum);
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Tokens.raised;
+        Rectangle {
+            x: 0;
+            width: root.frac * parent.width;
+            border-radius: 2px;
+            background: Tokens.moss;
+        }
+    }
+    Rectangle {
+        x: root.frac * (root.width - 14px);
+        y: (parent.height - 14px) / 2;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: Tokens.ink;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        moved => {
+            if self.pressed {
+                root.value = clamp(root.minimum + (self.mouse-x / root.width) * (root.maximum - root.minimum), root.minimum, root.maximum);
+                root.changed(root.value);
+            }
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.value = clamp(root.minimum + (self.mouse-x / root.width) * (root.maximum - root.minimum), root.minimum, root.maximum);
+                root.changed(root.value);
+            }
+            if e.kind == PointerEventKind.up { root.done(); }
+        }
+    }
+}
+
+export component NumberField inherits VerticalLayout {
+    in property <string> label;
+    in property <float> minimum;
+    in property <float> maximum;
+    in-out property <float> value;
+    in property <float> scale: 1;
+    in property <string> unit;
+    in property <string> caption;
+    callback edited(float);
+    spacing: Tokens.space-1;
+    Text { text: root.label; font-size: 12px; color: Tokens.ink-muted; }
+    HorizontalLayout {
+        spacing: Tokens.space-2;
+        Slider {
+            minimum: root.minimum;
+            maximum: root.maximum;
+            value <=> root.value;
+            changed(v) => { root.edited(v); }
+            horizontal-stretch: 1;
+        }
+        Text {
+            width: 64px;
+            text: round(root.value * root.scale * 10) / 10 + (root.unit == "" ? "" : " " + root.unit);
+            color: Tokens.ink;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    if root.caption != "": Caption { text: root.caption; }
+}
+
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> checked;
+    callback activated();
+    height: 30px;
+    border-radius: Tokens.radius-md;
+    background: ta.has-hover ? Tokens.moss-wash : transparent;
+    HorizontalLayout {
+        padding-left: Tokens.space-2;
+        padding-right: Tokens.space-2;
+        spacing: Tokens.space-2;
+        Text { text: root.text; color: Tokens.ink; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.checked: Text { text: "✓"; color: Tokens.moss; vertical-alignment: center; }
+        if root.key != "": VerticalLayout { alignment: center; KeyCap { text: root.key; } }
+    }
+    ta := TouchArea { clicked => { root.activated(); } }
+}
+
+export component Select inherits Rectangle {
+    in property <string> label;
+    in property <[string]> options;
+    in-out property <int> current-index;
+    callback changed(int);
+    height: Tokens.control-h;
+    border-radius: Tokens.radius-sm;
+    border-width: 1px;
+    border-color: Tokens.edge;
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: Tokens.space-2;
+        padding-right: Tokens.space-2;
+        Text { text: root.options[root.current-index]; color: Tokens.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        VerticalLayout { alignment: center; Icon { icon: "M6 9l6 6 6-6"; size: 14px; color: Tokens.ink-muted; } }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { popup.show(); } }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: root.width;
+        Rectangle {
+            background: Tokens.raised;
+            border-radius: Tokens.radius-lg;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: #0000008c;
+            border-width: 1px;
+            border-color: Tokens.line;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                for o[i] in root.options: MenuItem {
+                    text: o;
+                    checked: i == root.current-index;
+                    activated => { root.current-index = i; root.changed(i); popup.close(); }
+                }
+            }
+        }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text;
+    callback edited(string);
+    height: Tokens.control-h;
+    border-radius: Tokens.radius-sm;
+    border-width: 1px;
+    border-color: Tokens.edge;
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: Tokens.space-2;
+        padding-right: Tokens.space-2;
+        spacing: 6px;
+        VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
+        Rectangle {
+            horizontal-stretch: 1;
+            input := TextInput {
+                width: 100%;
+                height: 100%;
+                text <=> root.text;
+                color: Tokens.ink;
+                vertical-alignment: center;
+                edited => { root.edited(self.text); }
+            }
+            if root.text == "": Text { width: 100%; height: 100%; text: root.placeholder; color: Tokens.ink-muted; vertical-alignment: center; }
+        }
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> on;
+    callback toggled(bool);
+    height: 24px;
+    width: t.preferred-width + 18px;
+    border-radius: 12px;
+    border-width: on ? 0 : 1px;
+    border-color: Tokens.line;
+    background: on ? Tokens.moss-wash : transparent;
+    t := Text { text: root.text; font-size: 12px; color: root.on ? Tokens.moss : Tokens.ink-muted; vertical-alignment: center; horizontal-alignment: center; width: parent.width; height: parent.height; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.on = !root.on; root.toggled(root.on); } }
+}
+
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    height: 38px;
+    width: t.preferred-width + 16px;
+    t := Text { text: root.text; font-size: 12px; font-weight: 500; color: root.active ? Tokens.ink : Tokens.ink-muted; vertical-alignment: center; horizontal-alignment: center; width: parent.width; height: parent.height; }
+    Rectangle { y: parent.height - 2px; height: 2px; background: root.active ? Tokens.moss : transparent; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The header of a dock: title, ⋮ menu, fold.
+export component DockHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> fold-glyph: "‹";
+    callback menu();
+    callback fold();
+    height: 34px;
+    background: Tokens.panel;
+    HorizontalLayout {
+        padding-left: Tokens.space-3;
+        padding-right: 6px;
+        spacing: 6px;
+        SectionTitle { text: root.title; vertical-alignment: center; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; IconButton { glyph: "⋮"; clicked => { root.menu(); } } }
+        VerticalLayout { alignment: center; IconButton { glyph: root.fold-glyph; clicked => { root.fold(); } } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+}
+
+// A divider between docks; dragging reports how far it moved since the
+// last report (the dock adds it to its size).
+export component DockDivider inherits Rectangle {
+    in property <bool> vertical: true;
+    callback dragged(length);
+    callback released();
+    // 5px across, stretched along (in a layout).
+    min-width: vertical ? 5px : 0px;
+    max-width: vertical ? 5px : 100000px;
+    min-height: vertical ? 0px : 5px;
+    max-height: vertical ? 100000px : 5px;
+    horizontal-stretch: vertical ? 0 : 1;
+    vertical-stretch: vertical ? 1 : 0;
+    background: Tokens.ground;
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.vertical ? 1px : parent.width;
+        height: root.vertical ? parent.height : 1px;
+        background: ta.pressed || ta.has-hover ? Tokens.edge : Tokens.line;
+    }
+    ta := TouchArea {
+        mouse-cursor: root.vertical ? MouseCursor.col-resize : MouseCursor.row-resize;
+        moved => {
+            if self.pressed {
+                root.dragged(root.vertical ? self.mouse-x - self.pressed-x : self.mouse-y - self.pressed-y);
+            }
+        }
+        pointer-event(e) => { if e.kind == PointerEventKind.up { root.released(); } }
+    }
+}
+
+// A tab of a folded dock: the label turned to read top to bottom.
+export component VerticalTab inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    width: 28px;
+    height: t.preferred-width + 20px;
+    border-radius: Tokens.radius-md;
+    background: active ? Tokens.raised : (ta.has-hover ? Tokens.raised : transparent);
+    t := Text {
+        width: parent.height;
+        height: parent.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        transform-rotation: 90deg;
+        text: root.text;
+        font-size: 12px;
+        color: root.active ? Tokens.ink : Tokens.ink-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A scroll area with the suite's scrollbar: 4px thumb in an 8px gutter,
+// no track; the thumb can be dragged.
+export component ScrollArea inherits Rectangle {
+    out property <length> visible-width: flick.width;
+    flick := Flickable {
+        width: root.width;
+        height: root.height;
+        content-height: inner.preferred-height;
+        content-width: root.width;
+        inner := VerticalLayout {
+            width: root.width;
+            @children
+        }
+    }
+    property <length> content: inner.preferred-height;
+    property <bool> overflows: content > root.height + 1px;
+    property <length> thumb-h: max(24px, root.height * root.height / max(1px, content));
+    if root.overflows: Rectangle {
+        x: root.width - 6px;
+        y: (-flick.content-y) / max(1px, root.content - root.height) * (root.height - root.thumb-h);
+        width: 4px;
+        height: root.thumb-h;
+        border-radius: 2px;
+        background: thumb-ta.has-hover || thumb-ta.pressed ? Tokens.ink-muted : Tokens.edge;
+        thumb-ta := TouchArea {
+            width: 8px;
+            x: -2px;
+            moved => {
+                if self.pressed {
+                    flick.content-y = clamp(flick.content-y - (self.mouse-y - self.pressed-y) * root.content / root.height, root.height - root.content, 0);
+                }
+            }
+        }
+    }
+}
+
+export component AssetTile inherits VerticalLayout {
+    in property <color> fill;
+    in property <string> name;
+    in property <bool> picked;
+    in property <length> size: 84px;
+    callback clicked();
+    spacing: 4px;
+    width: size;
+    Rectangle {
+        height: root.size;
+        border-radius: Tokens.radius-sm;
+        background: root.fill;
+        border-width: root.picked ? 2px : 0;
+        border-color: Tokens.torch;
+        TouchArea { clicked => { root.clicked(); } }
+    }
+    Text { text: root.name; font-size: 11px; color: Tokens.ink-muted; overflow: elide; }
+}
+
+export component TreeRow inherits Rectangle {
+    // "", "open", "closed"
+    in property <string> caret;
+    in property <string> text;
+    in property <string> meta;
+    in property <int> depth;
+    in property <bool> current;
+    in property <bool> selected;
+    height: 28px;
+    border-radius: Tokens.radius-md;
+    background: selected ? Tokens.raised : transparent;
+    HorizontalLayout {
+        padding-left: 6px + root.depth * 20px;
+        padding-right: 6px;
+        spacing: 6px;
+        Text { width: 12px; text: root.caret == "open" ? "▾" : (root.caret == "closed" ? "▸" : ""); font-size: 10px; color: Tokens.ink-muted; vertical-alignment: center; }
+        Text { text: root.text; color: root.current || root.selected ? Tokens.moss : Tokens.ink; font-weight: root.current ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: root.meta; font-size: 11px; color: Tokens.ink-muted; vertical-alignment: center; }
+    }
+}
+
+export component InspectorField inherits Rectangle {
+    in property <string> name;
+    in-out property <string> value;
+    in property <string> unit;
+    height: Tokens.control-h;
+    border-radius: Tokens.radius-sm;
+    border-width: 1px;
+    border-color: Tokens.edge;
+    background: Tokens.raised;
+    HorizontalLayout {
+        padding-left: Tokens.space-2;
+        padding-right: Tokens.space-2;
+        spacing: 6px;
+        Text { width: 32px; text: root.name; font-size: 12px; color: Tokens.ink-muted; vertical-alignment: center; }
+        TextInput { text <=> root.value; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+        Text { text: root.unit; font-size: 11px; color: Tokens.ink-muted; vertical-alignment: center; }
+    }
+}
+
+export component StatusItem inherits Text {
+    in property <bool> on;
+    callback clicked();
+    font-size: 11px;
+    color: on ? Tokens.moss : Tokens.ink-muted;
+    vertical-alignment: center;
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

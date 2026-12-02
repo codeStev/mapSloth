@@ -1,0 +1,21 @@
+[package]
+name = "ui-workbench"
+description = "Spike: the workbench desktop layout (ADR-0059) on sloth-ui-proto, with MapSloth's real tool panels."
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license = "GPL-3.0-or-later"
+
+[dependencies]
+sloth-ui-proto = { path = "../sloth-ui-proto" }
+mapsloth-domain = { path = "../../crates/mapsloth-domain" }
+mapsloth-application = { path = "../../crates/mapsloth-application" }
+mapsloth-plugin-api = { path = "../../crates/mapsloth-plugin-api" }
+mapsloth-tools = { path = "../../crates/mapsloth-tools" }
+slint.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
