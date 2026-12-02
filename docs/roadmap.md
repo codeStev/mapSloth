@@ -58,6 +58,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
      - **UI1 Theme:** crate `sloth-ui` (ADL rule, `deny.toml`/`about.toml`, generated tokens, fonts with their licence section), own Button, Select, Slider, NumberField, SearchField and ScrollArea used in the existing window; no layout change yet.
      - **UI2 Frame:** menu bar (File, Edit, View, Map, Help) instead of the two toolbar rows; global settings into the status bar and the Map/View menus.
      - **UI3 Docks:** a dock model in Rust (panel → dock, sizes, folded) saved in `settings.json` with the small-window rules; tools and their settings left, inspector and levels/layers right, library at the bottom; the map's OpenGL rectangle follows the docks.
+     - **UI-T Themes** ([ADR-0063](adr/0063-themes-and-density.md)): settable tokens, theme files (built-in in `sloth-ui`, own ones in the config folder), *View › Theme* with "Follow the system", density (Comfortable, Compact), canvas tokens for map overlays, the contrast test; **Moss Dark** and **Parchment Light** first, then **Islands Dark** (docks as rounded cards) and **High Contrast**. Each theme is drawn in the design system first.
      - **UI4 Inspector and library:** "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, prefabs tab, thumbnail size.
      - **UI5 Ready for the VTT?:** the checklist with Fix/Show and the export summary.
      - **UI6 Command palette** (Ctrl+K).
