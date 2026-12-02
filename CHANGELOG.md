@@ -13,7 +13,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Prefabs are called stamps everywhere in the app, after the tool that places them.
 
 ### Added
-- Stamps can be renamed in the Stamp tool (Picked stamp).
+- The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
 
 ## [0.1.2] - 2026-12-02
 
