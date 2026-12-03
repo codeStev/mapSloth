@@ -6,11 +6,11 @@
 use mapsloth_domain::{
     command::{
         AddDoorCommand, AddWallCommand, CommandError, RemoveDoorCommand, RemoveWallCommand,
-        SetWallCommand,
+        SetWallCommand, SwitchLevelCommand,
     },
     door::{Door, DoorKind},
     geometry::Point,
-    id::{DoorId, WallId},
+    id::{DoorId, LevelId, WallId},
     scene::Scene,
     wall::Wall,
 };
@@ -247,19 +247,64 @@ pub fn fix_overlaps(
     ids: &mut dyn IdGenerator,
 ) -> Result<usize, CommandError> {
     editor.begin_transaction("fix overlapping walls");
+    match cut_all(editor, ids) {
+        Ok(fixed) => {
+            editor.commit_transaction();
+            Ok(fixed)
+        }
+        Err(e) => {
+            editor.rollback_transaction()?;
+            Err(e)
+        }
+    }
+}
+
+/// [`fix_overlaps`] on every level (one undo step); the current level
+/// stays current. Returns how many were fixed.
+pub fn fix_overlaps_on_every_level(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+) -> Result<usize, CommandError> {
+    let current = editor.scene().level.id;
+    let levels: Vec<LevelId> = editor.scene().levels().iter().map(|l| l.id).collect();
+    editor.begin_transaction("fix overlapping walls");
+    let mut fixed = 0;
+    let result = (|| {
+        for id in levels {
+            if editor.scene().level.id != id {
+                editor.execute(&SwitchLevelCommand { to: id })?;
+            }
+            fixed += cut_all(editor, ids)?;
+        }
+        if editor.scene().level.id != current {
+            editor.execute(&SwitchLevelCommand { to: current })?;
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            editor.commit_transaction();
+            Ok(fixed)
+        }
+        Err(e) => {
+            editor.rollback_transaction()?;
+            Err(e)
+        }
+    }
+}
+
+/// Cuts every redundant overlapping piece on the current level, inside
+/// the caller's transaction. Returns how many.
+fn cut_all(editor: &mut SceneEditor, ids: &mut dyn IdGenerator) -> Result<usize, CommandError> {
     let mut fixed = 0;
     // Each cut changes the walls, so look again after every one.
     while let Some(o) = overlaps(editor.scene()).into_iter().find(|o| !o.ambiguous) {
-        if let Err(e) = cut(editor, ids, &o) {
-            editor.rollback_transaction()?;
-            return Err(e);
-        }
+        cut(editor, ids, &o)?;
         fixed += 1;
         if fixed > 10_000 {
             break;
         }
     }
-    editor.commit_transaction();
     Ok(fixed)
 }
 
@@ -268,7 +313,7 @@ mod tests {
     use mapsloth_domain::{door::DoorState, opaque::Opaque, wall::Blocking};
 
     use super::*;
-    use crate::{document::new_scene, ports::SequentialIdGenerator};
+    use crate::{document::new_scene, levels, ports::SequentialIdGenerator};
 
     fn wall(id: u128, points: &[(f64, f64)]) -> Wall {
         Wall {
@@ -357,6 +402,33 @@ mod tests {
         assert_eq!(fix_overlaps(&mut editor, &mut ids).unwrap(), 1);
         let ids_left: Vec<WallId> = editor.scene().walls.iter().map(|w| w.id).collect();
         assert_eq!(ids_left, [WallId(1), WallId(3)]);
+    }
+
+    #[test]
+    fn every_level_is_fixed_in_one_step_and_the_current_one_stays() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut editor = SceneEditor::new(new_scene(&mut ids));
+        let ground = editor.scene().level.id;
+        let cellar = levels::add_level(&mut editor, &mut ids, "Cellar").unwrap();
+        levels::switch_level(&mut editor, ground).unwrap();
+        let mut scene = editor.scene().clone();
+        for (n, level) in [(1, ground), (3, cellar)] {
+            let mut a = wall(n, &[(0.0, 0.0), (5.0, 0.0)]);
+            let mut b = wall(n + 1, &[(5.0, 0.0), (0.0, 0.0)]);
+            a.levels = vec![level];
+            b.levels = vec![level];
+            scene.walls.extend([a, b]);
+        }
+        let mut editor = SceneEditor::new(scene);
+        let before = editor.scene().clone();
+        assert_eq!(
+            fix_overlaps_on_every_level(&mut editor, &mut ids).unwrap(),
+            2
+        );
+        assert_eq!(editor.scene().walls.len(), 2);
+        assert_eq!(editor.scene().level.id, ground, "still on the ground floor");
+        assert!(editor.undo().unwrap());
+        assert_eq!(editor.scene(), &before, "one undo step");
     }
 
     #[test]

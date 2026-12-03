@@ -150,7 +150,7 @@ fn target(s: &State) -> Option<(LayerId, String)> {
 }
 
 /// After switching levels: what was selected lives on the old level.
-fn forget_selection(s: &mut State) {
+pub fn forget_selection(s: &mut State) {
     s.selection.clear();
     s.selection.set_fill(None);
     s.selection.set_wall(None);
