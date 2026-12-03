@@ -3,7 +3,8 @@
 use mapsloth_application::{
     arrange::{self, Arrange},
     map_size::{self, Side},
-    prefabs, selection,
+    prefabs,
+    selection::{self, SelectionColor},
 };
 use mapsloth_domain::{
     color::Color,
@@ -402,6 +403,9 @@ fn connect_clipboard(ui: &MainWindow, state: &Shared) {
 
 /// The palette colour.
 fn connect_color(ui: &MainWindow, state: &Shared) {
+    ui.on_recolor_selected(with_state(ui, state, |_, s, hex: slint::SharedString| {
+        recolor_selected(s, Color::from_hex(&hex));
+    }));
     ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
         // "" = the asset's original colors.
         let color = Color::from_hex(&hex);
@@ -436,6 +440,43 @@ fn connect_color(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not recolor: {e}"),
         };
     }));
+}
+
+/// The inspector's Colour row: shown while selected objects take a
+/// colour, with theirs highlighted.
+pub fn show_selection_color(ui: &MainWindow, s: &State) {
+    let color = selection::selection_color(s.document.scene(), &s.selection, s.assets.as_ref());
+    ui.set_inspector_color_shown(color != SelectionColor::Nothing);
+    ui.set_inspector_color(
+        match color {
+            SelectionColor::One(c) => c.map(Color::to_hex).unwrap_or_default(),
+            SelectionColor::Mixed | SelectionColor::Nothing => "mixed".into(),
+        }
+        .into(),
+    );
+}
+
+/// Recolours the selected objects only (the inspector's Colour row; the
+/// library's palette also sets the colour of new objects).
+fn recolor_selected(s: &mut State, color: Option<Color>) {
+    let name = color.map_or("their own colours".to_string(), Color::to_hex);
+    let State {
+        document,
+        selection,
+        assets,
+        ..
+    } = s;
+    s.status = match selection::recolor_selection(
+        document.editor_mut(),
+        selection,
+        assets.as_ref(),
+        color,
+    ) {
+        Ok(0) => "Nothing to recolour".into(),
+        Ok(1) => format!("Recoloured 1 object to {name}"),
+        Ok(n) => format!("Recoloured {n} objects to {name}"),
+        Err(e) => format!("Could not recolour: {e}"),
+    };
 }
 
 /// Darkness of the menu entries: daylight, dusk, night, pitch dark.
