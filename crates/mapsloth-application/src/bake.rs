@@ -1043,7 +1043,7 @@ pub fn with_appearance(image: &DecodedImage, appearance: &Appearance) -> Decoded
     let tint = appearance.tint.map_or([1.0; 4], unit);
     let mask = appearance.mask_color.map(unit);
     let mut rgba = image.rgba.clone();
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         let a = f32::from(px[3]) / 255.0;
         // Premultiplied, as `recolor` works.
         let mut c = [
