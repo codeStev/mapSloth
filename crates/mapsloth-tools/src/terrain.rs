@@ -416,6 +416,7 @@ impl Tool for TerrainTool {
                     },
                     selected: i == self.slot,
                     color: plain,
+                    adds: false,
                 }
             })
             .collect();
@@ -424,9 +425,10 @@ impl Tool for TerrainTool {
             items.push(AssetItem {
                 asset: None,
                 caption: "New slot".into(),
-                empty: "Drop a texture or pick a colour to add a slot".into(),
+                empty: "Drop a texture here".into(),
                 selected: self.slot >= count,
                 color: None,
+                adds: true,
             });
         }
         // Paint on: the ground terrain, or a sheet on a layer (top layer
@@ -800,11 +802,15 @@ mod tests {
             .widgets
             .iter()
             .find_map(|w| match w {
-                Widget::Assets { items, .. } => Some(items.len()),
+                Widget::Assets { items, .. } => Some(items.clone()),
                 _ => None,
             })
             .unwrap();
-        assert_eq!(entries, 7, "six slots and New slot");
+        assert_eq!(entries.len(), 7, "six slots and New slot");
+        assert!(
+            entries[6].adds && entries[..6].iter().all(|e| !e.adds),
+            "New slot is the \"+\" entry"
+        );
         h.panel_event(
             &mut tool,
             PanelEvent::Remove {

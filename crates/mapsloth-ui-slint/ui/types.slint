@@ -17,7 +17,8 @@ export struct ToolGroup { name: string, rows: [ToolRow] }
 export struct PanelItem { key: string, label: string, selected: bool }
 
 // An entry of an assets widget in a tool panel (plugin API, ADR-0036).
-export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color }
+// `adds`: an entry that adds one (a "+" tile, not removable).
+export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color, adds: bool }
 
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
@@ -43,6 +44,8 @@ export struct PanelWidget {
     assets: [PanelAsset],
     removable: bool,
     drop-hover: int,
+    // An asset is being dragged from the library and this widget takes it.
+    drop-ready: bool,
     // Part of the "Selected …" section: shown in the inspector (ADR-0059).
     inspector: bool,
 }

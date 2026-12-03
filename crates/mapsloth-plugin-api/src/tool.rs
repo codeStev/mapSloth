@@ -520,6 +520,10 @@ pub struct AssetItem {
     pub selected: bool,
     /// Shown as a dot on the thumbnail (e.g. the colour copies get).
     pub color: Option<Color>,
+    /// An entry that adds one (e.g. a new slot): shown as a "+" tile that
+    /// takes a click or a dropped asset, never removable; `empty` is its
+    /// text.
+    pub adds: bool,
 }
 
 /// A tool panel: controls from top to bottom. Empty = no panel.

@@ -172,7 +172,7 @@ export component ToolPanel inherits Rectangle {
                     changed height => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                     border-radius: 4px;
                     border-width: 2px;
-                    border-color: w.drop-hover == -1 ? Tokens.torch : Tokens.raised;
+                    border-color: w.drop-hover == -1 ? Tokens.torch : w.drop-ready ? Tokens.rune : Tokens.raised;
                     // Room for every entry (48 px, 4 px apart, 4 px padding), so a
                     // panel taller than the window scrolls instead of squeezing it.
                     min-height: max(44px, w.assets.length * 52px + 4px);
@@ -182,14 +182,19 @@ export component ToolPanel inherits Rectangle {
                         for a[i] in w.assets: Rectangle {
                             height: 48px;
                             border-radius: 4px;
-                            background: a.selected ? Tokens.moss-wash : asset-touch.has-hover ? Tokens.raised : Tokens.raised;
-                            border-color: i == w.drop-hover ? Tokens.torch : transparent;
-                            border-width: 2px;
+                            background: a.selected ? Tokens.moss-wash : a.adds && !asset-touch.has-hover ? transparent : Tokens.raised;
+                            border-color: i == w.drop-hover ? Tokens.torch : a.adds ? (w.drop-ready ? Tokens.rune : Tokens.edge) : transparent;
+                            border-width: a.adds && i != w.drop-hover ? 1px : 2px;
                             asset-touch := TouchArea { clicked => { root.list-pick(w.id, i); root.done(); } }
                             HorizontalLayout {
                                 padding: 4px;
                                 spacing: 6px;
-                                Rectangle {
+                                // The "+" of an entry that adds one.
+                                if a.adds: Rectangle {
+                                    width: 40px;
+                                    Text { text: "+"; color: w.drop-ready ? Tokens.rune : Tokens.ink-muted; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                if !a.adds: Rectangle {
                                     width: 40px;
                                     background: Tokens.line;
                                     border-radius: 3px;
@@ -212,7 +217,7 @@ export component ToolPanel inherits Rectangle {
                                     if a.caption != "": Text { text: a.caption; color: Tokens.ink-muted; font-size: 10px; }
                                     Text { text: a.name; color: a.filled ? Tokens.ink : Tokens.ink-muted; font-size: 12px; overflow: elide; min-width: 0px; }
                                 }
-                                if w.removable: Button { text: "×"; clicked => { root.remove(w.id, i); root.done(); } }
+                                if w.removable && !a.adds: Button { text: "×"; clicked => { root.remove(w.id, i); root.done(); } }
                             }
                         }
                         if w.assets.length == 0: Hint { text: w.placeholder; }

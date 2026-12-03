@@ -157,6 +157,7 @@ fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
             empty: "Empty – drop or click a texture".into(),
             selected: false,
             color: None,
+            adds: false,
         }],
         empty: String::new(),
         removable: false,

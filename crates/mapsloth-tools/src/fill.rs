@@ -113,6 +113,7 @@ fn texture_slot(id: &str, texture: Option<ContentHash>, empty: &str) -> Widget {
             empty: empty.into(),
             selected: false,
             color: None,
+            adds: false,
         }],
         empty: String::new(),
         removable: false,
