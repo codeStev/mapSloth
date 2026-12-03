@@ -10,7 +10,7 @@ use std::{
 };
 
 use mapsloth_domain::{
-    color::Color,
+    color::{Appearance, Color},
     command::{Command, SwitchLevelCommand},
     door::Door,
     fill::Fill,
@@ -874,9 +874,7 @@ fn draw_fill(
         return;
     };
     let tint = fill.tint.map_or([1.0; 4], unit);
-    // Tinted (colorable) textures are shading only, like in the editor:
-    // grey ones and red masks alike take the tint.
-    let tinted = tint[..3].iter().any(|c| (c - tint[3]).abs() > f32::EPSILON);
+    let tinted = is_tinted(tint);
     let points: Vec<Point> = fill
         .polygon
         .iter()
@@ -907,8 +905,7 @@ fn draw_fill(
                 let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
                 let mut c = sample(&texture, wx / tile.x, wy / tile.y, true);
                 if tinted {
-                    let shade = c[0].max(c[1]).max(c[2]);
-                    c = [shade, shade, shade, c[3]];
+                    c = shading(c);
                 }
                 let k = tint[3] * opacity;
                 canvas.blend(
@@ -942,6 +939,7 @@ fn draw_object(
         return;
     };
     let tint = o.appearance.tint.map_or([1.0; 4], unit);
+    let tinted = is_tinted(tint);
     let mask = o
         .appearance
         .mask_color
@@ -990,6 +988,9 @@ fn draw_object(
             if let Some(m) = mask {
                 c = recolor(c, m);
             }
+            if tinted {
+                c = shading(c);
+            }
             for v in &mut c[..3] {
                 *v *= shade;
             }
@@ -1029,6 +1030,69 @@ fn crack_distance(clip: &[Point], uv: Point, px: Point) -> f64 {
             (p.x - a.x - abx * t).hypot(p.y - a.y - aby * t)
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// `image` (straight alpha) as an object with `appearance` is drawn: the
+/// mask colour on its pure-red parts (shading kept), then the tint (on
+/// the image's shading only), like the bake does. For previews of new objects; colorability is the
+/// caller's to check (`appearance` already filtered).
+pub fn with_appearance(image: &DecodedImage, appearance: &Appearance) -> DecodedImage {
+    if *appearance == Appearance::default() {
+        return image.clone();
+    }
+    let tint = appearance.tint.map_or([1.0; 4], unit);
+    let mask = appearance.mask_color.map(unit);
+    let mut rgba = image.rgba.clone();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let a = f32::from(px[3]) / 255.0;
+        // Premultiplied, as `recolor` works.
+        let mut c = [
+            f32::from(px[0]) / 255.0 * a,
+            f32::from(px[1]) / 255.0 * a,
+            f32::from(px[2]) / 255.0 * a,
+            a,
+        ];
+        if let Some(m) = mask {
+            c = recolor(c, m);
+        }
+        if is_tinted(tint) {
+            c = shading(c);
+        }
+        let k = tint[3];
+        let out = [
+            c[0] * tint[0] * k,
+            c[1] * tint[1] * k,
+            c[2] * tint[2] * k,
+            c[3] * k,
+        ];
+        let alpha = out[3];
+        for i in 0..3 {
+            let straight = if alpha > 0.0 { out[i] / alpha } else { 0.0 };
+            px[i] = (straight.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        px[3] = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    DecodedImage {
+        width: image.width,
+        height: image.height,
+        rgba,
+    }
+}
+
+/// Whether `tint` (straight alpha) colours what it is on: tinted,
+/// colorable textures are shading only, like in the editor. A white one
+/// only fades (the editor tests the premultiplied colour against its
+/// alpha, the same thing).
+fn is_tinted(tint: [f32; 4]) -> bool {
+    tint[..3].iter().any(|c| (c - 1.0).abs() > f32::EPSILON)
+}
+
+/// A sample's shading: its brightest channel as grey, so grey textures
+/// and red ones (Dungeondraft's colorable patterns) alike take a tint's
+/// colour instead of mixing with their own.
+fn shading(c: [f32; 4]) -> [f32; 4] {
+    let shade = c[0].max(c[1]).max(c[2]);
+    [shade, shade, shade, c[3]]
 }
 
 /// Recolors a pure-red (Dungeondraft mask) sample with `mask`, keeping its

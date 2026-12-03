@@ -712,6 +712,28 @@ fn tinted_red_mask_textures_take_the_tint() {
 }
 
 #[test]
+fn tinted_red_objects_take_the_tint_like_fills() {
+    let f = fake();
+    let mut s = scene();
+    // Asset 1 is red on the left, like a colorable pattern placed as an object.
+    let mut o = object(1, 1, 1.0, 1.0);
+    o.transform.scale = Point::new(2.0, 2.0);
+    o.appearance.tint = Some(Color::rgb(0, 0, 255));
+    s.objects.push(o);
+    let b = bake(
+        &s,
+        &f,
+        &f,
+        BakeOptions {
+            pixels_per_cell: 10,
+        },
+    )
+    .unwrap();
+    let p = pixel(&b, 2, 5);
+    assert!(p[2] > 200 && p[0] < 50, "blue, not red times blue: {p:?}");
+}
+
+#[test]
 fn fills_tile_their_texture_inside_the_polygon() {
     let f = fake();
     let mut s = scene();
@@ -779,4 +801,53 @@ fn a_paint_sheet_lies_over_the_object_below_it_and_under_the_one_above() {
     );
     let p = pixel(&b, 14, 6);
     assert!(p[2] < 50, "unpainted stays clear: {p:?}");
+}
+
+#[test]
+fn a_preview_image_takes_the_mask_colour_and_tint_like_the_bake() {
+    // A half-dark red mask pixel, a blue pixel, a see-through red one.
+    let image = DecodedImage {
+        width: 3,
+        height: 1,
+        rgba: vec![128, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 0],
+    };
+    let green = Appearance {
+        mask_color: Some(Color::rgb(0, 200, 0)),
+        tint: None,
+    };
+    let out = with_appearance(&image, &green);
+    assert_eq!(
+        &out.rgba[..4],
+        &[0, 100, 0, 255],
+        "mask recoloured, shading kept"
+    );
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255], "other colours stay");
+    assert_eq!(out.rgba[11], 0, "transparent stays transparent");
+    // A tint colours the shading only: red patterns (Dungeondraft's
+    // colorable ones) take the colour instead of mixing with their red.
+    let blue = Appearance {
+        mask_color: None,
+        tint: Some(Color::rgb(0, 0, 255)),
+    };
+    let out = with_appearance(&image, &blue);
+    assert_eq!(&out.rgba[..4], &[0, 0, 128, 255], "red pattern turns blue");
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255]);
+    let faded = Appearance {
+        mask_color: None,
+        tint: Some(Color {
+            a: 128,
+            ..Color::rgb(255, 255, 255)
+        }),
+    };
+    let out = with_appearance(&image, &faded);
+    assert_eq!(
+        &out.rgba[4..8],
+        &[0, 0, 255, 128],
+        "a white tint only fades"
+    );
+    assert_eq!(
+        with_appearance(&image, &Appearance::default()).rgba,
+        image.rgba,
+        "no appearance: unchanged"
+    );
 }
