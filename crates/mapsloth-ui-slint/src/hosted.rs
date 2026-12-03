@@ -520,6 +520,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
         assets: ModelRc::default(),
         removable: false,
         drop_hover: -2,
+        drop_ready: false,
         picture: Default::default(),
         rotation: 0.0,
     };
@@ -614,6 +615,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
                             selected: item.selected,
                             has_dot: item.color.is_some(),
                             dot: dot(item.color),
+                            adds: item.adds,
                         }
                     }
                     None => PanelAsset {
@@ -624,6 +626,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
                         selected: item.selected,
                         has_dot: item.color.is_some(),
                         dot: dot(item.color),
+                        adds: item.adds,
                     },
                 })
                 .collect();
@@ -745,6 +748,8 @@ fn show_panel(ui: &MainWindow, s: &State) {
     let push = |row: usize, w: &Widget| {
         let (mut data, ready) = widget_row(s, w);
         data.inspector = row >= split;
+        data.drop_ready = hosted.dragging.is_some()
+            && matches!(w, Widget::Assets { drops, .. } if *drops != Drops::None);
         if let Some((r, entry)) = hover
             && r == row
         {
@@ -1045,9 +1050,13 @@ fn drop_spot(w: &Widget, row: usize, rect: Rect, p: Point) -> Option<DropSpot> {
 /// panel widget it would land on.
 pub fn drag_over(ui: &MainWindow, s: &mut State, asset: &ContentHash, p: Point) {
     let over = drop_target(ui, s, p);
+    let started = s.hosted.dragging.is_none();
     let before = s.hosted.dragging.as_ref().and_then(|(_, o)| *o);
     s.hosted.dragging = Some((asset.clone(), over));
-    if before != over {
+    if started {
+        // Every widget that takes the asset shows it while it is dragged.
+        redraw_rows(s);
+    } else if before != over {
         let mut shown = s.hosted.shown.borrow_mut();
         for row in [before, over].into_iter().flatten().map(|(r, _)| r) {
             if let Some(w) = shown.1.get_mut(row) {
@@ -1057,18 +1066,24 @@ pub fn drag_over(ui: &MainWindow, s: &mut State, asset: &ContentHash, p: Point) 
     }
 }
 
+/// Pushes every panel row again on the next refresh.
+fn redraw_rows(s: &State) {
+    for w in &mut s.hosted.shown.borrow_mut().1 {
+        *w = None;
+    }
+}
+
 /// The dragged asset was let go: a panel widget under it gets it.
 /// Returns whether one did.
 pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
     let Some((asset, over)) = s.hosted.dragging.take() else {
         return false;
     };
+    // The drop targets go back to normal.
+    redraw_rows(s);
     let Some((row, index)) = over else {
         return false;
     };
-    if let Some(w) = s.hosted.shown.borrow_mut().1.get_mut(row) {
-        *w = None;
-    }
     let panel = panel_tool(ui, s)
         .and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))
         .unwrap_or_default();
@@ -1637,13 +1652,15 @@ mod tests {
                     empty: String::new(),
                     selected: true,
                     color: Some(red),
+                    adds: false,
                 },
                 AssetItem {
                     asset: None,
-                    caption: "Slot 2".into(),
+                    caption: "New slot".into(),
                     empty: "Click an asset".into(),
                     selected: false,
                     color: None,
+                    adds: true,
                 },
             ],
             empty: "No slots".into(),
@@ -1667,6 +1684,7 @@ mod tests {
             "the empty entry's text"
         );
         assert!(!items[1].filled && !items[1].has_dot);
+        assert!(items[1].adds && !items[0].adds, "the entry that adds one");
         assert_eq!(
             items[1].dot,
             slint::Color::default(),

@@ -59,7 +59,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
      - **UI2 Frame** (done): menu bar (File, Edit, View, Map, Help) instead of the two toolbar rows; global settings into the status bar and the Map/View menus.
      - **UI3 Docks** (done; the library moves to the bottom dock with UI4, with variable columns): a dock model in Rust (panel → dock, sizes, folded) saved in `settings.json` with the small-window rules; tools and their settings left, inspector and levels/layers right, library at the bottom; the map's OpenGL rectangle follows the docks.
      - **UI-T Themes** ([ADR-0063](adr/0063-themes-and-density.md)): settable tokens, theme files (built-in in `sloth-ui`, own ones in the config folder), *View › Theme* with "Follow the system", density (Comfortable, Compact), canvas tokens for map overlays, the contrast test; **Moss Dark** and **Parchment Light** first, then **Islands Dark** (docks as rounded cards) and **High Contrast**. Each theme is drawn in the design system first.
-     - **UI4 Inspector and library** (done but adding slots by drag): "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, a Stamps tab (prefabs; `Tool::takes_prefabs`/`prefab_picked`), thumbnail size.
+     - **UI4 Inspector and library** (done): "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, a Stamps tab (prefabs; `Tool::takes_prefabs`/`prefab_picked`), thumbnail size.
      - **UI5 Ready for the VTT?:** the checklist with Fix/Show and the export summary.
      - **UI6 Command palette** (Ctrl+K).
      - **UI7 Moving panels between docks** (dock menus, tabs, reset).
@@ -85,7 +85,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
      - **Notes in exports** (decided): stay as they are: notes don't leave MapSloth (user guide, *AI assistants*); Foundry journal pins stay a possible follow-up.
   2. **With the UI overhaul:**
      - **Levels and layers more intuitive** (done in UI3b): the right dock's tree of levels and their layers, with object counts, show/hide, roles, drag to reorder and move between levels.
-     - **Adding slots by drag** (UI4): in Scatter and Terrain an asset is dragged from the always-visible library onto the slot list or onto a visible "+" slot; a click on a slot then a library asset still works.
+     - **Adding slots by drag** (done in UI4: "+" entries, `AssetItem::adds`, drop targets outlined while dragging): in Scatter and Terrain an asset is dragged from the always-visible library onto the slot list or onto a visible "+" slot; a click on a slot then a library asset still works.
   3. **Designed first, then built:**
      - **Terrain painting reworked:** first list what feels unintuitive (paint on ground vs. sheets, slots, strength vs. hardness, erase mode), then a new Terrain panel on the design canvas, then the change.
   4. **New map features (each changes the format and needs an ADR):**

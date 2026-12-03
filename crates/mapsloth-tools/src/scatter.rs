@@ -248,7 +248,7 @@ impl Tool for ScatterTool {
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
-        let items = self
+        let mut items: Vec<AssetItem> = self
             .mix
             .iter()
             .enumerate()
@@ -259,14 +259,24 @@ impl Tool for ScatterTool {
                 ..AssetItem::default()
             })
             .collect();
+        // The "+" entry: drop an asset on it (or anywhere on the list), or
+        // click it to add the picked one.
+        items.push(AssetItem {
+            caption: "Add".into(),
+            empty: if self.mix.is_empty() {
+                "Drop assets here".into()
+            } else {
+                "Drop another asset here".into()
+            },
+            adds: true,
+            ..AssetItem::default()
+        });
         Panel::new(vec![
             Widget::Caption("Assets (a random one per copy)".into()),
             Widget::Assets {
                 id: "mix".into(),
                 items,
-                empty:
-                    "Click or drop assets to add them – until then the picked asset is scattered."
-                        .into(),
+                empty: String::new(),
                 removable: true,
                 drops: Drops::Widget,
             },
@@ -274,11 +284,6 @@ impl Tool for ScatterTool {
                 "Each asset keeps its colour: click one, then a palette colour to change it."
                     .into(),
             ),
-            Widget::Button {
-                id: "add".into(),
-                label: "Add picked asset".into(),
-                enabled: view.picked_asset.is_some(),
-            },
             Widget::Caption("Density".into()),
             Widget::Menu {
                 id: "density".into(),
@@ -301,10 +306,12 @@ impl Tool for ScatterTool {
                 // Clicking the selected entry again deselects it.
                 self.selected = (self.selected != Some(*index)).then_some(*index);
             }
-            PanelEvent::Button { id } if id == "add" => match cx.picked_asset.cloned() {
-                Some(asset) => self.add(cx, asset),
-                None => cx.say("Pick an asset in the library first"),
-            },
+            PanelEvent::ListPick { id, index } if id == "mix" && *index == self.mix.len() => {
+                match cx.picked_asset.cloned() {
+                    Some(asset) => self.add(cx, asset),
+                    None => cx.say("Pick an asset in the library first"),
+                }
+            }
             PanelEvent::Menu { id, index } if id == "density" && *index < DENSITIES.len() => {
                 self.density = *index;
             }
@@ -416,9 +423,25 @@ mod tests {
         let mut h = Harness::new();
         let mut tool = ScatterTool::default();
         h.picked_asset = Some(asset('a'));
-        h.panel_event(&mut tool, PanelEvent::Button { id: "add".into() });
-        h.panel_event(&mut tool, PanelEvent::Button { id: "add".into() });
+        // The "+" entry after the list adds the picked asset.
+        let plus = |n: usize| PanelEvent::ListPick {
+            id: "mix".into(),
+            index: n,
+        };
+        h.panel_event(&mut tool, plus(0));
+        h.panel_event(&mut tool, plus(1));
         assert_eq!(tool.mix.len(), 1, "same asset, same colour");
+        let panel = h.panel(&tool);
+        let entries = panel
+            .widgets
+            .iter()
+            .find_map(|w| match w {
+                Widget::Assets { items, .. } => Some(items.clone()),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(entries.len(), 2, "the asset and the \"+\" entry");
+        assert!(entries[1].adds && !entries[0].adds);
         h.panel_event(
             &mut tool,
             PanelEvent::Remove {

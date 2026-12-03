@@ -404,6 +404,7 @@ impl Tool for StampTool {
                     empty: "Lights".into(),
                     selected: false,
                     color: None,
+                    adds: false,
                 });
             }
             widgets.extend([

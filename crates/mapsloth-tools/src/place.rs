@@ -196,6 +196,7 @@ impl Tool for PlaceTool {
                     empty: "Pick one on the right".into(),
                     selected: false,
                     color: view.color,
+                    adds: false,
                 }],
                 empty: String::new(),
                 removable: false,
