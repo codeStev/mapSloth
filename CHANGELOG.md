@@ -21,6 +21,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ### Added
 - Adding slots by drag is easier to see: Terrain's **New slot** and the end of Scatter's list are **+** entries to drop an asset on (Scatter's *Add picked asset* button became that entry), and while an asset is dragged from the library, the lists that take it are outlined.
+- A **Colour** row in the inspector: the selected objects' colour, a click recolours only them (the library's palette stays the colour for new objects).
 - A **Stamps** tab in the library: your saved stamps as pictures; a click picks one in the Stamp tool, ready to place.
 - The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
@@ -29,6 +30,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Placed objects are no longer selected (Place tool and assets dropped onto the map), so picking a colour for the next object doesn't recolour the one just placed.
 - The Place tool's preview shows colorable assets in the picked palette colour (and tinted textures tinted), as they will be placed; it showed their red mask.
 - Colorable textures placed as objects (e.g. Dungeondraft's *Colorable* patterns with a red base) take the picked colour in the editor and in exports, like floors do; the colour was mixed with their red.
+- Textures from *colorable* folders (tinted, e.g. patterns) can be recoloured after placing them; picking a colour changed only colorable assets.
 
 ## [0.1.2] - 2026-12-02
 

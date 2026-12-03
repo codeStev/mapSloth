@@ -2,7 +2,7 @@
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
 import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
-import { MenuEntry, MenuLine } from "widgets.slint";
+import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
@@ -134,6 +134,12 @@ export component MainWindow inherits Window {
     callback pick-color(string);
     // What picking a colour does now (e.g. "Recolours 2 selected objects").
     in property <string> palette-hint;
+    // The inspector's Colour row: shown while selected objects take a
+    // colour; their colour ("" = the assets' own, "mixed" = different
+    // ones). A swatch there recolours only the selection.
+    in property <bool> inspector-color-shown;
+    in property <string> inspector-color;
+    callback recolor-selected(string);
     // The palette's swatches ("" = the assets' original colours).
     out property <[PaletteColor]> palette: [
         { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
@@ -1217,6 +1223,21 @@ export component MainWindow inherits Window {
                             list-pick(id, index) => { root.tool-list-pick(id, index); }
                             remove(id, index) => { root.tool-remove(id, index); }
                             drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                        }
+                        // The selected objects' colour (the design's Colour row).
+                        if root.inspector-color-shown: HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            padding-bottom: 8px;
+                            spacing: 4px;
+                            Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 52px; }
+                            for c in root.palette: Swatch {
+                                hex: c.hex;
+                                fill: c.fill;
+                                current: root.inspector-color;
+                                pick(hex) => { root.recolor-selected(hex); keys.focus(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
                         }
                         Rectangle { height: 1px; background: Tokens.line; }
                       }
