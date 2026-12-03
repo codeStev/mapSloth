@@ -351,7 +351,7 @@ impl Tool for FillTool {
                 match cx.picked_asset.cloned() {
                     Some(asset) if id == "use" => self.set_texture(cx, asset),
                     Some(asset) => Self::set_selected_texture(cx, asset),
-                    None => cx.say("Pick an asset in the Assets panel first"),
+                    None => cx.say("Pick an asset in the library first"),
                 }
             }
             PanelEvent::Menu { id, index } if id == "layer" => {

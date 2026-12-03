@@ -76,9 +76,7 @@ impl ScatterTool {
     fn dab(&mut self, cx: &mut ToolContext, at: Point) {
         let entries = self.entries(cx);
         if entries.is_empty() {
-            cx.say(
-                "Add assets to the Scatter list (drop them on it) or pick one in the Assets panel",
-            );
+            cx.say("Add assets to the Scatter list (drop them on it) or pick one in the library");
             return;
         }
         let Some(layer) = cx.target_layer else {
@@ -301,7 +299,7 @@ impl Tool for ScatterTool {
             }
             PanelEvent::Button { id } if id == "add" => match cx.picked_asset.cloned() {
                 Some(asset) => self.add(cx, asset),
-                None => cx.say("Pick an asset in the Assets panel first"),
+                None => cx.say("Pick an asset in the library first"),
             },
             PanelEvent::Menu { id, index } if id == "density" && *index < DENSITIES.len() => {
                 self.density = *index;

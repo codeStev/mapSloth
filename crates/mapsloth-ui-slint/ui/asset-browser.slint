@@ -1,14 +1,15 @@
-// The asset browser in the right dock: import buttons, search, the Browse
-// tree and the asset grid. The colour palette goes in as its child, between
-// the tree and the grid. Every event goes back to the window.
+// The library in the bottom dock (ADR-0059): on the left import, search,
+// the Browse tree and the colour palette (its child); on the right the asset
+// grid, as many per row as fit, with a size slider. Events go back to the
+// window.
 
 import { ListView } from "std-widgets.slint";
-import { Button, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
+import { Button, Caption, ScrollArea, Slider, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { AssetRow, FilterRow } from "types.slint";
 import { AssetTile, FilterItem } from "widgets.slint";
 
-export component AssetBrowser inherits VerticalLayout {
-    // The grid: rows of three tiles, how many assets match, the picked one.
+export component AssetBrowser inherits HorizontalLayout {
+    // The grid: its rows, how many assets match, the picked one.
     in property <[AssetRow]> rows;
     in property <string> count;
     in property <string> selected;
@@ -20,6 +21,8 @@ export component AssetBrowser inherits VerticalLayout {
     in-out property <bool> browse-open;
     in property <[FilterRow]> filter-rows;
     in property <string> filter-summary;
+    // The thumbnails' side (saved with the window layout).
+    in-out property <length> thumb-size: 80px;
     callback import-packs();
     callback import-folder();
     callback search(string);
@@ -31,56 +34,119 @@ export component AssetBrowser inherits VerticalLayout {
     // A tile is dragged: window position while dragging, then released.
     callback drag(string, length, length, bool);
     callback drop();
-    spacing: 6px;
-    HorizontalLayout {
-        spacing: 6px;
-        Text { text: "Assets"; color: Tokens.ink; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-        Button { text: "Import packs…"; enabled: !root.importing; clicked => { root.import-packs(); } }
-        Button { text: "Folder…"; enabled: !root.importing; clicked => { root.import-folder(); } }
-    }
-    search := LineEdit {
-        placeholder-text: "Search assets (name, tag, folder)";
-        edited(text) => { root.search(text); }
-    }
-    HorizontalLayout {
-        spacing: 6px;
-        Button {
-            text: root.browse-open ? "Browse ▾" : "Browse ▸";
-            clicked => { root.browse-open = !root.browse-open; }
+    // The grid's width changed: this many assets fit in a row.
+    callback columns(int);
+
+    // How many tiles fit (tile = thumbnail + 8px padding, 6px apart).
+    property <int> fit: max(1, floor((asset-list.visible-width - 12px) / (root.thumb-size + 14px)));
+    init => { root.columns(root.fit); }
+    changed fit => { root.columns(root.fit); }
+
+    spacing: 0;
+    // Search, browse, import, colours.
+    ScrollArea {
+        // Wide enough for the colour palette row.
+        width: 300px;
+        VerticalLayout {
+            padding: 8px;
+            spacing: 6px;
+            search := LineEdit {
+                placeholder-text: "Search assets (name, tag, folder)";
+                edited(text) => { root.search(text); }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    text: root.browse-open ? "Browse ▾" : "Browse ▸";
+                    clicked => { root.browse-open = !root.browse-open; }
+                }
+                Text {
+                    text: root.filter-summary == "" ? "All assets" : root.filter-summary;
+                    color: root.filter-summary == "" ? Tokens.ink-muted : Tokens.rune;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
+            }
+            if root.browse-open: ListView {
+                height: 180px;
+                for item in root.filter-rows: FilterItem {
+                    item: item;
+                    pick(key) => { root.filter-picked(key); }
+                    toggle(key) => { root.filter-toggled(key); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button { text: "Import packs…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-packs(); } }
+                Button { text: "Folder…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-folder(); } }
+            }
+            // The colour palette.
+            @children
         }
-        Text {
-            text: root.filter-summary == "" ? "All assets" : root.filter-summary;
-            color: root.filter-summary == "" ? Tokens.ink-muted : Tokens.rune;
-            font-size: 11px;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        if root.filter-summary != "": Button { text: "Clear"; clicked => { root.clear-filters(); } }
     }
-    // The tree and the asset grid share the height; the grid keeps
-    // at least two rows.
-    if root.browse-open: ListView {
-        min-height: 96px;
-        max-height: 260px;
-        vertical-stretch: 1;
-        for item in root.filter-rows: FilterItem {
-            item: item;
-            pick(key) => { root.filter-picked(key); }
-            toggle(key) => { root.filter-toggled(key); }
+    Rectangle { width: 1px; background: Tokens.line; }
+    // The grid.
+    VerticalLayout {
+        horizontal-stretch: 1;
+        padding-left: 8px;
+        padding-top: 6px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 10px;
+            Caption { text: root.count; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
+            Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
+            Slider {
+                width: 100px;
+                minimum: 48;
+                maximum: 140;
+                value: root.thumb-size / 1px;
+                changed(v) => { root.thumb-size = round(v) * 1px; }
+            }
         }
-    }
-    // The colour palette.
-    @children
-    Text { text: root.count; color: Tokens.ink-muted; font-size: 11px; }
-    asset-list := ListView {
-        min-height: 104px;
-        vertical-stretch: 2;
-        for row in root.rows: HorizontalLayout {
-            height: 104px;
-            AssetTile { cell: row.a; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
-            AssetTile { cell: row.b; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
-            AssetTile { cell: row.c; selected: root.selected; pick(hash) => { root.pick(hash); } drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); } drop => { root.drop(); } }
+        grid-box := Rectangle {
+            vertical-stretch: 1;
+            asset-list := ListView {
+                // The suite's scrollbar is drawn over it (sloth-ui's look).
+                vertical-scrollbar-policy: always-off;
+                horizontal-scrollbar-policy: always-off;
+                for row in root.rows: HorizontalLayout {
+                    height: root.thumb-size + 26px;
+                    spacing: 6px;
+                    alignment: start;
+                    for cell in row.cells: AssetTile {
+                        cell: cell;
+                        size: root.thumb-size;
+                        selected: root.selected;
+                        pick(hash) => { root.pick(hash); }
+                        drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
+                        drop => { root.drop(); }
+                    }
+                }
+            }
+            // The thin scrollbar: 4px thumb in an 8px gutter, draggable.
+            property <length> content: asset-list.content-height;
+            property <length> thumb-h: max(24px, self.height * self.height / max(1px, self.content));
+            if self.content > self.height + 1px: Rectangle {
+                x: grid-box.width - 6px;
+                y: (-asset-list.content-y) / max(1px, grid-box.content - grid-box.height) * (grid-box.height - grid-box.thumb-h);
+                width: 4px;
+                height: grid-box.thumb-h;
+                border-radius: 2px;
+                background: thumb.has-hover || thumb.pressed ? Tokens.ink-muted : Tokens.edge;
+                thumb := TouchArea {
+                    width: 8px;
+                    x: -2px;
+                    moved => {
+                        if self.pressed {
+                            asset-list.content-y = clamp(asset-list.content-y - (self.mouse-y - self.pressed-y) * grid-box.content / grid-box.height, grid-box.height - grid-box.content, 0);
+                        }
+                    }
+                }
+            }
         }
     }
 }

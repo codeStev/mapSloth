@@ -37,6 +37,13 @@ export component MainWindow inherits Window {
     in-out property <length> left-dock-width: 260px;
     in-out property <length> right-dock-width: 310px;
     in-out property <bool> right-folded;
+    // The bottom dock with the library: its height, folded; the thumbnails'
+    // side (all saved with the layout).
+    in-out property <length> bottom-dock-height: 260px;
+    in-out property <bool> bottom-folded;
+    in-out property <length> thumb-size: 80px;
+    // The library's width changed: this many assets fit in a row.
+    callback asset-columns(int);
     // Small windows (ADR-0059): the map keeps at least this width; a right
     // dock that doesn't fit beside it gets narrower, down to its minimum,
     // and below that shows only its strip (not saved: on a larger screen
@@ -737,304 +744,367 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
                 }
-                map := Rectangle {
+                // The map, and below it the library (ADR-0059).
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    vertical-stretch: 1;
-                    // Overlays (portal outlines, handles, labels) near the edge
-                    // must not spill over the toolbar or the panels.
-                    clip: true;
-                    TouchArea {
-                        mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down) {
-                                keys.focus();
-                                root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
-                            } else if (event.kind == PointerEventKind.up) {
-                                root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
-                            } else if (event.kind == PointerEventKind.move) {
-                                root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                    map := Rectangle {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        // Overlays (portal outlines, handles, labels) near the edge
+                        // must not spill over the toolbar or the panels.
+                        clip: true;
+                        TouchArea {
+                            mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    keys.focus();
+                                    root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                } else if (event.kind == PointerEventKind.up) {
+                                    root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                } else if (event.kind == PointerEventKind.move) {
+                                    root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                }
+                            }
+                            scroll-event(event) => {
+                                // The active tool first (e.g. Shift + wheel turns stamps;
+                                // Shift + wheel often arrives as horizontal scrolling).
+                                if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
+                                    return accept;
+                                }
+                                root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
+                                accept
                             }
                         }
-                        scroll-event(event) => {
-                            // The active tool first (e.g. Shift + wheel turns stamps;
-                            // Shift + wheel often arrives as horizontal scrolling).
-                            if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
-                                return accept;
-                            }
-                            root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
-                            accept
-                        }
-                    }
-                    if root.box-visible: Rectangle {
-                        x: root.box-x;
-                        y: root.box-y;
-                        width: root.box-width;
-                        height: root.box-height;
-                        background: Tokens.torch.with-alpha(0.125);
-                        border-color: Tokens.torch;
-                        border-width: 1px;
-                    }
-                    if root.show-walls && root.wall-check && root.overlap-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.overlap-path;
-                        stroke: Tokens.ember;
-                        stroke-width: 4px;
-                    }
-                    if root.show-walls && root.wall-check && root.narrow-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.narrow-path;
-                        stroke: #ffa020;
-                        stroke-width: 5px;
-                    }
-                    if root.highlight-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.highlight-path;
-                        stroke: Tokens.torch;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-selection != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-selection;
-                        fill: Tokens.torch.with-alpha(0.125);
-                        stroke: Tokens.torch;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-guides != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-guides;
-                        stroke: Tokens.rune;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-brush != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-brush;
-                        stroke: #ffffffcc;
-                        stroke-width: 1.5px;
-                    }
-                    if root.tool-warning != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-warning;
-                        stroke: Tokens.ember;
-                        stroke-width: 4px;
-                    }
-                    if root.tool-notice != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-notice;
-                        stroke: #ffa020;
-                        stroke-width: 5px;
-                    }
-                    if root.tool-highlight != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-highlight;
-                        stroke: Tokens.torch;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-next != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-next;
-                        stroke: Tokens.rune;
-                        stroke-width: 2px;
-                        opacity: 0.6;
-                    }
-                    if root.tool-draft != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-draft;
-                        stroke: Tokens.rune;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-dots != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-dots;
-                        fill: Tokens.rune;
-                        stroke: #0b2a36;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-image-visible: Image {
-                        source: root.tool-image;
-                        width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
-                        height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
-                        x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
-                        y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
-                        transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
-                        transform-rotation: root.tool-image-turn * 1deg;
-                        opacity: 0.6;
-                    }
-                    if root.draft-next != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-next;
-                        stroke: Tokens.rune;
-                        stroke-width: 2px;
-                        opacity: 0.6;
-                    }
-                    if root.draft-dots != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-dots;
-                        fill: Tokens.rune;
-                        stroke: #0b2a36;
-                        stroke-width: 1px;
-                    }
-                    if root.draft-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-path;
-                        stroke: Tokens.rune;
-                        stroke-width: 2px;
-                    }
-                    if root.show-walls && root.wall-check: Rectangle {
-                        for b in root.issue-badges: Rectangle {
-                            x: b.x - self.width / 2;
-                            y: b.y - 26px;
-                            width: badge-text.preferred-width + 10px;
-                            height: 18px;
-                            border-radius: 9px;
-                            background: b.current ? #ffa020 : #c06a08e0;
-                            border-color: b.current ? Tokens.ink : #ffd090;
-                            border-width: b.current ? 2px : 1px;
-                            badge-text := Text {
-                                text: b.label;
-                                color: Tokens.ink;
-                                font-size: 11px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    if root.show-portals: Rectangle {
-                        for m in root.portal-markers: Rectangle {
-                            x: m.x;
-                            y: m.y;
-                            width: m.width;
-                            height: m.height;
-                            background: m.selected ? Tokens.rune.with-alpha(0.19) : Tokens.rune.with-alpha(0.08);
-                            border-color: Tokens.rune;
-                            border-width: m.selected ? 2px : 1px;
-                            Text {
-                                x: 3px;
-                                y: 2px;
-                                text: m.label;
-                                color: #b8ecff;
-                                font-size: 10px;
-                            }
-                        }
-                    }
-                    for l in root.tool-labels: Text {
-                        x: l.x + 3px;
-                        y: l.y + 2px;
-                        text: l.text;
-                        color: #ffe9a8;
-                        font-size: 10px;
-                    }
-                    if root.show-portals && root.portal-links != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.portal-links;
-                        stroke: Tokens.rune;
-                        stroke-width: 1.5px;
-                    }
-                    if root.show-notes: Rectangle {
-                        for m in root.note-markers: Rectangle {
-                            x: m.x - 11px;
-                            y: m.y - 11px;
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 11px;
-                            background: m.selected ? Tokens.torch : #1d1f22e0;
+                        if root.box-visible: Rectangle {
+                            x: root.box-x;
+                            y: root.box-y;
+                            width: root.box-width;
+                            height: root.box-height;
+                            background: Tokens.torch.with-alpha(0.125);
                             border-color: Tokens.torch;
-                            border-width: 2px;
-                            Text {
-                                text: m.key;
-                                color: m.selected ? Tokens.ground : Tokens.torch;
-                                font-size: 11px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                width: parent.width;
-                                height: parent.height;
+                            border-width: 1px;
+                        }
+                        if root.show-walls && root.wall-check && root.overlap-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.overlap-path;
+                            stroke: Tokens.ember;
+                            stroke-width: 4px;
+                        }
+                        if root.show-walls && root.wall-check && root.narrow-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.narrow-path;
+                            stroke: #ffa020;
+                            stroke-width: 5px;
+                        }
+                        if root.highlight-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.highlight-path;
+                            stroke: Tokens.torch;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-selection != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-selection;
+                            fill: Tokens.torch.with-alpha(0.125);
+                            stroke: Tokens.torch;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-guides != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-guides;
+                            stroke: Tokens.rune;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-brush != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-brush;
+                            stroke: #ffffffcc;
+                            stroke-width: 1.5px;
+                        }
+                        if root.tool-warning != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-warning;
+                            stroke: Tokens.ember;
+                            stroke-width: 4px;
+                        }
+                        if root.tool-notice != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-notice;
+                            stroke: #ffa020;
+                            stroke-width: 5px;
+                        }
+                        if root.tool-highlight != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-highlight;
+                            stroke: Tokens.torch;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-next != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-next;
+                            stroke: Tokens.rune;
+                            stroke-width: 2px;
+                            opacity: 0.6;
+                        }
+                        if root.tool-draft != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-draft;
+                            stroke: Tokens.rune;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-dots != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-dots;
+                            fill: Tokens.rune;
+                            stroke: #0b2a36;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-image-visible: Image {
+                            source: root.tool-image;
+                            width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
+                            height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
+                            x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
+                            y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
+                            transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
+                            transform-rotation: root.tool-image-turn * 1deg;
+                            opacity: 0.6;
+                        }
+                        if root.draft-next != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-next;
+                            stroke: Tokens.rune;
+                            stroke-width: 2px;
+                            opacity: 0.6;
+                        }
+                        if root.draft-dots != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-dots;
+                            fill: Tokens.rune;
+                            stroke: #0b2a36;
+                            stroke-width: 1px;
+                        }
+                        if root.draft-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-path;
+                            stroke: Tokens.rune;
+                            stroke-width: 2px;
+                        }
+                        if root.show-walls && root.wall-check: Rectangle {
+                            for b in root.issue-badges: Rectangle {
+                                x: b.x - self.width / 2;
+                                y: b.y - 26px;
+                                width: badge-text.preferred-width + 10px;
+                                height: 18px;
+                                border-radius: 9px;
+                                background: b.current ? #ffa020 : #c06a08e0;
+                                border-color: b.current ? Tokens.ink : #ffd090;
+                                border-width: b.current ? 2px : 1px;
+                                badge-text := Text {
+                                    text: b.label;
+                                    color: Tokens.ink;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        if root.show-portals: Rectangle {
+                            for m in root.portal-markers: Rectangle {
+                                x: m.x;
+                                y: m.y;
+                                width: m.width;
+                                height: m.height;
+                                background: m.selected ? Tokens.rune.with-alpha(0.19) : Tokens.rune.with-alpha(0.08);
+                                border-color: Tokens.rune;
+                                border-width: m.selected ? 2px : 1px;
+                                Text {
+                                    x: 3px;
+                                    y: 2px;
+                                    text: m.label;
+                                    color: #b8ecff;
+                                    font-size: 10px;
+                                }
+                            }
+                        }
+                        for l in root.tool-labels: Text {
+                            x: l.x + 3px;
+                            y: l.y + 2px;
+                            text: l.text;
+                            color: #ffe9a8;
+                            font-size: 10px;
+                        }
+                        if root.show-portals && root.portal-links != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.portal-links;
+                            stroke: Tokens.rune;
+                            stroke-width: 1.5px;
+                        }
+                        if root.show-notes: Rectangle {
+                            for m in root.note-markers: Rectangle {
+                                x: m.x - 11px;
+                                y: m.y - 11px;
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: m.selected ? Tokens.torch : #1d1f22e0;
+                                border-color: Tokens.torch;
+                                border-width: 2px;
+                                Text {
+                                    text: m.key;
+                                    color: m.selected ? Tokens.ground : Tokens.torch;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: parent.width;
+                                    height: parent.height;
+                                }
+                            }
+                        }
+                        if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.rune; }
+                        if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.rune; }
+                        if root.handles-visible: Rectangle {
+                            x: root.handles-x;
+                            y: root.handles-y;
+                            width: root.handles-width;
+                            height: root.handles-height;
+                            border-color: Tokens.torch.with-alpha(0.5);
+                            border-width: 1px;
+                            Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.torch.with-alpha(0.5); }
+                            Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.torch; border-color: Tokens.panel; border-width: 1px; }
+                            for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
+                                x: parent.width * c.x - 4px;
+                                y: parent.height * c.y - 4px;
+                                width: 8px;
+                                height: 8px;
+                                background: Tokens.ink;
+                                border-color: Tokens.panel;
+                                border-width: 1px;
                             }
                         }
                     }
-                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.rune; }
-                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.rune; }
-                    if root.handles-visible: Rectangle {
-                        x: root.handles-x;
-                        y: root.handles-y;
-                        width: root.handles-width;
-                        height: root.handles-height;
-                        border-color: Tokens.torch.with-alpha(0.5);
-                        border-width: 1px;
-                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.torch.with-alpha(0.5); }
-                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.torch; border-color: Tokens.panel; border-width: 1px; }
-                        for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
-                            x: parent.width * c.x - 4px;
-                            y: parent.height * c.y - 4px;
-                            width: 8px;
-                            height: 8px;
-                            background: Tokens.ink;
-                            border-color: Tokens.panel;
-                            border-width: 1px;
+                    if !root.bottom-folded: DockDivider {
+                        vertical: false;
+                        dragged(d) => { root.bottom-dock-height = clamp(root.bottom-dock-height - d, 150px, max(150px, root.height - 300px)); }
+                        released => { keys.focus(); }
+                    }
+                    Rectangle {
+                        height: root.bottom-folded ? 34px : root.bottom-dock-height;
+                        background: Tokens.panel;
+                        VerticalLayout {
+                            DockHeader {
+                                title: "LIBRARY · " + root.asset-count;
+                                fold-glyph: root.bottom-folded ? "▴" : "▾";
+                                fold => { root.bottom-folded = !root.bottom-folded; keys.focus(); }
+                            }
+                            if !root.bottom-folded: VerticalLayout {
+                                vertical-stretch: 1;
+                            AssetBrowser {
+                                vertical-stretch: 1;
+                                thumb-size <=> root.thumb-size;
+                                columns(n) => { root.asset-columns(n); }
+                                rows: root.asset-rows;
+                                count: root.asset-count;
+                                selected: root.selected-asset;
+                                importing: root.importing;
+                                scroll <=> root.asset-scroll;
+                                browse-open <=> root.browse-open;
+                                filter-rows: root.filter-rows;
+                                filter-summary: root.filter-summary;
+                                import-packs => { root.import-packs(); }
+                                import-folder => { root.import-folder(); }
+                                search(text) => { root.search-assets(text); }
+                                filter-picked(key) => { root.filter-picked(key); }
+                                filter-toggled(key) => { root.filter-toggled(key); }
+                                clear-filters => { root.clear-filters(); }
+                                pick(hash) => { root.pick-asset(hash); }
+                                drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
+                                drop => { root.asset-dropped(); }
+                                ColorPalette {
+                                    colors: root.palette;
+                                    current: root.current-color;
+                                    custom-current: root.custom-current;
+                                    custom-fill: root.custom-fill;
+                                    hint: root.palette-hint;
+                                    wheel-image: root.wheel-image;
+                                    hue: root.picker-hue;
+                                    saturation: root.picker-saturation;
+                                    value <=> root.picker-value;
+                                    hex <=> root.picker-hex;
+                                    picked: root.picker-color;
+                                    pick(hex) => { root.pick-color(hex); }
+                                    opened => { root.picker-opened(); }
+                                    wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
+                                    value-changed(v) => { root.picker-value-changed(v); }
+                                    hex-entered(text) => { root.picker-hex-entered(text); }
+                                }
+                            }
+                            }
                         }
                     }
                 }
@@ -1051,7 +1121,7 @@ export component MainWindow inherits Window {
                         spacing: 6px;
                         alignment: start;
                         HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.unfold-right(); keys.focus(); } } }
-                        HorizontalLayout { alignment: center; VerticalTab { text: "Map and assets"; clicked => { root.unfold-right(); keys.focus(); } } }
+                        HorizontalLayout { alignment: center; VerticalTab { text: "Map"; clicked => { root.unfold-right(); keys.focus(); } } }
                     }
                 }
                 if root.right-shown: Rectangle {
@@ -1094,7 +1164,7 @@ export component MainWindow inherits Window {
                         Rectangle { height: 1px; background: Tokens.line; }
                       }
                       DockHeader {
-                        title: "MAP AND ASSETS";
+                        title: "MAP";
                         fold-glyph: "›";
                         fold => { root.right-folded = true; keys.focus(); }
                       }
@@ -1292,43 +1362,6 @@ export component MainWindow inherits Window {
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
                             }
                             Rectangle { height: 1px; background: Tokens.line; }
-                        }
-                        AssetBrowser {
-                            rows: root.asset-rows;
-                            count: root.asset-count;
-                            selected: root.selected-asset;
-                            importing: root.importing;
-                            scroll <=> root.asset-scroll;
-                            browse-open <=> root.browse-open;
-                            filter-rows: root.filter-rows;
-                            filter-summary: root.filter-summary;
-                            import-packs => { root.import-packs(); }
-                            import-folder => { root.import-folder(); }
-                            search(text) => { root.search-assets(text); }
-                            filter-picked(key) => { root.filter-picked(key); }
-                            filter-toggled(key) => { root.filter-toggled(key); }
-                            clear-filters => { root.clear-filters(); }
-                            pick(hash) => { root.pick-asset(hash); }
-                            drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
-                            drop => { root.asset-dropped(); }
-                            ColorPalette {
-                                colors: root.palette;
-                                current: root.current-color;
-                                custom-current: root.custom-current;
-                                custom-fill: root.custom-fill;
-                                hint: root.palette-hint;
-                                wheel-image: root.wheel-image;
-                                hue: root.picker-hue;
-                                saturation: root.picker-saturation;
-                                value <=> root.picker-value;
-                                hex <=> root.picker-hex;
-                                picked: root.picker-color;
-                                pick(hex) => { root.pick-color(hex); }
-                                opened => { root.picker-opened(); }
-                                wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
-                                value-changed(v) => { root.picker-value-changed(v); }
-                                hex-entered(text) => { root.picker-hex-entered(text); }
-                            }
                         }
                     }
                     }

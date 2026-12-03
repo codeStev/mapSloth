@@ -68,7 +68,8 @@ export struct LevelRow { index: int, name: string, meta: string, current: bool }
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
-export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
+// A row of the asset grid: as many cells as fit the library's width.
+export struct AssetRow { cells: [AssetCell] }
 // One visible row of the browse tree (sections, categories, packs, tag sets, tags).
 export struct FilterRow { depth: int, key: string, label: string, count: string, expandable: bool, expanded: bool, selected: bool }
 

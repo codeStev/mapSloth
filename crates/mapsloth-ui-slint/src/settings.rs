@@ -50,7 +50,8 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
     .sanitized()
 }
 
-/// Dock widths (logical pixels) and the folded right dock (ADR-0059);
+/// Dock sizes (logical pixels), folded docks and the library's thumbnail
+/// size (ADR-0059);
 /// the left dock's folding is `tool_panel_open`.
 fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     let width = |key: &str, min: f32, max: f32| {
@@ -67,6 +68,13 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
         ui.set_right_dock_width(w);
     }
     ui.set_right_folded(layout.get(RIGHT_FOLDED).is_some_and(|v| v == "true"));
+    if let Some(h) = width(BOTTOM_DOCK, 150.0, 2000.0) {
+        ui.set_bottom_dock_height(h);
+    }
+    ui.set_bottom_folded(layout.get(BOTTOM_FOLDED).is_some_and(|v| v == "true"));
+    if let Some(t) = width(THUMB_SIZE, 48.0, 140.0) {
+        ui.set_thumb_size(t);
+    }
 }
 
 fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
@@ -80,12 +88,27 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
             ui.get_right_dock_width().round().to_string(),
         ),
         (RIGHT_FOLDED.to_string(), ui.get_right_folded().to_string()),
+        (
+            BOTTOM_DOCK.to_string(),
+            ui.get_bottom_dock_height().round().to_string(),
+        ),
+        (
+            BOTTOM_FOLDED.to_string(),
+            ui.get_bottom_folded().to_string(),
+        ),
+        (
+            THUMB_SIZE.to_string(),
+            ui.get_thumb_size().round().to_string(),
+        ),
     ])
 }
 
 const LEFT_DOCK: &str = "leftDockWidth";
 const RIGHT_DOCK: &str = "rightDockWidth";
 const RIGHT_FOLDED: &str = "rightDockFolded";
+const BOTTOM_DOCK: &str = "bottomDockHeight";
+const BOTTOM_FOLDED: &str = "bottomDockFolded";
+const THUMB_SIZE: &str = "thumbnailSize";
 
 /// Stores the current settings; failures only go to the status bar.
 pub fn save(ui: &MainWindow, s: &mut State) {

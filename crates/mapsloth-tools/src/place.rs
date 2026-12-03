@@ -65,7 +65,7 @@ impl PlaceTool {
     /// Places the picked asset where `event` is and selects it.
     fn place(&self, cx: &mut ToolContext, event: &PointerEvent) {
         let Some(asset) = cx.picked_asset.cloned() else {
-            cx.say("Pick an asset in the Assets panel first");
+            cx.say("Pick an asset in the library first");
             return;
         };
         let Some(layer) = cx.target_layer else {
