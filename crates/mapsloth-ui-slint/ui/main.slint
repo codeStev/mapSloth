@@ -1,10 +1,10 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
+import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
 import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
 import { MenuEntry, MenuLine } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
-import { AssetBrowser } from "asset-browser.slint";
+import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
 
 // The Rust side builds these (`generated::…`).
@@ -51,6 +51,15 @@ export component MainWindow inherits Window {
     in-out property <bool> library-recent;
     callback library-for-tool-toggled(bool);
     callback library-recent-toggled(bool);
+    // The library's tab (0 Assets, 1 Stamps; saved with the layout) and
+    // the Stamps tab: the saved stamps as tiles, picking one stamps it.
+    in-out property <int> library-tab;
+    callback library-tab-changed(int);
+    in property <[AssetRow]> stamp-rows;
+    in property <int> stamp-count;
+    callback stamp-columns(int);
+    callback pick-stamp(string);
+    callback open-stamp-tool();
     // Small windows (ADR-0059): the map keeps at least this width; a right
     // dock that doesn't fit beside it gets narrower, down to its minimum,
     // and below that shows only its strip (not saved: on a larger screen
@@ -1064,12 +1073,48 @@ export component MainWindow inherits Window {
                         height: root.bottom-folded ? 34px : root.bottom-dock-height;
                         background: Tokens.panel;
                         VerticalLayout {
-                            DockHeader {
-                                title: "LIBRARY · " + root.asset-count;
-                                fold-glyph: root.bottom-folded ? "▴" : "▾";
-                                fold => { root.bottom-folded = !root.bottom-folded; keys.focus(); }
+                            // Tabs: Assets and Stamps; the fold button.
+                            Rectangle {
+                                height: 34px;
+                                background: Tokens.panel;
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    spacing: 2px;
+                                    Tab {
+                                        height: 34px;
+                                        text: "Assets";
+                                        active: root.library-tab == 0;
+                                        clicked => { root.library-tab = 0; root.library-tab-changed(0); keys.focus(); }
+                                    }
+                                    Tab {
+                                        height: 34px;
+                                        text: "Stamps";
+                                        active: root.library-tab == 1;
+                                        clicked => { root.library-tab = 1; root.library-tab-changed(1); keys.focus(); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconButton {
+                                            glyph: root.bottom-folded ? "▴" : "▾";
+                                            label: "Fold";
+                                            clicked => { root.bottom-folded = !root.bottom-folded; keys.focus(); }
+                                        }
+                                    }
+                                }
+                                Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
                             }
-                            if !root.bottom-folded: VerticalLayout {
+                            if !root.bottom-folded && root.library-tab == 1: StampBrowser {
+                                vertical-stretch: 1;
+                                rows: root.stamp-rows;
+                                count: root.stamp-count;
+                                thumb-size <=> root.thumb-size;
+                                columns(n) => { root.stamp-columns(n); }
+                                pick(key) => { root.pick-stamp(key); keys.focus(); }
+                                open-tool => { root.open-stamp-tool(); keys.focus(); }
+                            }
+                            if !root.bottom-folded && root.library-tab == 0: VerticalLayout {
                                 vertical-stretch: 1;
                             AssetBrowser {
                                 vertical-stretch: 1;

@@ -24,6 +24,7 @@ mod portal;
 mod render;
 mod services;
 mod settings;
+mod stamps;
 mod vsync;
 mod wall;
 
@@ -43,8 +44,8 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, RecoveryStore, SceneRepository,
-        Viewport,
+        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
+        SceneRepository, Viewport,
     },
     selection::Selection,
     settings::SettingsStore,
@@ -100,6 +101,8 @@ pub struct Services {
     pub importers: Vec<Arc<dyn Importer>>,
     /// Tools on the plugin API (ADR-0036).
     pub tools: Vec<Box<dyn PluginTool>>,
+    /// The saved stamps (prefabs), shown in the library's Stamps tab.
+    pub prefabs: Box<dyn PrefabStore>,
     /// Background plugins, e.g. the MCP server (ADR-0038).
     pub services: Vec<Box<dyn Service>>,
 }
@@ -169,6 +172,8 @@ struct State {
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
     browse: Rc<browse::FilterTree>,
+    /// The library's Stamps tab.
+    stamps: Rc<stamps::StampShelf>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -238,6 +243,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         settings,
         importers,
         tools,
+        prefabs,
         services: service_plugins,
     } = services;
     let workers = std::thread::available_parallelism()
@@ -312,6 +318,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         assets,
         grid,
         browse,
+        stamps: Rc::new(stamps::StampShelf::new(prefabs)),
     }));
 
     if library_is_empty {
@@ -322,6 +329,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     edit::connect(&ui, &state);
     color_wheel::connect(&ui, &state);
     browse::connect(&ui, &state);
+    stamps::connect(&ui, &state);
     export::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);

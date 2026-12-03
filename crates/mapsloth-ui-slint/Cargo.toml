@@ -18,6 +18,9 @@ sloth-ui.workspace = true
 raw-window-handle.workspace = true
 rfd.workspace = true
 
+[dev-dependencies]
+mapsloth-application = { workspace = true, features = ["test-support"] }
+
 [build-dependencies]
 slint-build.workspace = true
 

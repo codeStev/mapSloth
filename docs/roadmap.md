@@ -59,7 +59,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
      - **UI2 Frame** (done): menu bar (File, Edit, View, Map, Help) instead of the two toolbar rows; global settings into the status bar and the Map/View menus.
      - **UI3 Docks** (done; the library moves to the bottom dock with UI4, with variable columns): a dock model in Rust (panel → dock, sizes, folded) saved in `settings.json` with the small-window rules; tools and their settings left, inspector and levels/layers right, library at the bottom; the map's OpenGL rectangle follows the docks.
      - **UI-T Themes** ([ADR-0063](adr/0063-themes-and-density.md)): settable tokens, theme files (built-in in `sloth-ui`, own ones in the config folder), *View › Theme* with "Follow the system", density (Comfortable, Compact), canvas tokens for map overlays, the contrast test; **Moss Dark** and **Parchment Light** first, then **Islands Dark** (docks as rounded cards) and **High Contrast**. Each theme is drawn in the design system first.
-     - **UI4 Inspector and library:** "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, prefabs tab, thumbnail size.
+     - **UI4 Inspector and library** (done but adding slots by drag): "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, a Stamps tab (prefabs; `Tool::takes_prefabs`/`prefab_picked`), thumbnail size.
      - **UI5 Ready for the VTT?:** the checklist with Fix/Show and the export summary.
      - **UI6 Command palette** (Ctrl+K).
      - **UI7 Moving panels between docks** (dock menus, tabs, reset).
@@ -76,7 +76,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
   - **Thumbnail size** slider in the asset browser.
   - **Object counts per layer** in the layers list.
   - **A permanent issue counter** (Wall check and the checklist), visible without switching Wall check on.
-  - **Prefabs in the library**, browsed and picked next to assets, not only in the Stamp tool.
+  - **Prefabs in the library** (done: the library's Stamps tab), browsed and picked next to assets, not only in the Stamp tool.
   - Small conveniences: a saved/unsaved indicator, the current level and layer shown on the map, key caps next to every hint.
 - **Usability backlog** (from the project owner's list, 2026-12-02), in the recommended order:
   1. **Right after UI2 (small):**
