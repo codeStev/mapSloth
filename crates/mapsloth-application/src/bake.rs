@@ -10,7 +10,7 @@ use std::{
 };
 
 use mapsloth_domain::{
-    color::Color,
+    color::{Appearance, Color},
     command::{Command, SwitchLevelCommand},
     door::Door,
     fill::Fill,
@@ -1029,6 +1029,50 @@ fn crack_distance(clip: &[Point], uv: Point, px: Point) -> f64 {
             (p.x - a.x - abx * t).hypot(p.y - a.y - aby * t)
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// `image` (straight alpha) as an object with `appearance` is drawn: the
+/// mask colour on its pure-red parts (shading kept), then the tint, like
+/// the bake does. For previews of new objects; colorability is the
+/// caller's to check (`appearance` already filtered).
+pub fn with_appearance(image: &DecodedImage, appearance: &Appearance) -> DecodedImage {
+    if *appearance == Appearance::default() {
+        return image.clone();
+    }
+    let tint = appearance.tint.map_or([1.0; 4], unit);
+    let mask = appearance.mask_color.map(unit);
+    let mut rgba = image.rgba.clone();
+    for px in rgba.chunks_exact_mut(4) {
+        let a = f32::from(px[3]) / 255.0;
+        // Premultiplied, as `recolor` works.
+        let mut c = [
+            f32::from(px[0]) / 255.0 * a,
+            f32::from(px[1]) / 255.0 * a,
+            f32::from(px[2]) / 255.0 * a,
+            a,
+        ];
+        if let Some(m) = mask {
+            c = recolor(c, m);
+        }
+        let k = tint[3];
+        let out = [
+            c[0] * tint[0] * k,
+            c[1] * tint[1] * k,
+            c[2] * tint[2] * k,
+            c[3] * k,
+        ];
+        let alpha = out[3];
+        for i in 0..3 {
+            let straight = if alpha > 0.0 { out[i] / alpha } else { 0.0 };
+            px[i] = (straight.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        px[3] = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    DecodedImage {
+        width: image.width,
+        height: image.height,
+        rgba,
+    }
 }
 
 /// Recolors a pure-red (Dungeondraft mask) sample with `mask`, keeping its

@@ -780,3 +780,44 @@ fn a_paint_sheet_lies_over_the_object_below_it_and_under_the_one_above() {
     let p = pixel(&b, 14, 6);
     assert!(p[2] < 50, "unpainted stays clear: {p:?}");
 }
+
+#[test]
+fn a_preview_image_takes_the_mask_colour_and_tint_like_the_bake() {
+    // A half-dark red mask pixel, a blue pixel, a see-through red one.
+    let image = DecodedImage {
+        width: 3,
+        height: 1,
+        rgba: vec![128, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 0],
+    };
+    let green = Appearance {
+        mask_color: Some(Color::rgb(0, 200, 0)),
+        tint: None,
+    };
+    let out = with_appearance(&image, &green);
+    assert_eq!(
+        &out.rgba[..4],
+        &[0, 100, 0, 255],
+        "mask recoloured, shading kept"
+    );
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255], "other colours stay");
+    assert_eq!(out.rgba[11], 0, "transparent stays transparent");
+    let half = Appearance {
+        mask_color: None,
+        tint: Some(Color {
+            a: 128,
+            ..Color::rgb(255, 128, 255)
+        }),
+    };
+    let out = with_appearance(&image, &half);
+    assert_eq!(
+        &out.rgba[4..8],
+        &[0, 0, 255, 128],
+        "tint: colour times, alpha times"
+    );
+    assert_eq!(&out.rgba[..4], &[128, 0, 0, 128], "tint colour multiplies");
+    assert_eq!(
+        with_appearance(&image, &Appearance::default()).rgba,
+        image.rgba,
+        "no appearance: unchanged"
+    );
+}

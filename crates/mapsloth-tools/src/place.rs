@@ -4,8 +4,15 @@
 //! Shift + wheel turns it by 90°, Alt + wheel freely (like the Stamp tool).
 //! The placed object is selected.
 
-use mapsloth_application::{document::place_object, snap};
-use mapsloth_domain::geometry::{Point, Transform};
+use std::{cell::RefCell, sync::Arc};
+
+use mapsloth_application::{
+    bake::with_appearance, document::place_object, ports::DecodedImage, snap,
+};
+use mapsloth_domain::{
+    color::Appearance,
+    geometry::{Point, Transform},
+};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
     PointerPhase, Shape, Tool, ToolContext, ToolView, Widget,
@@ -23,6 +30,17 @@ pub struct PlaceTool {
     cursor: Option<(Point, Modifiers)>,
     /// Clockwise turn of new objects, in degrees.
     rotation: f64,
+    /// The preview in the colour new objects get: the texture it was made
+    /// from and that colour, so it is made again only when they change.
+    preview: RefCell<Option<Preview>>,
+}
+
+/// The picked asset's texture as a new object of it looks.
+#[derive(Debug)]
+struct Preview {
+    texture: Arc<DecodedImage>,
+    appearance: Appearance,
+    picture: Picture,
 }
 
 impl PlaceTool {
@@ -146,7 +164,7 @@ impl Tool for PlaceTool {
         let (Some(asset), Some((cursor, modifiers))) = (view.picked_asset, self.cursor) else {
             return Vec::new();
         };
-        let (Some(transform), Some(image)) = (
+        let (Some(transform), Some(texture)) = (
             self.target(view, cursor, modifiers),
             view.assets.texture(asset),
         ) else {
@@ -154,8 +172,24 @@ impl Tool for PlaceTool {
         };
         let base = view.assets.base_size(asset);
         let size = Point::new(base.x * transform.scale.x, base.y * transform.scale.y);
+        // Colorable and tintable assets show the colour they will get.
+        let appearance = view.appearance(asset);
+        let mut preview = self.preview.borrow_mut();
+        let fresh = preview
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(&p.texture, &texture) && p.appearance == appearance);
+        if !fresh {
+            *preview = Some(Preview {
+                picture: Picture(Arc::new(with_appearance(&texture, &appearance))),
+                texture,
+                appearance,
+            });
+        }
+        let Some(picture) = preview.as_ref().map(|p| p.picture.clone()) else {
+            return Vec::new();
+        };
         vec![Shape::Image {
-            picture: Picture(image),
+            picture,
             at: transform.position,
             origin: Point::new(size.x / 2.0, size.y / 2.0),
             size,
@@ -233,7 +267,7 @@ impl Tool for PlaceTool {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{geometry::Point, scene::ContentHash};
+    use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
 
     use super::*;
     use crate::testing::Harness;
@@ -284,6 +318,39 @@ mod tests {
             (Point::new(3.5, 3.5), Point::new(1.0, 1.0)),
             "snapped like a click"
         );
+    }
+
+    #[test]
+    fn the_preview_shows_the_colour_new_objects_get() {
+        let mut h = Harness::new();
+        h.colorable = true;
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        let mut tool = PlaceTool::default();
+        let event = PointerEvent {
+            phase: PointerPhase::Hover,
+            button: mapsloth_plugin_api::Button::Left,
+            world: Point::new(3.3, 3.2),
+            screen: h.at(3.3, 3.2),
+            modifiers: Modifiers::default(),
+        };
+        tool.pointer(&mut h.cx(), &event);
+        let first_pixel = |shapes: &[Shape]| match shapes {
+            [Shape::Image { picture, .. }] => picture.0.rgba[..4].to_vec(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            first_pixel(&h.overlay(&tool)),
+            [255, 0, 0, 255],
+            "no colour: the mask as it is"
+        );
+        h.color = Some(Color::rgb(0, 128, 255));
+        let shapes = h.overlay(&tool);
+        assert_eq!(
+            first_pixel(&shapes),
+            [0, 128, 255, 255],
+            "the palette colour"
+        );
+        assert_eq!(h.overlay(&tool), shapes, "made once, then reused");
     }
 
     #[test]
