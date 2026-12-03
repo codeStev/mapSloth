@@ -21,6 +21,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.
 - A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
 - **Export…** shows a summary first: format and resolution, the images it writes, the walls, doors, lights and stairs that reach the VTT (and what the format leaves out), missing assets and the checklist's findings.
 - **Ready for the VTT?** in the menu bar: a checklist of what an export needs on every level (overlapping walls with Fix, narrow doors and portals leading nowhere with Show, stairs, lights against the darkness, missing assets), with the number of things that need a look.

@@ -12,6 +12,21 @@
 #[cfg(test)]
 mod generate;
 
+/// The Sloth Suite tokens (`tokens.json`): the values of the default
+/// theme, Moss Dark, and the names every theme may set.
+pub const TOKENS: &str = include_str!("../tokens.json");
+
+/// The built-in themes (ADR-0063): their ids and files, in the
+/// `tokens.json` format with `name`, `base` (`dark` or `light`) and only
+/// the tokens they override. Moss Dark is `tokens.json` itself.
+pub const THEMES: &[(&str, &str)] = &[
+    (
+        "parchment-light",
+        include_str!("../themes/parchment-light.json"),
+    ),
+    ("islands-dark", include_str!("../themes/islands-dark.json")),
+];
+
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeSet, fs, path::Path};
@@ -68,7 +83,7 @@ mod tests {
         let slint = tokens_slint(&tokens_json()).unwrap();
         let defined: BTreeSet<&str> = slint
             .lines()
-            .filter_map(|l| l.trim().strip_prefix("out property <")?.split_once("> "))
+            .filter_map(|l| l.trim().strip_prefix("in-out property <")?.split_once("> "))
             .map(|(_, rest)| rest.split(':').next().unwrap())
             .collect();
         for (file, source) in ui_sources() {
@@ -81,6 +96,37 @@ mod tests {
                     defined.contains(name.as_str()),
                     "{file}: Tokens.{name} is not in tokens.json"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn themes_set_only_tokens_that_exist() {
+        let base: serde_json::Value = serde_json::from_str(&tokens_json()).unwrap();
+        let names = |v: &serde_json::Value, family: &str| -> BTreeSet<String> {
+            v[family]["tokens"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .map(|t| t["name"].as_str().unwrap().to_string())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        for (id, json) in super::THEMES {
+            let theme: serde_json::Value = serde_json::from_str(json).unwrap();
+            assert!(theme["name"].is_string(), "{id}: no name");
+            assert!(
+                ["dark", "light"].contains(&theme["base"].as_str().unwrap_or_default()),
+                "{id}: base is dark or light"
+            );
+            for family in ["color", "spacing", "radius", "size", "style"] {
+                for name in names(&theme, family) {
+                    assert!(
+                        names(&base, family).contains(&name),
+                        "{id}: {family} token {name} is not in tokens.json"
+                    );
+                }
             }
         }
     }

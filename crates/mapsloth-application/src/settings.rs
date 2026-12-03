@@ -29,6 +29,9 @@ pub struct Settings {
     pub map_open: bool,
     /// Seconds between autosaves (at least 5).
     pub autosave_seconds: u32,
+    /// The UI theme's id (ADR-0063), or `system` to follow the desktop's
+    /// dark or light setting. An unknown id falls back to the default.
+    pub theme: String,
     /// Options of tools on the plugin API, by tool id, then option name.
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
     /// Options of service plugins (incl. whether they run), by id.
@@ -52,6 +55,7 @@ impl Default for Settings {
             browse_open: false,
             map_open: true,
             autosave_seconds: 30,
+            theme: "moss-dark".into(),
             tools: BTreeMap::new(),
             services: BTreeMap::new(),
             layout: BTreeMap::new(),

@@ -27,6 +27,7 @@ mod render;
 mod services;
 mod settings;
 mod stamps;
+mod theme;
 mod vsync;
 mod wall;
 
@@ -107,6 +108,8 @@ pub struct Services {
     pub prefabs: Box<dyn PrefabStore>,
     /// Background plugins, e.g. the MCP server (ADR-0038).
     pub services: Vec<Box<dyn Service>>,
+    /// Where the user's own themes are (`<config dir>/themes`, ADR-0063).
+    pub themes_dir: Option<PathBuf>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -180,6 +183,8 @@ struct State {
     checklist: checklist::Checklist,
     /// The command palette's shown entries.
     palette: commands::Palette,
+    /// The UI themes and which is chosen (ADR-0063).
+    themes: theme::Themes,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -251,6 +256,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         tools,
         prefabs,
         services: service_plugins,
+        themes_dir,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -327,6 +333,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         stamps: Rc::new(stamps::StampShelf::new(prefabs)),
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
+        themes: theme::Themes::default(),
     }));
 
     if library_is_empty {
@@ -339,6 +346,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     browse::connect(&ui, &state);
     stamps::connect(&ui, &state);
     commands::connect(&ui, &state);
+    theme::connect(&ui, &state);
+    theme::start(&ui, &mut state.borrow_mut(), themes_dir.as_deref());
     export::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);

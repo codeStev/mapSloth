@@ -1,0 +1,23 @@
+{
+  "name": "Parchment Light",
+  "base": "light",
+  "note": "Warm and paper-like (ADR-0063); the light base: light themes start from it.",
+  "color": {
+    "tokens": [
+      { "name": "ground", "value": "#e6e0d2" },
+      { "name": "panel", "value": "#f5f1e8" },
+      { "name": "raised", "value": "#fdfbf6" },
+      { "name": "line", "value": "#dcd4c3" },
+      { "name": "edge", "value": "#7d7464" },
+      { "name": "ink", "value": "#29241d" },
+      { "name": "ink-muted", "value": "#5f574a" },
+      { "name": "moss", "value": "#356c25" },
+      { "name": "moss-wash", "value": "#356c251f" },
+      { "name": "torch", "value": "#8a5400" },
+      { "name": "rune", "value": "#1c6a93" },
+      { "name": "ember", "value": "#b23327" },
+      { "name": "on-accent", "value": "#fdfbf6" },
+      { "name": "shadow", "value": "#3a2e1a33" }
+    ]
+  }
+}
