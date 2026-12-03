@@ -1068,9 +1068,7 @@ pub fn drag_over(ui: &MainWindow, s: &mut State, asset: &ContentHash, p: Point) 
 
 /// Pushes every panel row again on the next refresh.
 fn redraw_rows(s: &State) {
-    for w in &mut s.hosted.shown.borrow_mut().1 {
-        *w = None;
-    }
+    s.hosted.shown.borrow_mut().1.fill(None);
 }
 
 /// The dragged asset was let go: a panel widget under it gets it.
