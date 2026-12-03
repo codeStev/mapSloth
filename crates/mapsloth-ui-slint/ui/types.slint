@@ -16,6 +16,10 @@ export struct ToolGroup { name: string, rows: [ToolRow] }
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// A row of "Ready for the VTT?": state 0 fine, 1 needs a look, 2 a note;
+// `action` "Fix", "Show" or "" (none).
+export struct CheckRow { state: int, title: string, detail: string, action: string }
+
 // An entry of an assets widget in a tool panel (plugin API, ADR-0036).
 // `adds`: an entry that adds one (a "+" tile, not removable).
 export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color, adds: bool }

@@ -7,6 +7,7 @@ mod assets;
 mod autosave;
 mod below;
 mod browse;
+mod checklist;
 mod color_wheel;
 mod door;
 mod edit;
@@ -174,6 +175,8 @@ struct State {
     browse: Rc<browse::FilterTree>,
     /// The library's Stamps tab.
     stamps: Rc<stamps::StampShelf>,
+    /// "Ready for the VTT?": the last check.
+    checklist: checklist::Checklist,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -319,6 +322,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         grid,
         browse,
         stamps: Rc::new(stamps::StampShelf::new(prefabs)),
+        checklist: checklist::Checklist::default(),
     }));
 
     if library_is_empty {
@@ -352,6 +356,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());
     let _autosave = autosave::start(&ui, &state);
+    let _checklist = checklist::connect(&ui, &state);
     let result = ui.run().map_err(|e| e.to_string());
     services::stop_all(&mut state.borrow_mut());
     result

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use image::{ImageFormat, RgbaImage};
 use mapsloth_application::bake::{Baked, LevelBake, export_levels};
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
+use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
 pub use scene::{FOUNDRY_CORE_VERSION, foundry};
 
 /// Writes Foundry VTT scene data and its background image.
@@ -28,6 +28,16 @@ impl Exporter for FoundryExporter {
 
     fn extension(&self) -> &str {
         "json"
+    }
+
+    // Stairs as Change Level and Teleport Token regions (ADR-0033).
+    fn vtt_data(&self) -> VttData {
+        VttData {
+            walls: true,
+            doors: true,
+            lights: true,
+            stairs: true,
+        }
     }
 
     /// One Foundry v14 scene with a level per MapSloth level; each level's

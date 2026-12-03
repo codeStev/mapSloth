@@ -41,6 +41,20 @@ impl fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
+/// What a format takes into the VTT as data, besides the images (shown
+/// in the export summary).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VttData {
+    /// Walls block sight and movement.
+    pub walls: bool,
+    /// Doors and windows open and close.
+    pub doors: bool,
+    /// Lights light the scene.
+    pub lights: bool,
+    /// Stairs and other portals between levels move tokens.
+    pub stairs: bool,
+}
+
 /// Writes a scene to a target format (image, UVTT, Foundry, …), together
 /// with its baked image. Named `*Exporter`.
 pub trait Exporter: Send + Sync {
@@ -66,6 +80,12 @@ pub trait Exporter: Send + Sync {
     /// the ground transparent (ADR-0044); else one opaque image per level.
     fn split_overhead(&self) -> bool {
         false
+    }
+
+    /// What the format takes into the VTT besides the images; the default
+    /// is nothing (an image format).
+    fn vtt_data(&self) -> VttData {
+        VttData::default()
     }
 }
 
