@@ -10,6 +10,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
 - Levels and layers are a tree in the right dock: levels top first with their floor height, the current level's layers under it with an eye to show or hide them and how many objects and floors they hold; click to switch levels or pick the layer for new objects, **+** adds levels and layers, their settings are below the tree.
 - Map size moved to **Map › Map size…**.
+- A selected object's position, turn and scale can be typed or dragged in the inspector (Select tool).
 - The asset library has its own dock under the map: as many assets per row as fit, a size slider for the thumbnails, a thin scrollbar; search, Browse, import and the colour palette on its left. It folds to its header and keeps its height.
 - In narrow windows the map keeps its room: the right dock gets narrower or shows only its strip, and opening it folds the tools dock first.
 - What is selected is changed in the new inspector at the top of the right dock (its *Selected …* section), in the tool that made it as well as in the Select tool; the left dock keeps the settings for new things.
