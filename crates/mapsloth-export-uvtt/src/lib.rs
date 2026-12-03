@@ -22,7 +22,7 @@ use mapsloth_domain::{
     scene::Scene,
     wall::Block,
 };
-use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
+use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
 use serde_json::{Value, json};
 
 /// Writes Universal VTT files (`.dd2vtt`).
@@ -36,6 +36,16 @@ impl Exporter for UvttExporter {
 
     fn extension(&self) -> &str {
         "dd2vtt"
+    }
+
+    // The format has no portals between levels: one file per level.
+    fn vtt_data(&self) -> VttData {
+        VttData {
+            walls: true,
+            doors: true,
+            lights: true,
+            stairs: false,
+        }
     }
 
     /// One file per level (Universal VTT has no levels), each with that

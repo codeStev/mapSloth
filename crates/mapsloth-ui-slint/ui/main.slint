@@ -359,6 +359,18 @@ export component MainWindow inherits Window {
     // Export: resolution (index into the menu), start, and the outcome.
     in-out property <int> export-resolution: 2;
     callback export-map();
+    // The export dialog (UI5): formats, the chosen one, what the export
+    // writes and brings into the VTT, how many things need a look first.
+    // `export-opened` fills it in (again after a change).
+    in property <[string]> export-formats;
+    in-out property <int> export-format;
+    in property <[string]> export-summary;
+    in property <int> export-issues;
+    callback export-opened();
+    function open-export() {
+        root.export-opened();
+        export-popup.show();
+    }
     callback export-finished(string);
 
     // New map popup: size in cells. Map size row: the open map's size.
@@ -398,6 +410,69 @@ export component MainWindow inherits Window {
     init => {
         keys.focus();
         root.window-width = self.width;
+    }
+
+    // Export: format, resolution and a summary of what is written and what
+    // reaches the VTT; then the file dialog.
+    export-popup := PopupWindow {
+        x: (root.width - 440px) / 2;
+        y: 90px;
+        width: 440px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+                Heading { text: "Export map"; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.export-formats;
+                        current-index <=> root.export-format;
+                        selected => { root.export-opened(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Resolution"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"];
+                        current-index <=> root.export-resolution;
+                        selected => { root.export-opened(); }
+                    }
+                }
+                Rectangle {
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.raised;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 6px;
+                        for line in root.export-summary: Text { text: line; color: Tokens.ink; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                if root.export-issues > 0: HorizontalLayout {
+                    spacing: 8px;
+                    Icon { icon: "M12 3l10 18H2zM12 10v5M12 18h.01"; color: Tokens.torch; size: 16px; y: 4px; }
+                    Text {
+                        text: root.export-issues == 1 ? "1 thing needs a look first" : root.export-issues + " things need a look first";
+                        color: Tokens.ink;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button { text: "Ready for the VTT?"; clicked => { export-popup.close(); root.check-opened(); check-popup.show(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Button { text: "Cancel"; clicked => { export-popup.close(); keys.focus(); } }
+                    Button { text: "Choose file and export…"; primary: true; clicked => { export-popup.close(); root.export-map(); keys.focus(); } }
+                }
+            }
+        }
     }
 
     // Ready for the VTT?: what an export needs on every level, each row
@@ -591,7 +666,7 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
                                 MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
                                 MenuLine { }
-                                MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export-map(); } }
+                                MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
                             }
                         }
                     }
@@ -737,7 +812,7 @@ export component MainWindow inherits Window {
                     Rectangle { width: 6px; }
                     VerticalLayout {
                         alignment: center;
-                        Button { text: "Export…"; primary: true; clicked => { root.export-map(); keys.focus(); } }
+                        Button { text: "Export…"; primary: true; clicked => { root.open-export(); } }
                     }
                 }
                 Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
