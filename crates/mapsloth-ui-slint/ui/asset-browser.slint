@@ -8,6 +8,67 @@ import { Button, Caption, Chip, ScrollArea, Slider, TextField as LineEdit, Token
 import { AssetRow, FilterRow } from "types.slint";
 import { AssetTile, FilterItem } from "widgets.slint";
 
+// Tiles in rows of as many as fit, in a virtualised list with the suite's
+// thin scrollbar (assets and stamps).
+export component TileGrid inherits Rectangle {
+    in property <[AssetRow]> rows;
+    in property <string> selected;
+    in property <length> thumb-size: 80px;
+    // Scroll position (0 = top).
+    in-out property <length> scroll <=> asset-list.content-y;
+    // A tile was clicked; dragged out (window position, Ctrl); released.
+    callback pick(string);
+    callback drag(string, length, length, bool);
+    callback drop();
+    // The width changed: this many tiles fit in a row.
+    callback columns(int);
+
+    // How many tiles fit (tile = thumbnail + 8px padding, 6px apart).
+    property <int> fit: max(1, floor((asset-list.visible-width - 12px) / (root.thumb-size + 14px)));
+    init => { root.columns(root.fit); }
+    changed fit => { root.columns(root.fit); }
+
+    vertical-stretch: 1;
+    asset-list := ListView {
+        // The suite's scrollbar is drawn over it (sloth-ui's look).
+        vertical-scrollbar-policy: always-off;
+        horizontal-scrollbar-policy: always-off;
+        for row in root.rows: HorizontalLayout {
+            height: root.thumb-size + 26px;
+            spacing: 6px;
+            alignment: start;
+            for cell in row.cells: AssetTile {
+                cell: cell;
+                size: root.thumb-size;
+                selected: root.selected;
+                pick(hash) => { root.pick(hash); }
+                drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
+                drop => { root.drop(); }
+            }
+        }
+    }
+    // The thin scrollbar: 4px thumb in an 8px gutter, draggable.
+    property <length> content: asset-list.content-height;
+    property <length> thumb-h: max(24px, self.height * self.height / max(1px, self.content));
+    if self.content > self.height + 1px: Rectangle {
+        x: root.width - 6px;
+        y: (-asset-list.content-y) / max(1px, root.content - root.height) * (root.height - root.thumb-h);
+        width: 4px;
+        height: root.thumb-h;
+        border-radius: 2px;
+        background: thumb.has-hover || thumb.pressed ? Tokens.ink-muted : Tokens.edge;
+        thumb := TouchArea {
+            width: 8px;
+            x: -2px;
+            moved => {
+                if self.pressed {
+                    asset-list.content-y = clamp(asset-list.content-y - (self.mouse-y - self.pressed-y) * root.content / root.height, root.height - root.content, 0);
+                }
+            }
+        }
+    }
+}
+
 export component AssetBrowser inherits HorizontalLayout {
     // The grid: its rows, how many assets match, the picked one.
     in property <[AssetRow]> rows;
@@ -16,7 +77,7 @@ export component AssetBrowser inherits HorizontalLayout {
     // An import runs: the import buttons wait.
     in property <bool> importing;
     // Scroll position of the grid (0 = top).
-    in-out property <length> scroll <=> asset-list.content-y;
+    in-out property <length> scroll <=> grid.scroll;
     // Browse tree: whether it is open, its rows and the active filters.
     in-out property <bool> browse-open;
     in property <[FilterRow]> filter-rows;
@@ -44,11 +105,6 @@ export component AssetBrowser inherits HorizontalLayout {
     in-out property <bool> recent;
     callback for-tool-toggled(bool);
     callback recent-toggled(bool);
-
-    // How many tiles fit (tile = thumbnail + 8px padding, 6px apart).
-    property <int> fit: max(1, floor((asset-list.visible-width - 12px) / (root.thumb-size + 14px)));
-    init => { root.columns(root.fit); }
-    changed fit => { root.columns(root.fit); }
 
     spacing: 0;
     // Search, browse, import, colours.
@@ -121,46 +177,71 @@ export component AssetBrowser inherits HorizontalLayout {
                 changed(v) => { root.thumb-size = round(v) * 1px; }
             }
         }
-        grid-box := Rectangle {
+        grid := TileGrid {
             vertical-stretch: 1;
-            asset-list := ListView {
-                // The suite's scrollbar is drawn over it (sloth-ui's look).
-                vertical-scrollbar-policy: always-off;
-                horizontal-scrollbar-policy: always-off;
-                for row in root.rows: HorizontalLayout {
-                    height: root.thumb-size + 26px;
-                    spacing: 6px;
-                    alignment: start;
-                    for cell in row.cells: AssetTile {
-                        cell: cell;
-                        size: root.thumb-size;
-                        selected: root.selected;
-                        pick(hash) => { root.pick(hash); }
-                        drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
-                        drop => { root.drop(); }
-                    }
-                }
+            rows: root.rows;
+            selected: root.selected;
+            thumb-size: root.thumb-size;
+            columns(n) => { root.columns(n); }
+            pick(hash) => { root.pick(hash); }
+            drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
+            drop => { root.drop(); }
+        }
+    }
+}
+
+// The library's Stamps tab: the saved stamps (prefabs, ADR-0034) as tiles;
+// a click stamps the picked one with the Stamp tool. New stamps are saved
+// from the selection in the Stamp tool.
+export component StampBrowser inherits HorizontalLayout {
+    in property <[AssetRow]> rows;
+    in property <int> count;
+    in-out property <length> thumb-size: 80px;
+    callback pick(string);
+    callback columns(int);
+    callback open-tool();
+
+    spacing: 0;
+    VerticalLayout {
+        width: 300px;
+        padding: 8px;
+        spacing: 8px;
+        alignment: start;
+        Text {
+            text: root.count == 0
+                ? "No stamps yet. Select objects (and a light), then save them as a stamp in the Stamp tool."
+                : "Click a stamp, then click the map to place copies. Shift + wheel turns it by 90°. New stamps are saved from the selection in the Stamp tool.";
+            color: Tokens.ink-muted;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout { alignment: start; Button { text: "Stamp tool"; clicked => { root.open-tool(); } } }
+    }
+    Rectangle { width: 1px; background: Tokens.line; }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        padding-left: 8px;
+        padding-top: 6px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            padding-right: 10px;
+            height: 28px;
+            Caption { text: root.count == 1 ? "1 stamp" : root.count + " stamps"; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
+            Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
+            Slider {
+                width: 100px;
+                minimum: 48;
+                maximum: 140;
+                value: root.thumb-size / 1px;
+                changed(v) => { root.thumb-size = round(v) * 1px; }
             }
-            // The thin scrollbar: 4px thumb in an 8px gutter, draggable.
-            property <length> content: asset-list.content-height;
-            property <length> thumb-h: max(24px, self.height * self.height / max(1px, self.content));
-            if self.content > self.height + 1px: Rectangle {
-                x: grid-box.width - 6px;
-                y: (-asset-list.content-y) / max(1px, grid-box.content - grid-box.height) * (grid-box.height - grid-box.thumb-h);
-                width: 4px;
-                height: grid-box.thumb-h;
-                border-radius: 2px;
-                background: thumb.has-hover || thumb.pressed ? Tokens.ink-muted : Tokens.edge;
-                thumb := TouchArea {
-                    width: 8px;
-                    x: -2px;
-                    moved => {
-                        if self.pressed {
-                            asset-list.content-y = clamp(asset-list.content-y - (self.mouse-y - self.pressed-y) * grid-box.content / grid-box.height, grid-box.height - grid-box.content, 0);
-                        }
-                    }
-                }
-            }
+        }
+        TileGrid {
+            rows: root.rows;
+            thumb-size: root.thumb-size;
+            columns(n) => { root.columns(n); }
+            pick(key) => { root.pick(key); }
         }
     }
 }

@@ -178,8 +178,9 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
 /// Tool switches and fitting the view.
 fn connect_view(ui: &MainWindow, state: &Shared) {
     ui.on_tool_changed(action(ui, state, |ui, s| {
-        hosted::switched(ui, s);
-        s.status = ui.get_tool_help().to_string();
+        if hosted::switched(ui, s) {
+            s.status = ui.get_tool_help().to_string();
+        }
     }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));

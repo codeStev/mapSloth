@@ -755,6 +755,17 @@ pub trait Tool {
         Handled::No
     }
 
+    /// Whether the tool stamps prefabs: picking one in the library's
+    /// Stamps tab switches to the first tool that does and hands it over
+    /// ([`Tool::prefab_picked`]).
+    fn takes_prefabs(&self) -> bool {
+        false
+    }
+
+    /// A prefab was picked in the library (its prefab store key) while
+    /// the tool is active.
+    fn prefab_picked(&mut self, _cx: &mut ToolContext, _key: &str) {}
+
     /// Options to keep for the next session (e.g. menu choices).
     fn settings(&self) -> ToolSettings {
         ToolSettings::new()

@@ -23,7 +23,7 @@ use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
     generated::{PanelAsset, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow},
-    with_state,
+    stamps, with_state,
 };
 
 /// How close (logical pixels) other objects' edges attract.
@@ -267,12 +267,17 @@ pub fn settle(ui: &MainWindow, s: &mut State) {
 }
 
 /// The user switched tools: deactivates the old one, activates the new one.
-pub fn switched(ui: &MainWindow, s: &mut State) {
+/// `false` if the tool was active already (switched early, e.g. by
+/// [`prefab_picked`], before the window reported the change).
+pub fn switched(ui: &MainWindow, s: &mut State) -> bool {
+    let new = s.hosted.index(&ui.get_tool());
+    if new.is_some() && new == s.hosted.active {
+        return false;
+    }
     s.hosted.typing = None;
     if let Some(old) = s.hosted.active.take() {
         run(ui, s, old, |tool, cx| tool.deactivate(cx));
     }
-    let new = s.hosted.index(&ui.get_tool());
     if let Some(i) = new {
         run(ui, s, i, |tool, cx| tool.activate(cx));
     }
@@ -298,6 +303,36 @@ pub fn switched(ui: &MainWindow, s: &mut State) {
         Cursor::Grab => 2,
     });
     keep_selection(s, new);
+    true
+}
+
+/// The first tool that stamps prefabs.
+fn prefab_tool(s: &State) -> Option<usize> {
+    s.hosted.tools.iter().position(|t| t.takes_prefabs())
+}
+
+/// Switches to the tool that stamps prefabs (unless it is active) and
+/// returns it; `None` if there is none.
+pub fn open_prefab_tool(ui: &MainWindow, s: &mut State) -> Option<usize> {
+    if let Some(i) = s.hosted.index(&ui.get_tool())
+        && s.hosted.tools[i].takes_prefabs()
+    {
+        return Some(i);
+    }
+    let i = prefab_tool(s)?;
+    ui.set_tool(s.hosted.tools[i].id().into());
+    switched(ui, s);
+    Some(i)
+}
+
+/// A stamp was picked in the library: the tool that stamps prefabs gets
+/// it (switched to first). `false` if there is none.
+pub fn prefab_picked(ui: &MainWindow, s: &mut State, key: &str) -> bool {
+    let Some(index) = open_prefab_tool(ui, s) else {
+        return false;
+    };
+    run(ui, s, index, |tool, cx| tool.prefab_picked(cx, key));
+    true
 }
 
 /// After switching to tool `index`: what was selected only stays where the
@@ -951,6 +986,10 @@ fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
     s.hosted.typing = matches!(event, PanelEvent::Text { .. }).then(|| id.clone());
     run(ui, s, index, |tool, cx| tool.panel_event(cx, &event));
     if !matches!(event, PanelEvent::Text { .. }) {
+        // A stamp may have been saved, renamed or deleted.
+        if s.hosted.tools[index].takes_prefabs() {
+            stamps::refresh_if_shown(ui, s);
+        }
         // The user may have left the control showing something the tool
         // didn't take (e.g. invalid text): show the tool's state again.
         let mut shown = s.hosted.shown.borrow_mut();

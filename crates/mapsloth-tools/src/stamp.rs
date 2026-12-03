@@ -4,7 +4,6 @@
 use std::sync::Arc;
 
 use mapsloth_application::{
-    bake::{BakeOptions, bake_transparent},
     ports::{AssetImages, AssetLookup, PrefabInfo, PrefabStore},
     prefabs,
     selection::Element,
@@ -19,9 +18,7 @@ use mapsloth_plugin_api::{
 /// Largest side of a preview image in pixels.
 const PREVIEW_SIDE: f64 = 1024.0;
 
-/// A prefab baked into an image: `origin` is where the prefab's center
-/// (the point that goes under the cursor) lies in it, `size` its extent,
-/// both in cells.
+/// A prefab baked into an image, shown under the cursor and in the panel.
 struct Preview {
     picture: Picture,
     origin: Point,
@@ -45,42 +42,13 @@ pub struct StampTool {
     cursor: Option<(Point, Modifiers)>,
 }
 
-/// Bakes `prefab` (objects, transparent around them) for the previews.
+/// Bakes `prefab` for the previews.
 fn preview(prefab: &Scene, assets: &dyn AssetLookup, images: &dyn AssetImages) -> Option<Preview> {
-    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
-    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for o in &prefab.objects {
-        let base = assets.base_size(&o.asset);
-        // The circle around the turned object covers it at any angle.
-        let r =
-            (base.x * o.transform.scale.x.abs()).hypot(base.y * o.transform.scale.y.abs()) / 2.0;
-        let p = o.transform.position;
-        min = Point::new(min.x.min(p.x - r), min.y.min(p.y - r));
-        max = Point::new(max.x.max(p.x + r), max.y.max(p.y + r));
-    }
-    if !min.x.is_finite() {
-        return None;
-    }
-    let size = Point::new(max.x - min.x, max.y - min.y);
-    let mut view = prefab.clone();
-    for o in &mut view.objects {
-        o.transform.position = Point::new(
-            o.transform.position.x - min.x,
-            o.transform.position.y - min.y,
-        );
-    }
-    view.size = size;
-    view.terrain = None;
-    view.paints.clear();
-    let ppc = (PREVIEW_SIDE / size.x.max(size.y).max(0.1)).clamp(8.0, 96.0) as u32;
-    let options = BakeOptions {
-        pixels_per_cell: ppc,
-    };
-    let baked = bake_transparent(&view, assets, images, options).ok()?;
+    let p = prefabs::preview(prefab, assets, images, PREVIEW_SIDE)?;
     Some(Preview {
-        picture: Picture(Arc::new(baked.image)),
-        origin: Point::new(-min.x, -min.y),
-        size,
+        picture: Picture(Arc::new(p.image)),
+        origin: p.origin,
+        size: p.size,
     })
 }
 
@@ -358,6 +326,25 @@ impl Tool for StampTool {
         }]
     }
 
+    fn takes_prefabs(&self) -> bool {
+        true
+    }
+
+    fn prefab_picked(&mut self, cx: &mut ToolContext, key: &str) {
+        // The library reads the store itself: it may know stamps this
+        // list doesn't yet (saved by the MCP server).
+        if !self.list.iter().any(|p| p.key == key) {
+            match self.store.list() {
+                Ok(list) => self.list = list,
+                Err(e) => cx.say(format!("Could not read the stamps: {e}")),
+            }
+        }
+        match self.list.iter().position(|p| p.key == key) {
+            Some(index) => self.pick(cx, index),
+            None => cx.say("That stamp is gone"),
+        }
+    }
+
     fn panel(&self, view: &ToolView) -> Panel {
         let picked = self.picked.as_ref().map(|(i, _)| *i);
         let mut widgets = vec![
@@ -624,6 +611,32 @@ mod tests {
             Handled::No,
             "nothing picked"
         );
+    }
+
+    #[test]
+    fn a_stamp_picked_in_the_library_is_picked_even_if_saved_elsewhere() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut stamps = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        // Saved behind the tool's back (another tool instance, the MCP server).
+        let mut other = tool(&store);
+        h.panel_event(
+            &mut other,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        let key = store.list().unwrap()[0].key.clone();
+        assert!(stamps.takes_prefabs());
+        stamps.prefab_picked(&mut h.cx(), &key);
+        let (_, picked) = stamps.picked.as_ref().expect("picked");
+        assert_eq!(picked.name, "Crate");
+        assert!(stamps.preview.is_some());
+        stamps.prefab_picked(&mut h.cx(), "ffff");
+        assert_eq!(h.status, "That stamp is gone");
     }
 
     #[test]

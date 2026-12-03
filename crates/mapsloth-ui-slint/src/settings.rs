@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
-use crate::{MainWindow, State, hosted, services};
+use crate::{MainWindow, State, hosted, services, stamps};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -23,6 +23,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
+    stamps::refresh_if_shown(ui, s);
     // The library's filters and what was picked lately.
     s.grid.set_for_tool(ui.get_library_for_tool());
     s.grid.set_show_recent(ui.get_library_recent());
@@ -90,6 +91,9 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     }
     ui.set_library_for_tool(layout.get(FOR_TOOL).is_some_and(|v| v == "true"));
     ui.set_library_recent(layout.get(SHOW_RECENT).is_some_and(|v| v == "true"));
+    ui.set_library_tab(i32::from(
+        layout.get(LIBRARY_TAB).is_some_and(|v| v == "stamps"),
+    ));
 }
 
 fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
@@ -117,6 +121,15 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
         ),
         (FOR_TOOL.to_string(), ui.get_library_for_tool().to_string()),
         (SHOW_RECENT.to_string(), ui.get_library_recent().to_string()),
+        (
+            LIBRARY_TAB.to_string(),
+            if ui.get_library_tab() == 1 {
+                "stamps"
+            } else {
+                "assets"
+            }
+            .to_string(),
+        ),
     ])
 }
 
@@ -127,6 +140,8 @@ const BOTTOM_DOCK: &str = "bottomDockHeight";
 const BOTTOM_FOLDED: &str = "bottomDockFolded";
 const FOR_TOOL: &str = "libraryForTool";
 const SHOW_RECENT: &str = "libraryRecent";
+/// The library's tab: `assets` or `stamps`.
+const LIBRARY_TAB: &str = "libraryTab";
 /// Assets picked lately, newest first, separated by spaces.
 const RECENT: &str = "libraryRecentAssets";
 const THUMB_SIZE: &str = "thumbnailSize";
