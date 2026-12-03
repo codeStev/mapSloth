@@ -14,13 +14,17 @@ use mapsloth_domain::{
     id::{DoorId, LightId, NoteId, ObjectId, PathId, WallId},
 };
 use mapsloth_plugin_api::{
-    Click, Handled, PointerEvent, PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolView,
+    Click, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool, ToolContext,
+    ToolKey, ToolView, Widget,
 };
 
 use crate::{
-    door, half_cell_point, light::LIGHT_REACH, note::NOTE_REACH, place::WALL_MOUNT_REACH,
+    door, half_cell_point, light::LIGHT_REACH, note::NOTE_REACH, place::WALL_MOUNT_REACH, unit,
     wall::WALL_REACH,
 };
+
+/// The largest scale factor that may be typed for an object.
+const SCALE_LIMIT: f64 = 20.0;
 
 /// How close (logical pixels) a press must be to grab a transform handle.
 const HANDLE_REACH: f64 = 8.0;
@@ -82,6 +86,9 @@ pub struct SelectTool {
     rect: Option<Rect>,
     /// Alignment guides while moving.
     guides: Vec<Guide>,
+    /// A field of the inspector changes the selected object (one undo
+    /// step per drag or typed value).
+    editing: bool,
 }
 
 /// "3 objects selected" and the like.
@@ -537,6 +544,53 @@ impl SelectTool {
     }
 }
 
+/// Which value of the selected object a field of the inspector sets.
+fn with_field(t: Transform, id: &str, value: f64) -> Option<Transform> {
+    let mut t = t;
+    match id {
+        "x" => t.position.x = value,
+        "y" => t.position.y = value,
+        "turn" => t.rotation = value.rem_euclid(360.0),
+        "scale" => {
+            // Keeps the object's proportions: both factors change alike.
+            let factor = value.clamp(0.01, SCALE_LIMIT) / t.scale.x.abs().max(1e-6);
+            t.scale = Point::new(t.scale.x * factor, t.scale.y * factor);
+        }
+        _ => return None,
+    }
+    Some(t)
+}
+
+impl SelectTool {
+    /// Sets a value of the selected object from the inspector.
+    fn set_field(&mut self, cx: &mut ToolContext, id: &str, value: f64) {
+        let [object] = cx.selection.ids()[..] else {
+            return;
+        };
+        let Some(t) = cx
+            .scene()
+            .object(object)
+            .and_then(|o| with_field(o.transform, id, value))
+        else {
+            return;
+        };
+        if !self.editing {
+            cx.editor.begin_transaction("change object");
+            self.editing = true;
+        }
+        if let Err(e) = selection::set_transforms(cx.editor, "change object", vec![(object, t)]) {
+            cx.say(format!("Could not change the object: {e}"));
+        }
+    }
+
+    fn finish_field(&mut self, cx: &mut ToolContext) {
+        if std::mem::take(&mut self.editing) {
+            cx.editor.commit_transaction();
+            cx.say("Object changed");
+        }
+    }
+}
+
 impl Tool for SelectTool {
     fn id(&self) -> &str {
         "mapsloth.select"
@@ -571,7 +625,8 @@ impl Tool for SelectTool {
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {
-        if self.gesture.take().is_some() && cx.editor.in_transaction() {
+        let editing = std::mem::take(&mut self.editing);
+        if (self.gesture.take().is_some() || editing) && cx.editor.in_transaction() {
             cx.editor.commit_transaction();
         }
         self.rect = None;
@@ -592,6 +647,73 @@ impl Tool for SelectTool {
         };
         cx.say(message);
         Handled::Yes
+    }
+
+    // One selected object: its position, turn and scale as numbers
+    // (inspector, ADR-0059); several: how many.
+    fn panel(&self, view: &ToolView) -> Panel {
+        let scene = view.scene;
+        let mut panel = Panel::default();
+        match view.selection.ids() {
+            [] => {}
+            [id] => {
+                let Some(o) = scene.object(*id) else {
+                    return panel;
+                };
+                let t = o.transform;
+                let length = |id: &str, label: &str, cells: f64, max: f64| Widget::Number {
+                    id: id.into(),
+                    label: label.into(),
+                    min: 0.0,
+                    max,
+                    limit: max.max(cells) * 2.0,
+                    value: cells,
+                    scale: scene.grid.cell_size,
+                    unit: format!("{} · {cells:.2} cells", unit(scene)),
+                };
+                panel.select([
+                    Widget::Caption("Selected object".into()),
+                    length("x", "X (from the left edge)", t.position.x, scene.size.x),
+                    length("y", "Y (from the top edge)", t.position.y, scene.size.y),
+                    Widget::Number {
+                        id: "turn".into(),
+                        label: "Turn".into(),
+                        min: 0.0,
+                        max: 360.0,
+                        limit: 360.0,
+                        value: t.rotation,
+                        scale: 1.0,
+                        unit: "°".into(),
+                    },
+                    Widget::Number {
+                        id: "scale".into(),
+                        label: "Scale".into(),
+                        min: 0.1,
+                        max: 4.0,
+                        limit: SCALE_LIMIT,
+                        value: t.scale.x.abs(),
+                        scale: 100.0,
+                        unit: "%".into(),
+                    },
+                ]);
+            }
+            ids => panel.select([
+                Widget::Caption(format!("{} objects selected", ids.len())),
+                Widget::Hint(
+                    "Drag them, or use the handles and keys to turn and scale them together."
+                        .into(),
+                ),
+            ]),
+        }
+        panel
+    }
+
+    fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
+        match event {
+            PanelEvent::Slider { id, value } => self.set_field(cx, id, *value),
+            PanelEvent::SliderDone { .. } => self.finish_field(cx),
+            _ => {}
+        }
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
@@ -671,6 +793,36 @@ mod tests {
         assert_eq!(
             h.scene().object(id).unwrap().transform.position,
             Point::new(2.5, 2.5)
+        );
+    }
+
+    #[test]
+    fn the_inspector_moves_turns_and_scales_the_selected_object_in_one_step() {
+        let mut h = Harness::new();
+        let mut tool = SelectTool::default();
+        let id = object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        let panel = h.panel(&tool);
+        assert_eq!(panel.selected_from, Some(0));
+        assert_eq!(panel.widgets.len(), 5);
+        for (field, value) in [("x", 3.0), ("x", 4.0), ("turn", 450.0), ("scale", 2.0)] {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Slider {
+                    id: field.into(),
+                    value,
+                },
+            );
+        }
+        h.panel_event(&mut tool, PanelEvent::SliderDone { id: "x".into() });
+        let t = h.scene().object(id).unwrap().transform;
+        assert_eq!(t.position, Point::new(4.0, 2.5));
+        assert_eq!(t.rotation, 90.0);
+        assert_eq!(t.scale, Point::new(2.0, 2.0));
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(
+            h.scene().object(id).unwrap().transform,
+            Transform::at(Point::new(2.5, 2.5))
         );
     }
 
