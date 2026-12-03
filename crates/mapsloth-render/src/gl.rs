@@ -1704,6 +1704,15 @@ impl Gpu {
                 gl.bind_vertex_array(Some(self.empty_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 gl.disable(glow::STENCIL_TEST);
+                // The UI on top (FemtoVG) fills and strokes paths through
+                // the stencil buffer and expects it cleared: marks left
+                // here filled the wall draft. Clear our rectangle (the
+                // scissor is still on) and reset what was changed.
+                gl.stencil_func(glow::ALWAYS, 0, 0xff);
+                gl.stencil_op(glow::KEEP, glow::KEEP, glow::KEEP);
+                gl.stencil_mask(0xff);
+                gl.clear_stencil(0);
+                gl.clear(glow::STENCIL_BUFFER_BIT);
             }
 
             gl.disable(glow::SCISSOR_TEST);
