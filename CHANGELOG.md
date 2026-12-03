@@ -26,6 +26,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- Stamped copies are no longer selected, like placed objects: picking a colour afterwards doesn't recolour them.
 - The Place tool's preview shows colorable assets in the picked palette colour (and tinted textures tinted), as they will be placed; it showed their red mask.
 - Colorable textures placed as objects (e.g. Dungeondraft's *Colorable* patterns with a red base) take the picked colour in the editor and in exports, like floors do; the colour was mixed with their red.
 

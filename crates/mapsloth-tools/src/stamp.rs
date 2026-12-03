@@ -223,9 +223,12 @@ impl StampTool {
         };
         let result = prefabs::stamp(cx.editor, layer, cx.ids, prefab, at, self.rotation);
         let message = match result {
-            Ok(placed) => {
-                cx.selection.set(placed);
-                format!("Stamped “{}”", prefab.name)
+            Ok(_) => {
+                // Like the Place tool: nothing is selected after stamping,
+                // so a palette colour picked next recolours nothing placed.
+                cx.selection.clear();
+                cx.selection.set_light(None);
+                format!("Stamped “{}” – Ctrl+Z takes it back", prefab.name)
             }
             Err(e) => format!("Could not place the stamp: {e}"),
         };
@@ -588,6 +591,10 @@ mod tests {
         );
         h.click(&mut tool, 10.5, 10.5);
         assert_eq!(h.scene().objects.len(), 2);
+        assert!(
+            h.selection.is_empty(),
+            "like Place: the copies aren't selected, the saved selection is let go"
+        );
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().objects.len(), 1);
     }
