@@ -27,6 +27,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- The Map menu's grid, darkness and export resolution entries work again (picking one did nothing).
+- With the vision preview on, walls being drawn no longer get a blue block over the area seen from the cursor.
 - Placed objects are no longer selected (Place tool and assets dropped onto the map), so picking a colour for the next object doesn't recolour the one just placed.
 - The Place tool's preview shows colorable assets in the picked palette colour (and tinted textures tinted), as they will be placed; it showed their red mask.
 - Colorable textures placed as objects (e.g. Dungeondraft's *Colorable* patterns with a red base) take the picked colour in the editor and in exports, like floors do; the colour was mixed with their red.
