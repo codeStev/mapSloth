@@ -598,7 +598,9 @@ export component MainWindow inherits Window {
                                     text: g;
                                     checkable: true;
                                     checked: root.grid-kind == i;
-                                    activated => { map-menu.close(); root.grid-kind-changed(i); keys.focus(); }
+                                    // Act first: closing the popup drops this repeated entry, and the
+                                    // rest of the handler with it.
+                                    activated => { root.grid-kind-changed(i); keys.focus(); map-menu.close(); }
                                 }
                                 MenuLine { }
                                 SectionTitle { text: "DARKNESS"; height: 22px; vertical-alignment: center; x: 6px; }
@@ -606,7 +608,7 @@ export component MainWindow inherits Window {
                                     text: d;
                                     checkable: true;
                                     checked: root.darkness-index == i;
-                                    activated => { map-menu.close(); root.darkness-changed(i); keys.focus(); }
+                                    activated => { root.darkness-changed(i); keys.focus(); map-menu.close(); }
                                 }
                                 MenuLine { }
                                 SectionTitle { text: "EXPORT RESOLUTION"; height: 22px; vertical-alignment: center; x: 6px; }
@@ -614,7 +616,7 @@ export component MainWindow inherits Window {
                                     text: r;
                                     checkable: true;
                                     checked: root.export-resolution == i;
-                                    activated => { map-menu.close(); root.export-resolution = i; keys.focus(); }
+                                    activated => { root.export-resolution = i; keys.focus(); map-menu.close(); }
                                 }
                             }
                         }
