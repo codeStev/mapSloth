@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use mapsloth_application::settings::Settings;
-use mapsloth_domain::color::Color;
+use mapsloth_domain::{color::Color, scene::ContentHash};
 
 use crate::{MainWindow, State, hosted, services};
 
@@ -23,6 +23,13 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
+    // The library's filters and what was picked lately.
+    s.grid.set_for_tool(ui.get_library_for_tool());
+    s.grid.set_show_recent(ui.get_library_recent());
+    if let Some(recent) = settings.layout.get(RECENT) {
+        s.grid
+            .set_recent(recent.split(' ').filter_map(ContentHash::parse).collect());
+    }
     s.color = Color::from_hex(&settings.color);
     s.autosave_seconds = settings.autosave_seconds;
     hosted::restore(s, &settings.tools);
@@ -45,7 +52,13 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         autosave_seconds: s.autosave_seconds,
         tools: hosted::settings(s),
         services: services::settings(s),
-        layout: layout(ui),
+        layout: {
+            let mut layout = layout(ui);
+            let recent = s.grid.recent();
+            let recent: Vec<&str> = recent.iter().map(ContentHash::as_str).collect();
+            layout.insert(RECENT.to_string(), recent.join(" "));
+            layout
+        },
     }
     .sanitized()
 }
@@ -75,6 +88,8 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     if let Some(t) = width(THUMB_SIZE, 48.0, 140.0) {
         ui.set_thumb_size(t);
     }
+    ui.set_library_for_tool(layout.get(FOR_TOOL).is_some_and(|v| v == "true"));
+    ui.set_library_recent(layout.get(SHOW_RECENT).is_some_and(|v| v == "true"));
 }
 
 fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
@@ -100,6 +115,8 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
             THUMB_SIZE.to_string(),
             ui.get_thumb_size().round().to_string(),
         ),
+        (FOR_TOOL.to_string(), ui.get_library_for_tool().to_string()),
+        (SHOW_RECENT.to_string(), ui.get_library_recent().to_string()),
     ])
 }
 
@@ -108,6 +125,10 @@ const RIGHT_DOCK: &str = "rightDockWidth";
 const RIGHT_FOLDED: &str = "rightDockFolded";
 const BOTTOM_DOCK: &str = "bottomDockHeight";
 const BOTTOM_FOLDED: &str = "bottomDockFolded";
+const FOR_TOOL: &str = "libraryForTool";
+const SHOW_RECENT: &str = "libraryRecent";
+/// Assets picked lately, newest first, separated by spaces.
+const RECENT: &str = "libraryRecentAssets";
 const THUMB_SIZE: &str = "thumbnailSize";
 
 /// Stores the current settings; failures only go to the status bar.

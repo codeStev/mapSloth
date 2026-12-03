@@ -135,6 +135,12 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_asset_columns(with_state(ui, state, |_, s, columns: i32| {
         s.grid.set_columns(usize::try_from(columns).unwrap_or(1));
     }));
+    ui.on_library_for_tool_toggled(with_state(ui, state, |_, s, on: bool| {
+        s.grid.set_for_tool(on);
+    }));
+    ui.on_library_recent_toggled(with_state(ui, state, |_, s, on: bool| {
+        s.grid.set_show_recent(on);
+    }));
     ui.on_search_assets(with_state(ui, state, |_, s, text: slint::SharedString| {
         s.grid.search(&text);
     }));
@@ -145,6 +151,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         };
         let name = s.grid.summary(&hash).map(|a| a.name).unwrap_or_default();
         s.selected_asset = Some(hash.clone());
+        s.grid.used(&hash);
         // Tools that work with assets keep going with the picked one; the
         // others switch to Place.
         s.status = format!("Picked “{name}” – it's used by this tool's options");

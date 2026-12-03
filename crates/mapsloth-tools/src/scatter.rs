@@ -138,6 +138,10 @@ impl Tool for ScatterTool {
         "objects"
     }
 
+    fn asset_category(&self) -> &str {
+        "objects"
+    }
+
     fn icon(&self) -> &str {
         "M8 5.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0zM19 7a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0zM13 12.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0zM7.5 18a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0zM19.5 17.5a1.5 1.5 0 1 1-3 0a1.5 1.5 0 1 1 3 0z"
     }

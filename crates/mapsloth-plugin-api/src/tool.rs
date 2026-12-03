@@ -652,6 +652,13 @@ pub trait Tool {
         ""
     }
 
+    /// The library category the tool's assets usually come from (e.g.
+    /// `walls`): the library's "For this tool" filter shows only it.
+    /// Empty: the tool takes no assets, or any.
+    fn asset_category(&self) -> &str {
+        ""
+    }
+
     /// The tool's icon: SVG path data on a 24 × 24 grid, drawn as lines
     /// with round caps (the Sloth Suite's line icons). Use real shapes:
     /// zero-length segments (dots) don't render. Empty: the UI shows the

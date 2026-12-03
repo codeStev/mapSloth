@@ -287,6 +287,10 @@ pub fn switched(ui: &MainWindow, s: &mut State) {
     });
     ui.set_plugin_hint(hint.into());
     ui.set_plugin_title(title.into());
+    // The library's "For this tool" follows the active tool.
+    let category = new.map_or("", |i| s.hosted.tools[i].asset_category());
+    ui.set_library_tool_category(category.into());
+    s.grid.set_tool_category(category);
     let cursor = new.map_or(Cursor::Default, |i| s.hosted.tools[i].cursor());
     ui.set_tool_cursor(match cursor {
         Cursor::Default => 0,

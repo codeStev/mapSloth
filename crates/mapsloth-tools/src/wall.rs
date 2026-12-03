@@ -220,6 +220,10 @@ impl Tool for WallTool {
         "structure"
     }
 
+    fn asset_category(&self) -> &str {
+        "walls"
+    }
+
     fn icon(&self) -> &str {
         "M3 6h18v12H3zM3 12h18M9 6v6M15 12v6"
     }

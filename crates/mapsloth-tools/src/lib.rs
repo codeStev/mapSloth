@@ -116,6 +116,27 @@ mod icon_tests {
     }
 
     #[test]
+    fn tools_taking_assets_name_their_library_category() {
+        let categories: Vec<(String, String)> = tools()
+            .iter()
+            .filter(|t| !t.asset_category().is_empty())
+            .map(|t| (t.name().to_string(), t.asset_category().to_string()))
+            .collect();
+        let expected = [
+            ("Place", "objects"),
+            ("Scatter", "objects"),
+            ("Fill", "patterns"),
+            ("Terrain", "terrain"),
+            ("Path", "paths"),
+            ("Wall", "walls"),
+        ];
+        assert_eq!(
+            categories,
+            expected.map(|(n, c)| (n.to_string(), c.to_string()))
+        );
+    }
+
+    #[test]
     fn every_tool_has_an_icon_of_real_shapes() {
         for tool in tools() {
             let icon = tool.icon();
