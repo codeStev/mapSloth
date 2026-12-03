@@ -149,6 +149,8 @@ export component MainWindow inherits Window {
     callback command-search(string);
     callback command-run(int);
     callback command-opened();
+    // Assets found for the palette's text (looked up in the background).
+    callback command-assets-ready();
     function open-palette() {
         // The popup's contents are made anew on each show: the field
         // starts empty and takes the focus itself.

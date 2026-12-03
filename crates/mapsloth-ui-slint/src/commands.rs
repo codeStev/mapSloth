@@ -2,11 +2,16 @@
 //! a stamp or an asset by name and run it. Matching is plain Rust
 //! ([`rank`]); the window shows the rows and reports the one picked.
 
+use std::sync::{Arc, Mutex, mpsc};
+
 use mapsloth_application::{ports::AssetQuery, wall_check};
 use mapsloth_domain::scene::ContentHash;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::CommandRow, hosted, with_state};
+use crate::{
+    MainWindow, OpenLibrary, Shared, State, action, generated::CommandRow, hosted, refresh,
+    with_state,
+};
 
 /// Rows the palette shows at most per group.
 const PER_GROUP: usize = 8;
@@ -220,41 +225,71 @@ fn stamps(s: &State) -> Vec<Entry> {
         .collect()
 }
 
-/// Assets the library finds for `query` (its own ranking).
-fn assets(s: &State, query: &str) -> Vec<Entry> {
-    if query.trim().chars().count() < 2 {
-        return Vec::new();
-    }
-    let found = s.assets.library.borrow().search(&AssetQuery {
-        text: query.trim().to_string(),
-        limit: ASSETS,
-        ..AssetQuery::default()
-    });
-    found
-        .unwrap_or_default()
-        .into_iter()
-        .map(|a| Entry::new("Assets", a.name, a.pack, Action::Asset(a.hash)))
-        .collect()
+/// Assets found for a search, waiting for the UI thread: the search's
+/// generation and the entries.
+type Found = Arc<Mutex<Option<(u64, Vec<Entry>)>>>;
+
+/// Looks assets up on a background thread with its own library
+/// connection, so typing never waits for the index. Only the newest
+/// request counts; it posts `command-assets-ready` when done.
+pub struct AssetLookup {
+    requests: mpsc::Sender<(u64, String)>,
+    found: Found,
 }
 
-/// The palette's state: what it shows.
+impl AssetLookup {
+    fn start(open_library: OpenLibrary, ui: &MainWindow) -> Self {
+        let (requests, inbox) = mpsc::channel::<(u64, String)>();
+        let found: Found = Arc::default();
+        let (slot, weak) = (found.clone(), ui.as_weak());
+        std::thread::spawn(move || {
+            // Opened on the first lookup: most sessions never search assets
+            // in the palette.
+            let mut library = None;
+            while let Ok(mut request) = inbox.recv() {
+                while let Ok(newer) = inbox.try_recv() {
+                    request = newer;
+                }
+                let (generation, text) = request;
+                if library.is_none() {
+                    library = open_library().ok();
+                }
+                let entries = library
+                    .as_ref()
+                    .and_then(|l| {
+                        l.search(&AssetQuery {
+                            text,
+                            limit: ASSETS,
+                            ..AssetQuery::default()
+                        })
+                        .ok()
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|a| Entry::new("Assets", a.name, a.pack, Action::Asset(a.hash)))
+                    .collect();
+                *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, entries));
+                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_command_assets_ready());
+            }
+        });
+        Self { requests, found }
+    }
+}
+
+/// The palette's state: what it searches and what it shows.
 #[derive(Default)]
 pub struct Palette {
+    /// Commands and stamps, gathered when the palette opens.
+    commands: Vec<Entry>,
+    stamps: Vec<Entry>,
     shown: Vec<Entry>,
+    /// The newest search; asset results of older ones are dropped.
+    generation: u64,
+    lookup: Option<AssetLookup>,
 }
 
-/// Finds `query` and shows the rows.
-fn search(ui: &MainWindow, s: &mut State, query: &str) {
-    let commands = commands(ui, s);
-    let stamps = stamps(s);
-    let mut shown: Vec<Entry> = rank(&commands, query, PER_GROUP)
-        .into_iter()
-        .cloned()
-        .collect();
-    if !query.trim().is_empty() {
-        shown.extend(rank(&stamps, query, PER_GROUP / 2).into_iter().cloned());
-        shown.extend(assets(s, query));
-    }
+/// Shows `shown` as the palette's rows.
+fn show_rows(ui: &MainWindow, shown: &[Entry]) {
     let rows: Vec<CommandRow> = shown
         .iter()
         .enumerate()
@@ -266,26 +301,76 @@ fn search(ui: &MainWindow, s: &mut State, query: &str) {
         })
         .collect();
     ui.set_command_rows(ModelRc::new(VecModel::from(rows)));
-    ui.set_command_index(0);
-    s.palette.shown = shown;
 }
 
-/// Runs the shown entry `index`.
-fn run(ui: &MainWindow, s: &mut State, index: usize) {
-    let Some(entry) = s.palette.shown.get(index).cloned() else {
+/// Gathers what the palette searches (it opened).
+fn opened(ui: &MainWindow, s: &mut State) {
+    s.palette.commands = commands(ui, s);
+    s.palette.stamps = stamps(s);
+    search(ui, s, "");
+}
+
+/// Finds `query` in the commands and stamps and shows them at once;
+/// assets follow when the lookup thread has them.
+fn search(ui: &MainWindow, s: &mut State, query: &str) {
+    let p = &mut s.palette;
+    p.generation += 1;
+    let mut shown: Vec<Entry> = rank(&p.commands, query, PER_GROUP)
+        .into_iter()
+        .cloned()
+        .collect();
+    let query = query.trim();
+    if !query.is_empty() {
+        shown.extend(rank(&p.stamps, query, PER_GROUP / 2).into_iter().cloned());
+    }
+    if query.chars().count() >= 2
+        && let Some(lookup) = &p.lookup
+    {
+        let _ = lookup.requests.send((p.generation, query.to_string()));
+    }
+    show_rows(ui, &shown);
+    ui.set_command_index(0);
+    p.shown = shown;
+}
+
+/// Adds the assets found to the rows, if they are for the newest search.
+fn assets_ready(ui: &MainWindow, s: &mut State) {
+    let p = &mut s.palette;
+    let Some(lookup) = &p.lookup else {
         return;
     };
+    let found = lookup
+        .found
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let Some((generation, entries)) = found else {
+        return;
+    };
+    if generation != p.generation || entries.is_empty() {
+        return;
+    }
+    p.shown.retain(|e| e.group != "Assets");
+    p.shown.extend(entries);
+    show_rows(ui, &p.shown);
+}
+
+/// Runs `entry`. Called without the state borrowed: most actions go
+/// through window callbacks that borrow it themselves.
+fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
     match entry.action {
         Action::Tool(id) => ui.set_tool(id.into()),
         Action::Window(name) => ui.invoke_ui_command(name.into()),
         Action::Level(i) => ui.invoke_level_switched(i32::try_from(i).unwrap_or(0)),
         Action::Grid(i) => ui.invoke_grid_kind_changed(i),
         Action::Darkness(i) => ui.invoke_darkness_changed(i),
+        Action::Asset(hash) => ui.invoke_pick_asset(hash.as_str().into()),
         Action::FixWalls => {
+            let mut s = state.borrow_mut();
             let State {
                 document, services, ..
-            } = s;
-            s.status = match wall_check::fix_overlaps_on_every_level(
+            } = &mut *s;
+            let status = match wall_check::fix_overlaps_on_every_level(
                 document.editor_mut(),
                 services.ids.as_mut(),
             ) {
@@ -293,13 +378,16 @@ fn run(ui: &MainWindow, s: &mut State, index: usize) {
                 Ok(n) => format!("Fixed {n} overlapping walls on every level"),
                 Err(e) => format!("Could not fix the walls: {e}"),
             };
+            s.status = status;
+            refresh(ui, &s);
         }
         Action::Stamp(key) => {
-            if !hosted::prefab_picked(ui, s, &key) {
+            let mut s = state.borrow_mut();
+            if !hosted::prefab_picked(ui, &mut s, &key) {
                 s.status = "No tool stamps prefabs".into();
             }
+            refresh(ui, &s);
         }
-        Action::Asset(hash) => ui.invoke_pick_asset(hash.as_str().into()),
     }
 }
 
@@ -307,10 +395,21 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_command_search(with_state(ui, state, |ui, s, text: SharedString| {
         search(ui, s, &text);
     }));
-    ui.on_command_run(with_state(ui, state, |ui, s, index: i32| {
-        run(ui, s, usize::try_from(index).unwrap_or(usize::MAX));
-    }));
-    ui.on_command_opened(action(ui, state, |ui, s| search(ui, s, "")));
+    ui.on_command_run({
+        let (weak, state) = (ui.as_weak(), state.clone());
+        move |index| {
+            let Some(ui) = weak.upgrade() else { return };
+            let index = usize::try_from(index).unwrap_or(usize::MAX);
+            let entry = state.borrow().palette.shown.get(index).cloned();
+            if let Some(entry) = entry {
+                run(&ui, &state, entry);
+            }
+        }
+    });
+    ui.on_command_opened(action(ui, state, opened));
+    ui.on_command_assets_ready(action(ui, state, assets_ready));
+    let mut s = state.borrow_mut();
+    s.palette.lookup = Some(AssetLookup::start(s.services.open_library.clone(), ui));
 }
 
 #[cfg(test)]
