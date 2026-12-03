@@ -456,6 +456,9 @@ void main() {
         float m = texture(u_masks, vec3(v_uv, v_layer)).r;
         vec3 masked = v_mask.a > 0.5 ? v_mask.rgb * t.r : vec3(t.r, 0.0, 0.0);
         vec3 rgb = mix(t.rgb, masked, m);
+        // Tinted (colorable) textures are shading only, like fills: grey
+        // ones and red ones alike take the tint's colour.
+        if (any(notEqual(v_color.rgb, vec3(v_color.a)))) rgb = vec3(max(rgb.r, max(rgb.g, rgb.b)));
         rgb *= 1.0 - 0.6 * crack;
         o = vec4(rgb * t.a, t.a) * v_color * fade;
         return;

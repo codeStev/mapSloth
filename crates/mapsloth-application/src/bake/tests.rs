@@ -712,6 +712,28 @@ fn tinted_red_mask_textures_take_the_tint() {
 }
 
 #[test]
+fn tinted_red_objects_take_the_tint_like_fills() {
+    let f = fake();
+    let mut s = scene();
+    // Asset 1 is red on the left, like a colorable pattern placed as an object.
+    let mut o = object(1, 1, 1.0, 1.0);
+    o.transform.scale = Point::new(2.0, 2.0);
+    o.appearance.tint = Some(Color::rgb(0, 0, 255));
+    s.objects.push(o);
+    let b = bake(
+        &s,
+        &f,
+        &f,
+        BakeOptions {
+            pixels_per_cell: 10,
+        },
+    )
+    .unwrap();
+    let p = pixel(&b, 2, 5);
+    assert!(p[2] > 200 && p[0] < 50, "blue, not red times blue: {p:?}");
+}
+
+#[test]
 fn fills_tile_their_texture_inside_the_polygon() {
     let f = fake();
     let mut s = scene();
@@ -801,20 +823,28 @@ fn a_preview_image_takes_the_mask_colour_and_tint_like_the_bake() {
     );
     assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255], "other colours stay");
     assert_eq!(out.rgba[11], 0, "transparent stays transparent");
-    let half = Appearance {
+    // A tint colours the shading only: red patterns (Dungeondraft's
+    // colorable ones) take the colour instead of mixing with their red.
+    let blue = Appearance {
+        mask_color: None,
+        tint: Some(Color::rgb(0, 0, 255)),
+    };
+    let out = with_appearance(&image, &blue);
+    assert_eq!(&out.rgba[..4], &[0, 0, 128, 255], "red pattern turns blue");
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255]);
+    let faded = Appearance {
         mask_color: None,
         tint: Some(Color {
             a: 128,
-            ..Color::rgb(255, 128, 255)
+            ..Color::rgb(255, 255, 255)
         }),
     };
-    let out = with_appearance(&image, &half);
+    let out = with_appearance(&image, &faded);
     assert_eq!(
         &out.rgba[4..8],
         &[0, 0, 255, 128],
-        "tint: colour times, alpha times"
+        "a white tint only fades"
     );
-    assert_eq!(&out.rgba[..4], &[128, 0, 0, 128], "tint colour multiplies");
     assert_eq!(
         with_appearance(&image, &Appearance::default()).rgba,
         image.rgba,
