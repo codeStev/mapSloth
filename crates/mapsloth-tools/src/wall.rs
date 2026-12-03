@@ -402,7 +402,7 @@ impl Tool for WallTool {
                 match cx.picked_asset.cloned() {
                     Some(asset) if id == "use" => self.set_texture(cx, Some(asset)),
                     Some(asset) => Self::set_selected_texture(cx, Some(asset)),
-                    None => cx.say("Pick a wall texture in the Assets panel first"),
+                    None => cx.say("Pick a wall texture in the library first"),
                 }
             }
             PanelEvent::Button { id } if id == "none" => self.set_texture(cx, None),

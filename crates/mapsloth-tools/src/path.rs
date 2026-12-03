@@ -310,7 +310,7 @@ impl Tool for PathTool {
                 match cx.picked_asset.cloned() {
                     Some(asset) if id == "use" => self.set_texture(cx, asset),
                     Some(asset) => Self::set_selected_texture(cx, asset),
-                    None => cx.say("Pick an asset in the Assets panel first"),
+                    None => cx.say("Pick an asset in the library first"),
                 }
             }
             PanelEvent::Slider { id, value } if id == "width" => {

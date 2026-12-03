@@ -131,6 +131,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         },
     ));
 
+    // The library's width changed: as many assets per row as fit.
+    ui.on_asset_columns(with_state(ui, state, |_, s, columns: i32| {
+        s.grid.set_columns(usize::try_from(columns).unwrap_or(1));
+    }));
     ui.on_search_assets(with_state(ui, state, |_, s, text: slint::SharedString| {
         s.grid.search(&text);
     }));

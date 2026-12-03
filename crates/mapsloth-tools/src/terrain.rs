@@ -637,7 +637,7 @@ impl Tool for TerrainTool {
             }
             PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
                 Some(asset) => self.assign(cx, self.slot, asset),
-                None => cx.say("Pick a terrain texture in the Assets panel first"),
+                None => cx.say("Pick a terrain texture in the library first"),
             },
             PanelEvent::Slider { id, value } if id == "strength" => {
                 self.strength = value.clamp(STRENGTH.0, STRENGTH.1);

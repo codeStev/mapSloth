@@ -20,7 +20,8 @@ use mapsloth_domain::{
     scene::{ContentHash, PLACEHOLDER_SIZE},
 };
 use slint::{
-    ComponentHandle, Image, Model, ModelNotify, ModelTracker, Rgba8Pixel, SharedPixelBuffer,
+    ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel,
+    SharedPixelBuffer, VecModel,
 };
 
 use crate::{
@@ -32,8 +33,8 @@ use crate::{
 pub const TEXTURE_SIDE: u32 = 512;
 /// Longest side of browser thumbnails.
 pub const THUMBNAIL_SIDE: u32 = 96;
-/// Assets per row of the browser grid.
-pub const COLUMNS: usize = 3;
+/// Assets per row of the browser grid until the library reports its width.
+const COLUMNS: usize = 3;
 
 /// The library plus caches. Each part has its own `RefCell`: Slint calls the
 /// grid model synchronously, so nothing here may be borrowed across UI calls.
@@ -277,7 +278,7 @@ impl SearchWorker {
     }
 }
 
-/// The browser grid: rows of [`COLUMNS`] assets from the current search
+/// The browser grid: rows of as many assets as fit (`columns`) from the current search
 /// result (held in memory), with thumbnails requested only for rows Slint
 /// actually shows.
 pub struct AssetGrid {
@@ -294,6 +295,8 @@ pub struct AssetGrid {
     /// Thumbnails requested but not ready yet → row to refresh.
     waiting: RefCell<HashMap<ContentHash, usize>>,
     notify: ModelNotify,
+    /// Assets per row, as many as fit the library's width.
+    columns: Cell<usize>,
 }
 
 impl AssetGrid {
@@ -309,9 +312,20 @@ impl AssetGrid {
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
             notify: ModelNotify::default(),
+            columns: Cell::new(COLUMNS),
         };
         grid.search("");
         grid
+    }
+
+    /// Lays the grid out in `columns` per row (the library's width changed).
+    pub fn set_columns(&self, columns: usize) {
+        let columns = columns.max(1);
+        if self.columns.replace(columns) != columns {
+            // Rows waiting for thumbnails are numbered differently now.
+            self.waiting.borrow_mut().clear();
+            self.notify.reset();
+        }
     }
 
     /// Number of assets in the current result.
@@ -454,14 +468,18 @@ impl Model for AssetGrid {
     type Data = AssetRow;
 
     fn row_count(&self) -> usize {
-        self.count().div_ceil(COLUMNS)
+        self.count().div_ceil(self.columns.get())
     }
 
     fn row_data(&self, row: usize) -> Option<AssetRow> {
-        (row < self.row_count()).then(|| AssetRow {
-            a: self.cell(row * COLUMNS, row),
-            b: self.cell(row * COLUMNS + 1, row),
-            c: self.cell(row * COLUMNS + 2, row),
+        let columns = self.columns.get();
+        (row < self.row_count()).then(|| {
+            let first = row * columns;
+            let last = (first + columns).min(self.count());
+            let cells: Vec<AssetCell> = (first..last).map(|i| self.cell(i, row)).collect();
+            AssetRow {
+                cells: ModelRc::new(VecModel::from(cells)),
+            }
         })
     }
 

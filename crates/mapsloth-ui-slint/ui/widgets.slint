@@ -59,18 +59,21 @@ export component Swatch inherits Rectangle {
 export component AssetTile inherits Rectangle {
     in property <AssetCell> cell;
     in property <string> selected;
+    // The thumbnail's side (the library's size slider).
+    in property <length> size: 80px;
     callback pick(string);
     // Dragged out of the tile: window position, Ctrl held.
     callback drag(string, length, length, bool);
     callback drop();
     visible: cell.valid;
+    width: root.size + 8px;
     border-radius: 4px;
     background: cell.hash == selected ? Tokens.moss-wash : touch.has-hover ? Tokens.raised : transparent;
     VerticalLayout {
         padding: 4px;
         spacing: 2px;
         Rectangle {
-            height: 80px;
+            height: root.size;
             Image { source: cell.image; width: parent.width; height: parent.height; image-fit: contain; }
         }
         Text { text: cell.name; color: Tokens.ink; font-size: 11px; overflow: elide; horizontal-alignment: center; }
