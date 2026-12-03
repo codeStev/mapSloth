@@ -726,11 +726,10 @@ export component Tab inherits Rectangle {
     }
 }
 
-// The header of a dock: title, ⋮ menu, fold.
+// The header of a dock: title and fold.
 export component DockHeader inherits Rectangle {
     in property <string> title;
     in property <string> fold-glyph: "‹";
-    callback menu();
     callback fold();
     height: 34px;
     background: Tokens.panel;
@@ -739,7 +738,6 @@ export component DockHeader inherits Rectangle {
         padding-right: 6px;
         spacing: 6px;
         SectionTitle { text: root.title; vertical-alignment: center; horizontal-stretch: 1; }
-        VerticalLayout { alignment: center; IconButton { glyph: "⋮"; label: "Dock options"; clicked => { root.menu(); } } }
         VerticalLayout { alignment: center; IconButton { glyph: root.fold-glyph; label: "Fold"; clicked => { root.fold(); } } }
     }
     Rectangle {
