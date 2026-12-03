@@ -1,14 +1,14 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow } from "types.slint";
+import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow } from "types.slint";
 import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
 
 // The Rust side builds these (`generated::…`).
-export { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow }
+export { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -142,6 +142,48 @@ export component MainWindow inherits Window {
     callback recolor-selected(string);
     // "Ready for the VTT?" (UI5): its rows and how many need a look;
     // opening it checks again, a row's Fix/Show runs its action.
+    // The command palette (Ctrl+K, UI6): rows found for the text, the
+    // highlighted one; typing searches, Enter or a click runs a row.
+    in property <[CommandRow]> command-rows;
+    in-out property <int> command-index;
+    callback command-search(string);
+    callback command-run(int);
+    callback command-opened();
+    function open-palette() {
+        // The popup's contents are made anew on each show: the field
+        // starts empty and takes the focus itself.
+        root.command-opened();
+        command-popup.show();
+    }
+    // What the palette asks the window to do itself: dialogs and view
+    // switches (names from the palette's commands).
+    callback ui-command(string);
+    ui-command(name) => {
+        if name == "new-map" { new-map-popup.show(); }
+        else if name == "open" { root.open-map(); }
+        else if name == "save" { root.save-map(); }
+        else if name == "save-as" { root.save-map-as(); }
+        else if name == "export" { root.open-export(); }
+        else if name == "check" { root.check-opened(); check-popup.show(); }
+        else if name == "undo" { root.undo(); }
+        else if name == "redo" { root.redo(); }
+        else if name == "select-all" { root.select-all(); }
+        else if name == "copy" { root.copy-selection(false); }
+        else if name == "cut" { root.copy-selection(true); }
+        else if name == "paste" { root.paste(); }
+        else if name == "delete" { root.delete-selection(); }
+        else if name == "fit" { root.fit-view(); }
+        else if name == "map-size" { map-size-popup.show(); }
+        else if name == "add-level" { root.level-added(); }
+        else if name == "library-assets" { root.library-tab = 0; root.library-tab-changed(0); }
+        else if name == "library-stamps" { root.library-tab = 1; root.library-tab-changed(1); }
+        else if name == "light-preview" { root.light-preview = !root.light-preview; }
+        else if name == "levels-below" { root.levels-below = !root.levels-below; }
+        else if name == "vision-preview" { root.vision-preview = !root.vision-preview; }
+        else if name == "editor-marks" { root.editor-marks = !root.editor-marks; }
+        else if name == "wall-check" { root.wall-check = !root.wall-check; }
+        else if name == "snap-objects" { root.snap-objects = !root.snap-objects; }
+    }
     in property <[CheckRow]> check-rows;
     in property <int> check-issues;
     callback check-opened();
@@ -412,6 +454,76 @@ export component MainWindow inherits Window {
         root.window-width = self.width;
     }
 
+    // The command palette: a search field over the rows found, grouped
+    // (Commands, Stamps, Assets); arrows move, Enter runs, Esc closes.
+    command-popup := PopupWindow {
+        x: (root.width - 560px) / 2;
+        y: 46px;
+        width: 560px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                FocusScope {
+                    height: palette-field.height;
+                    capture-key-pressed(event) => {
+                        if (event.text == Key.DownArrow) {
+                            root.command-index = min(root.command-index + 1, root.command-rows.length - 1);
+                            return accept;
+                        }
+                        if (event.text == Key.UpArrow) {
+                            root.command-index = max(root.command-index - 1, 0);
+                            return accept;
+                        }
+                        if (event.text == Key.Return) {
+                            if (root.command-rows.length > 0) {
+                                root.command-run(root.command-index);
+                            }
+                            command-popup.close();
+                            keys.focus();
+                            return accept;
+                        }
+                        if (event.text == Key.Escape) {
+                            command-popup.close();
+                            keys.focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    palette-field := SearchField {
+                        init => { self.focus-input(); }
+                        placeholder-text: "Find a tool, command, stamp or asset";
+                        edited(text) => { root.command-search(text); }
+                    }
+                }
+                if root.command-rows.length == 0: Text { text: "Nothing found"; color: Tokens.ink-muted; font-size: 12px; }
+                for row[i] in root.command-rows: VerticalLayout {
+                    if row.head: SectionTitle { text: row.group; height: 22px; vertical-alignment: center; }
+                    Rectangle {
+                        height: 28px;
+                        border-radius: Tokens.radius-sm;
+                        background: i == root.command-index ? Tokens.moss-wash : row-ta.has-hover ? Tokens.raised : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            Text { text: row.label; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: row.detail; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
+                        }
+                        row-ta := TouchArea {
+                            clicked => {
+                                root.command-run(i);
+                                command-popup.close();
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Export: format, resolution and a summary of what is written and what
     // reaches the VTT; then the file dialog.
     export-popup := PopupWindow {
@@ -603,6 +715,7 @@ export component MainWindow inherits Window {
                 if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { new-map-popup.show(); return accept; }
+                if (event.text == "k") { root.open-palette(); return accept; }
                 if (event.text == "a") { root.select-all(); return accept; }
                 if (event.text == "c") { root.copy-selection(false); return accept; }
                 if (event.text == "x") { root.copy-selection(true); return accept; }
@@ -750,6 +863,30 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { width: 10px; }
                     Text { text: root.document-title; color: Tokens.ink-muted; vertical-alignment: center; overflow: elide; }
+                    Rectangle { horizontal-stretch: 1; }
+                    // The command palette (Ctrl+K).
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: Tokens.control-h;
+                            width: 300px;
+                            border-radius: Tokens.radius-md;
+                            border-width: 1px;
+                            border-color: Tokens.edge;
+                            background: find-ta.has-hover ? Tokens.raised : Tokens.ground;
+                            accessible-role: button;
+                            accessible-label: "Find a tool, command or asset (Ctrl+K)";
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 6px;
+                                spacing: 6px;
+                                VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
+                                Text { text: "Find a tool, command or asset"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                VerticalLayout { alignment: center; KeyCap { text: "Ctrl K"; } }
+                            }
+                            find-ta := TouchArea { clicked => { root.open-palette(); } }
+                        }
+                    }
                     Rectangle { horizontal-stretch: 1; }
                     VerticalLayout {
                         alignment: center;

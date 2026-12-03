@@ -9,6 +9,7 @@ mod below;
 mod browse;
 mod checklist;
 mod color_wheel;
+mod commands;
 mod door;
 mod edit;
 mod export;
@@ -177,6 +178,8 @@ struct State {
     stamps: Rc<stamps::StampShelf>,
     /// "Ready for the VTT?": the last check.
     checklist: checklist::Checklist,
+    /// The command palette's shown entries.
+    palette: commands::Palette,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -323,6 +326,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         browse,
         stamps: Rc::new(stamps::StampShelf::new(prefabs)),
         checklist: checklist::Checklist::default(),
+        palette: commands::Palette::default(),
     }));
 
     if library_is_empty {
@@ -334,6 +338,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     color_wheel::connect(&ui, &state);
     browse::connect(&ui, &state);
     stamps::connect(&ui, &state);
+    commands::connect(&ui, &state);
     export::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);

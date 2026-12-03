@@ -16,6 +16,9 @@ export struct ToolGroup { name: string, rows: [ToolRow] }
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// A row of the command palette (Ctrl+K): `head` starts a group.
+export struct CommandRow { head: bool, group: string, label: string, detail: string }
+
 // A row of "Ready for the VTT?": state 0 fine, 1 needs a look, 2 a note;
 // `action` "Fix", "Show" or "" (none).
 export struct CheckRow { state: int, title: string, detail: string, action: string }

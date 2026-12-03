@@ -362,6 +362,21 @@ pub fn leave(ui: &MainWindow) -> bool {
     true
 }
 
+/// Every tool's id, name and key (for the command palette).
+pub fn tool_list(s: &State) -> Vec<(String, String, String)> {
+    s.hosted
+        .tools
+        .iter()
+        .map(|t| {
+            let key = t
+                .shortcut()
+                .map(|k| k.to_uppercase().to_string())
+                .unwrap_or_default();
+            (t.id().to_string(), t.name().to_string(), key)
+        })
+        .collect()
+}
+
 /// Whether the Select tool is active.
 pub fn in_select(ui: &MainWindow) -> bool {
     ui.get_tool() == SELECT
