@@ -61,7 +61,7 @@ mod tests {
         let json = tokens_json();
         let slint = tokens_slint(&json).unwrap();
         let tokens: serde_json::Value = serde_json::from_str(&json).unwrap();
-        for family in ["color", "spacing", "radius", "size"] {
+        for family in ["color", "spacing", "radius", "size", "scale"] {
             for t in tokens[family]["tokens"].as_array().unwrap() {
                 let name = ident(t["name"].as_str().unwrap());
                 assert!(
@@ -81,11 +81,17 @@ mod tests {
     #[test]
     fn components_use_only_existing_tokens() {
         let slint = tokens_slint(&tokens_json()).unwrap();
-        let defined: BTreeSet<&str> = slint
+        let mut defined: BTreeSet<&str> = slint
             .lines()
             .filter_map(|l| l.trim().strip_prefix("in-out property <")?.split_once("> "))
             .map(|(_, rest)| rest.split(':').next().unwrap())
             .collect();
+        defined.extend(
+            slint
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("public pure function "))
+                .map(|rest| rest.split('(').next().unwrap()),
+        );
         for (file, source) in ui_sources() {
             for (i, _) in source.match_indices("Tokens.") {
                 let name: String = source[i + 7..]

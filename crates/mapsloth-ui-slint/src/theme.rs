@@ -17,6 +17,9 @@ pub const DEFAULT: &str = "moss-dark";
 const LIGHT: &str = "parchment-light";
 /// The setting that follows the desktop's dark or light mode.
 pub const SYSTEM: &str = "system";
+/// The `density` setting's values.
+pub const COMPACT: &str = "compact";
+const COMFORTABLE: &str = "comfortable";
 /// The token families a theme may set.
 const FAMILIES: [&str; 5] = ["color", "spacing", "radius", "size", "style"];
 
@@ -134,6 +137,7 @@ pub fn pick<'a>(themes: &'a [Theme], choice: &str, system_dark: bool) -> &'a The
 pub struct Themes {
     list: Vec<Theme>,
     choice: String,
+    compact: bool,
 }
 
 impl Themes {
@@ -141,6 +145,31 @@ impl Themes {
     pub fn choice(&self) -> &str {
         &self.choice
     }
+
+    /// The density setting.
+    pub fn density(&self) -> &str {
+        if self.compact { COMPACT } else { COMFORTABLE }
+    }
+}
+
+/// Compact's density factor (`density-compact` in `tokens.json`).
+fn compact_factor() -> f32 {
+    let v: Value = serde_json::from_str(sloth_ui::TOKENS).unwrap_or_default();
+    v["scale"]["tokens"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|t| t["name"] == "density-compact")
+        .and_then(|t| t["value"].as_str()?.parse().ok())
+        .unwrap_or(0.8)
+}
+
+/// Switches between Comfortable and Compact and draws with it.
+pub fn set_density(ui: &MainWindow, s: &mut State, compact: bool) {
+    s.themes.compact = compact;
+    ui.set_compact(compact);
+    let choice = s.themes.choice.clone();
+    choose(ui, s, &choice);
 }
 
 /// Loads the themes (the user's from `user_dir`) and lists them in the
@@ -166,7 +195,12 @@ pub fn choose(ui: &MainWindow, s: &mut State, choice: &str) {
     let known = choice == SYSTEM || themes.list.iter().any(|t| t.id == choice);
     themes.choice = if known { choice } else { DEFAULT }.to_string();
     let theme = pick(&themes.list, &themes.choice, ui.get_system_dark());
-    apply(ui, theme);
+    let density = if themes.compact {
+        compact_factor()
+    } else {
+        1.0
+    };
+    apply(ui, theme, density);
     let index = if themes.choice == SYSTEM {
         0
     } else {
@@ -199,6 +233,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
                 .map_or(DEFAULT.to_string(), |t| t.id.clone()),
         };
         choose(ui, s, &choice);
+    }));
+    ui.on_density_picked(with_state(ui, state, |ui, s, compact: bool| {
+        set_density(ui, s, compact);
     }));
     ui.on_system_scheme_changed(action(ui, state, |ui, s| {
         if s.themes.choice == SYSTEM {
@@ -274,9 +311,16 @@ fn setter(name: &str) -> Option<Setter> {
     })
 }
 
-/// Sets `theme`'s tokens on the window.
-pub fn apply(ui: &MainWindow, theme: &Theme) {
+/// Whether a length token follows the density: gaps and control sizes,
+/// not radii or panel widths.
+fn dense(name: &str) -> bool {
+    name.starts_with("space-") || matches!(name, "control-h" | "tool-size")
+}
+
+/// Sets `theme`'s tokens on the window, at `density` (1 is Comfortable).
+pub fn apply(ui: &MainWindow, theme: &Theme, density: f32) {
     let tokens = ui.global::<Tokens>();
+    tokens.set_density(density);
     for (name, value) in &theme.tokens {
         match setter(name) {
             Some(Setter::Color(set)) => {
@@ -286,7 +330,14 @@ pub fn apply(ui: &MainWindow, theme: &Theme) {
             }
             Some(Setter::Length(set)) => {
                 if let Some(l) = length(value) {
-                    set(&tokens, l);
+                    set(
+                        &tokens,
+                        if dense(name) {
+                            (l * density).round()
+                        } else {
+                            l
+                        },
+                    );
                 }
             }
             Some(Setter::Text(set)) => set(&tokens, value.into()),
@@ -401,6 +452,13 @@ mod tests {
         assert_eq!(pick(&themes, SYSTEM, true).id, "moss-dark");
         assert_eq!(pick(&themes, SYSTEM, false).id, "parchment-light");
         assert_eq!(pick(&themes, "gone", false).id, "moss-dark");
+    }
+
+    #[test]
+    fn density_scales_gaps_and_controls_only() {
+        assert!((compact_factor() - 0.8).abs() < 1e-6, "from tokens.json");
+        assert!(dense("space-3") && dense("control-h") && dense("tool-size"));
+        assert!(!dense("radius-md") && !dense("panel-w"));
     }
 
     #[test]

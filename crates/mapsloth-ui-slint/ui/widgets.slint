@@ -7,14 +7,14 @@ export component FilterItem inherits Rectangle {
     in property <FilterRow> item;
     callback pick(string);
     callback toggle(string);
-    height: 22px;
+    height: Tokens.dense(22px);
     border-radius: 3px;
     background: item.selected ? Tokens.moss-wash : touch.has-hover ? Tokens.raised : transparent;
     touch := TouchArea { clicked => { root.pick(item.key); } }
     HorizontalLayout {
         padding-left: 4px + item.depth * 14px;
-        padding-right: 6px;
-        spacing: 4px;
+        padding-right: Tokens.dense(6px);
+        spacing: Tokens.dense(4px);
         Rectangle {
             width: 14px;
             if item.expandable: Text {
@@ -70,8 +70,8 @@ export component AssetTile inherits Rectangle {
     border-radius: 4px;
     background: cell.hash == selected ? Tokens.moss-wash : touch.has-hover ? Tokens.raised : transparent;
     VerticalLayout {
-        padding: 4px;
-        spacing: 2px;
+        padding: Tokens.dense(4px);
+        spacing: Tokens.dense(2px);
         Rectangle {
             height: root.size;
             Image { source: cell.image; width: parent.width; height: parent.height; image-fit: contain; }
@@ -113,7 +113,7 @@ export component MenuEntry inherits Rectangle {
     in property <bool> checkable;
     in property <bool> checked;
     callback activated();
-    height: 26px;
+    height: Tokens.dense(26px);
     border-radius: 3px;
     background: touch.has-hover && root.enabled ? Tokens.moss-wash : transparent;
     touch := TouchArea {
@@ -121,9 +121,9 @@ export component MenuEntry inherits Rectangle {
         clicked => { root.activated(); }
     }
     HorizontalLayout {
-        padding-left: 6px;
-        padding-right: 8px;
-        spacing: 6px;
+        padding-left: Tokens.dense(6px);
+        padding-right: Tokens.dense(8px);
+        spacing: Tokens.dense(6px);
         Text {
             width: 14px;
             text: root.checkable && root.checked ? "✓" : "";

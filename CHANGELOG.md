@@ -21,6 +21,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- **View › Density**: Comfortable or Compact (smaller gaps, rows and controls; text and icons unchanged).
 - Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.
 - A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
 - **Export…** shows a summary first: format and resolution, the images it writes, the walls, doors, lights and stairs that reach the VTT (and what the format leaves out), missing assets and the checklist's findings.

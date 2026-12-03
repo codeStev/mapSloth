@@ -86,6 +86,10 @@ impl SettingsStore for FileSettingsStore {
                 .get("theme")
                 .and_then(Value::as_str)
                 .map_or(d.theme.clone(), str::to_string),
+            density: v
+                .get("density")
+                .and_then(Value::as_str)
+                .map_or(d.density.clone(), str::to_string),
             tools: tools(v.get("tools")),
             services: tools(v.get("services")),
             layout: strings(v.get("layout")),
@@ -112,6 +116,7 @@ impl SettingsStore for FileSettingsStore {
             "mapOpen": s.map_open,
             "autosaveSeconds": s.autosave_seconds,
             "theme": s.theme,
+            "density": s.density,
             "tools": s.tools,
             "services": s.services,
             "layout": s.layout,

@@ -116,8 +116,8 @@ export component IconButton inherits Rectangle {
     in property <string> glyph;
     in property <string> label;
     callback clicked();
-    width: 24px;
-    height: 24px;
+    width: Tokens.dense(24px);
+    height: Tokens.dense(24px);
     border-radius: Tokens.radius-md;
     background: ta.has-hover ? Tokens.raised : transparent;
     accessible-role: button;
@@ -156,7 +156,7 @@ export component ToolButton inherits Rectangle {
     accessible-action-default => { clicked(); }
     VerticalLayout {
         alignment: center;
-        spacing: 2px;
+        spacing: Tokens.dense(2px);
         HorizontalLayout {
             alignment: center;
             if root.icon != "": Icon {
@@ -286,7 +286,7 @@ export component MenuBarItem inherits Rectangle {
     in property <string> text;
     in property <bool> open;
     callback clicked();
-    height: 28px;
+    height: Tokens.dense(28px);
     width: t.preferred-width + 2 * Tokens.space-2;
     border-radius: Tokens.radius-md;
     background: open || ta.has-hover ? Tokens.raised : transparent;
@@ -314,8 +314,8 @@ export component MenuSurface inherits Rectangle {
     drop-shadow-offset-y: 8px;
     drop-shadow-color: Tokens.shadow;
     VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: Tokens.dense(6px);
+        spacing: Tokens.dense(2px);
         @children
     }
 }
@@ -325,7 +325,7 @@ export component MenuItem inherits Rectangle {
     in property <string> key;
     in property <bool> checked;
     callback activated();
-    height: 30px;
+    height: Tokens.dense(30px);
     border-radius: Tokens.radius-md;
     background: ta.has-hover ? Tokens.moss-wash : transparent;
     accessible-role: list-item;
@@ -362,7 +362,7 @@ export component Select inherits Rectangle {
     HorizontalLayout {
         padding-left: Tokens.space-2;
         padding-right: Tokens.space-2;
-        spacing: 4px;
+        spacing: Tokens.dense(4px);
         Text {
             text: root.current-value;
             color: Tokens.ink;
@@ -393,8 +393,8 @@ export component Select inherits Rectangle {
             drop-shadow-offset-y: 8px;
             drop-shadow-color: Tokens.shadow;
             VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
+                padding: Tokens.dense(6px);
+                spacing: Tokens.dense(2px);
                 for o[i] in root.model: MenuItem {
                     text: o;
                     checked: i == root.current-index;
@@ -501,7 +501,7 @@ export component SearchField inherits Rectangle {
     HorizontalLayout {
         padding-left: Tokens.space-2;
         padding-right: Tokens.space-2;
-        spacing: 6px;
+        spacing: Tokens.dense(6px);
         VerticalLayout {
             alignment: center;
             Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; }
@@ -668,7 +668,7 @@ export component Chip inherits Rectangle {
     in property <string> text;
     in-out property <bool> on;
     callback toggled(bool);
-    height: 24px;
+    height: Tokens.dense(24px);
     width: t.preferred-width + 18px;
     border-radius: 12px;
     border-width: on ? 0 : 1px;
@@ -700,7 +700,7 @@ export component Tab inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     callback clicked();
-    height: 38px;
+    height: Tokens.dense(38px);
     width: t.preferred-width + 16px;
     accessible-role: tab;
     accessible-label: text;
@@ -731,12 +731,12 @@ export component DockHeader inherits Rectangle {
     in property <string> title;
     in property <string> fold-glyph: "‹";
     callback fold();
-    height: 34px;
+    height: Tokens.dense(34px);
     background: Tokens.panel;
     HorizontalLayout {
         padding-left: Tokens.space-3;
-        padding-right: 6px;
-        spacing: 6px;
+        padding-right: Tokens.dense(6px);
+        spacing: Tokens.dense(6px);
         SectionTitle { text: root.title; vertical-alignment: center; horizontal-stretch: 1; }
         VerticalLayout { alignment: center; IconButton { glyph: root.fold-glyph; label: "Fold"; clicked => { root.fold(); } } }
     }
@@ -819,13 +819,13 @@ export component TreeRow inherits Rectangle {
     in property <int> depth;
     in property <bool> current;
     in property <bool> selected;
-    height: 28px;
+    height: Tokens.dense(28px);
     border-radius: Tokens.radius-md;
     background: selected ? Tokens.raised : transparent;
     HorizontalLayout {
         padding-left: 6px + root.depth * 20px;
-        padding-right: 6px;
-        spacing: 6px;
+        padding-right: Tokens.dense(6px);
+        spacing: Tokens.dense(6px);
         Text {
             width: 12px;
             text: root.caret == "open" ? "▾" : (root.caret == "closed" ? "▸" : "");
@@ -861,7 +861,7 @@ export component InspectorField inherits Rectangle {
     HorizontalLayout {
         padding-left: Tokens.space-2;
         padding-right: Tokens.space-2;
-        spacing: 6px;
+        spacing: Tokens.dense(6px);
         Text { width: 32px; text: root.name; font-size: 12px; color: Tokens.ink-muted; vertical-alignment: center; }
         input := TextInput {
             text <=> root.value;
@@ -882,7 +882,7 @@ export component AssetTile inherits VerticalLayout {
     in property <bool> picked;
     in property <length> size: 84px;
     callback clicked();
-    spacing: 4px;
+    spacing: Tokens.dense(4px);
     width: size;
     Rectangle {
         height: root.size;
