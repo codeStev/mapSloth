@@ -44,6 +44,13 @@ export component MainWindow inherits Window {
     in-out property <length> thumb-size: 80px;
     // The library's width changed: this many assets fit in a row.
     callback asset-columns(int);
+    // Library filters: the active tool's category, "For this tool" and
+    // "Recent" (saved with the layout).
+    in property <string> library-tool-category;
+    in-out property <bool> library-for-tool;
+    in-out property <bool> library-recent;
+    callback library-for-tool-toggled(bool);
+    callback library-recent-toggled(bool);
     // Small windows (ADR-0059): the map keeps at least this width; a right
     // dock that doesn't fit beside it gets narrower, down to its minimum,
     // and below that shows only its strip (not saved: on a larger screen
@@ -1068,6 +1075,11 @@ export component MainWindow inherits Window {
                                 vertical-stretch: 1;
                                 thumb-size <=> root.thumb-size;
                                 columns(n) => { root.asset-columns(n); }
+                                tool-category: root.library-tool-category;
+                                for-tool <=> root.library-for-tool;
+                                recent <=> root.library-recent;
+                                for-tool-toggled(on) => { root.library-for-tool-toggled(on); }
+                                recent-toggled(on) => { root.library-recent-toggled(on); }
                                 rows: root.asset-rows;
                                 count: root.asset-count;
                                 selected: root.selected-asset;

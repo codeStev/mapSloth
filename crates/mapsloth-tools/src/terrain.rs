@@ -224,6 +224,10 @@ impl Tool for TerrainTool {
         "ground"
     }
 
+    fn asset_category(&self) -> &str {
+        "terrain"
+    }
+
     fn icon(&self) -> &str {
         "M18 3l3 3-9 9-3-3zM9 12c-3 0-5 2-5 5 0 2-1 3-1 4 4 0 9-1 9-6"
     }

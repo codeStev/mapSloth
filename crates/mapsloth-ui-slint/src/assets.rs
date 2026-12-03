@@ -297,7 +297,18 @@ pub struct AssetGrid {
     notify: ModelNotify,
     /// Assets per row, as many as fit the library's width.
     columns: Cell<usize>,
+    /// The active tool's library category (`Tool::asset_category`; empty:
+    /// none) and whether "For this tool" narrows the grid to it.
+    tool_category: RefCell<String>,
+    for_tool: Cell<bool>,
+    /// Assets picked lately, newest first, and whether "Recent" shows only
+    /// them (in that order).
+    recent: RefCell<Vec<ContentHash>>,
+    show_recent: Cell<bool>,
 }
+
+/// How many picked assets "Recent" remembers.
+const RECENT: usize = 60;
 
 impl AssetGrid {
     pub fn new(assets: Rc<Assets>, worker: SearchWorker) -> Self {
@@ -313,6 +324,10 @@ impl AssetGrid {
             waiting: RefCell::default(),
             notify: ModelNotify::default(),
             columns: Cell::new(COLUMNS),
+            tool_category: RefCell::default(),
+            for_tool: Cell::new(false),
+            recent: RefCell::default(),
+            show_recent: Cell::new(false),
         };
         grid.search("");
         grid
@@ -354,6 +369,53 @@ impl AssetGrid {
         self.send(false);
     }
 
+    /// The active tool changed; with "For this tool" on, searches again.
+    pub fn set_tool_category(&self, category: &str) {
+        if *self.tool_category.borrow() == category {
+            return;
+        }
+        *self.tool_category.borrow_mut() = category.to_string();
+        if self.for_tool.get() {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// Turns "For this tool" on or off.
+    pub fn set_for_tool(&self, on: bool) {
+        if self.for_tool.replace(on) != on {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// Turns "Recent" on or off.
+    pub fn set_show_recent(&self, on: bool) {
+        if self.show_recent.replace(on) != on {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// An asset was picked: it goes to the front of "Recent".
+    pub fn used(&self, hash: &ContentHash) {
+        let mut recent = self.recent.borrow_mut();
+        recent.retain(|h| h != hash);
+        recent.insert(0, hash.clone());
+        recent.truncate(RECENT);
+    }
+
+    /// The assets picked lately, newest first.
+    pub fn recent(&self) -> std::cell::Ref<'_, Vec<ContentHash>> {
+        self.recent.borrow()
+    }
+
+    /// Restores the assets picked lately (newest first).
+    pub fn set_recent(&self, mut recent: Vec<ContentHash>) {
+        recent.truncate(RECENT);
+        *self.recent.borrow_mut() = recent;
+    }
+
     /// Re-runs the current search after the library changed (an import).
     pub fn refresh(&self) {
         self.send(true);
@@ -362,7 +424,11 @@ impl AssetGrid {
     fn send(&self, library_changed: bool) {
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
-        let query = self.filters.borrow().query(self.text.borrow().clone());
+        let mut query = self.filters.borrow().query(self.text.borrow().clone());
+        let category = self.tool_category.borrow();
+        if self.for_tool.get() && !category.is_empty() {
+            query.category = Some(category.clone());
+        }
         let _ = self
             .worker
             .requests
@@ -385,7 +451,11 @@ impl AssetGrid {
         if generation != self.generation.get() {
             return false;
         }
-        *self.items.borrow_mut() = items;
+        *self.items.borrow_mut() = if self.show_recent.get() {
+            recent_first(items, &self.recent.borrow())
+        } else {
+            items
+        };
         self.waiting.borrow_mut().clear();
         self.notify.reset();
         self.text_changed.replace(false)
@@ -464,6 +534,13 @@ impl AssetGrid {
     }
 }
 
+/// The `recent` assets among `items`, in `recent`'s order.
+fn recent_first(items: Vec<AssetSummary>, recent: &[ContentHash]) -> Vec<AssetSummary> {
+    let mut by_hash: HashMap<ContentHash, AssetSummary> =
+        items.into_iter().map(|a| (a.hash.clone(), a)).collect();
+    recent.iter().filter_map(|h| by_hash.remove(h)).collect()
+}
+
 impl Model for AssetGrid {
     type Data = AssetRow;
 
@@ -485,5 +562,35 @@ impl Model for AssetGrid {
 
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(n: char) -> AssetSummary {
+        AssetSummary {
+            hash: ContentHash::parse(&format!("sha256-{}", n.to_string().repeat(64))).unwrap(),
+            name: n.to_string(),
+            category: "objects".into(),
+            pack: "pack".into(),
+            width: 1,
+            height: 1,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }
+    }
+
+    #[test]
+    fn recent_shows_only_picked_assets_newest_first() {
+        let items = vec![asset('a'), asset('b'), asset('c')];
+        let recent = [asset('c').hash, asset('d').hash, asset('a').hash];
+        let names: Vec<String> = recent_first(items, &recent)
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["c", "a"]);
     }
 }

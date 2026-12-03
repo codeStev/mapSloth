@@ -181,6 +181,10 @@ impl Tool for PathTool {
         "ground"
     }
 
+    fn asset_category(&self) -> &str {
+        "paths"
+    }
+
     fn icon(&self) -> &str {
         "M4 21c2-6 6-6 8-9s2-6 8-9"
     }

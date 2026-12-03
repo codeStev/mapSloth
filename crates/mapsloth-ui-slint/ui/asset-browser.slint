@@ -4,7 +4,7 @@
 // window.
 
 import { ListView } from "std-widgets.slint";
-import { Button, Caption, ScrollArea, Slider, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
+import { Button, Caption, Chip, ScrollArea, Slider, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { AssetRow, FilterRow } from "types.slint";
 import { AssetTile, FilterItem } from "widgets.slint";
 
@@ -36,6 +36,14 @@ export component AssetBrowser inherits HorizontalLayout {
     callback drop();
     // The grid's width changed: this many assets fit in a row.
     callback columns(int);
+    // "For this tool": the active tool's library category ("" = it takes
+    // no assets); whether the grid shows only it. "Recent": only assets
+    // picked lately.
+    in property <string> tool-category;
+    in-out property <bool> for-tool;
+    in-out property <bool> recent;
+    callback for-tool-toggled(bool);
+    callback recent-toggled(bool);
 
     // How many tiles fit (tile = thumbnail + 8px padding, 6px apart).
     property <int> fit: max(1, floor((asset-list.visible-width - 12px) / (root.thumb-size + 14px)));
@@ -97,6 +105,12 @@ export component AssetBrowser inherits HorizontalLayout {
         HorizontalLayout {
             spacing: 8px;
             padding-right: 10px;
+            Chip {
+                text: root.tool-category == "" ? "For this tool" : "For this tool: " + root.tool-category;
+                on <=> root.for-tool;
+                toggled(on) => { root.for-tool-toggled(on); }
+            }
+            Chip { text: "Recent"; on <=> root.recent; toggled(on) => { root.recent-toggled(on); } }
             Caption { text: root.count; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
             Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
             Slider {

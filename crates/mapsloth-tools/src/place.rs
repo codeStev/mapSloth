@@ -110,6 +110,10 @@ impl Tool for PlaceTool {
         "objects"
     }
 
+    fn asset_category(&self) -> &str {
+        "objects"
+    }
+
     fn icon(&self) -> &str {
         "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"
     }

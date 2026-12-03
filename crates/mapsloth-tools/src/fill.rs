@@ -185,6 +185,10 @@ impl Tool for FillTool {
         "ground"
     }
 
+    fn asset_category(&self) -> &str {
+        "patterns"
+    }
+
     fn icon(&self) -> &str {
         "M3 3h18v18H3zM3 9l6-6M3 15L15 3M3 21L21 3M9 21l12-12M15 21l6-6"
     }
