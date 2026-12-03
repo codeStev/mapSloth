@@ -274,12 +274,13 @@ fn drop_asset(ui: &MainWindow, s: &mut State) {
         return;
     }
     if let Gesture::DropAsset {
-        placed: Some(id), ..
+        placed: Some(_), ..
     } = std::mem::replace(&mut s.gesture, Gesture::None)
     {
         s.document.editor_mut().commit_transaction();
-        s.selection.set([id]);
-        s.status = "Placed – 1 object selected".into();
+        // Not selected (like the Place tool): a colour picked next is for
+        // the next object, not this one.
+        s.status = "Placed – Ctrl+Z takes it back".into();
     }
 }
 

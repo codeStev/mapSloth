@@ -2,7 +2,8 @@
 //! to the grid and to other objects; wall-mounted assets hang on walls. A
 //! preview of the asset follows the cursor where a click would put it;
 //! Shift + wheel turns it by 90°, Alt + wheel freely (like the Stamp tool).
-//! The placed object is selected.
+//! The placed object isn't selected: a palette colour picked next is for
+//! the next object.
 
 use std::{cell::RefCell, sync::Arc};
 
@@ -80,7 +81,8 @@ impl PlaceTool {
         cx.say(format!("New objects turned {:.0}°", self.rotation));
     }
 
-    /// Places the picked asset where `event` is and selects it.
+    /// Places the picked asset where `event` is. It isn't selected, so a
+    /// palette colour picked next is for the next object only.
     fn place(&self, cx: &mut ToolContext, event: &PointerEvent) {
         let Some(asset) = cx.picked_asset.cloned() else {
             cx.say("Pick an asset in the library first");
@@ -98,13 +100,10 @@ impl PlaceTool {
         let at = transform.position;
         let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
         let message = match result {
-            Ok(id) => {
-                cx.selection.set([id]);
-                format!(
-                    "Placed at x {:.1}, y {:.1} and selected – R turns it, Delete removes it",
-                    at.x, at.y
-                )
-            }
+            Ok(_) => format!(
+                "Placed at x {:.1}, y {:.1} – Ctrl+Z takes it back, Select (1) edits it",
+                at.x, at.y
+            ),
             Err(e) => format!("Could not place object: {e}"),
         };
         cx.say(message);
@@ -285,7 +284,10 @@ mod tests {
         assert_eq!(objects.len(), 1);
         // A 1 × 1 placeholder fills a cell.
         assert_eq!(objects[0].transform.position, Point::new(3.5, 3.5));
-        assert_eq!(h.selection.ids(), &[objects[0].id], "selected");
+        assert!(
+            h.selection.is_empty(),
+            "not selected: a colour picked next is for the next object"
+        );
         assert!(h.editor.undo().unwrap());
         assert!(h.scene().objects.is_empty());
     }
