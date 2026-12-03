@@ -2,10 +2,10 @@
 //! map underneath the UI every frame (ADR-0021).
 
 use mapsloth_application::ports::{Marks, ViewportFrame};
-use mapsloth_domain::geometry::Point;
+use mapsloth_domain::{color::Color as DomainColor, geometry::Point};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
-use crate::{MainWindow, Shared, State, below, files::error_dialog, vsync};
+use crate::{MainWindow, Shared, State, below, files::error_dialog, generated::Tokens, vsync};
 
 pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
     let (weak, state) = (ui.as_weak(), state.clone());
@@ -110,6 +110,10 @@ fn draw(ui: &MainWindow, s: &mut State) {
         vision_from: vision_from.filter(|_| ui.get_vision_preview()),
         rect_px,
         underlay: below.underlay(ui.get_levels_below()),
+        backdrop: {
+            let c = ui.global::<Tokens>().get_ground();
+            DomainColor::rgb(c.red(), c.green(), c.blue())
+        },
     };
     if services.viewport.render(&frame) {
         ui.window().request_redraw();

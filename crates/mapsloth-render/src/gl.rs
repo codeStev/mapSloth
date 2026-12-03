@@ -43,13 +43,15 @@ uniform vec2 u_map_size;
 uniform float u_grid;
 // 0: background; 1: grid lines and border only (drawn above floor fills).
 uniform float u_overlay;
+// Around the map: the UI theme's ground.
+uniform vec3 u_backdrop;
 in vec2 v_world;
 out vec4 o;
 void main() {
     vec2 px = fwidth(v_world);
     bool inside = all(greaterThanEqual(v_world, vec2(0.0))) && all(lessThanEqual(v_world, u_map_size));
     if (u_overlay < 0.5) {
-        o = vec4(inside ? vec3(0.16, 0.20, 0.16) : vec3(0.09, 0.10, 0.11), 1.0);
+        o = vec4(inside ? vec3(0.16, 0.20, 0.16) : u_backdrop, 1.0);
         return;
     }
     if (!inside) discard;
@@ -530,6 +532,7 @@ pub struct Gpu {
     map_size: Option<glow::UniformLocation>,
     grid_kind: Option<glow::UniformLocation>,
     overlay: Option<glow::UniformLocation>,
+    backdrop: Option<glow::UniformLocation>,
     fills: Program,
     lights: Program,
     terrain: Program,
@@ -990,6 +993,7 @@ impl Gpu {
             let map_size = gl.get_uniform_location(ground.id, "u_map_size");
             let grid_kind = gl.get_uniform_location(ground.id, "u_grid");
             let overlay = gl.get_uniform_location(ground.id, "u_overlay");
+            let backdrop = gl.get_uniform_location(ground.id, "u_backdrop");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
@@ -1084,6 +1088,7 @@ impl Gpu {
                 map_size,
                 grid_kind,
                 overlay,
+                backdrop,
                 fills,
                 lights,
                 terrain,
@@ -1574,6 +1579,14 @@ impl Gpu {
             };
             gl.uniform_1_f32(self.grid_kind.as_ref(), grid);
             gl.uniform_1_f32(self.overlay.as_ref(), 0.0);
+            let b = frame.backdrop;
+            let channel = |v: u8| f32::from(v) / 255.0;
+            gl.uniform_3_f32(
+                self.backdrop.as_ref(),
+                channel(b.r),
+                channel(b.g),
+                channel(b.b),
+            );
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
 

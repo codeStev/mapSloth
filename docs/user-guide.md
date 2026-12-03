@@ -135,7 +135,7 @@ MapSloth also tells the assistant how to work with it: the order to build in, wh
 | `prepare_for_vtt` | Checks walls, doors, lights and stairs on every level, then exports when you confirm | optionally the VTT |
 
 ## Themes
-**View › Theme** changes how the window looks, right away, and keeps the choice for the next start: **Moss Dark** (the default), **Parchment Light** (warm and paper-like), **Islands Dark** (Moss Dark's colours with the docks as rounded cards) or **Follow the system** (Moss Dark or Parchment Light, as your desktop is set to dark or light). The map itself doesn't change with the theme: it looks as it will in the VTT.
+**View › Theme** changes how the window looks, right away, and keeps the choice for the next start: **Moss Dark** (the default), **Parchment Light** (warm and paper-like), **Islands Dark** (Moss Dark's colours with the docks as rounded cards) or **Follow the system** (Moss Dark or Parchment Light, as your desktop is set to dark or light). The map itself doesn't change with the theme (the space around it does): it looks as it will in the VTT.
 
 Your own themes are JSON files in the `themes` folder next to the settings (see below), in the format of the built-in ones (`crates/sloth-ui/themes` in the source): a `name`, a `base` (`dark` starts from Moss Dark, `light` from Parchment Light) and only the tokens you change, e.g. `{"name": "Night Ink", "base": "dark", "color": {"tokens": [{"name": "moss", "value": "#7fb8e0"}]}}`. The file name is the theme's id. They show in the menu after the built-in ones on the next start; if one is hard to read in places (too little contrast), the status bar says where.
 
