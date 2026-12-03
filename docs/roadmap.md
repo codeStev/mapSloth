@@ -61,7 +61,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
      - **UI-T Themes** ([ADR-0063](adr/0063-themes-and-density.md)): settable tokens, theme files (built-in in `sloth-ui`, own ones in the config folder), *View › Theme* with "Follow the system", density (Comfortable, Compact), canvas tokens for map overlays, the contrast test; **Moss Dark** and **Parchment Light** first, then **Islands Dark** (docks as rounded cards) and **High Contrast**. Each theme is drawn in the design system first.
      - **UI4 Inspector and library** (done): "Selected …" sections in the inspector, numeric transform fields, library filters for the current tool, Recent, a Stamps tab (prefabs; `Tool::takes_prefabs`/`prefab_picked`), thumbnail size. The palette's colours also as a Colour row in the inspector (recolours the selection only).
      - **UI5 Ready for the VTT?:** the checklist with Fix/Show (done: `application::vtt_check`, menu bar button with the issue count) and the export summary (done: `Exporter::vtt_data`).
-     - **UI6 Command palette** (Ctrl+K).
+     - **UI6 Command palette** (Ctrl+K; done: tools, menu commands and switches, grid, darkness, levels, stamps, assets; follow-ups: actions without a button, e.g. "Select all walls on this level").
      - **UI7 Moving panels between docks** (dock menus, tabs, reset).
   4. Tablets get a UI of their own after the Android spike, on the same tools and panels.
 

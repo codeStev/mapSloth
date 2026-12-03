@@ -488,6 +488,8 @@ export component SearchField inherits Rectangle {
     in-out property <string> text;
     callback edited(string);
     callback accepted(string);
+    // Puts the keyboard focus into the field (e.g. when a palette opens).
+    public function focus-input() { input.focus(); }
     height: Tokens.control-h;
     border-radius: Tokens.radius-sm;
     border-width: 1px;

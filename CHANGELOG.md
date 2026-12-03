@@ -20,6 +20,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Prefabs are called stamps everywhere in the app, after the tool that places them.
 
 ### Added
+- A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
 - **Export…** shows a summary first: format and resolution, the images it writes, the walls, doors, lights and stairs that reach the VTT (and what the format leaves out), missing assets and the checklist's findings.
 - **Ready for the VTT?** in the menu bar: a checklist of what an export needs on every level (overlapping walls with Fix, narrow doors and portals leading nowhere with Show, stairs, lights against the darkness, missing assets), with the number of things that need a look.
 - Adding slots by drag is easier to see: Terrain's **New slot** and the end of Scatter's list are **+** entries to drop an asset on (Scatter's *Add picked asset* button became that entry), and while an asset is dragged from the library, the lists that take it are outlined.

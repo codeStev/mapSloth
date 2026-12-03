@@ -55,6 +55,17 @@ impl StampShelf {
         }
     }
 
+    /// Every stamp in the store: key and name (read again; the shelf
+    /// itself is only read while its tab shows).
+    pub fn names(&self) -> Vec<(String, String)> {
+        self.store
+            .list()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| (p.key, p.name))
+            .collect()
+    }
+
     /// How many stamps there are.
     pub fn count(&self) -> usize {
         self.items.borrow().len()
