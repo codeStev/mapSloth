@@ -114,8 +114,18 @@ pub fn strip(path: &Path) -> Vec<StripVertex> {
         if i > 0 {
             along += line[i - 1].distance(line[i]);
         }
-        let before = (i > 0).then(|| normal(line[i - 1], line[i]));
-        let after = (i + 1 < n).then(|| normal(line[i], line[i + 1]));
+        // A loop's first and last points are the same: joined there too.
+        let seam = path.closed && n > 2;
+        let before = if i > 0 {
+            Some(normal(line[i - 1], line[i]))
+        } else {
+            seam.then(|| normal(line[n - 2], line[0]))
+        };
+        let after = if i + 1 < n {
+            Some(normal(line[i], line[i + 1]))
+        } else {
+            seam.then(|| normal(line[n - 1], line[1]))
+        };
         let m = match (before, after) {
             (Some(a), Some(b)) => {
                 let sum = Point::new(a.x + b.x, a.y + b.y);
@@ -406,6 +416,36 @@ mod tests {
         let ys: Vec<f64> = s.iter().map(|v| v.position.y).collect();
         assert!(ys.iter().all(|y| (y.abs() - 1.0).abs() < 1e-9));
         assert_eq!(s.iter().map(|v| v.along).fold(0.0, f64::max), 10.0);
+    }
+
+    #[test]
+    fn a_loop_is_joined_where_it_starts() {
+        let mut square = road(
+            vec![
+                Point::new(0.0, 0.0),
+                Point::new(4.0, 0.0),
+                Point::new(4.0, 4.0),
+                Point::new(0.0, 4.0),
+            ],
+            false,
+        );
+        square.closed = true;
+        let s = strip(&square);
+        let at = |along: f64| -> Vec<Point> {
+            let mut p: Vec<Point> = s
+                .iter()
+                .filter(|v| (v.along - along).abs() < 1e-9)
+                .map(|v| v.position)
+                .collect();
+            p.sort_by(|a, b| a.x.total_cmp(&b.x));
+            p.dedup();
+            p
+        };
+        // Start and end are the same mitred corner: the edges meet
+        // diagonally at (0, 0) (no notch at the seam).
+        let corner = vec![Point::new(-1.0, -1.0), Point::new(1.0, 1.0)];
+        assert_eq!(at(0.0), corner);
+        assert_eq!(at(16.0), corner);
     }
 
     #[test]
