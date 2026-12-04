@@ -143,6 +143,7 @@ impl TerrainTool {
                 slot: self.slot,
                 strength: self.strength,
                 erase,
+                spare: 0,
                 hardness: self.hardness,
             },
         )

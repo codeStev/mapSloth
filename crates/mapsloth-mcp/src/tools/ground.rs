@@ -290,6 +290,7 @@ impl MapSlothMcp {
                     slot: p.slot.saturating_sub(1).min(count - 1),
                     strength,
                     erase,
+                    spare: 0,
                     hardness: p.hardness.unwrap_or(terrain::HARDNESS).clamp(0.0, 1.0),
                 },
             );
