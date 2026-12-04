@@ -15,7 +15,7 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{
     Button, Cursor, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase,
-    Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
+    SWATCH_COLUMNS, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 
@@ -438,7 +438,7 @@ pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool
         tool.panel(v)
             .widgets
             .iter()
-            .any(|w| matches!(w, Widget::Assets { drops, .. } if *drops != Drops::None))
+            .any(|w| drops(w) != Drops::None)
     })
     .unwrap_or(false)
 }
@@ -536,6 +536,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
         removable: false,
         drop_hover: -2,
         drop_ready: false,
+        footer: false,
         picture: Default::default(),
         rotation: 0.0,
     };
@@ -616,36 +617,30 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
             row.id = id.into();
             row.placeholder = empty.into();
             row.removable = *removable;
-            let assets: Vec<PanelAsset> = items
-                .iter()
-                .map(|item| match &item.asset {
-                    Some(hash) => {
-                        let (image, done) = s.thumbnail(hash);
-                        ready &= done;
-                        PanelAsset {
-                            image,
-                            name: s.name(hash).into(),
-                            caption: item.caption.as_str().into(),
-                            filled: true,
-                            selected: item.selected,
-                            has_dot: item.color.is_some(),
-                            dot: dot(item.color),
-                            adds: item.adds,
-                        }
-                    }
-                    None => PanelAsset {
-                        image: Default::default(),
-                        name: item.empty.as_str().into(),
-                        caption: item.caption.as_str().into(),
-                        filled: false,
-                        selected: item.selected,
-                        has_dot: item.color.is_some(),
-                        dot: dot(item.color),
-                        adds: item.adds,
-                    },
-                })
-                .collect();
-            row.assets = ModelRc::new(VecModel::from(assets));
+            row.assets = asset_entries(s, items, &mut ready);
+        }
+        Widget::Swatches {
+            id,
+            items,
+            removable,
+            ..
+        } => {
+            row.kind = 12;
+            row.id = id.into();
+            row.removable = *removable;
+            row.assets = asset_entries(s, items, &mut ready);
+        }
+        Widget::Choice {
+            id,
+            label,
+            options,
+            selected,
+        } => {
+            row.kind = 11;
+            row.id = id.into();
+            row.label = label.into();
+            row.options = strings(options);
+            row.selected = *selected as i32;
         }
         Widget::Image { picture, rotation } => {
             row.kind = 9;
@@ -668,6 +663,45 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
         }
     }
     (row, ready)
+}
+
+/// The entries of an assets or swatches widget; `ready` turns false while
+/// a thumbnail decodes.
+fn asset_entries(
+    s: &impl RowImages,
+    items: &[mapsloth_plugin_api::AssetItem],
+    ready: &mut bool,
+) -> ModelRc<PanelAsset> {
+    let assets: Vec<PanelAsset> = items
+        .iter()
+        .map(|item| match &item.asset {
+            Some(hash) => {
+                let (image, done) = s.thumbnail(hash);
+                *ready &= done;
+                PanelAsset {
+                    image,
+                    name: s.name(hash).into(),
+                    caption: item.caption.as_str().into(),
+                    filled: true,
+                    selected: item.selected,
+                    has_dot: item.color.is_some(),
+                    dot: dot(item.color),
+                    adds: item.adds,
+                }
+            }
+            None => PanelAsset {
+                image: Default::default(),
+                name: item.empty.as_str().into(),
+                caption: item.caption.as_str().into(),
+                filled: false,
+                selected: item.selected,
+                has_dot: item.color.is_some(),
+                dot: dot(item.color),
+                adds: item.adds,
+            },
+        })
+        .collect();
+    ModelRc::new(VecModel::from(assets))
 }
 
 /// `v` with at most two decimals and none needless (`2.5`, `40`).
@@ -707,6 +741,14 @@ fn typed_value<'a>(
     })
 }
 
+/// Where widget `w` takes assets dropped from the browser.
+fn drops(w: &Widget) -> Drops {
+    match w {
+        Widget::Assets { drops, .. } | Widget::Swatches { drops, .. } => *drops,
+        _ => Drops::None,
+    }
+}
+
 /// The id of a widget, if it has one.
 fn widget_id(w: &Widget) -> Option<&str> {
     match w {
@@ -717,6 +759,8 @@ fn widget_id(w: &Widget) -> Option<&str> {
         | Widget::Button { id, .. }
         | Widget::TextField { id, .. }
         | Widget::Assets { id, .. }
+        | Widget::Swatches { id, .. }
+        | Widget::Choice { id, .. }
         | Widget::List { id, .. } => Some(id),
     }
 }
@@ -741,16 +785,17 @@ fn show_panel(ui: &MainWindow, s: &State) {
     } else {
         panel.selected_from.unwrap_or(panel.widgets.len())
     };
+    // Rows from `footer` to `split` stay at the bottom of the tools dock.
+    let footer = panel.footer_from.unwrap_or(split).min(split);
     ui.set_tool_widgets_inspect(target.is_some_and(|(_, inspects)| inspects));
     let hosted = &s.hosted;
     let mut shown = hosted.shown.borrow_mut();
     let same_shape = shown.0 == target.map(|(i, _)| i)
         && shown.1.len() == panel.widgets.len()
         && (0..shown.1.len()).all(|row| {
-            hosted
-                .model
-                .row_data(row)
-                .is_some_and(|d| d.inspector == (row >= split))
+            hosted.model.row_data(row).is_some_and(|d| {
+                d.inspector == (row >= split) && d.footer == (footer..split).contains(&row)
+            })
         })
         && shown.1.iter().zip(&panel.widgets).all(|(old, new)| {
             old.as_ref().is_none_or(|old| {
@@ -763,8 +808,8 @@ fn show_panel(ui: &MainWindow, s: &State) {
     let push = |row: usize, w: &Widget| {
         let (mut data, ready) = widget_row(s, w);
         data.inspector = row >= split;
-        data.drop_ready = hosted.dragging.is_some()
-            && matches!(w, Widget::Assets { drops, .. } if *drops != Drops::None);
+        data.footer = (footer..split).contains(&row);
+        data.drop_ready = hosted.dragging.is_some() && drops(w) != Drops::None;
         if let Some((r, entry)) = hover
             && r == row
         {
@@ -834,9 +879,9 @@ fn circle(c: Point, r: f64, out: &mut String) {
 }
 
 /// The overlay's path commands by layer: draft, dots, next, highlight,
-/// warning, notice, brush, selection, guides.
-fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
-    let mut out: [String; 9] = Default::default();
+/// warning, notice, brush, selection, guides, brush edge.
+fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 10] {
+    let mut out: [String; 10] = Default::default();
     let slot = |style: Style| match style {
         Style::Draft => 0,
         Style::Next => 2,
@@ -845,6 +890,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
         Style::Notice => 5,
         Style::Brush => 6,
         Style::Selection => 7,
+        Style::BrushEdge => 9,
     };
     for shape in shapes {
         match shape {
@@ -969,7 +1015,9 @@ fn show_overlay(ui: &MainWindow, s: &State) {
         brush,
         selection,
         guides,
+        brush_edge,
     ] = paths;
+    ui.set_tool_brush_edge(brush_edge.into());
     ui.set_tool_selection(selection.into());
     ui.set_tool_guides(guides.into());
     ui.set_tool_brush(brush.into());
@@ -1056,7 +1104,27 @@ fn drop_spot(w: &Widget, row: usize, rect: Rect, p: Point) -> Option<DropSpot> {
         Widget::Assets {
             drops: Drops::Widget,
             ..
+        }
+        | Widget::Swatches {
+            drops: Drops::Widget,
+            ..
         } => Some((row, None)),
+        // Tiles in rows of SWATCH_COLUMNS, as wide as the widget allows.
+        Widget::Swatches {
+            items,
+            drops: Drops::Items,
+            ..
+        } => {
+            let rows = items.len().div_ceil(SWATCH_COLUMNS).max(1);
+            let col = ((p.x - rect.min.x) / (rect.max.x - rect.min.x).max(1.0)
+                * SWATCH_COLUMNS as f64)
+                .floor();
+            let line =
+                ((p.y - rect.min.y) / (rect.max.y - rect.min.y).max(1.0) * rows as f64).floor();
+            let i = line * SWATCH_COLUMNS as f64 + col;
+            (col >= 0.0 && line >= 0.0 && (i as usize) < items.len())
+                .then_some((row, Some(i as usize)))
+        }
         _ => None,
     }
 }
@@ -1281,7 +1349,11 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
     // start at the dock's count).
     ui.set_tool_widgets_new(ModelRc::new(FilterModel::new(
         model.clone(),
-        |w: &PanelWidget| !w.inspector,
+        |w: &PanelWidget| !w.inspector && !w.footer,
+    )));
+    ui.set_tool_widgets_footer(ModelRc::new(FilterModel::new(
+        model.clone(),
+        |w: &PanelWidget| w.footer,
     )));
     ui.set_tool_widgets_selected(ModelRc::new(FilterModel::new(model, |w: &PanelWidget| {
         w.inspector
@@ -1409,7 +1481,7 @@ mod tests {
 
     /// A 200 × 100 px view, 10 px per cell, centred on (10, 5): world
     /// (x, y) is screen (10x, 10y).
-    fn paths(shapes: &[Shape]) -> [String; 9] {
+    fn paths(shapes: &[Shape]) -> [String; 10] {
         let scene = Scene::new(
             SceneId(1),
             "t",

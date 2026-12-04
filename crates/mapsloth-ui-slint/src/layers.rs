@@ -279,6 +279,31 @@ fn connect_levels(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not remove the level: {e}"),
         };
     }));
+    // Map › Remove this level's terrain… (was in the Terrain tool's panel).
+    ui.on_level_terrain_removed(action(ui, state, |_, s| {
+        let level = s.document.scene().level.clone();
+        if s.document.scene().terrain.is_none() {
+            s.status = format!("{} has no terrain", level.name);
+            return;
+        }
+        let answer = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Remove the terrain?")
+            .set_description(format!(
+                "Removes everything painted with the Terrain tool on the ground of {}. It gets transparent there (levels below show through in VTTs). Undo brings it back.",
+                level.name
+            ))
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show();
+        if answer != rfd::MessageDialogResult::Ok {
+            return;
+        }
+        s.status = match levels::remove_terrain(s.document.editor_mut(), level.id) {
+            Ok(true) => format!("Removed the terrain of {} – it is transparent now", level.name),
+            Ok(false) => format!("{} has no terrain", level.name),
+            Err(e) => format!("Could not remove the terrain: {e}"),
+        };
+    }));
     ui.on_level_renamed(with_state(ui, state, |_, s, name: SharedString| {
         let id = s.document.scene().level.id;
         if let Err(e) = levels::rename_level(s.document.editor_mut(), id, name.trim()) {

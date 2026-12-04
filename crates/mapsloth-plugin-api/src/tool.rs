@@ -282,6 +282,8 @@ pub enum Style {
     Notice,
     /// The outline of a brush.
     Brush,
+    /// How far a brush's soft edge reaches: drawn fainter than [`Style::Brush`].
+    BrushEdge,
     /// A box selecting what is in it.
     Selection,
 }
@@ -483,7 +485,39 @@ pub enum Widget {
         /// Shown when there are no rows.
         empty: String,
     },
+    /// Options side by side, one of them on (e.g. Paint | Erase); a click
+    /// sends [`PanelEvent::Menu`]. With a `label`, it is shown on the left
+    /// as a section title and the options compact on the right.
+    Choice {
+        /// Names the choice in events.
+        id: String,
+        /// Section title on the left (empty: the options fill the row).
+        label: String,
+        /// The options, left to right.
+        options: Vec<String>,
+        /// Index of the option that is on.
+        selected: usize,
+    },
+    /// Assets as a grid of tiles with their names under them (e.g. the
+    /// textures a brush paints with); any number may be selected. Clicking
+    /// one sends [`PanelEvent::ListPick`], its × (if `removable`)
+    /// [`PanelEvent::Remove`], dropping an asset [`PanelEvent::Drop`]. An
+    /// entry without an asset shows its colour (if any) and `empty` as its
+    /// name.
+    Swatches {
+        /// Names the widget in events.
+        id: String,
+        /// The tiles, row by row.
+        items: Vec<AssetItem>,
+        /// Tiles get a × that sends [`PanelEvent::Remove`].
+        removable: bool,
+        /// Where assets dragged from the browser may be dropped.
+        drops: Drops,
+    },
 }
+
+/// Tiles per row of a [`Widget::Swatches`].
+pub const SWATCH_COLUMNS: usize = 4;
 
 /// A row of a [`Widget::List`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -536,6 +570,10 @@ pub struct Panel {
     /// this section below them; the Select tool shows only this section
     /// (see [`Tool::inspects`]).
     pub selected_from: Option<usize>,
+    /// Where the footer starts (`None`: there is none): controls shown
+    /// at the panel's bottom, always in view (e.g. where a brush paints),
+    /// before the selection's section.
+    pub footer_from: Option<usize>,
 }
 
 impl Panel {
@@ -544,7 +582,14 @@ impl Panel {
         Self {
             widgets,
             selected_from: None,
+            footer_from: None,
         }
+    }
+
+    /// Adds `widgets` as the footer (before [`Panel::select`]).
+    pub fn footer(&mut self, widgets: impl IntoIterator<Item = Widget>) {
+        self.footer_from = Some(self.widgets.len());
+        self.widgets.extend(widgets);
     }
 
     /// Adds `widgets` as the section editing the selected element.
@@ -557,6 +602,7 @@ impl Panel {
     pub fn inspected(mut self) -> Self {
         if let Some(from) = self.selected_from.take() {
             self.widgets.drain(..from.min(self.widgets.len()));
+            self.footer_from = None;
         }
         self
     }
