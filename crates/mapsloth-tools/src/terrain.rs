@@ -605,20 +605,22 @@ impl Tool for TerrainTool {
             },
             Widget::Hint("Hold Shift to do the other for one stroke".into()),
             self.size.slider(view),
-            Widget::Slider {
-                id: "hardness".into(),
-                label: format!("Edge: {:.0} % hard", self.hardness * 100.0),
-                min: 0.0,
-                max: 1.0,
-                value: self.hardness,
-            },
-            Widget::Slider {
-                id: "strength".into(),
-                label: format!("Strength: {:.0} %", self.strength * 100.0),
-                min: STRENGTH.0,
-                max: STRENGTH.1,
-                value: self.strength,
-            },
+            Widget::Row(vec![
+                Widget::Slider {
+                    id: "hardness".into(),
+                    label: format!("Edge: {:.0} % hard", self.hardness * 100.0),
+                    min: 0.0,
+                    max: 1.0,
+                    value: self.hardness,
+                },
+                Widget::Slider {
+                    id: "strength".into(),
+                    label: format!("Strength: {:.0} %", self.strength * 100.0),
+                    min: STRENGTH.0,
+                    max: STRENGTH.1,
+                    value: self.strength,
+                },
+            ]),
         ];
         widgets.push(if erasing {
             Widget::Choice {

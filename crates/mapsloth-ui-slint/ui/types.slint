@@ -16,6 +16,9 @@ export struct ToolGroup { name: string, rows: [ToolRow] }
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// A slider in a row of sliders side by side (`Widget::Row`).
+export struct PanelCell { id: string, label: string, min: float, max: float, value: float }
+
 // A row of the command palette (Ctrl+K): `head` starts a group.
 export struct CommandRow { head: bool, group: string, label: string, detail: string }
 
@@ -46,6 +49,8 @@ export struct PanelWidget {
     value: float,
     enabled: bool,
     rows: [PanelItem],
+    // Sliders side by side (kind 13).
+    cells: [PanelCell],
     picture: image,
     rotation: float,
     assets: [PanelAsset],
