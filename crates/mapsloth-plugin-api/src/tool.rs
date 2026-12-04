@@ -282,6 +282,8 @@ pub enum Style {
     Notice,
     /// The outline of a brush.
     Brush,
+    /// How far a brush's soft edge reaches: drawn fainter than [`Style::Brush`].
+    BrushEdge,
     /// A box selecting what is in it.
     Selection,
 }

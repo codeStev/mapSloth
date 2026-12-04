@@ -879,9 +879,9 @@ fn circle(c: Point, r: f64, out: &mut String) {
 }
 
 /// The overlay's path commands by layer: draft, dots, next, highlight,
-/// warning, notice, brush, selection, guides.
-fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
-    let mut out: [String; 9] = Default::default();
+/// warning, notice, brush, selection, guides, brush edge.
+fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 10] {
+    let mut out: [String; 10] = Default::default();
     let slot = |style: Style| match style {
         Style::Draft => 0,
         Style::Next => 2,
@@ -890,6 +890,7 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 9] {
         Style::Notice => 5,
         Style::Brush => 6,
         Style::Selection => 7,
+        Style::BrushEdge => 9,
     };
     for shape in shapes {
         match shape {
@@ -1014,7 +1015,9 @@ fn show_overlay(ui: &MainWindow, s: &State) {
         brush,
         selection,
         guides,
+        brush_edge,
     ] = paths;
+    ui.set_tool_brush_edge(brush_edge.into());
     ui.set_tool_selection(selection.into());
     ui.set_tool_guides(guides.into());
     ui.set_tool_brush(brush.into());
@@ -1478,7 +1481,7 @@ mod tests {
 
     /// A 200 × 100 px view, 10 px per cell, centred on (10, 5): world
     /// (x, y) is screen (10x, 10y).
-    fn paths(shapes: &[Shape]) -> [String; 9] {
+    fn paths(shapes: &[Shape]) -> [String; 10] {
         let scene = Scene::new(
             SceneId(1),
             "t",

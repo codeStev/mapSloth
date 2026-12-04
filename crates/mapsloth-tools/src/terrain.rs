@@ -199,8 +199,10 @@ impl TerrainTool {
         }
     }
 
-    /// The brush on the map: a ring with the texture it paints at its edge,
-    /// or a dashed ring with a minus while it erases (Shift included).
+    /// The brush on the map: a faint ring as far as it reaches, a ring
+    /// where it covers fully (its edge fades in between) with the texture
+    /// it paints at its side; dashed with a minus while it erases (Shift
+    /// included).
     fn cursor(&self, view: &ToolView) -> Vec<Shape> {
         let Some(center) = self.size.cursor else {
             return vec![self.size.outline(view)];
@@ -208,22 +210,30 @@ impl TerrainTool {
         let r = self.size.radius;
         // A pixel in grid units: marks keep their size at any zoom.
         let px = 1.0 / view.camera.zoom.max(1e-6);
-        let mark = Point::new(center.x + r * 0.707, center.y - r * 0.707);
-        let erase = self.erase != self.shift;
-        if erase {
+        let soft = self.hardness < 0.97;
+        // The fully covered part (a small ring at least, for a soft brush).
+        let core = if soft { r * self.hardness.max(0.1) } else { r };
+        let mut shapes = Vec::new();
+        if soft {
+            shapes.push(Shape::Circle {
+                center,
+                radius: r,
+                style: Style::BrushEdge,
+            });
+        }
+        let mark = Point::new(center.x + core * 0.707, center.y - core * 0.707);
+        if self.erase != self.shift {
             const DASHES: usize = 24;
-            let at = |a: f64| Point::new(center.x + r * a.cos(), center.y + r * a.sin());
+            let at = |a: f64| Point::new(center.x + core * a.cos(), center.y + core * a.sin());
             let step = std::f64::consts::TAU / (DASHES * 2) as f64;
-            let mut shapes: Vec<Shape> = (0..DASHES)
-                .map(|i| {
-                    let a = (i * 2) as f64 * step;
-                    Shape::Line {
-                        points: vec![at(a), at(a + step * 0.5), at(a + step)],
-                        closed: false,
-                        style: Style::Brush,
-                    }
-                })
-                .collect();
+            shapes.extend((0..DASHES).map(|i| {
+                let a = (i * 2) as f64 * step;
+                Shape::Line {
+                    points: vec![at(a), at(a + step * 0.5), at(a + step)],
+                    closed: false,
+                    style: Style::Brush,
+                }
+            }));
             shapes.push(Shape::Circle {
                 center: mark,
                 radius: 8.0 * px,
@@ -239,7 +249,11 @@ impl TerrainTool {
             });
             return shapes;
         }
-        let mut shapes = vec![self.size.outline(view)];
+        shapes.push(Shape::Circle {
+            center,
+            radius: core,
+            style: Style::Brush,
+        });
         if let Some(picture) = self.swatch(view) {
             let side = 16.0 * px;
             shapes.push(Shape::Image {
@@ -1079,20 +1093,37 @@ mod tests {
             matches!(
                 shapes.as_slice(),
                 [
-                    Shape::Circle { .. },
+                    Shape::Circle {
+                        style: Style::BrushEdge,
+                        ..
+                    },
+                    Shape::Circle {
+                        style: Style::Brush,
+                        ..
+                    },
                     Shape::Image { .. },
                     Shape::Rect { .. }
                 ]
             ),
-            "a ring and the colour's framed swatch: {shapes:?}"
+            "the reach, the fully covered ring and the framed swatch: {shapes:?}"
         );
         tool.erase = true;
-        let dashes = tool
-            .overlay(&h.view())
+        let shapes = tool.overlay(&h.view());
+        let dashes = shapes
             .iter()
             .filter(|s| matches!(s, Shape::Line { closed: false, .. }))
             .count();
         assert!(dashes > 20, "a dashed ring and a minus: {dashes}");
+        assert!(
+            matches!(
+                shapes.first(),
+                Some(Shape::Circle {
+                    style: Style::BrushEdge,
+                    ..
+                })
+            ),
+            "the reach shows while erasing too"
+        );
     }
 
     #[test]

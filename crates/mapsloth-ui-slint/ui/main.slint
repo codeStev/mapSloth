@@ -302,6 +302,8 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    // How far the brush's soft edge reaches (fainter).
+    in property <string> tool-brush-edge;
     in property <[ToolLabel]> tool-labels;
     in property <string> tool-selection;
     in property <string> tool-guides;
@@ -1224,6 +1226,16 @@ export component MainWindow inherits Window {
                             viewbox-height: self.height / 1px;
                             commands: root.tool-guides;
                             stroke: Tokens.rune;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-brush-edge != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-brush-edge;
+                            stroke: #ffffff66;
                             stroke-width: 1px;
                         }
                         if root.tool-brush != "": Path {
