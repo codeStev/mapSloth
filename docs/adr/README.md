@@ -77,3 +77,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0063](0063-themes-and-density.md) | Themes and density | Accepted |
 | [0064](0064-docks-without-movable-panels.md) | Docks without movable panels | Accepted |
 | [0065](0065-terrain-panel-reworked.md) | The Terrain panel reworked | Accepted |
+| [0066](0066-door-and-portal-images.md) | Door and portal images | Accepted |

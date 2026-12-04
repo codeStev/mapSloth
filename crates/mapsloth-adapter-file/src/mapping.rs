@@ -4,7 +4,7 @@
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::MAX_MAP_CELLS,
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorState, OpenStyle},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
@@ -427,7 +427,40 @@ fn wall(w: &WallDto) -> Result<Wall> {
     })
 }
 
+/// The door's image (`assets.closed`) and animation (`animation`), taken
+/// out of its other fields (ADR-0066).
+fn door_art(extra: &mut Map<String, Value>) -> (Option<ContentHash>, DoorAnimation) {
+    let art = extra
+        .get_mut("assets")
+        .and_then(Value::as_object_mut)
+        .and_then(|a| a.shift_remove("closed"))
+        .and_then(|v| v.as_str().and_then(ContentHash::parse));
+    if extra
+        .get("assets")
+        .and_then(Value::as_object)
+        .is_some_and(Map::is_empty)
+    {
+        extra.shift_remove("assets");
+    }
+    let animation = extra
+        .shift_remove("animation")
+        .map(|a| DoorAnimation {
+            style: match a.get("type").and_then(Value::as_str) {
+                Some("slide") => OpenStyle::Slide,
+                Some("ascend") => OpenStyle::Ascend,
+                Some("descend") => OpenStyle::Descend,
+                Some("swivel") => OpenStyle::Swivel,
+                _ => OpenStyle::Swing,
+            },
+            double: a.get("double").and_then(Value::as_bool).unwrap_or(false),
+        })
+        .unwrap_or_default();
+    (art, animation)
+}
+
 fn door(d: &DoorDto) -> Result<Door> {
+    let mut rest = d.extra.clone();
+    let (art, animation) = door_art(&mut rest);
     Ok(Door {
         id: DoorId(id(&d.id, "door")?),
         wall: WallId(id(&d.wall, "wall")?),
@@ -448,7 +481,9 @@ fn door(d: &DoorDto) -> Result<Door> {
             "jammed" => DoorState::Jammed,
             other => return Err(format!("unknown door state {other:?}")),
         },
-        opaque: opaque(d.extra.clone()),
+        art,
+        animation,
+        opaque: opaque(rest),
     })
 }
 
@@ -606,7 +641,29 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
             DoorState::Jammed => "jammed",
         }
         .into(),
-        extra: extra(&d.opaque)?,
+        extra: {
+            let mut extra = extra(&d.opaque)?;
+            if let Some(h) = &d.art {
+                let assets = extra
+                    .entry("assets")
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(a) = assets.as_object_mut() {
+                    a.insert("closed".into(), Value::String(h.as_str().into()));
+                }
+                let style = match d.animation.style {
+                    OpenStyle::Swing => "swing",
+                    OpenStyle::Slide => "slide",
+                    OpenStyle::Ascend => "ascend",
+                    OpenStyle::Descend => "descend",
+                    OpenStyle::Swivel => "swivel",
+                };
+                extra.insert(
+                    "animation".into(),
+                    json!({ "type": style, "double": d.animation.double }),
+                );
+            }
+            extra
+        },
     })
 }
 
@@ -806,10 +863,23 @@ fn anchor(end: &PortalEndDto) -> Result<Anchor> {
             .as_deref()
             .map(|l| id(l, "level").map(LevelId))
             .transpose()?,
+        art: end
+            .extra
+            .get("asset")
+            .and_then(Value::as_str)
+            .and_then(ContentHash::parse),
     })
 }
 
-fn anchor_end(a: &Anchor, extra: Map<String, Value>) -> PortalEndDto {
+fn anchor_end(a: &Anchor, mut extra: Map<String, Value>) -> PortalEndDto {
+    match &a.art {
+        Some(h) => {
+            extra.insert("asset".into(), Value::String(h.as_str().into()));
+        }
+        None => {
+            extra.shift_remove("asset");
+        }
+    }
     let r = a.rect;
     PortalEndDto {
         id: Some(uuid(a.id.0)),

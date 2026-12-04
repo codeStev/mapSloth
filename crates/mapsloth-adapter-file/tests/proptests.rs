@@ -5,7 +5,7 @@ use mapsloth_adapter_file::FileSceneRepository;
 use mapsloth_application::ports::SceneRepository;
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorState, OpenStyle},
     fill::Fill,
     geometry::{Point, Transform},
     id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
@@ -111,19 +111,40 @@ fn door_state() -> impl Strategy<Value = DoorState> {
     ]
 }
 
-/// A door on segment 0 of the wall it is given.
+fn open_style() -> impl Strategy<Value = OpenStyle> {
+    prop_oneof![
+        Just(OpenStyle::Swing),
+        Just(OpenStyle::Slide),
+        Just(OpenStyle::Ascend),
+        Just(OpenStyle::Descend),
+        Just(OpenStyle::Swivel),
+    ]
+}
+
+/// A door on segment 0 of the wall it is given, with or without an image
+/// (the animation is kept only with an image, ADR-0066).
 fn door() -> impl Strategy<Value = Door> {
-    (0.0..0.5f64, 0.05..0.5f64, door_kind(), door_state()).prop_map(
-        |(start, length, kind, state)| Door {
+    (
+        0.0..0.5f64,
+        0.05..0.5f64,
+        door_kind(),
+        door_state(),
+        option::of((hash(), open_style(), any::<bool>())),
+    )
+        .prop_map(|(start, length, kind, state, art)| Door {
             id: DoorId(0),
             wall: WallId(0),
             segment: 0,
             span: (start, start + length),
             kind,
             state,
+            art: art.as_ref().map(|(h, ..)| h.clone()),
+            animation: art.map_or_else(Default::default, |(_, style, double)| DoorAnimation {
+                style,
+                double,
+            }),
             opaque: Opaque::default(),
-        },
-    )
+        })
 }
 
 fn light() -> impl Strategy<Value = Light> {

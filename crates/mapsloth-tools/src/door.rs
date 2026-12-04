@@ -3,20 +3,20 @@
 //! door's ends to resize it.
 
 use mapsloth_application::{
-    doors,
+    doors::{self, DoorLook},
     selection::Element,
     snap::SnapMode,
     walls::{self},
 };
 use mapsloth_domain::{
-    door::{DoorKind, DoorState},
+    door::{DoorAnimation, DoorKind, DoorState, OpenStyle},
     geometry::Point,
     id::DoorId,
-    scene::{GridKind, Scene},
+    scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::unit;
@@ -32,6 +32,69 @@ const KINDS: [(DoorKind, &str); 5] = [
     (DoorKind::Portcullis, "Portcullis"),
     (DoorKind::Gate, "Gate"),
 ];
+
+/// How a door's image opens, in menu order (Foundry's animation types,
+/// ADR-0066).
+const OPENS: [(OpenStyle, &str); 5] = [
+    (OpenStyle::Swing, "Swings open"),
+    (OpenStyle::Slide, "Slides open"),
+    (OpenStyle::Ascend, "Rises"),
+    (OpenStyle::Descend, "Sinks"),
+    (OpenStyle::Swivel, "Swivels"),
+];
+
+/// The door image slot `id` showing `art`.
+fn image_slot(id: &str, art: Option<ContentHash>) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset: art,
+            caption: "Image".into(),
+            empty: "None – drawn as a gap".into(),
+            ..AssetItem::default()
+        }],
+        empty: String::new(),
+        removable: false,
+        drops: Drops::Items,
+    }
+}
+
+/// The image's controls (`prefix`: `` for new doors, `sel-` for the
+/// selected one): slot, buttons, and how it opens if there is one.
+fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
+    let mut out = vec![
+        image_slot(&format!("{prefix}image"), look.art.clone()),
+        Widget::Button {
+            id: format!("{prefix}use"),
+            label: "Use picked asset".into(),
+            enabled: picked,
+        },
+    ];
+    if look.art.is_some() {
+        out.extend([
+            Widget::Button {
+                id: format!("{prefix}none"),
+                label: "No image".into(),
+                enabled: true,
+            },
+            Widget::Menu {
+                id: format!("{prefix}opens"),
+                options: OPENS.iter().map(|o| o.1.to_string()).collect(),
+                selected: OPENS
+                    .iter()
+                    .position(|o| o.0 == look.animation.style)
+                    .unwrap_or_default(),
+            },
+            Widget::Choice {
+                id: format!("{prefix}leaves"),
+                label: String::new(),
+                options: vec!["Single door".into(), "Double door".into()],
+                selected: usize::from(look.animation.double),
+            },
+        ]);
+    }
+    out
+}
 
 /// What the pointer is doing between press and release.
 #[derive(Debug)]
@@ -49,6 +112,8 @@ pub struct DoorTool {
     gesture: Option<Gesture>,
     /// Kind of new doors (index into [`KINDS`]).
     kind: usize,
+    /// How new doors look: their image and how it opens.
+    look: DoorLook,
 }
 
 /// The two ends of door `id` in grid units.
@@ -110,7 +175,21 @@ impl DoorTool {
         // The snapped center may sit half a cell off the wall; reach that far.
         let reach = reach + if mode == SnapMode::Off { 0.0 } else { 0.75 };
         let kind = KINDS.get(self.kind).map_or_else(Default::default, |k| k.0);
-        let placed = doors::place_door(cx.editor, cx.ids, center, reach, doors::DOOR_WIDTH, kind);
+        // A door with an image is as wide as the image.
+        let width = self
+            .look
+            .art
+            .as_ref()
+            .map_or(doors::DOOR_WIDTH, |a| cx.assets.base_size(a).x.max(0.25));
+        let placed = doors::place_door(
+            cx.editor,
+            cx.ids,
+            center,
+            reach,
+            width,
+            kind,
+            self.look.clone(),
+        );
         let message = match placed {
             Ok(Some(id)) => {
                 cx.selection.clear();
@@ -121,6 +200,26 @@ impl DoorTool {
             Err(e) => format!("Could not add the door: {e}"),
         };
         cx.say(message);
+    }
+
+    /// Changes the selected door's look (one undo step).
+    fn edit_selected(cx: &mut ToolContext, f: impl FnOnce(&mut DoorLook)) {
+        let Some(id) = cx.selection.door() else {
+            return;
+        };
+        let result = doors::edit_door(cx.editor, id, |d| {
+            let mut look = DoorLook {
+                art: d.art.clone(),
+                animation: d.animation,
+            };
+            f(&mut look);
+            d.art = look.art;
+            d.animation = look.animation;
+        });
+        cx.say(match result {
+            Ok(()) => "Door changed".to_string(),
+            Err(e) => format!("Could not change the door: {e}"),
+        });
     }
 
     /// Opens or closes the selected door.
@@ -235,7 +334,8 @@ impl Tool for DoorTool {
 
     fn panel(&self, view: &ToolView) -> Panel {
         let kinds = || KINDS.iter().map(|k| k.1.to_string()).collect();
-        let widgets = vec![
+        let picked = view.picked_asset.is_some();
+        let mut widgets = vec![
             Widget::Caption("New doors".into()),
             Widget::Menu {
                 id: "kind".into(),
@@ -243,6 +343,11 @@ impl Tool for DoorTool {
                 selected: self.kind,
             },
         ];
+        widgets.extend(image_widgets("", &self.look, picked));
+        widgets.push(Widget::Hint(
+            "Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed."
+                .into(),
+        ));
         let mut panel = Panel::new(widgets);
         if let Some(door) = view.selection.door().and_then(|id| view.scene.door(id)) {
             panel.select([
@@ -266,6 +371,11 @@ impl Tool for DoorTool {
                     enabled: true,
                 },
             ]);
+            let look = DoorLook {
+                art: door.art.clone(),
+                animation: door.animation,
+            };
+            panel.widgets.extend(image_widgets("sel-", &look, picked));
         }
         panel
     }
@@ -287,12 +397,76 @@ impl Tool for DoorTool {
                 });
             }
             PanelEvent::Button { id } if id == "toggle" => Self::toggle(cx),
+            // New doors' look.
+            PanelEvent::Drop { id, asset, .. } if id == "image" => {
+                self.look.art = Some(asset.clone());
+            }
+            PanelEvent::Button { id } if id == "use" => {
+                self.look.art = cx.picked_asset.cloned();
+            }
+            PanelEvent::Button { id } if id == "none" => self.look.art = None,
+            PanelEvent::Menu { id, index } if id == "opens" => {
+                if let Some(o) = OPENS.get(*index) {
+                    self.look.animation.style = o.0;
+                }
+            }
+            PanelEvent::Menu { id, index } if id == "leaves" => {
+                self.look.animation.double = *index == 1;
+            }
+            // The selected door's look.
+            PanelEvent::Drop { id, asset, .. } if id == "sel-image" => {
+                let art = Some(asset.clone());
+                Self::edit_selected(cx, |l| l.art = art);
+            }
+            PanelEvent::Button { id } if id == "sel-use" => {
+                let art = cx.picked_asset.cloned();
+                Self::edit_selected(cx, |l| l.art = art);
+            }
+            PanelEvent::Button { id } if id == "sel-none" => {
+                Self::edit_selected(cx, |l| l.art = None);
+            }
+            PanelEvent::Menu { id, index } if id == "sel-opens" => {
+                if let Some(&(style, _)) = OPENS.get(*index) {
+                    Self::edit_selected(cx, |l| l.animation.style = style);
+                }
+            }
+            PanelEvent::Menu { id, index } if id == "sel-leaves" => {
+                let double = *index == 1;
+                Self::edit_selected(cx, |l| l.animation.double = double);
+            }
             _ => {}
         }
     }
 
+    fn asset_category(&self) -> &str {
+        "portals"
+    }
+
+    // Like the Wall tool: a clicked asset is the image of new doors.
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        self.look.art = Some(asset.clone());
+        cx.say("New doors get this image – click a wall to put one in");
+        Handled::Yes
+    }
+
     fn settings(&self) -> ToolSettings {
-        [("kind".to_string(), self.kind.to_string())].into()
+        let mut s: ToolSettings = [
+            ("kind".to_string(), self.kind.to_string()),
+            ("double".to_string(), self.look.animation.double.to_string()),
+            (
+                "opens".to_string(),
+                OPENS
+                    .iter()
+                    .position(|o| o.0 == self.look.animation.style)
+                    .unwrap_or_default()
+                    .to_string(),
+            ),
+        ]
+        .into();
+        if let Some(art) = &self.look.art {
+            s.insert("image".into(), art.as_str().into());
+        }
+        s
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
@@ -303,6 +477,17 @@ impl Tool for DoorTool {
         {
             self.kind = kind;
         }
+        self.look = DoorLook {
+            art: settings.get("image").and_then(|a| ContentHash::parse(a)),
+            animation: DoorAnimation {
+                style: settings
+                    .get("opens")
+                    .and_then(|o| o.parse::<usize>().ok())
+                    .and_then(|i| OPENS.get(i))
+                    .map_or_else(Default::default, |o| o.0),
+                double: settings.get("double").is_some_and(|d| d == "true"),
+            },
+        };
     }
 }
 
@@ -343,6 +528,65 @@ mod tests {
             "one cell edge"
         );
         assert_eq!(h.selection.door(), Some(id));
+    }
+
+    #[test]
+    fn a_door_image_comes_from_the_library_and_opens_as_chosen() {
+        let image = ContentHash::parse(&format!("sha256-{}", "d".repeat(64))).unwrap();
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        assert_eq!(tool.asset_category(), "portals");
+        tool.asset_picked(&mut h.cx(), &image);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "opens".into(),
+                index: 1,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "leaves".into(),
+                index: 1,
+            },
+        );
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        let door = h.scene().door(id).unwrap().clone();
+        assert_eq!(door.art, Some(image.clone()));
+        assert_eq!(
+            door.animation,
+            DoorAnimation {
+                style: OpenStyle::Slide,
+                double: true
+            }
+        );
+        // The selected door changes on its own; new doors keep theirs.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-opens".into(),
+                index: 4,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-none".into(),
+            },
+        );
+        let door = h.scene().door(id).unwrap();
+        assert_eq!(
+            (door.art.clone(), door.animation.style),
+            (None, OpenStyle::Swivel)
+        );
+        assert_eq!(tool.look.art, Some(image));
+        // Kept for the next start.
+        let mut restored = DoorTool::default();
+        restored.restore(&tool.settings());
+        assert_eq!(restored.look, tool.look);
     }
 
     #[test]

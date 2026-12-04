@@ -129,6 +129,7 @@ mod icon_tests {
             ("Terrain", "terrain"),
             ("Path", "paths"),
             ("Wall", "walls"),
+            ("Door", "portals"),
         ];
         assert_eq!(
             categories,

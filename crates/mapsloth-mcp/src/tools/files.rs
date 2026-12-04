@@ -236,13 +236,16 @@ impl MapSlothMcp {
                 let options = BakeOptions {
                     pixels_per_cell: ppc,
                 };
-                let bake = if exporter.split_overhead() {
-                    bake_levels_split
-                } else {
-                    bake_levels
-                };
-                let levels = match bake(&scene, &facts, ports.images.as_ref(), options) {
-                    Ok(levels) => levels,
+                let baked = for_export(
+                    &scene,
+                    &facts,
+                    ports.images.as_ref(),
+                    options,
+                    exporter.split_overhead(),
+                    exporter.animates_doors(),
+                );
+                let (levels, doors) = match baked {
+                    Ok(baked) => baked,
                     Err(e) => return fail(e.to_string()),
                 };
                 let started = SystemTime::now();
@@ -251,7 +254,7 @@ impl MapSlothMcp {
                 {
                     return fail(format!("could not create {}: {e}", dir.display()));
                 }
-                if let Err(e) = exporter.export(&scene, &levels, &path) {
+                if let Err(e) = exporter.export_doors(&scene, &levels, &doors, &path) {
                     return fail(e.to_string());
                 }
                 let files = written_since(&path, started);

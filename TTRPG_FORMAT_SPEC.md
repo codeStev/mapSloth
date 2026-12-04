@@ -82,14 +82,15 @@ Separate objects that sit in a wall segment:
   "swing": { "hinge": "start|end", "side": "left|right", "arc": 90 },
   "lock": { "dc": 15, "key": "free-text-or-id" },
   "assets": { "closed": "sha256-…", "open": "sha256-…" },
+  "animation": { "type": "swing|slide|ascend|descend|swivel", "double": false },
   "sounds": { "open": "sha256-…", "close": "sha256-…" } }
 ```
-`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that.
+`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image.
 
 ### Portals
 ```json
 { "id": "uuid",
-  "a": { "id": "anchor-uuid", "scene": "self", "shape": { "rect": [10,4,1,2] }, "facing": 90 },
+  "a": { "id": "anchor-uuid", "scene": "self", "shape": { "rect": [10,4,1,2] }, "facing": 90, "asset": "sha256-…" },
   "b": { "id": "anchor-uuid", "scene": "map-uuid", "anchor": "anchor-uuid" },
   "bidirectional": true,
   "transmits": { "tokens": true, "sight": false, "light": false, "sound": false },
@@ -221,6 +222,7 @@ history.json                                       # optional version history
   "tileable": false, "colorMask": "sha256-…" | null,
   "variants": ["sha256-…"], "origin": { "path": "original/path/in/source.png" } }
 ```
+An end's `asset` is an image filling its area, turned by its `facing` (stairs, a ladder, a trapdoor; ADR-0066).
 
 ### Typed styles (assets with semantics)
 - **Wall style:** texture hash, thickness, end caps, default `blocks`.

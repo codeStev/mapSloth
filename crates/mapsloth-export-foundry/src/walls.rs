@@ -1,12 +1,13 @@
 //! Walls as Foundry wall documents: one per segment piece, door spans as
 //! door walls, shared walls written once.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use mapsloth_application::doors;
+use mapsloth_application::{bake::animated, doors};
 use mapsloth_domain::{
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorKind, DoorState, OpenStyle},
     geometry::Point,
+    scene::ContentHash,
     scene::Scene,
     wall::{Block, Blocking},
 };
@@ -65,6 +66,32 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
     })
 }
 
+/// Door images Foundry draws itself: the image's path in Foundry's user
+/// data and its pixels per grid cell, by asset (ADR-0066).
+pub type DoorTextures = HashMap<ContentHash, (String, f64)>;
+
+/// Makes door wall `doc` an animated door with `door`'s image, if Foundry
+/// draws it (a door, not a window, with an image written for it).
+fn animate(doc: &mut Value, door: &Door, textures: &DoorTextures) {
+    if doc["door"] == 0 || !animated(door) {
+        return;
+    }
+    let Some((src, pixels_per_cell)) = door.art.as_ref().and_then(|a| textures.get(a)) else {
+        return;
+    };
+    let style = match door.animation.style {
+        OpenStyle::Swing => "swing",
+        OpenStyle::Slide => "slide",
+        OpenStyle::Ascend => "ascend",
+        OpenStyle::Descend => "descend",
+        OpenStyle::Swivel => "swivel",
+    };
+    doc["animation"] = json!({ "type": style, "texture": src, "double": door.animation.double });
+    // Foundry scales the image's height by grid size / this: as tall as
+    // MapSloth draws it.
+    doc["flags"] = json!({ "core": { "textureGridSize": pixels_per_cell.round() } });
+}
+
 /// A plain wall's ends in whole pixels, the lower end first.
 type Ends = (i64, i64, i64, i64);
 
@@ -99,7 +126,13 @@ impl Walls {
 
     /// Every wall of `scene`, split at its doors. Doors of walls lying on
     /// a wall only leave a gap in it: their own wall carries the door.
-    pub fn push_scene(&mut self, scene: &Scene, px: Pixels, on: &Placement) {
+    pub fn push_scene(
+        &mut self,
+        scene: &Scene,
+        px: Pixels,
+        on: &Placement,
+        textures: &DoorTextures,
+    ) {
         for w in &scene.walls {
             let wall_levels = on.levels(&w.levels);
             for (i, (a, b)) in w.segments().enumerate() {
@@ -115,10 +148,9 @@ impl Walls {
                     }
                     if gap.own {
                         let from = g0.max(start);
-                        self.push(
-                            wall(at(from), at(g1), w.blocks, Some(gap.door)),
-                            &wall_levels,
-                        );
+                        let mut doc = wall(at(from), at(g1), w.blocks, Some(gap.door));
+                        animate(&mut doc, gap.door, textures);
+                        self.push(doc, &wall_levels);
                     }
                     start = g1;
                 }

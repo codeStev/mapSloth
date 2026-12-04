@@ -12,7 +12,7 @@ use std::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{Command, SwitchLevelCommand},
-    door::Door,
+    door::{Door, DoorKind},
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, polygon_contains, rotate},
@@ -25,6 +25,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    art,
     fluids::{self, FluidField},
     layers, levels, paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
@@ -507,6 +508,73 @@ fn has_overhead_art(scene: &Scene) -> bool {
         })
 }
 
+/// A door's image, for exporters that draw doors themselves (ADR-0066).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoorImage {
+    /// The image's asset.
+    pub asset: ContentHash,
+    /// The image at (about) the export's pixels per cell.
+    pub image: DecodedImage,
+    /// Its pixels per grid cell (smaller than the export's if the asset's
+    /// own image is).
+    pub pixels_per_cell: f64,
+}
+
+/// Whether an exporter that animates doors draws `door` itself: doors and
+/// secret doors with an image (a VTT's windows are walls, not doors).
+pub fn animated(door: &Door) -> bool {
+    door.art.is_some() && door.kind != DoorKind::Window
+}
+
+/// Bakes `scene`'s levels for an export (split for exporters drawing roofs
+/// above tokens). For an exporter that animates doors, the doors it draws
+/// are left out of the images and their images come separately.
+pub fn for_export(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+    split: bool,
+    animate_doors: bool,
+) -> Result<(Vec<LevelBake>, Vec<DoorImage>), BakeError> {
+    let bake = if split {
+        bake_levels_split
+    } else {
+        bake_levels
+    };
+    if !animate_doors {
+        return Ok((bake(scene, assets, images, options)?, Vec::new()));
+    }
+    let mut without = scene.clone();
+    let mut wanted: Vec<ContentHash> = Vec::new();
+    // Doors are map-wide (ADR-0032): one list for every level.
+    for door in &mut without.doors {
+        if animated(door)
+            && let Some(art) = door.art.take()
+            && !wanted.contains(&art)
+        {
+            wanted.push(art);
+        }
+    }
+    let levels = bake(&without, assets, images, options)?;
+    let ppc = f64::from(options.pixels_per_cell.max(1));
+    let door_images = wanted
+        .into_iter()
+        .filter_map(|asset| {
+            let base = assets.base_size(&asset);
+            let side = (base.x.max(base.y) * ppc).ceil().clamp(8.0, 8192.0) as u32;
+            let image = images.decode(&asset, side).ok()?;
+            let pixels_per_cell = f64::from(image.width) / base.x.max(1e-6);
+            Some(DoorImage {
+                asset,
+                image,
+                pixels_per_cell,
+            })
+        })
+        .collect();
+    Ok((levels, door_images))
+}
+
 /// Bakes `scene` at `options.pixels_per_cell`.
 pub fn bake(
     scene: &Scene,
@@ -571,6 +639,16 @@ fn draw_scene(
     // then its objects.
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
+    // Door and portal images go with the wall art (ADR-0066).
+    let art = art::placed(scene, assets, true);
+    let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
+        for piece in &walls {
+            draw_path(canvas, piece, assets, images, ppc);
+        }
+        for object in &art {
+            draw_object(canvas, object, assets, images, ppc, 1.0);
+        }
+    };
     let draw_layer = |canvas: &mut Canvas, images: &mut Images, layer: &Layer| {
         if !layer.visible {
             return;
@@ -604,9 +682,7 @@ fn draw_scene(
     }
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
         if i == plan.walls_before && below {
-            for piece in &walls {
-                draw_path(canvas, piece, assets, images, ppc);
-            }
+            draw_wall_art(canvas, images);
         }
         // Below the first Overhead/GM layer: the background part.
         if (i < plan.walls_before && below) || (i >= plan.walls_before && above) {
@@ -614,9 +690,7 @@ fn draw_scene(
         }
     }
     if plan.walls_before >= scene.layers.len() && below {
-        for piece in &walls {
-            draw_path(canvas, piece, assets, images, ppc);
-        }
+        draw_wall_art(canvas, images);
     }
 }
 

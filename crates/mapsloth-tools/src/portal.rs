@@ -6,14 +6,15 @@
 
 use mapsloth_application::{portals, selection::Element, snap};
 use mapsloth_domain::{
+    command::CommandError,
     geometry::{Point, Rect},
-    id::LevelId,
+    id::{LevelId, PortalId},
     portal::{Anchor, Target, Trigger},
-    scene::Scene,
+    scene::{ContentHash, Scene},
 };
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
-    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape,
+    Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush;
@@ -54,6 +55,9 @@ pub struct PortalTool {
     rect: Option<Rect>,
     /// The entrance drawn and the level it is on, awaiting its target.
     entrance: Option<(Rect, LevelId)>,
+    /// The selected portal's end a library click puts an image on: its
+    /// target (else its entrance).
+    target_end: bool,
     /// Trigger of new portals (index into [`TRIGGERS`]).
     trigger: usize,
 }
@@ -241,6 +245,18 @@ impl Tool for PortalTool {
                         .unwrap_or_default(),
                 },
                 Widget::Hint(describe(view.scene, &portal.target)),
+                end_slot("sel-entrance", "Entrance", &portal.anchor, !self.target_end),
+            ]);
+            if let Target::Here(target) = &portal.target {
+                panel
+                    .widgets
+                    .push(end_slot("sel-target", "Target", target, self.target_end));
+            }
+            panel.widgets.extend([
+                Widget::Hint(
+                    "Pick an end, then click an image in the library (stairs, a ladder, a trapdoor) or drop one on it; it fills the area, turned with it."
+                        .into(),
+                ),
                 Widget::Button {
                     id: "unlink".into(),
                     label: "Unlink".into(),
@@ -283,12 +299,43 @@ impl Tool for PortalTool {
             PanelEvent::Button { id: button } if button == "unlink" => {
                 portals::edit_portal(cx.editor, id, |p| p.target = Target::None)
             }
+            PanelEvent::ListPick { id: slot, .. }
+                if slot == "sel-entrance" || slot == "sel-target" =>
+            {
+                self.target_end = slot == "sel-target";
+                return;
+            }
+            PanelEvent::Drop {
+                id: slot, asset, ..
+            } if slot == "sel-entrance" || slot == "sel-target" => {
+                self.target_end = slot == "sel-target";
+                set_art(cx, id, self.target_end, Some(asset.clone()))
+            }
+            PanelEvent::Remove { id: slot, .. }
+                if slot == "sel-entrance" || slot == "sel-target" =>
+            {
+                set_art(cx, id, slot == "sel-target", None)
+            }
             _ => return,
         };
         cx.say(match result {
             Ok(()) => "Portal changed".to_string(),
             Err(e) => format!("Could not change the portal: {e}"),
         });
+    }
+
+    // An image for the selected portal's chosen end (ADR-0066).
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        let Some(id) = cx.selection.portal() else {
+            cx.say("Select a portal first, then click its image");
+            return Handled::Yes;
+        };
+        let result = set_art(cx, id, self.target_end, Some(asset.clone()));
+        cx.say(match result {
+            Ok(()) => "The portal's end shows the image".to_string(),
+            Err(e) => format!("Could not change the portal: {e}"),
+        });
+        Handled::Yes
     }
 
     fn settings(&self) -> ToolSettings {
@@ -302,6 +349,39 @@ impl Tool for PortalTool {
     }
 }
 
+/// The image slot of a portal end.
+fn end_slot(id: &str, caption: &str, end: &Anchor, chosen: bool) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset: end.art.clone(),
+            caption: caption.into(),
+            empty: "No image".into(),
+            selected: chosen,
+            ..AssetItem::default()
+        }],
+        empty: String::new(),
+        removable: end.art.is_some(),
+        drops: Drops::Items,
+    }
+}
+
+/// Sets the image of portal `id`'s entrance or (`target`) its target.
+fn set_art(
+    cx: &mut ToolContext,
+    id: PortalId,
+    target: bool,
+    art: Option<ContentHash>,
+) -> Result<(), CommandError> {
+    portals::edit_portal(cx.editor, id, |p| {
+        if !target {
+            p.anchor.art = art;
+        } else if let Target::Here(t) = &mut p.target {
+            t.art = art;
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use mapsloth_application::levels;
@@ -309,6 +389,45 @@ mod tests {
 
     use super::*;
     use crate::testing::Harness;
+
+    #[test]
+    fn each_end_of_the_selected_portal_takes_an_image() {
+        let image =
+            |c: char| ContentHash::parse(&format!("sha256-{}", c.to_string().repeat(64))).unwrap();
+        let mut h = Harness::new();
+        let mut tool = PortalTool::default();
+        tool.asset_picked(&mut h.cx(), &image('a'));
+        assert!(h.scene().portals.is_empty(), "nothing selected");
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        h.drag_from(&mut tool, (10.0, 10.0), (12.0, 12.0));
+        // The entrance is chosen first; picking the target slot moves the
+        // library click there; a drop goes where it lands.
+        tool.asset_picked(&mut h.cx(), &image('b'));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::ListPick {
+                id: "sel-target".into(),
+                index: 0,
+            },
+        );
+        tool.asset_picked(&mut h.cx(), &image('c'));
+        let p = h.scene().portals[0].clone();
+        let Target::Here(target) = &p.target else {
+            panic!("linked here");
+        };
+        assert_eq!(
+            (p.anchor.art.clone(), target.art.clone()),
+            (Some(image('b')), Some(image('c')))
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Remove {
+                id: "sel-entrance".into(),
+                index: 0,
+            },
+        );
+        assert_eq!(h.scene().portals[0].anchor.art, None, "× takes it away");
+    }
 
     #[test]
     fn two_drags_make_a_linked_portal() {

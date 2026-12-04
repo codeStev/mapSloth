@@ -414,6 +414,8 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         span: (0.5, 0.75),
         kind: DoorKind::Door,
         state: DoorState::Closed,
+        art: None,
+        animation: Default::default(),
         opaque: Opaque::default(),
     });
     let b = bake(
@@ -431,6 +433,23 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
     assert_eq!(pixel(&b, 25, 10), BACKGROUND, "the door gap stays open");
     assert_ne!(pixel(&b, 35, 10), BACKGROUND, "wall again after the door");
     assert_eq!(pixel(&b, 25, 2), BACKGROUND, "nothing beside the wall");
+    // With an image, the door fills its gap (ADR-0066).
+    s.doors[0].art = Some(hash(2));
+    let b = bake(
+        &s,
+        &f,
+        &f,
+        BakeOptions {
+            pixels_per_cell: 10,
+        },
+    )
+    .unwrap();
+    assert_eq!(pixel(&b, 25, 10), [128, 0, 0, 255], "the door's image");
+    assert_eq!(
+        pixel(&b, 25, 2),
+        BACKGROUND,
+        "as high as the image (1 cell)"
+    );
 }
 
 #[test]

@@ -12,10 +12,14 @@ mod walls;
 use std::path::{Path, PathBuf};
 
 use image::{ImageFormat, RgbaImage};
-use mapsloth_application::bake::{Baked, LevelBake, export_levels};
-use mapsloth_domain::scene::Scene;
+use mapsloth_application::{
+    bake::{Baked, DoorImage, LevelBake, animated, export_levels},
+    ports::DecodedImage,
+};
+use mapsloth_domain::scene::{ContentHash, Scene};
 use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
 pub use scene::{FOUNDRY_CORE_VERSION, foundry};
+use walls::DoorTextures;
 
 /// Writes Foundry VTT scene data and its background image.
 #[derive(Debug, Default, Clone, Copy)]
@@ -43,6 +47,29 @@ impl Exporter for FoundryExporter {
     /// One Foundry v14 scene with a level per MapSloth level; each level's
     /// background and foreground images are written next to the JSON.
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        self.export_doors(scene, levels, &[], path)
+    }
+
+    // Doors with an image become Foundry's animated doors (ADR-0066).
+    fn animates_doors(&self) -> bool {
+        true
+    }
+
+    /// [`export`](Exporter::export), with the door images written next to
+    /// the JSON and used as the doors' textures.
+    fn export_doors(
+        &self,
+        scene: &Scene,
+        levels: &[LevelBake],
+        doors: &[DoorImage],
+        path: &Path,
+    ) -> Result<(), ExportError> {
+        let mut textures = DoorTextures::new();
+        for door in doors {
+            let file = door_path(path, &door.asset);
+            save_image(&door.image, &file)?;
+            textures.insert(door.asset.clone(), (image_src(&file), door.pixels_per_cell));
+        }
         let mut images = Vec::with_capacity(levels.len());
         for (i, level) in levels.iter().enumerate() {
             let background = level_path(&path.with_extension("png"), levels, i);
@@ -60,7 +87,7 @@ impl Exporter for FoundryExporter {
                 foreground,
             });
         }
-        let document = foundry(scene, levels, &images);
+        let document = foundry(scene, levels, &images, &textures);
         let text = serde_json::to_string_pretty(&document)
             .map_err(|e| ExportError::Encode(e.to_string()))?;
         std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
@@ -77,6 +104,15 @@ impl Exporter for FoundryExporter {
             }
             files.push(background);
         }
+        let mut arts: Vec<&ContentHash> = scene
+            .doors
+            .iter()
+            .filter(|d| animated(d))
+            .filter_map(|d| d.art.as_ref())
+            .collect();
+        arts.sort();
+        arts.dedup();
+        files.extend(arts.into_iter().map(|a| door_path(path, a)));
         files
     }
 
@@ -98,14 +134,14 @@ pub struct LevelImages {
 }
 
 fn save_png(baked: &Baked, path: &Path) -> Result<(), ExportError> {
-    RgbaImage::from_raw(
-        baked.image.width,
-        baked.image.height,
-        baked.image.rgba.clone(),
-    )
-    .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
-    .save_with_format(path, ImageFormat::Png)
-    .map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
+    save_image(&baked.image, path)
+}
+
+fn save_image(image: &DecodedImage, path: &Path) -> Result<(), ExportError> {
+    RgbaImage::from_raw(image.width, image.height, image.rgba.clone())
+        .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?
+        .save_with_format(path, ImageFormat::Png)
+        .map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
 }
 
 /// Where exports go in Foundry's user data: the export folder is copied
@@ -122,6 +158,15 @@ fn image_src(path: &Path) -> String {
         Some(folder) => format!("{DATA_FOLDER}/{}/{file}", folder.to_string_lossy()),
         None => file,
     }
+}
+
+/// Where a door image goes: `<map>-door-<hash start>.png` next to the JSON.
+fn door_path(path: &Path, asset: &ContentHash) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
+    let hex = asset.as_str().trim_start_matches("sha256-");
+    path.with_file_name(format!("{stem}-door-{}.png", &hex[..hex.len().min(12)]))
 }
 
 /// `map-1-ground.png` → `map-1-ground-foreground.png`.

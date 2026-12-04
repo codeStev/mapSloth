@@ -151,6 +151,14 @@ pub fn check(scene: &Scene, in_library: &dyn Fn(&ContentHash) -> bool) -> Readin
         }
     }
     used.extend(scene.walls.iter().filter_map(|w| w.style.clone()));
+    // Door and portal images (ADR-0066).
+    used.extend(scene.doors.iter().filter_map(|d| d.art.clone()));
+    for p in &scene.portals {
+        used.extend(p.anchor.art.clone());
+        if let Target::Here(t) = &p.target {
+            used.extend(t.art.clone());
+        }
+    }
     out.assets = used.len();
     out.missing = used.into_iter().filter(|h| !in_library(h)).collect();
     out
@@ -225,6 +233,8 @@ mod tests {
             span: (0.0, 0.1),
             kind: DoorKind::Door,
             state: DoorState::Closed,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         });
         let layer: LayerId = scene.layers[0].id;
@@ -243,6 +253,7 @@ mod tests {
             rect: Rect::spanning(Point::new(2.0, 2.0), Point::new(3.0, 3.0)),
             facing: 0.0,
             level,
+            art: None,
         };
         let portal = |id: u128, target, levels| Portal {
             id: PortalId(id),

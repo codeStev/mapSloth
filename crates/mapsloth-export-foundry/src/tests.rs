@@ -1,6 +1,10 @@
 //! Tests of the Foundry scene data.
 
-use mapsloth_application::{bake::Baked, ports::DecodedImage, testing::assert_golden};
+use mapsloth_application::{
+    bake::{Baked, DoorImage},
+    ports::DecodedImage,
+    testing::assert_golden,
+};
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState},
     fluid::{Fluid, FluidKind},
@@ -84,6 +88,8 @@ fn scene() -> Scene {
             span,
             kind,
             state,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         });
     }
@@ -111,14 +117,14 @@ fn the_scene_document_matches_the_golden_file() {
         gameplay: FluidKind::Water.default_gameplay(),
         opaque: Opaque::default(),
     });
-    let doc = foundry(&s, &one(baked()), &images());
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     let text = serde_json::to_string_pretty(&doc).unwrap() + "\n";
     assert_golden(Path::new("tests/golden/foundry-scene.json"), &text);
 }
 
 #[test]
 fn walls_are_split_into_door_and_window_pieces() {
-    let doc = foundry(&scene(), &one(baked()), &images());
+    let doc = foundry(&scene(), &one(baked()), &images(), &DoorTextures::new());
     let walls = doc["walls"].as_array().unwrap();
     assert_eq!(walls.len(), 4, "wall, secret door, wall, window");
     assert_eq!(walls[0]["c"], json!([0.0, 0.0, 100.0, 0.0]));
@@ -144,7 +150,7 @@ fn a_doubled_wall_gets_the_gap_but_not_a_second_door() {
         thickness: None,
         opaque: Opaque::default(),
     });
-    let doc = foundry(&s, &one(baked()), &images());
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     let walls = doc["walls"].as_array().unwrap();
     let doors = walls.iter().filter(|w| w["door"] != 0).count();
     assert_eq!(doors, 1, "the secret door once");
@@ -162,7 +168,7 @@ fn a_wall_drawn_twice_is_written_once() {
         ..s.walls[0].clone()
     };
     s.walls.push(copy);
-    let doc = foundry(&s, &one(baked()), &images());
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     assert_eq!(doc["walls"].as_array().unwrap().len(), 1);
 }
 
@@ -207,7 +213,12 @@ fn what_is_drawn_upstairs_becomes_a_surface_with_walls_at_its_edges() {
             foreground: None,
         },
     ];
-    let doc = foundry(&scene, &levels, &named(&["a.png", "b.png"]));
+    let doc = foundry(
+        &scene,
+        &levels,
+        &named(&["a.png", "b.png"]),
+        &DoorTextures::new(),
+    );
     let surfaces: Vec<&Value> = doc["regions"]
         .as_array()
         .unwrap()
@@ -286,7 +297,7 @@ fn foregrounds_are_written_next_to_their_level() {
 
 #[test]
 fn scene_settings_and_lights_use_foundry_units() {
-    let doc = foundry(&scene(), &one(baked()), &images());
+    let doc = foundry(&scene(), &one(baked()), &images(), &DoorTextures::new());
     assert_eq!(doc["grid"]["size"], 100);
     assert_eq!(doc["grid"]["distance"], 5.0);
     assert!(
@@ -325,7 +336,7 @@ fn fluids_become_regions_with_holes_and_tags() {
         gameplay: FluidKind::Swamp.default_gameplay(),
         opaque: Opaque::default(),
     });
-    let doc = foundry(&s, &one(baked()), &images());
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     let region = &doc["regions"][0];
     assert_eq!(region["name"], "Swamp");
     assert_eq!(
@@ -362,7 +373,7 @@ fn levels_become_foundry_levels_with_walls_and_lights_on_them() {
         },
     ];
     let images = named(&["crypt-1.png", "crypt-2.png"]);
-    let doc = foundry(&s, &levels, &images);
+    let doc = foundry(&s, &levels, &images, &DoorTextures::new());
     let fl = doc["levels"].as_array().unwrap();
     assert_eq!(fl.len(), 2);
     assert_eq!(fl[1]["name"], "Upper floor");
@@ -399,9 +410,68 @@ fn levels_become_foundry_levels_with_walls_and_lights_on_them() {
 fn darkness_sets_the_scene_environment_so_lights_show() {
     let mut s = scene();
     s.darkness = 0.7;
-    let doc = foundry(&s, &one(baked()), &images());
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     assert_eq!(doc["environment"]["darknessLevel"], 0.7);
     assert_eq!(doc["environment"]["globalLight"]["enabled"], false);
+}
+
+#[test]
+fn doors_with_an_image_become_animated_foundry_doors() {
+    use mapsloth_domain::door::{DoorAnimation, OpenStyle};
+    let art =
+        |n: u8| ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("crypt");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("crypt.json");
+    let mut s = scene();
+    // The secret door slides open as two leaves; the window keeps its
+    // image baked in (Foundry's windows aren't doors).
+    s.doors[0].art = Some(art(9));
+    s.doors[0].animation = DoorAnimation {
+        style: OpenStyle::Slide,
+        double: true,
+    };
+    s.doors[1].art = Some(art(8));
+    let image = DoorImage {
+        asset: art(9),
+        image: DecodedImage {
+            width: 2,
+            height: 1,
+            rgba: vec![0; 8],
+        },
+        pixels_per_cell: 50.0,
+    };
+    let mut b = baked();
+    b.image = DecodedImage {
+        width: 2,
+        height: 1,
+        rgba: vec![0; 8],
+    };
+    FoundryExporter
+        .export_doors(&s, &one(b), &[image], &path)
+        .unwrap();
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let walls = doc["walls"].as_array().unwrap();
+    let file = "crypt-door-090909090909.png";
+    assert_eq!(
+        walls[1]["animation"],
+        json!({ "type": "slide", "texture": format!("mapsloth/crypt/{file}"), "double": true })
+    );
+    assert_eq!(walls[1]["flags"]["core"]["textureGridSize"], 50.0);
+    assert!(walls[3].get("animation").is_none(), "windows stay baked");
+    assert!(folder.join(file).exists(), "the image is written");
+    let listed = FoundryExporter.files(&s, &path);
+    assert!(listed.contains(&folder.join(file)));
+    assert_eq!(
+        listed
+            .iter()
+            .filter(|f| f.to_string_lossy().contains("-door-"))
+            .count(),
+        1,
+        "only the animated door's image"
+    );
+    assert!(FoundryExporter.animates_doors());
 }
 
 #[test]
@@ -434,6 +504,7 @@ fn portals_become_change_level_and_teleport_regions() {
         rect: area(x),
         facing: 0.0,
         level,
+        art: None,
     };
     let portal = |id: u128, target: Target| Portal {
         id: PortalId(id),
@@ -463,7 +534,12 @@ fn portals_become_change_level_and_teleport_regions() {
             foreground: None,
         },
     ];
-    let doc = foundry(&s, &levels, &named(&["a.png", "b.png"]));
+    let doc = foundry(
+        &s,
+        &levels,
+        &named(&["a.png", "b.png"]),
+        &DoorTextures::new(),
+    );
     let regions = doc["regions"].as_array().unwrap();
     let stairs = &regions[0];
     assert_eq!(stairs["behaviors"][0]["type"], "changeLevel");

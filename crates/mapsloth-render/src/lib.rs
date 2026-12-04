@@ -17,7 +17,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    layers,
+    art, layers,
     ports::{AssetLookup, Marks, Viewport, ViewportError, ViewportFrame},
     terrain, walls,
 };
@@ -211,6 +211,8 @@ unsafe fn stream_textures(
     frame: &ViewportFrame,
 ) -> bool {
     atlas.begin_frame();
+    // Door and portal images (ADR-0066); outlive `seen`, which borrows them.
+    let art = art::placed(frame.scene, frame.assets, true);
     let mut seen = HashSet::new();
     let (mut uploads, mut more) = (0, false);
     let terrain_textures = splat_textures(frame);
@@ -219,7 +221,8 @@ unsafe fn stream_textures(
         .chain(frame.scene.paths.iter().map(|p| &p.texture))
         .chain(frame.scene.level_walls().filter_map(|w| w.style.as_ref()));
     let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
-    for hash in fill_textures.chain(object_assets) {
+    let art_assets = art.iter().map(|o| &o.asset);
+    for hash in fill_textures.chain(object_assets).chain(art_assets) {
         if !seen.insert(hash) || atlas.touch(hash).is_some() {
             continue;
         }
@@ -278,8 +281,14 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
         })
         .collect();
     let walls = walls::level_art(frame.scene, frame.assets);
+    let art = art::placed(frame.scene, frame.assets, true);
     // SAFETY: the context is current (this function's contract).
     unsafe {
+        if let Err(e) = gpu.upload_art(&instances::art_instances(&art, frame.assets, &|h| {
+            atlas.get(h)
+        })) {
+            eprintln!("mapsloth: door and portal images: {e}");
+        }
         if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
             eprintln!("mapsloth: layer buffers: {e}");
         }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::{BakeOptions, LibraryLookup, bake_levels, bake_levels_split, export_levels},
+    bake::{self, BakeOptions, LibraryLookup, export_levels},
     vtt_check,
 };
 use mapsloth_plugin_api::{Exporter, VttData, existing_export_files, export_path};
@@ -246,15 +246,17 @@ fn export(ui: &MainWindow, s: &mut State) {
             let options = BakeOptions {
                 pixels_per_cell: ppc,
             };
-            let bake = if exporter.split_overhead() {
-                bake_levels_split
-            } else {
-                bake_levels
-            };
-            let levels =
-                bake(&scene, &lookup, images.as_ref(), options).map_err(|e| e.to_string())?;
+            let (levels, doors) = bake::for_export(
+                &scene,
+                &lookup,
+                images.as_ref(),
+                options,
+                exporter.split_overhead(),
+                exporter.animates_doors(),
+            )
+            .map_err(|e| e.to_string())?;
             exporter
-                .export(&scene, &levels, &path)
+                .export_doors(&scene, &levels, &doors, &path)
                 .map_err(|e| e.to_string())?;
             let mut missing: Vec<_> = levels
                 .iter()

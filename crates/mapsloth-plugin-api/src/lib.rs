@@ -16,7 +16,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::LevelBake,
+    bake::{DoorImage, LevelBake},
     ports::{AssetLibrary, IdGenerator},
 };
 use mapsloth_domain::scene::Scene;
@@ -86,6 +86,26 @@ pub trait Exporter: Send + Sync {
     /// is nothing (an image format).
     fn vtt_data(&self) -> VttData {
         VttData::default()
+    }
+
+    /// Whether the VTT draws and animates door images itself (ADR-0066):
+    /// then the levels are baked without the doors it draws
+    /// ([`animated`](mapsloth_application::bake::animated)) and their
+    /// images come to [`export_doors`](Self::export_doors).
+    fn animates_doors(&self) -> bool {
+        false
+    }
+
+    /// [`export`](Self::export) with the images of the doors the VTT draws
+    /// itself (empty unless [`animates_doors`](Self::animates_doors)).
+    fn export_doors(
+        &self,
+        scene: &Scene,
+        levels: &[LevelBake],
+        _doors: &[DoorImage],
+        path: &Path,
+    ) -> Result<(), ExportError> {
+        self.export(scene, levels, path)
     }
 }
 
