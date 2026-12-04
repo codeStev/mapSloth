@@ -117,6 +117,21 @@ export component ToolPanel inherits Rectangle {
                         released => { root.slider-done(w.id); root.done(); }
                     }
                 }
+                if w.kind == 13: HorizontalLayout {
+                    spacing: Tokens.dense(12px);
+                    for cell in w.cells: VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Tokens.dense(4px);
+                        Caption { text: cell.label; }
+                        Slider {
+                            minimum: cell.min;
+                            maximum: cell.max;
+                            value <=> cell.value;
+                            changed(v) => { root.slider(cell.id, v); }
+                            released => { root.slider-done(cell.id); root.done(); }
+                        }
+                    }
+                }
                 if w.kind == 4: Button {
                     text: w.label;
                     enabled: w.enabled;

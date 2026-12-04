@@ -14,15 +14,17 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Button, Cursor, Drops, Handled, Modifiers, PanelEvent, Picture, PointerEvent, PointerPhase,
-    SWATCH_COLUMNS, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
+    Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
+    PointerPhase, SWATCH_COLUMNS, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State,
     assets::slint_image,
-    generated::{PanelAsset, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow},
+    generated::{
+        PanelAsset, PanelCell, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow,
+    },
     stamps, with_state,
 };
 
@@ -538,6 +540,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
         value: 0.0,
         enabled: true,
         rows: ModelRc::default(),
+        cells: ModelRc::default(),
         assets: ModelRc::default(),
         removable: false,
         drop_hover: -2,
@@ -548,6 +551,30 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
     };
     let mut ready = true;
     match w {
+        // Sliders side by side (other rows are unpacked, `unpack_rows`).
+        Widget::Row(widgets) => {
+            row.kind = 13;
+            let cells: Vec<PanelCell> = widgets
+                .iter()
+                .filter_map(|w| match w {
+                    Widget::Slider {
+                        id,
+                        label,
+                        min,
+                        max,
+                        value,
+                    } => Some(PanelCell {
+                        id: id.into(),
+                        label: label.into(),
+                        min: *min as f32,
+                        max: *max as f32,
+                        value: *value as f32,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            row.cells = ModelRc::new(VecModel::from(cells));
+        }
         Widget::Caption(text) => row.label = text.into(),
         Widget::Hint(text) => {
             row.kind = 1;
@@ -758,7 +785,7 @@ fn drops(w: &Widget) -> Drops {
 /// The id of a widget, if it has one.
 fn widget_id(w: &Widget) -> Option<&str> {
     match w {
-        Widget::Caption(_) | Widget::Hint(_) | Widget::Image { .. } => None,
+        Widget::Caption(_) | Widget::Hint(_) | Widget::Image { .. } | Widget::Row(_) => None,
         Widget::Menu { id, .. }
         | Widget::Slider { id, .. }
         | Widget::Number { id, .. }
@@ -768,6 +795,50 @@ fn widget_id(w: &Widget) -> Option<&str> {
         | Widget::Swatches { id, .. }
         | Widget::Choice { id, .. }
         | Widget::List { id, .. } => Some(id),
+    }
+}
+
+/// Updates a shown row of sliders (`old`) in place for `new`, so a slider
+/// being dragged stays (a new cell model would make new sliders and end
+/// the drag).
+fn keep_cells(old: Option<PanelWidget>, new: &mut PanelWidget) {
+    let Some(old) = old.filter(|o| o.kind == 13 && new.kind == 13) else {
+        return;
+    };
+    if old.cells.row_count() != new.cells.row_count() {
+        return;
+    }
+    for i in 0..new.cells.row_count() {
+        if let Some(cell) = new.cells.row_data(i)
+            && old.cells.row_data(i).as_ref() != Some(&cell)
+        {
+            old.cells.set_row_data(i, cell);
+        }
+    }
+    new.cells = old.cells;
+}
+
+/// `panel` with the rows this UI can't put side by side (all but rows of
+/// sliders) unpacked into their widgets, one below the other; the sections
+/// still start at the same widgets.
+fn unpack_rows(panel: Panel) -> Panel {
+    let sliders = |ws: &[Widget]| ws.iter().all(|w| matches!(w, Widget::Slider { .. }));
+    let mut widgets = Vec::with_capacity(panel.widgets.len());
+    // Where each widget (and the end) went.
+    let mut moved = Vec::with_capacity(panel.widgets.len() + 1);
+    for w in panel.widgets {
+        moved.push(widgets.len());
+        match w {
+            Widget::Row(ws) if !sliders(&ws) => widgets.extend(ws),
+            w => widgets.push(w),
+        }
+    }
+    moved.push(widgets.len());
+    let at = |i: usize| moved[i.min(moved.len() - 1)];
+    Panel {
+        widgets,
+        selected_from: panel.selected_from.map(at),
+        footer_from: panel.footer_from.map(at),
     }
 }
 
@@ -783,6 +854,7 @@ fn show_panel(ui: &MainWindow, s: &State) {
                 if inspects { panel.inspected() } else { panel }
             })
         })
+        .map(unpack_rows)
         .unwrap_or_default();
     // Rows from here on are the "Selected …" part: the inspector shows them,
     // the tools dock the rest (ADR-0059). An inspected panel is all selected.
@@ -845,7 +917,8 @@ fn show_panel(ui: &MainWindow, s: &State) {
                 // what the tool made of it, so later changes (undo) show.
                 shown.1[row] = Some(new.clone());
             } else if shown.1[row].as_ref() != Some(new) {
-                let (data, kept) = push(row, new);
+                let (mut data, kept) = push(row, new);
+                keep_cells(hosted.model.row_data(row), &mut data);
                 hosted.model.set_row_data(row, data);
                 shown.1[row] = kept;
             }
@@ -1878,6 +1951,39 @@ mod tests {
             drop_spot(&list, 2, AREA, Point::new(5.0, 290.0)),
             Some((2, None))
         );
+    }
+
+    #[test]
+    fn rows_of_sliders_stay_side_by_side_and_other_rows_are_unpacked() {
+        let slider = |id: &str| Widget::Slider {
+            id: id.into(),
+            label: id.into(),
+            min: 0.0,
+            max: 1.0,
+            value: 0.5,
+        };
+        let button = Widget::Button {
+            id: "b".into(),
+            label: "B".into(),
+            enabled: true,
+        };
+        let mut panel = Panel::new(vec![
+            Widget::Caption("New".into()),
+            Widget::Row(vec![slider("a"), button.clone()]),
+            Widget::Row(vec![slider("c"), slider("d")]),
+            Widget::Hint("Selected".into()),
+        ]);
+        panel.selected_from = Some(3);
+        panel.footer_from = Some(2);
+        let shown = unpack_rows(panel);
+        assert_eq!(shown.widgets.len(), 5, "the mixed row unpacked");
+        assert_eq!(shown.widgets[1], slider("a"));
+        assert_eq!(shown.widgets[2], button);
+        assert!(matches!(&shown.widgets[3], Widget::Row(ws) if ws.len() == 2));
+        assert_eq!(shown.footer_from, Some(3), "still at the slider row");
+        assert_eq!(shown.selected_from, Some(4), "still at the hint");
+        let data = row(&shown.widgets[3]);
+        assert_eq!((data.kind, data.cells.row_count()), (13, 2));
     }
 
     #[test]
