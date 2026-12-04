@@ -82,3 +82,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0068](0068-freehand-paths-and-smoother-curves.md) | Freehand paths and smoother curves | Accepted |
 | [0069](0069-door-animation-preview.md) | Door animation preview and opening direction | Accepted |
 | [0070](0070-broken-doors-and-breaches.md) | Broken doors and breaches | Accepted |
+| [0071](0071-widgets-side-by-side.md) | Widgets side by side | Accepted |

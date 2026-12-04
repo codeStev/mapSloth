@@ -517,6 +517,10 @@ pub enum Widget {
         /// Where assets dragged from the browser may be dropped.
         drops: Drops,
     },
+    /// Widgets side by side, sharing the panel's width (e.g. two short
+    /// sliders). A UI that can't put them side by side shows them one
+    /// below the other; events come from each widget as usual.
+    Row(Vec<Widget>),
 }
 
 /// Tiles per row of a [`Widget::Swatches`].
