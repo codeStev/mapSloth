@@ -93,6 +93,33 @@ pub fn object_instances(
     out
 }
 
+/// Instances of door and portal images (ADR-0066), drawn with the wall art.
+pub fn art_instances(
+    objects: &[PlacedObject],
+    assets: &dyn AssetLookup,
+    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+) -> Vec<f32> {
+    let mut out = Vec::new();
+    for o in objects {
+        match slot(&o.asset) {
+            Some(s) => push(&mut out, o, assets, [1.0; 4], Some(s), None, [0.0, 0.0]),
+            None => {
+                let [r, g, b] = placeholder_color(&o.asset);
+                push(
+                    &mut out,
+                    o,
+                    assets,
+                    [r * 0.9, g * 0.9, b * 0.9, 0.9],
+                    None,
+                    None,
+                    [0.0, 0.0],
+                );
+            }
+        }
+    }
+    out
+}
+
 /// A color as four floats in 0..=1.
 fn unit(c: Color) -> [f32; 4] {
     [c.r, c.g, c.b, c.a].map(|v| v as f32 / 255.0)

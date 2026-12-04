@@ -129,7 +129,7 @@ fn door() -> impl Strategy<Value = Door> {
         0.05..0.5f64,
         door_kind(),
         door_state(),
-        proptest::option::of((hash(), open_style(), any::<bool>())),
+        option::of((hash(), open_style(), any::<bool>())),
     )
         .prop_map(|(start, length, kind, state, art)| Door {
             id: DoorId(0),

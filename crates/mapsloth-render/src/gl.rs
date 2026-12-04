@@ -580,6 +580,9 @@ pub struct Gpu {
     ground_layers: usize,
     /// The layer wall art is drawn below.
     walls_before: usize,
+    /// Door and portal images, drawn with the wall art (ADR-0066); made on
+    /// first use.
+    art: Option<LayerBuffers>,
     objects: Program,
     outline: Option<glow::UniformLocation>,
     empty_vao: glow::VertexArray,
@@ -1128,6 +1131,7 @@ impl Gpu {
                 layer_count: 0,
                 ground_layers: 0,
                 walls_before: 0,
+                art: None,
                 objects,
                 outline,
                 empty_vao,
@@ -1235,19 +1239,49 @@ impl Gpu {
         }
     }
 
-    /// Wall art (ADR-0042).
+    /// Wall art (ADR-0042), then door and portal images (ADR-0066).
     fn draw_walls(&self, frame: &ViewportFrame) {
-        if self.wall_count == 0 {
-            return;
+        if self.wall_count > 0 {
+            let gl = &self.gl;
+            // SAFETY: only called from `draw`, with the context current.
+            unsafe {
+                self.set_camera(&self.paths, frame);
+                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+                gl.bind_vertex_array(Some(self.wall_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+            }
         }
-        let gl = &self.gl;
-        // SAFETY: only called from `draw`, with the context current.
-        unsafe {
-            self.set_camera(&self.paths, frame);
-            gl.uniform_1_i32(self.path_pages.as_ref(), 0);
-            gl.bind_vertex_array(Some(self.wall_vao));
-            gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+        if let Some(art) = &self.art {
+            self.draw_objects(frame, art, 0, usize::MAX);
         }
+    }
+
+    /// Replaces the door and portal images (object instance layout).
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_art(&mut self, data: &[f32]) -> Result<(), String> {
+        if self.art.is_none() {
+            // SAFETY: the context is current (caller's contract).
+            let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
+            // SAFETY: the context is current (caller's contract).
+            let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
+            self.art = Some(LayerBuffers {
+                fill_vao,
+                fill_vbo,
+                fill_count: 0,
+                object_vao,
+                object_vbo,
+                object_count: 0,
+            });
+        }
+        if let Some(art) = &mut self.art {
+            // SAFETY: the GL context is current (this function's contract); `upload` copies
+            // exactly `data`.
+            unsafe { upload(&self.gl, art.object_vbo, data) };
+            art.object_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+        }
+        Ok(())
     }
 
     /// Replaces the terrain weight map: `weights` has `slots` bytes per
@@ -1772,7 +1806,7 @@ impl Gpu {
             gl.delete_buffer(self.vision_vbo);
             gl.delete_vertex_array(self.light_vao);
             gl.delete_buffer(self.light_vbo);
-            for b in &self.layers {
+            for b in self.layers.iter().chain(&self.art) {
                 gl.delete_vertex_array(b.fill_vao);
                 gl.delete_buffer(b.fill_vbo);
                 gl.delete_vertex_array(b.object_vao);

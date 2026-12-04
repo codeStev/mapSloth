@@ -25,6 +25,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    art,
     fluids::{self, FluidField},
     layers, levels, paths,
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
@@ -571,6 +572,16 @@ fn draw_scene(
     // then its objects.
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
+    // Door and portal images go with the wall art (ADR-0066).
+    let art = art::placed(scene, assets, true);
+    let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
+        for piece in &walls {
+            draw_path(canvas, piece, assets, images, ppc);
+        }
+        for object in &art {
+            draw_object(canvas, object, assets, images, ppc, 1.0);
+        }
+    };
     let draw_layer = |canvas: &mut Canvas, images: &mut Images, layer: &Layer| {
         if !layer.visible {
             return;
@@ -604,9 +615,7 @@ fn draw_scene(
     }
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
         if i == plan.walls_before && below {
-            for piece in &walls {
-                draw_path(canvas, piece, assets, images, ppc);
-            }
+            draw_wall_art(canvas, images);
         }
         // Below the first Overhead/GM layer: the background part.
         if (i < plan.walls_before && below) || (i >= plan.walls_before && above) {
@@ -614,9 +623,7 @@ fn draw_scene(
         }
     }
     if plan.walls_before >= scene.layers.len() && below {
-        for piece in &walls {
-            draw_path(canvas, piece, assets, images, ppc);
-        }
+        draw_wall_art(canvas, images);
     }
 }
 

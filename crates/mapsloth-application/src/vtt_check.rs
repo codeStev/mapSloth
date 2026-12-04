@@ -151,6 +151,14 @@ pub fn check(scene: &Scene, in_library: &dyn Fn(&ContentHash) -> bool) -> Readin
         }
     }
     used.extend(scene.walls.iter().filter_map(|w| w.style.clone()));
+    // Door and portal images (ADR-0066).
+    used.extend(scene.doors.iter().filter_map(|d| d.art.clone()));
+    for p in &scene.portals {
+        used.extend(p.anchor.art.clone());
+        if let mapsloth_domain::portal::Target::Here(t) = &p.target {
+            used.extend(t.art.clone());
+        }
+    }
     out.assets = used.len();
     out.missing = used.into_iter().filter(|h| !in_library(h)).collect();
     out
