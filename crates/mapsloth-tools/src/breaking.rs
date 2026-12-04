@@ -2,11 +2,19 @@
 //! it or a crack line across it; the panel sets how many pieces and how
 //! jagged. The cracks are previewed live; Enter (or Break) replaces the
 //! object with its pieces in one undo step. Pieces stay in place.
+//!
+//! On walls (ADR-0070): a click on a door or window breaks it; a click on a
+//! wall breaks a breach into it (*Breach width*), a drag along it a breach
+//! as long as the drag.
 
 use mapsloth_application::{
     arrange,
     breaking::{self, BreakOptions, Cut},
+    doors,
 };
+use mapsloth_domain::door::DoorState;
+
+use crate::door::WALL_REACH;
 use mapsloth_domain::{geometry::Point, id::ObjectId, scene::PlacedObject};
 use mapsloth_plugin_api::{
     Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style, Tool,
@@ -15,6 +23,8 @@ use mapsloth_plugin_api::{
 
 /// Range of the Pieces slider.
 const PIECES: (f64, f64) = (3.0, 40.0);
+/// Range of the Breach width slider, in cells.
+const BREACH: (f64, f64) = (0.5, 4.0);
 
 /// How the object breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -37,7 +47,7 @@ struct Preview {
 }
 
 /// Breaks objects.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct BreakTool {
     mode: Mode,
     /// The object being broken.
@@ -49,9 +59,78 @@ pub struct BreakTool {
     /// Where the pointer is (for the line's next segment).
     cursor: Option<Point>,
     preview: Option<Preview>,
+    /// How wide a clicked breach is, in cells.
+    breach: f64,
+    /// Where the pointer was pressed (a drag along a wall breaches it).
+    pressed: Option<Point>,
+}
+
+impl Default for BreakTool {
+    fn default() -> Self {
+        Self {
+            mode: Mode::default(),
+            target: None,
+            points: Vec::new(),
+            options: BreakOptions::default(),
+            click: None,
+            cursor: None,
+            preview: None,
+            breach: 1.0,
+            pressed: None,
+        }
+    }
 }
 
 impl BreakTool {
+    /// Breaks the door or window at `p`, else a breach into the wall there
+    /// (to `to` along it, else *Breach width* wide); `false` if there is no
+    /// wall there or an object is being broken.
+    fn break_wall(&mut self, cx: &mut ToolContext, p: Point, to: Option<Point>) -> bool {
+        if !self.points.is_empty() {
+            return false;
+        }
+        let reach = cx.view().reach(WALL_REACH);
+        if let Some(id) = doors::door_at(cx.editor.scene(), p, reach) {
+            if cx
+                .editor
+                .scene()
+                .door(id)
+                .is_some_and(|d| d.state == DoorState::Broken)
+            {
+                cx.say("Already broken – the Door tool repairs it");
+                return true;
+            }
+            let message = match doors::break_door(cx.editor, id) {
+                Ok(()) => {
+                    cx.selection.clear();
+                    cx.selection.set_door(Some(id));
+                    "Broken – it stays open (a window still keeps tokens out); the Door tool repairs it"
+                        .to_string()
+                }
+                Err(e) => format!("Could not break it: {e}"),
+            };
+            self.target = None;
+            cx.say(message);
+            return true;
+        }
+        match doors::breach(cx.editor, cx.ids, p, to, reach, self.breach) {
+            Ok(Some(id)) => {
+                self.target = None;
+                cx.selection.clear();
+                cx.selection.set_door(Some(id));
+                cx.say(
+                    "Breach broken into the wall – tokens and sight pass; the Door tool repairs it",
+                );
+                true
+            }
+            Ok(None) => false,
+            Err(e) => {
+                cx.say(format!("Could not break the wall: {e}"));
+                true
+            }
+        }
+    }
+
     fn cut(&self) -> Option<Cut> {
         match self.mode {
             Mode::Impacts if !self.points.is_empty() => Some(Cut::Impacts(self.points.clone())),
@@ -127,6 +206,10 @@ impl BreakTool {
 
     fn clicked(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let p = event.world;
+        if self.break_wall(cx, p, None) {
+            self.update(&cx.view());
+            return;
+        }
         let hit = arrange::objects_at(cx.editor.scene(), cx.assets, p)
             .first()
             .copied();
@@ -183,7 +266,7 @@ impl Tool for BreakTool {
     }
 
     fn hint(&self) -> &str {
-        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over."
+        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over. Click a door or window to break it, a wall to break a breach into it (or drag along the wall)."
     }
 
     fn cursor(&self) -> Cursor {
@@ -237,17 +320,23 @@ impl Tool for BreakTool {
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.cursor = Some(event.world);
         match event.phase {
-            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
+            PointerPhase::Press => {
+                self.click = Some(Click::press(event.screen));
+                self.pressed = Some(event.world);
+            }
             PointerPhase::Drag => {
                 if let Some(click) = &mut self.click {
                     click.moved(event.screen);
                 }
             }
-            PointerPhase::Release => {
-                if self.click.take().is_some_and(|c| !c.dragged()) {
-                    self.clicked(cx, event);
+            PointerPhase::Release => match (self.click.take(), self.pressed.take()) {
+                (Some(c), _) if !c.dragged() => self.clicked(cx, event),
+                // A drag along a wall: a breach that long.
+                (Some(_), Some(from)) if self.break_wall(cx, from, Some(event.world)) => {
+                    self.update(&cx.view());
                 }
-            }
+                _ => {}
+            },
             PointerPhase::Hover => {}
         }
     }
@@ -342,6 +431,18 @@ impl Tool for BreakTool {
                     "Backspace takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool."
                         .into(),
                 ),
+                Widget::Caption("Walls".into()),
+                Widget::Slider {
+                    id: "breach".into(),
+                    label: format!("Breach width: {:.1} cells", self.breach),
+                    min: BREACH.0,
+                    max: BREACH.1,
+                    value: self.breach,
+                },
+                Widget::Hint(
+                    "Click a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. The Door tool repairs them."
+                        .into(),
+                ),
         ])
     }
 
@@ -364,6 +465,11 @@ impl Tool for BreakTool {
             PanelEvent::Slider { id, value } if id == "roughness" => {
                 self.options.roughness = value.clamp(0.0, 1.0);
             }
+            PanelEvent::Slider { id, value } if id == "breach" => {
+                self.breach = (value * 10.0).round() / 10.0;
+                self.breach = self.breach.clamp(BREACH.0, BREACH.1);
+                return;
+            }
             PanelEvent::Button { id } if id == "reseed" => {
                 self.options.seed = self
                     .options
@@ -385,6 +491,7 @@ impl Tool for BreakTool {
         );
         s.insert("pieces".into(), self.options.pieces.to_string());
         s.insert("roughness".into(), self.options.roughness.to_string());
+        s.insert("breach".into(), self.breach.to_string());
         s
     }
 
@@ -402,12 +509,20 @@ impl Tool for BreakTool {
         {
             self.options.roughness = r.clamp(0.0, 1.0);
         }
+        if let Some(b) = settings
+            .get("breach")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
+        {
+            self.breach = b.clamp(BREACH.0, BREACH.1);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use mapsloth_application::document::place_object;
+    use mapsloth_domain::door::DoorKind;
     use mapsloth_domain::{
         color::Appearance, geometry::Transform, id::LayerId, scene::ContentHash,
     };
@@ -428,6 +543,49 @@ mod tests {
             Appearance::default(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn clicks_and_drags_on_walls_break_doors_and_breach_walls() {
+        let mut h = Harness::new();
+        h.wall(&[(0.0, 10.0), (12.0, 10.0)]);
+        let door = doors::place_door(
+            &mut h.editor,
+            &mut h.ids,
+            Point::new(2.0, 10.0),
+            0.3,
+            1.0,
+            DoorKind::Door,
+            doors::DoorLook::default(),
+        )
+        .unwrap()
+        .unwrap();
+        let mut tool = BreakTool::default();
+        h.click(&mut tool, 2.0, 10.0);
+        assert_eq!(h.scene().door(door).unwrap().state, DoorState::Broken);
+        assert_eq!(h.selection.door(), Some(door));
+        // A click on the wall: a breach as wide as set.
+        tool.breach = 2.0;
+        h.click(&mut tool, 6.0, 10.05);
+        let breach = h.selection.door().unwrap();
+        let d = h.scene().door(breach).unwrap();
+        assert_eq!((d.state, d.art.clone()), (DoorState::Broken, None));
+        assert_eq!(d.span, (5.0 / 12.0, 7.0 / 12.0));
+        // A drag along it: as long as the drag.
+        h.drag_from(&mut tool, (8.0, 10.0), (11.0, 10.0));
+        let long = h.selection.door().unwrap();
+        assert_eq!(
+            h.scene().door(long).unwrap().span,
+            (8.0 / 12.0, 11.0 / 12.0)
+        );
+        // Off the wall nothing happens; each break is one step.
+        h.click(&mut tool, 6.0, 5.0);
+        assert_eq!(h.scene().doors.len(), 3);
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().doors.len(), 2);
+        let mut kept = BreakTool::default();
+        kept.restore(&tool.settings());
+        assert_eq!(kept.breach, 2.0);
     }
 
     #[test]
