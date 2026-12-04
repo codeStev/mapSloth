@@ -17,6 +17,7 @@ use mapsloth_application::{
     },
     testing::MemoryPrefabStore,
 };
+use mapsloth_domain::light::Light;
 use mapsloth_plugin_api::{DocumentError, ExportError, Exporter, HostJob};
 
 use serde::de::DeserializeOwned;
@@ -1717,6 +1718,53 @@ async fn a_screenshot_is_a_png() {
 }
 
 #[tokio::test]
+async fn a_close_up_of_a_large_map_keeps_its_detail() {
+    let t = tools();
+    json_of(
+        &t.set_map(Parameters(SetMap {
+            width: Some(200.0),
+            height: Some(200.0),
+            grid: None,
+            cell_size: None,
+            darkness: None,
+        }))
+        .await,
+    );
+    let shot = t
+        .screenshot(Parameters(Screenshot {
+            pixels_per_cell: Some(100),
+            area: Some([100.5, 100.0, 10.0, 10.0]),
+            overlay: None,
+            lighting: Some(true),
+        }))
+        .await;
+    assert_ne!(shot.is_error, Some(true), "{shot:?}");
+    let text = &shot.content[1].as_text().unwrap().text;
+    assert!(
+        text.starts_with("1000×1000 px, 100 px per cell, top-left at cell (100.5, 100)"),
+        "only the area is baked, at the asked detail: {text}"
+    );
+}
+
+#[test]
+fn a_close_up_moves_the_map_so_its_cells_start_at_the_corner() {
+    let mut scene = new_scene(&mut SequentialIdGenerator::default());
+    scene.size = Point::new(40.0, 30.0);
+    scene
+        .lights
+        .push(Light::torch(LightId(1), Point::new(12.5, 7.5)));
+    let (cut, area) = framed(scene.clone(), [10.5, 5.25, 4.0, 3.0]);
+    assert_eq!(cut.size, Point::new(5.0, 4.0), "the whole cells around it");
+    assert_eq!(area, [0.5, 0.25, 4.0, 3.0]);
+    assert_eq!(cut.lights[0].position, Point::new(2.5, 2.5));
+    // Hex rows stagger: the cut starts on an even row.
+    scene.grid.kind = GridKind::HexRow;
+    let (cut, area) = framed(scene, [10.5, 5.25, 4.0, 3.0]);
+    assert_eq!(area, [0.5, 1.25, 4.0, 3.0]);
+    assert_eq!(cut.lights[0].position, Point::new(2.5, 3.5));
+}
+
+#[tokio::test]
 async fn objects_are_recoloured_deleted_and_the_deletion_redone() {
     let t = tools();
     let place = |asset: ContentHash, x: f64| PlaceObject {
@@ -2257,16 +2305,13 @@ async fn a_stroke_too_long_is_refused_instead_of_filling_memory() {
 }
 
 #[tokio::test]
-async fn a_close_up_doesnt_bake_the_whole_map_at_its_resolution() {
+async fn a_close_up_bakes_no_more_than_its_cells_allow() {
     let t = tools();
-    let map = json_of(&t.get_map().await);
-    let longest = map["size_cells"][0]
-        .as_f64()
-        .unwrap()
-        .max(map["size_cells"][1].as_f64().unwrap());
+    // A tenth of a cell across two cells' corner: those 2 × 2 cells are
+    // baked, at most 4096 px a side.
     let shot = t
         .screenshot(args(
-            json!({ "pixels_per_cell": 100_000, "area": [1, 1, 1, 1] }),
+            json!({ "pixels_per_cell": 100_000, "area": [0.95, 0.95, 0.1, 0.1] }),
         ))
         .await;
     assert_ne!(shot.is_error, Some(true), "{shot:?}");
@@ -2277,5 +2322,5 @@ async fn a_close_up_doesnt_bake_the_whole_map_at_its_resolution() {
         .and_then(|s| s.split(' ').next())
         .and_then(|s| s.parse().ok())
         .unwrap();
-    assert!(ppc <= 4096.0 / longest, "{text}");
+    assert!(ppc * 2.0 <= 4096.0, "{text}");
 }
