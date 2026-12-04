@@ -270,6 +270,8 @@ export component MainWindow inherits Window {
     // tools dock, the "Selected …" part in the inspector.
     in property <[PanelWidget]> tool-widgets-new;
     in property <[PanelWidget]> tool-widgets-selected;
+    // The panel's footer (e.g. where a brush paints), below the settings.
+    in property <[PanelWidget]> tool-widgets-footer;
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -1032,6 +1034,7 @@ export component MainWindow inherits Window {
                             has-options: root.tool-has-options;
                             title: root.tool-title;
                             widgets: root.tool-widgets-new;
+                            footer: root.tool-widgets-footer;
                             close => { root.tool-panel-open = false; keys.focus(); }
                             done => { keys.focus(); }
                             menu(id, index) => { root.tool-menu(id, index); }
@@ -1578,7 +1581,7 @@ export component MainWindow inherits Window {
                             max-height: 380px;
                             foldable: false;
                             show-title: false;
-                            row-offset: root.tool-widgets-new.length;
+                            row-offset: root.tool-widgets-new.length + root.tool-widgets-footer.length;
                             has-options: true;
                             title: root.tool-title;
                             widgets: root.tool-widgets-selected;
