@@ -13,7 +13,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{LayerId, SceneId, WallId},
+    id::{DoorId, LayerId, SceneId, WallId},
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
     wall::Blocking,
 };
@@ -31,6 +31,8 @@ pub struct Harness {
     pub view_size: Point,
     pub snap: SnapSettings,
     pub status: String,
+    /// The door the tool asked to preview opening.
+    pub preview_door: Option<DoorId>,
     pub modifiers: Modifiers,
     pub picked_asset: Option<ContentHash>,
     pub color: Option<Color>,
@@ -133,6 +135,7 @@ impl Harness {
                 threshold: 0.0,
             },
             status: String::new(),
+            preview_door: None,
             modifiers: Modifiers::default(),
             picked_asset: None,
             color: None,
@@ -187,6 +190,7 @@ impl Harness {
             color: self.color,
             target_layer: Some(LayerId(1)),
             status: &mut self.status,
+            preview_door: &mut self.preview_door,
         }
     }
 

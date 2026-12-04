@@ -3,6 +3,7 @@
 //! door's ends to resize it.
 
 use mapsloth_application::{
+    bake,
     doors::{self, DoorLook},
     selection::Element,
     snap::SnapMode,
@@ -202,6 +203,22 @@ impl DoorTool {
         cx.say(message);
     }
 
+    /// Plays the selected door's opening and closing in the map view, as
+    /// Foundry animates it (ADR-0069); its state stays.
+    fn preview(cx: &mut ToolContext) {
+        let Some(door) = cx
+            .selection
+            .door()
+            .and_then(|id| cx.editor.scene().door(id))
+        else {
+            return;
+        };
+        if !bake::animated(door) {
+            return;
+        }
+        *cx.preview_door = Some(door.id);
+    }
+
     /// Changes the selected door's look (one undo step).
     fn edit_selected(cx: &mut ToolContext, f: impl FnOnce(&mut DoorLook)) {
         let Some(id) = cx.selection.door() else {
@@ -376,6 +393,13 @@ impl Tool for DoorTool {
                 animation: door.animation,
             };
             panel.widgets.extend(image_widgets("sel-", &look, picked));
+            if look.art.is_some() {
+                panel.widgets.push(Widget::Button {
+                    id: "sel-preview".into(),
+                    label: "Preview opening".into(),
+                    enabled: door.kind != DoorKind::Window,
+                });
+            }
         }
         panel
     }
@@ -428,12 +452,15 @@ impl Tool for DoorTool {
             PanelEvent::Menu { id, index } if id == "sel-opens" => {
                 if let Some(&(style, _)) = OPENS.get(*index) {
                     Self::edit_selected(cx, |l| l.animation.style = style);
+                    Self::preview(cx);
                 }
             }
             PanelEvent::Menu { id, index } if id == "sel-leaves" => {
                 let double = *index == 1;
                 Self::edit_selected(cx, |l| l.animation.double = double);
+                Self::preview(cx);
             }
+            PanelEvent::Button { id } if id == "sel-preview" => Self::preview(cx),
             _ => {}
         }
     }
@@ -570,6 +597,25 @@ mod tests {
                 id: "sel-opens".into(),
                 index: 4,
             },
+        );
+        assert_eq!(h.preview_door, Some(id), "a new way of opening plays");
+        h.preview_door = None;
+        assert!(
+            h.panel(&tool).widgets.iter().any(
+                |w| matches!(w, Widget::Button { id, enabled: true, .. } if id == "sel-preview")
+            )
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-preview".into(),
+            },
+        );
+        assert_eq!(h.preview_door, Some(id), "previewed on request");
+        assert_eq!(
+            h.scene().door(id).unwrap().state,
+            DoorState::Closed,
+            "its state stays"
         );
         h.panel_event(
             &mut tool,

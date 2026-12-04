@@ -2,7 +2,7 @@
 //! keys and panel changes to them, and draws their overlays and panels.
 //! Tools not moved yet are still handled by `input.rs`.
 
-use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc, time::Instant};
 
 use mapsloth_application::{
     camera::Camera,
@@ -137,9 +137,11 @@ fn with_context<R>(
         color,
         status,
         map_size,
+        door_preview,
         ..
     } = s;
     let target_layer = document.object_layer().ok();
+    let mut preview = None;
     let mut cx = ToolContext {
         editor: document.editor_mut(),
         selection,
@@ -152,8 +154,12 @@ fn with_context<R>(
         color: *color,
         target_layer,
         status,
+        preview_door: &mut preview,
     };
     let result = f(hosted.tools[index].as_mut(), &mut cx);
+    if let Some(door) = preview {
+        *door_preview = Some((door, Instant::now()));
+    }
     if fitted || view_camera != Camera::default() {
         *camera = Some(view_camera);
     }

@@ -17,7 +17,8 @@ use std::{
 };
 
 use mapsloth_application::{
-    art, layers,
+    art::{self, DoorPreview},
+    layers,
     ports::{AssetLookup, Marks, Viewport, ViewportError, ViewportFrame},
     terrain, walls,
 };
@@ -32,13 +33,19 @@ const UPLOADS_PER_FRAME: usize = 24;
 /// The vision origin's bits (`None` = off), to notice when it moves.
 type VisionKey = Option<(u64, u64)>;
 
+/// (scene state, atlas revision): what uploaded scene data belongs to.
+type UploadState = ((u64, u64), u64);
+
 /// OpenGL implementation of the [`Viewport`] port.
 #[derive(Default)]
 pub struct GlViewport {
     gpu: Option<gl::Gpu>,
     atlas: atlas::Atlas,
     /// (scene state, atlas revision) the uploaded instances belong to.
-    uploaded: Option<((u64, u64), u64)>,
+    uploaded: Option<UploadState>,
+    /// (scene state and atlas revision, previewed door) the uploaded door
+    /// and portal images belong to.
+    uploaded_art: Option<(UploadState, Option<DoorPreview>)>,
     /// (scene state, selection state) the uploaded outlines belong to.
     uploaded_selection: Option<((u64, u64), u64)>,
     /// (scene state, marks shown) the uploaded marks belong to.
@@ -72,6 +79,7 @@ impl Viewport for GlViewport {
         self.gpu = Some(gpu);
         self.atlas = atlas::Atlas::default();
         self.uploaded = None;
+        self.uploaded_art = None;
         self.uploaded_selection = None;
         self.uploaded_marks = None;
         self.uploaded_vision = None;
@@ -93,6 +101,10 @@ impl Viewport for GlViewport {
             if self.uploaded != Some(state) {
                 upload_scene(gpu, &self.atlas, frame);
                 self.uploaded = Some(state);
+            }
+            if self.uploaded_art != Some((state, frame.door_preview)) {
+                upload_art(gpu, &self.atlas, frame);
+                self.uploaded_art = Some((state, frame.door_preview));
             }
             if self.uploaded_fluids != Some(frame.scene_state) {
                 let mask = fills::fluid_mask(frame.scene);
@@ -212,7 +224,7 @@ unsafe fn stream_textures(
 ) -> bool {
     atlas.begin_frame();
     // Door and portal images (ADR-0066); outlive `seen`, which borrows them.
-    let art = art::placed(frame.scene, frame.assets, true);
+    let art = art::placed(frame.scene, frame.assets, true, frame.door_preview);
     let mut seen = HashSet::new();
     let (mut uploads, mut more) = (0, false);
     let terrain_textures = splat_textures(frame);
@@ -255,6 +267,20 @@ fn marks(frame: &ViewportFrame) -> Vec<f32> {
     marks
 }
 
+/// Uploads the door and portal images (ADR-0066), a previewed door part-way
+/// open (ADR-0069).
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn upload_art(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFrame) {
+    let art = art::placed(frame.scene, frame.assets, true, frame.door_preview);
+    let data = instances::art_instances(&art, frame.assets, &|h| atlas.get(h));
+    // SAFETY: the context is current (this function's contract).
+    if let Err(e) = unsafe { gpu.upload_art(&data) } {
+        eprintln!("mapsloth: door and portal images: {e}");
+    }
+}
+
 /// Uploads what changes with the scene or the atlas: layers (fills and
 /// objects), lights, wall art and paths.
 ///
@@ -281,14 +307,8 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
         })
         .collect();
     let walls = walls::level_art(frame.scene, frame.assets);
-    let art = art::placed(frame.scene, frame.assets, true);
     // SAFETY: the context is current (this function's contract).
     unsafe {
-        if let Err(e) = gpu.upload_art(&instances::art_instances(&art, frame.assets, &|h| {
-            atlas.get(h)
-        })) {
-            eprintln!("mapsloth: door and portal images: {e}");
-        }
         if let Err(e) = gpu.upload_layers(&data, &clips, plan.ground, plan.walls_before) {
             eprintln!("mapsloth: layer buffers: {e}");
         }
