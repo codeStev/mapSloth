@@ -82,6 +82,10 @@ impl SettingsStore for FileSettingsStore {
             browse_open: flag("browseOpen", d.browse_open),
             map_open: flag("mapOpen", d.map_open),
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
+            theme: v
+                .get("theme")
+                .and_then(Value::as_str)
+                .map_or(d.theme.clone(), str::to_string),
             tools: tools(v.get("tools")),
             services: tools(v.get("services")),
             layout: strings(v.get("layout")),
@@ -107,6 +111,7 @@ impl SettingsStore for FileSettingsStore {
             "browseOpen": s.browse_open,
             "mapOpen": s.map_open,
             "autosaveSeconds": s.autosave_seconds,
+            "theme": s.theme,
             "tools": s.tools,
             "services": s.services,
             "layout": s.layout,

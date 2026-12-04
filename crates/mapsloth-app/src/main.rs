@@ -125,6 +125,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         tools: mapsloth_tools::built_in(Box::new(FilePrefabStore::new(prefab_dir.clone())), images),
         prefabs: Box::new(FilePrefabStore::new(prefab_dir)),
         services: vec![Box::new(mcp)],
+        themes_dir: Some(config_dir().join("themes")),
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(settings_store()),
         exporters,

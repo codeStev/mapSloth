@@ -97,7 +97,7 @@ export component Button inherits Rectangle {
         width: parent.width;
         height: parent.height;
         text: root.text;
-        color: root.k == "primary" ? Tokens.ground : (root.k == "danger" ? Tokens.ember : Tokens.ink);
+        color: root.k == "primary" ? Tokens.on-accent : (root.k == "danger" ? Tokens.ember : Tokens.ink);
         font-size: 12px;
         font-weight: root.k == "primary" ? 600 : 500;
         horizontal-alignment: center;
@@ -312,7 +312,7 @@ export component MenuSurface inherits Rectangle {
     border-color: Tokens.line;
     drop-shadow-blur: 24px;
     drop-shadow-offset-y: 8px;
-    drop-shadow-color: #0000008c;
+    drop-shadow-color: Tokens.shadow;
     VerticalLayout {
         padding: 6px;
         spacing: 2px;
@@ -391,7 +391,7 @@ export component Select inherits Rectangle {
             border-color: Tokens.line;
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 8px;
-            drop-shadow-color: #0000008c;
+            drop-shadow-color: Tokens.shadow;
             VerticalLayout {
                 padding: 6px;
                 spacing: 2px;
@@ -556,7 +556,7 @@ export component CheckBox inherits Rectangle {
         border-width: root.checked ? 0 : 1px;
         border-color: ta.has-hover ? Tokens.ink-muted : Tokens.edge;
         background: root.checked ? Tokens.moss : Tokens.raised;
-        if root.checked: Icon { icon: "M5 12l4 4 10-10"; size: 14px; color: Tokens.ground; x: 1px; y: 1px; }
+        if root.checked: Icon { icon: "M5 12l4 4 10-10"; size: 14px; color: Tokens.on-accent; x: 1px; y: 1px; }
     }
     t := Text {
         x: box.width + 6px;
@@ -726,11 +726,10 @@ export component Tab inherits Rectangle {
     }
 }
 
-// The header of a dock: title, ⋮ menu, fold.
+// The header of a dock: title and fold.
 export component DockHeader inherits Rectangle {
     in property <string> title;
     in property <string> fold-glyph: "‹";
-    callback menu();
     callback fold();
     height: 34px;
     background: Tokens.panel;
@@ -739,7 +738,6 @@ export component DockHeader inherits Rectangle {
         padding-right: 6px;
         spacing: 6px;
         SectionTitle { text: root.title; vertical-alignment: center; horizontal-stretch: 1; }
-        VerticalLayout { alignment: center; IconButton { glyph: "⋮"; label: "Dock options"; clicked => { root.menu(); } } }
         VerticalLayout { alignment: center; IconButton { glyph: root.fold-glyph; label: "Fold"; clicked => { root.fold(); } } }
     }
     Rectangle {
@@ -751,23 +749,27 @@ export component DockHeader inherits Rectangle {
 
 // A divider between docks; dragging reports the offset since the last
 // report, which the dock adds to its size.
+// Flush docks have a line at the divider; islands a gap of ground, with
+// the line only while the pointer is on it.
 export component DockDivider inherits Rectangle {
     in property <bool> vertical: true;
     callback dragged(length);
     callback released();
-    min-width: vertical ? 5px : 0px;
-    max-width: vertical ? 5px : 100000px;
-    min-height: vertical ? 0px : 5px;
-    max-height: vertical ? 100000px : 5px;
+    property <bool> islands: Tokens.panel-style == "islands";
+    property <length> size: islands ? 8px : 5px;
+    min-width: vertical ? size : 0px;
+    max-width: vertical ? size : 100000px;
+    min-height: vertical ? 0px : size;
+    max-height: vertical ? 100000px : size;
     horizontal-stretch: vertical ? 0 : 1;
     vertical-stretch: vertical ? 1 : 0;
     background: Tokens.ground;
     Rectangle {
-        x: 0;
-        y: 0;
+        x: root.islands && root.vertical ? (parent.width - 1px) / 2 : 0;
+        y: root.islands && !root.vertical ? (parent.height - 1px) / 2 : 0;
         width: root.vertical ? 1px : parent.width;
         height: root.vertical ? parent.height : 1px;
-        background: ta.pressed || ta.has-hover ? Tokens.edge : Tokens.line;
+        background: ta.pressed || ta.has-hover ? Tokens.edge : root.islands ? transparent : Tokens.line;
     }
     ta := TouchArea {
         mouse-cursor: root.vertical ? MouseCursor.col-resize : MouseCursor.row-resize;

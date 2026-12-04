@@ -10,6 +10,7 @@ use std::{
 };
 
 use mapsloth_domain::{
+    color::Color,
     geometry::Point,
     id::ObjectId,
     scene::{ContentHash, PLACEHOLDER_SIZE, Scene},
@@ -165,6 +166,9 @@ pub struct ViewportFrame<'a> {
     pub rect_px: [i32; 4],
     /// The levels below the current one, drawn under it; `None` = none.
     pub underlay: Option<Underlay<'a>>,
+    /// What is drawn around the map: the UI theme's ground (ADR-0063; the
+    /// map itself doesn't follow the theme).
+    pub backdrop: Color,
 }
 
 /// The editor's marks drawn on top of the map.

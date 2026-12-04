@@ -14,7 +14,7 @@ pub fn ident(name: &str) -> String {
 pub fn tokens_slint(json: &str) -> Result<String, String> {
     let tokens: Value = serde_json::from_str(json).map_err(|e| format!("tokens.json: {e}"))?;
     let mut s = String::from(
-        "// Generated from tokens.json by sloth-ui's build script (ADR-0060). Do not edit.\n\nexport global Tokens {\n",
+        "// Generated from tokens.json by sloth-ui's build script (ADR-0060). Do not edit.\n// The values are Moss Dark's; an app sets a theme's at runtime (ADR-0063).\n\nexport global Tokens {\n",
     );
     let theme = tokens["color"]["themes"][0]["id"]
         .as_str()
@@ -26,18 +26,27 @@ pub fn tokens_slint(json: &str) -> Result<String, String> {
             .as_str()
             .or_else(|| value[theme].as_str())
             .ok_or_else(|| format!("colour {name}: no value for {theme}"))?;
-        writeln!(s, "    out property <color> {}: {hex};", ident(name)).unwrap();
+        writeln!(s, "    in-out property <color> {}: {hex};", ident(name)).unwrap();
     }
     for family in ["spacing", "radius", "size"] {
         for t in list(&tokens[family])? {
             writeln!(
                 s,
-                "    out property <length> {}: {};",
+                "    in-out property <length> {}: {};",
                 ident(str_of(t, "name")?),
                 str_of(t, "value")?
             )
             .unwrap();
         }
+    }
+    for t in list(&tokens["style"])? {
+        writeln!(
+            s,
+            "    in-out property <string> {}: \"{}\";",
+            ident(str_of(t, "name")?),
+            str_of(t, "value")?
+        )
+        .unwrap();
     }
     let families = tokens["type"]["families"]
         .as_object()
@@ -52,7 +61,7 @@ pub fn tokens_slint(json: &str) -> Result<String, String> {
             .unwrap_or_default()
             .trim()
             .trim_matches('"');
-        writeln!(s, "    out property <string> font-{key}: \"{first}\";").unwrap();
+        writeln!(s, "    in-out property <string> font-{key}: \"{first}\";").unwrap();
     }
     s.push_str("}\n");
     Ok(s)

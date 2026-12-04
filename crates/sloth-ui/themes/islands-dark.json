@@ -1,0 +1,37 @@
+{
+  "name": "Islands Dark",
+  "base": "dark",
+  "note": "Moss Dark's colours with the docks as rounded cards on the ground (ADR-0063).",
+  "color": {
+    "tokens": [
+      {
+        "name": "ground",
+        "value": "#0b0c0e"
+      },
+      {
+        "name": "line",
+        "value": "#2d3237"
+      },
+      {
+        "name": "shadow",
+        "value": "#00000099"
+      }
+    ]
+  },
+  "radius": {
+    "tokens": [
+      {
+        "name": "radius-lg",
+        "value": "12px"
+      }
+    ]
+  },
+  "style": {
+    "tokens": [
+      {
+        "name": "panel-style",
+        "value": "islands"
+      }
+    ]
+  }
+}

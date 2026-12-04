@@ -3162,6 +3162,7 @@ dependencies = [
  "mapsloth-plugin-api",
  "raw-window-handle",
  "rfd",
+ "serde_json",
  "slint",
  "slint-build",
  "sloth-ui",

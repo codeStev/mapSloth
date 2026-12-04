@@ -18,8 +18,10 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map, levels, layers and assets are in the right dock. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
 - Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.
 - Prefabs are called stamps everywhere in the app, after the tool that places them.
+- The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.
 - A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
 - **Export…** shows a summary first: format and resolution, the images it writes, the walls, doors, lights and stairs that reach the VTT (and what the format leaves out), missing assets and the checklist's findings.
 - **Ready for the VTT?** in the menu bar: a checklist of what an export needs on every level (overlapping walls with Fix, narrow doors and portals leading nowhere with Show, stairs, lights against the darkness, missing assets), with the number of things that need a look.

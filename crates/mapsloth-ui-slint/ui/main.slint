@@ -6,9 +6,10 @@ import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
+import { Palette } from "std-widgets.slint";
 
 // The Rust side builds these (`generated::…`).
-export { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
+export { Tokens, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -65,12 +66,18 @@ export component MainWindow inherits Window {
     // and below that shows only its strip (not saved: on a larger screen
     // it comes back).
     out property <length> min-map-width: 360px;
-    property <length> left-shown-width: root.tool-panel-open ? root.left-dock-width + 5px : 64px;
+    // The panel style (ADR-0063): islands are docks as rounded cards on
+    // the ground, with gaps (`gap`) between them and around the edges.
+    property <bool> islands: Tokens.panel-style == "islands";
+    property <length> gap: root.islands ? 8px : 0px;
+    property <length> divider: root.islands ? 8px : 5px;
+    property <length> dock-radius: root.islands ? Tokens.radius-lg : 0px;
+    property <length> left-shown-width: (root.tool-panel-open ? root.left-dock-width + root.divider : 64px + root.gap) + root.gap;
     // The window's width, remembered when it changes (a binding to `width`
     // would loop: the layout's minimum width depends on the docks).
     property <length> window-width: 1280px;
     changed width => { root.window-width = self.width; }
-    property <length> right-room: root.window-width - root.left-shown-width - 5px - root.min-map-width;
+    property <length> right-room: root.window-width - root.left-shown-width - root.divider - root.gap - root.min-map-width;
     out property <bool> right-squeezed: root.right-room < 240px;
     property <bool> right-shown: !root.right-folded && !root.right-squeezed;
     property <length> right-shown-width: min(root.right-dock-width, root.right-room);
@@ -149,6 +156,14 @@ export component MainWindow inherits Window {
     callback command-search(string);
     callback command-run(int);
     callback command-opened();
+    // Themes (ADR-0063): "Follow the system", then the themes; the chosen
+    // entry. The desktop's dark or light mode, for "Follow the system".
+    in property <[string]> theme-names;
+    in property <int> theme-index;
+    callback theme-picked(int);
+    out property <bool> system-dark: Palette.color-scheme != ColorScheme.light;
+    changed system-dark => { root.system-scheme-changed(); }
+    callback system-scheme-changed();
     // Assets found for the palette's text (looked up in the background).
     callback command-assets-ready();
     function open-palette() {
@@ -758,7 +773,7 @@ export component MainWindow inherits Window {
             // Export. View and map settings live in the menus and the status bar.
             menubar := Rectangle {
                 height: 40px;
-                background: Tokens.panel;
+                background: root.islands ? Tokens.ground : Tokens.panel;
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
@@ -822,6 +837,15 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
                                 MenuLine { }
                                 MenuEntry { text: "Snap to objects"; checkable: true; checked: root.snap-objects; activated => { view-menu.close(); root.snap-objects = !root.snap-objects; } }
+                                MenuLine { }
+                                SectionTitle { text: "THEME"; height: 22px; vertical-alignment: center; x: 6px; }
+                                for t[i] in root.theme-names: MenuEntry {
+                                    text: t;
+                                    checkable: true;
+                                    checked: root.theme-index == i;
+                                    // Act first: closing the popup drops this repeated entry.
+                                    activated => { root.theme-picked(i); keys.focus(); view-menu.close(); }
+                                }
                             }
                         }
                     }
@@ -943,7 +967,7 @@ export component MainWindow inherits Window {
                                         height: 18px;
                                         border-radius: 9px;
                                         background: Tokens.torch;
-                                        Text { text: root.check-issues; color: Tokens.ground; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                        Text { text: root.check-issues; color: Tokens.on-accent; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                             }
@@ -956,15 +980,18 @@ export component MainWindow inherits Window {
                         Button { text: "Export…"; primary: true; clicked => { root.open-export(); } }
                     }
                 }
-                Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+                if !root.islands: Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
             }
 
             HorizontalLayout {
+                if root.islands: Rectangle { width: root.gap; background: Tokens.ground; }
                 // Left dock (ADR-0059): the tools in groups and the current
                 // tool's settings. Folded, a column of the tools.
                 if root.tool-panel-open: Rectangle {
                     width: root.left-dock-width;
                     background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
                     VerticalLayout {
                         DockHeader {
                             title: "TOOLS";
@@ -1030,6 +1057,8 @@ export component MainWindow inherits Window {
                 if !root.tool-panel-open: Rectangle {
                     width: 64px;
                     background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
                     VerticalLayout {
                         HorizontalLayout {
                             alignment: center;
@@ -1064,8 +1093,9 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
+                    if !root.islands: Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
                 }
+                if root.islands && !root.tool-panel-open: Rectangle { width: root.gap; background: Tokens.ground; }
                 // The map, and below it the library (ADR-0059).
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -1075,6 +1105,32 @@ export component MainWindow inherits Window {
                         // Overlays (portal outlines, handles, labels) near the edge
                         // must not spill over the toolbar or the panels.
                         clip: true;
+                        // Islands: the map is a card too; its corners are cut
+                        // out of the map drawn underneath.
+                        if root.islands: Path {
+                            x: 0; y: 0; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M0 0 L1 0 A1 1 0 0 0 0 1 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: parent.width - root.dock-radius; y: 0; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M1 0 L1 1 A1 1 0 0 0 0 0 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: 0; y: parent.height - root.dock-radius; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M0 1 L0 0 A1 1 0 0 0 1 1 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: parent.width - root.dock-radius; y: parent.height - root.dock-radius; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M1 1 L0 1 A1 1 0 0 0 1 0 Z";
+                            fill: Tokens.ground;
+                        }
                         TouchArea {
                             mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
                             pointer-event(event) => {
@@ -1375,9 +1431,12 @@ export component MainWindow inherits Window {
                         dragged(d) => { root.bottom-dock-height = clamp(root.bottom-dock-height - d, 150px, max(150px, root.height - 300px)); }
                         released => { keys.focus(); }
                     }
+                    if root.islands && root.bottom-folded: Rectangle { height: root.gap; background: Tokens.ground; }
                     Rectangle {
                         height: root.bottom-folded ? 34px : root.bottom-dock-height;
                         background: Tokens.panel;
+                        border-radius: root.dock-radius;
+                        clip: root.islands;
                         VerticalLayout {
                             // Tabs: Assets and Stamps; the fold button.
                             Rectangle {
@@ -1475,10 +1534,13 @@ export component MainWindow inherits Window {
                     dragged(d) => { root.right-dock-width = clamp(root.right-dock-width - d, 240px, 560px); }
                     released => { keys.focus(); }
                 }
+                if root.islands && !root.right-shown: Rectangle { width: root.gap; background: Tokens.ground; }
                 if !root.right-shown: Rectangle {
                     width: 36px;
                     background: Tokens.panel;
-                    Rectangle { x: 0; width: 1px; background: Tokens.line; }
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
+                    if !root.islands: Rectangle { x: 0; width: 1px; background: Tokens.line; }
                     VerticalLayout {
                         padding-top: 6px;
                         spacing: 6px;
@@ -1490,6 +1552,8 @@ export component MainWindow inherits Window {
                 if root.right-shown: Rectangle {
                     width: root.right-shown-width;
                     background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
                     VerticalLayout {
                       // The inspector (ADR-0059): what is selected, changed only
                       // there; the "Selected …" part of the tool's panel.
@@ -1744,14 +1808,16 @@ export component MainWindow inherits Window {
                     }
                     }
                 }
+                if root.islands: Rectangle { width: root.gap; background: Tokens.ground; }
             }
 
+            if root.islands: Rectangle { height: root.gap; background: Tokens.ground; }
             // Status bar: what the tool does (two lines, so explanations fit;
             // fixed so the map doesn't jump), the cursor and the view settings.
             Rectangle {
                 height: 40px;
-                background: Tokens.panel;
-                Rectangle { y: 0; height: 1px; background: Tokens.line; }
+                background: root.islands ? Tokens.ground : Tokens.panel;
+                if !root.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
                 HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
