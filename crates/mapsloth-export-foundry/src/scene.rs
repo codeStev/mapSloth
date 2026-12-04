@@ -165,7 +165,10 @@ fn lights(scene: &Scene, px: Pixels, on: &Placement) -> Vec<Value> {
                 "x": p.x.round(),
                 "y": p.y.round(),
                 "hidden": !l.on,
+                // Foundry turns lights like MapSloth: clockwise from straight down.
+                "rotation": l.rotation,
                 "config": {
+                    "angle": l.angle,
                     "bright": l.bright * distance,
                     "dim": l.dim * distance,
                     "color": format!("#{:02x}{:02x}{:02x}", l.color.r, l.color.g, l.color.b),

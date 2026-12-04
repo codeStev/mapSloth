@@ -49,6 +49,8 @@ impl MapSlothMcp {
                             "dim": l.dim,
                             "color": l.color.to_hex(),
                             "on": l.on,
+                            "angle": l.angle,
+                            "rotation": l.rotation,
                         })
                     })
                     .collect(),
@@ -293,12 +295,13 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Add a light at (x, y) with bright and dim radii in cells. One undo step."
+        description = "Add a light at (x, y) with bright and dim radii in cells, all around or as a beam (angle, rotation). One undo step."
     )]
     pub(super) async fn add_light(&self, Parameters(p): Parameters<AddLight>) -> CallToolResult {
         check!(checked_xy(p.x, p.y));
         check!(checked(p.bright, limits::light_radius));
         check!(checked(p.dim, limits::light_radius));
+        check!(checked(p.angle, limits::light_beam));
         self.on_main(move |cx| {
             let color = match parse_color(p.color.as_deref()) {
                 Ok(c) => c,
@@ -316,6 +319,8 @@ impl MapSlothMcp {
                         l.bright = b.max(0.0);
                     }
                     l.bright = l.bright.min(l.dim);
+                    l.angle = p.angle.unwrap_or(l.angle);
+                    l.rotation = p.rotation.unwrap_or(l.rotation);
                 })
                 .map(|()| id)
             });
@@ -334,12 +339,13 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a light: position, bright/dim radius (cells), colour, on/off. One undo step."
+        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation). One undo step."
     )]
     pub(super) async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
         check!(checked(p.position, |[x, y]| checked_xy(x, y)));
         check!(checked(p.bright, limits::light_radius));
         check!(checked(p.dim, limits::light_radius));
+        check!(checked(p.angle, limits::light_beam));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => LightId(id),
@@ -366,6 +372,8 @@ impl MapSlothMcp {
                 if let Some(on) = p.on {
                     l.on = on;
                 }
+                l.angle = p.angle.unwrap_or(l.angle);
+                l.rotation = p.rotation.unwrap_or(l.rotation);
             });
             match result {
                 Ok(()) => ok(json!({ "changed": p.id })),

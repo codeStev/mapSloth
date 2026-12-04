@@ -171,6 +171,11 @@ pub struct EditLight {
     pub color: Option<String>,
     /// Switch it on or off.
     pub on: Option<bool>,
+    /// Beam width in degrees, 1 to 360 (360 = all around).
+    pub angle: Option<f64>,
+    /// Where the beam points, degrees clockwise from straight down
+    /// (90 = left, 180 = up, 270 = right).
+    pub rotation: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

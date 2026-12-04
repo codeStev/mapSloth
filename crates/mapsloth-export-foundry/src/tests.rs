@@ -313,6 +313,25 @@ fn scene_settings_and_lights_use_foundry_units() {
     );
     assert_eq!(light["config"]["dim"], 40.0, "8 cells × 5 ft");
     assert_eq!(light["config"]["color"], "#ffb060");
+    assert_eq!(
+        (light["config"]["angle"].clone(), light["rotation"].clone()),
+        (json!(360.0), json!(0.0)),
+        "all around"
+    );
+}
+
+#[test]
+fn a_directional_light_keeps_its_beam_in_foundry() {
+    let mut s = scene();
+    s.lights[0].angle = 60.0;
+    s.lights[0].rotation = 270.0;
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let light = &doc["lights"][0];
+    assert_eq!(light["config"]["angle"], 60.0);
+    assert_eq!(
+        light["rotation"], 270.0,
+        "pointing right, as Foundry turns lights"
+    );
 }
 
 #[test]

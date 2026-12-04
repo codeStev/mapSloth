@@ -478,6 +478,8 @@ async fn a_room_gets_a_door_and_a_light() {
             bright: Some(2.0),
             dim: Some(5.0),
             color: Some("#ffaa00".into()),
+            angle: None,
+            rotation: None,
         }))
         .await,
     );
@@ -974,6 +976,8 @@ async fn notes_lights_and_doors_are_edited() {
             bright: None,
             dim: None,
             color: None,
+            angle: None,
+            rotation: None,
         }))
         .await,
     );
@@ -985,10 +989,17 @@ async fn notes_lights_and_doors_are_edited() {
             dim: Some(6.0),
             color: Some("#ff8800".into()),
             on: Some(false),
+            angle: Some(90.0),
+            rotation: Some(270.0),
         }))
         .await,
     );
     let lights = listed(&t, "lights").await;
+    assert_eq!(
+        (lights[0]["angle"].clone(), lights[0]["rotation"].clone()),
+        (json!(90.0), json!(270.0)),
+        "a beam pointing right"
+    );
     assert_eq!(lights[0]["dim"], 6.0);
     assert_eq!(lights[0]["bright"], 6.0, "bright never exceeds dim");
     assert_eq!(lights[0]["color"], "#ff8800");
@@ -2068,6 +2079,8 @@ async fn every_light_on_the_level_is_scaled() {
             bright: Some(2.0),
             dim: Some(4.0),
             color: None,
+            angle: None,
+            rotation: None,
         }))
         .await,
     );

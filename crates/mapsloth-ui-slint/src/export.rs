@@ -46,6 +46,8 @@ struct Facts<'a> {
     walls: usize,
     doors: usize,
     lights: usize,
+    /// Lights shining in one direction only.
+    directional: usize,
     stairs: usize,
     missing: usize,
 }
@@ -102,6 +104,16 @@ fn summary_lines(f: &Facts) -> Vec<String> {
     if !carried.is_empty() {
         lines.push(format!("Into the VTT: {}", joined(&carried)));
     }
+    if f.data.lights && !f.data.light_directions && f.directional > 0 {
+        lines.push(format!(
+            "{} all around (the format has no light directions)",
+            count(
+                f.directional,
+                "directional light shines",
+                "directional lights shine"
+            )
+        ));
+    }
     if !left.is_empty() {
         lines.push(format!(
             "Not in this format: {} (they stay in MapSloth)",
@@ -141,6 +153,11 @@ fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize)
         walls: scene.walls.len(),
         doors: scene.doors.len(),
         lights: report.lights,
+        directional: scene
+            .lights
+            .iter()
+            .filter(|l| l.on && l.directional())
+            .count(),
         stairs: report.stairs.len(),
         missing: report.missing.len(),
     });
@@ -337,6 +354,7 @@ mod tests {
             walls: 12,
             doors: 1,
             lights: 0,
+            directional: 0,
             stairs: 2,
             missing: 3,
         }
@@ -352,6 +370,7 @@ mod tests {
             walls: true,
             doors: true,
             lights: true,
+            light_directions: true,
             stairs: true,
         };
         assert_eq!(
@@ -381,5 +400,28 @@ mod tests {
             png[1],
             "Not in this format: walls, doors and stairs (they stay in MapSloth)"
         );
+    }
+
+    #[test]
+    fn the_summary_says_when_light_directions_are_lost() {
+        let levels = [("Cellar".to_string(), false)];
+        let mut f = facts(&levels, false, VttData::default());
+        f.lights = 3;
+        f.directional = 2;
+        f.data = VttData {
+            walls: true,
+            doors: true,
+            lights: true,
+            light_directions: false,
+            stairs: false,
+        };
+        assert!(
+            summary_lines(&f).contains(
+                &"2 directional lights shine all around (the format has no light directions)"
+                    .to_string()
+            )
+        );
+        f.data.light_directions = true;
+        assert!(!summary_lines(&f).iter().any(|l| l.contains("all around")));
     }
 }

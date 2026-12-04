@@ -44,6 +44,7 @@ impl Exporter for UvttExporter {
             walls: true,
             doors: true,
             lights: true,
+            light_directions: false,
             stairs: false,
         }
     }
