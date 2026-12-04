@@ -1,10 +1,10 @@
 //! The Path tool: draw a road or trail point by point or as a freehand
-//! stroke with the texture in the tool's slot (ADR-0030, ADR-0068); the
-//! selected path's texture and width can be changed below the settings for
-//! new paths.
+//! stroke with the texture in the tool's slot (ADR-0030, ADR-0068); clicks
+//! and strokes from an end of the selected path continue it; the selected
+//! path's texture and width can be changed below the settings for new paths.
 
 use mapsloth_application::{limits, paths, selection::Element, snap};
-use mapsloth_domain::{geometry::Point, scene::ContentHash};
+use mapsloth_domain::{geometry::Point, id::PathId, scene::ContentHash};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
     PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
@@ -18,16 +18,27 @@ const OLD_WIDTHS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
 const WIDTH: (f64, f64) = (0.25, 6.0);
 /// The widest path that may be typed, in grid cells.
 const WIDTH_LIMIT: f64 = limits::MAX_PATH_WIDTH;
-/// How close (logical pixels) a click must be to the last point to finish.
+/// How close (logical pixels) a click must be to the last point to finish,
+/// or to an end of the selected path to continue it.
 const REACH: f64 = 10.0;
 /// A freehand stroke records the pointer every this many grid units.
 const STROKE_SPACING: f64 = 0.05;
 
+/// A selected path being continued from one of its ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Continued {
+    path: PathId,
+    /// From its first point (else its last).
+    at_start: bool,
+}
+
 /// Draws paths.
 #[derive(Debug)]
 pub struct PathTool {
-    /// Points drawn so far.
+    /// Points drawn so far (while continuing a path: from its end on).
     draft: Vec<Point>,
+    /// The path the draft continues.
+    continued: Option<Continued>,
     /// The texture in the slot (the picked asset while empty).
     texture: Option<ContentHash>,
     /// Width of new paths in grid cells.
@@ -44,6 +55,7 @@ impl Default for PathTool {
     fn default() -> Self {
         Self {
             draft: Vec::new(),
+            continued: None,
             texture: None,
             width: 1.5,
             widening: false,
@@ -59,10 +71,46 @@ fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
 
+/// The end of the selected path within reach of `screen`, if any.
+fn end_near(view: &ToolView, screen: Point) -> Option<(Continued, Point)> {
+    let path = view.scene.path(view.selection.path()?)?;
+    let ends = [(true, *path.points.first()?), (false, *path.points.last()?)];
+    ends.into_iter()
+        .map(|(at_start, p)| (at_start, p, view.to_screen(p).distance(screen)))
+        .filter(|&(_, _, d)| d <= REACH)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|(at_start, p, _)| {
+            (
+                Continued {
+                    path: path.id,
+                    at_start,
+                },
+                p,
+            )
+        })
+}
+
 impl PathTool {
-    /// Turns the points drawn so far into a path.
+    /// Starts continuing the selected path if `screen` is at one of its
+    /// ends (nothing drawn yet); returns that end.
+    fn start_continuing(&mut self, cx: &ToolContext, screen: Point) -> Option<Point> {
+        if !self.draft.is_empty() {
+            return None;
+        }
+        let (continued, end) = end_near(&cx.view(), screen)?;
+        self.continued = Some(continued);
+        self.draft = vec![end];
+        Some(end)
+    }
+
+    /// Turns the points drawn so far into a path, or adds them to the path
+    /// being continued.
     fn finish(&mut self, cx: &mut ToolContext) {
         let points = std::mem::take(&mut self.draft);
+        if let Some(continued) = self.continued.take() {
+            Self::lengthen(cx, continued, points);
+            return;
+        }
         if points.len() < 2 {
             cx.say("A path needs at least two points");
             return;
@@ -82,10 +130,40 @@ impl PathTool {
         cx.say(message);
     }
 
-    /// A click: adds a point; the last point again finishes.
+    /// Adds `points` (from the end on) to the continued path in one step.
+    fn lengthen(cx: &mut ToolContext, continued: Continued, points: Vec<Point>) {
+        let added = points.len().saturating_sub(1);
+        if added == 0 {
+            cx.say("Nothing added to the path");
+            return;
+        }
+        let result = paths::edit_path(cx.editor, continued.path, |p| {
+            if continued.at_start {
+                let mut all: Vec<Point> = points[1..].iter().rev().copied().collect();
+                all.append(&mut p.points);
+                p.points = all;
+            } else {
+                p.points.extend(&points[1..]);
+            }
+        });
+        cx.say(match result {
+            Ok(()) => format!(
+                "Path continued by {added} point{}",
+                if added == 1 { "" } else { "s" }
+            ),
+            Err(e) => format!("Could not continue the path: {e}"),
+        });
+    }
+
+    /// A click: adds a point; the last point again finishes; on an end of
+    /// the selected path (nothing drawn yet) starts continuing it.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
+        if self.start_continuing(cx, event.screen).is_some() {
+            cx.say("Continuing the selected path – click points or draw on, click the last point again or press Enter to finish, Esc cancels");
+            return;
+        }
         if let Some(&last) = self.draft.last()
-            && self.draft.len() >= 2
+            && (self.draft.len() >= 2 || self.continued.is_some())
         {
             let q = cx.view().to_screen(last);
             if q.distance(event.screen) <= REACH {
@@ -101,10 +179,17 @@ impl PathTool {
         ));
     }
 
-    /// A freehand stroke ended: its shape in a few points becomes the path,
-    /// or continues the points clicked so far.
+    /// A freehand stroke ended: its shape in a few points becomes the path
+    /// (or is added to the path it started on), or continues the points
+    /// clicked so far.
     fn stroke_done(&mut self, cx: &mut ToolContext) {
-        let stroke = std::mem::take(&mut self.stroke);
+        let mut stroke = std::mem::take(&mut self.stroke);
+        if let Some(first) = stroke.first_mut()
+            && let Some(end) = self.start_continuing(cx, cx.view().to_screen(*first))
+        {
+            *first = end;
+            self.draft.clear();
+        }
         let mut points = paths::simplify(&stroke, paths::STROKE_TOLERANCE);
         if self.draft.is_empty() {
             self.draft = points;
@@ -219,7 +304,7 @@ impl Tool for PathTool {
     }
 
     fn hint(&self) -> &str {
-        "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). In the Select tool, drag a selected path's points."
+        "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). Click or drag from an end of the selected path to continue it. In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
@@ -233,6 +318,7 @@ impl Tool for PathTool {
     fn deactivate(&mut self, cx: &mut ToolContext) {
         self.finish_width(cx);
         self.draft.clear();
+        self.continued = None;
         self.click = None;
         self.stroke.clear();
         self.cursor = None;
@@ -246,11 +332,15 @@ impl Tool for PathTool {
             }
             ToolKey::Escape if !self.draft.is_empty() => {
                 self.draft.clear();
+                self.continued = None;
                 cx.say("Path cancelled");
                 Handled::Yes
             }
             ToolKey::Delete if !self.draft.is_empty() => {
                 self.draft.pop();
+                if self.draft.is_empty() {
+                    self.continued = None;
+                }
                 cx.say(match self.draft.len() {
                     0 => "Path cancelled".to_string(),
                     n => format!("Took a point back – {n} left"),
@@ -306,7 +396,20 @@ impl Tool for PathTool {
             }];
         }
         if self.draft.is_empty() {
-            return Vec::new();
+            // The selected path's ends, where clicks and strokes continue it.
+            let ends = view
+                .selection
+                .path()
+                .and_then(|id| view.scene.path(id))
+                .and_then(|p| Some(vec![*p.points.first()?, *p.points.last()?]));
+            return ends
+                .map(|points| {
+                    vec![Shape::Dots {
+                        points,
+                        style: Style::Highlight,
+                    }]
+                })
+                .unwrap_or_default();
         }
         let mut shapes = vec![
             Shape::Line {
@@ -480,6 +583,60 @@ mod tests {
                 Point::new(6.0, 8.0)
             ]
         );
+    }
+
+    /// A path from (2, 2) to (6, 2), selected.
+    fn short_road(h: &mut Harness, tool: &mut PathTool) -> PathId {
+        tool.asset_picked(&mut h.cx(), &road());
+        for (x, y) in [(2.0, 2.0), (6.0, 2.0), (6.0, 2.0)] {
+            h.click(tool, x, y);
+        }
+        h.selection.path().expect("selected")
+    }
+
+    #[test]
+    fn clicks_from_an_end_of_the_selected_path_continue_it() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        let id = short_road(&mut h, &mut tool);
+        assert!(
+            matches!(h.overlay(&tool).as_slice(), [Shape::Dots { points, .. }] if points.len() == 2),
+            "its ends are shown"
+        );
+        for (x, y) in [(6.0, 2.0), (9.0, 2.0), (9.0, 5.0), (9.0, 5.0)] {
+            h.click(&mut tool, x, y);
+        }
+        assert_eq!(h.scene().paths.len(), 1, "no new path");
+        assert_eq!(
+            h.scene().path(id).unwrap().points,
+            [(2.0, 2.0), (6.0, 2.0), (9.0, 2.0), (9.0, 5.0)].map(|(x, y)| Point::new(x, y))
+        );
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().path(id).unwrap().points.len(), 2, "one undo step");
+    }
+
+    #[test]
+    fn a_stroke_from_the_first_point_continues_the_path_backwards() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        let id = short_road(&mut h, &mut tool);
+        h.drag_from(&mut tool, (2.0, 2.0), (2.0, 7.0));
+        assert_eq!(h.scene().paths.len(), 1, "no new path");
+        assert_eq!(
+            h.scene().path(id).unwrap().points,
+            [(2.0, 7.0), (2.0, 2.0), (6.0, 2.0)].map(|(x, y)| Point::new(x, y))
+        );
+    }
+
+    #[test]
+    fn clicks_away_from_the_ends_start_a_new_path() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        short_road(&mut h, &mut tool);
+        for (x, y) in [(4.0, 4.0), (4.0, 8.0), (4.0, 8.0)] {
+            h.click(&mut tool, x, y);
+        }
+        assert_eq!(h.scene().paths.len(), 2);
     }
 
     #[test]
