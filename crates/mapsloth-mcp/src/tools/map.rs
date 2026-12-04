@@ -124,7 +124,13 @@ impl MapSlothMcp {
                 (scene.clone(), AssetFacts::of(scene, cx.assets))
             },
             move |(scene, facts), ports| {
-                let area = p.area.unwrap_or([0.0, 0.0, scene.size.x, scene.size.y]);
+                let whole = [0.0, 0.0, scene.size.x, scene.size.y];
+                let shown = p.area.unwrap_or(whole);
+                // A close-up bakes only its cells, at full detail.
+                let (scene, area) = match p.area {
+                    Some(area) => framed(scene, area),
+                    None => (scene, whole),
+                };
                 let longest = area[2].max(area[3]).max(0.1);
                 let ppc = f64::from(p.pixels_per_cell.unwrap_or(32))
                     .min(MAX_SIDE / longest)
@@ -150,7 +156,7 @@ impl MapSlothMcp {
                         Content::image(png::base64(&bytes), "image/png"),
                         Content::text(format!(
                             "{}×{} px, {ppc} px per cell, top-left at cell ({}, {})",
-                            image.width, image.height, area[0], area[1]
+                            image.width, image.height, shown[0], shown[1]
                         )),
                     ]),
                     Err(e) => fail(e),

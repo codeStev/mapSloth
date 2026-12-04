@@ -33,7 +33,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
-        CommandError, MAX_MAP_CELLS, ResizeMapCommand, SetDarknessCommand, SetGridCommand,
+        Command, CommandError, MAX_MAP_CELLS, ResizeMapCommand, SetDarknessCommand, SetGridCommand,
         SetLayerCommand,
     },
     door::{DoorKind, DoorState},
@@ -83,9 +83,8 @@ const WALL_REACH: f64 = 1.0;
 
 /// Longest side of a screenshot in pixels.
 const MAX_SIDE: f64 = 2048.0;
-/// Longest side of the whole-map bake a screenshot is cut from: an area
-/// shot bakes the whole map at its resolution, so a close-up of a large
-/// map would otherwise bake hundreds of millions of pixels.
+/// Longest side of the bake a screenshot is cut from (the map, or for a
+/// close-up the whole cells around it).
 const MAX_BAKE_SIDE: f64 = 4096.0;
 
 /// The MCP server's tools, one instance per client session.
@@ -696,6 +695,29 @@ impl MapSlothMcp {
             + Self::layout_router()
             + Self::assets_router()
             + Self::files_router()
+    }
+}
+
+/// `scene` cut down to the whole cells around `area` (cells: x, y, width,
+/// height, within the map), so a close-up bakes only them: content moved
+/// so they start at the map's corner (an even number of rows or columns on
+/// hex grids, which stagger). Returns the scene and where `area` is in it.
+fn framed(mut scene: Scene, area: [f64; 4]) -> (Scene, [f64; 4]) {
+    let size = scene.size;
+    let x0 = area[0].clamp(0.0, size.x).floor();
+    let y0 = area[1].clamp(0.0, size.y).floor();
+    let (x0, y0) = match scene.grid.kind {
+        GridKind::HexColumn => (x0 - x0.rem_euclid(2.0), y0),
+        GridKind::HexRow => (x0, y0 - y0.rem_euclid(2.0)),
+        GridKind::Square | GridKind::None => (x0, y0),
+    };
+    let x1 = (area[0] + area[2]).clamp(0.0, size.x).ceil().max(x0 + 1.0);
+    let y1 = (area[1] + area[3]).clamp(0.0, size.y).ceil().max(y0 + 1.0);
+    let cut = ResizeMapCommand::shifted(Point::new(x1 - x0, y1 - y0), Point::new(-x0, -y0));
+    match cut.apply(&mut scene) {
+        Ok(_) => (scene, [area[0] - x0, area[1] - y0, area[2], area[3]]),
+        // Not expected (whole, even shifts); the whole map then.
+        Err(_) => (scene, area),
     }
 }
 
