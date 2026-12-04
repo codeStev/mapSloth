@@ -78,6 +78,8 @@ fn light(id: u128, position: Point) -> Light {
         color: Color::from_hex("#ffffff").unwrap(),
         intensity: 1.0,
         on: true,
+        angle: 360.0,
+        rotation: 0.0,
         levels: Vec::new(),
         opaque: Default::default(),
     }
