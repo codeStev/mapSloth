@@ -25,7 +25,10 @@ pub const THEMES: &[(&str, &str)] = &[
         include_str!("../themes/parchment-light.json"),
     ),
     ("islands-dark", include_str!("../themes/islands-dark.json")),
-    ("high-contrast", include_str!("../themes/high-contrast.json")),
+    (
+        "high-contrast",
+        include_str!("../themes/high-contrast.json"),
+    ),
 ];
 
 #[cfg(test)]

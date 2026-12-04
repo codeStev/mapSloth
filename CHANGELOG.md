@@ -24,6 +24,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- **High Contrast** theme (View › Theme): black and white with bright accents, every text and accent at 7:1 or more.
 - A legend on the map says what the colours of walls and doors mean (only what the current level has); it folds to a button, **View › Legend** switches it off.
 - Paths can be drawn freehand: drag with the Path tool and the stroke becomes a path (a few points, editable like any path).
 - The Door tool previews how a door opens in Foundry: **Preview opening** in *Selected door* (also when you pick another way of opening) plays it on the map. Swinging and sliding doors can be turned round: **Hinge at the other end**, **Swing to the other side**, **Slide to the other end**, taken along to Foundry.

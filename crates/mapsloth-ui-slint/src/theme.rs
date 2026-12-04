@@ -467,7 +467,12 @@ mod tests {
         let (themes, _) = load(None);
         assert_eq!(
             themes.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            ["moss-dark", "parchment-light", "islands-dark", "high-contrast"]
+            [
+                "moss-dark",
+                "parchment-light",
+                "islands-dark",
+                "high-contrast"
+            ]
         );
         for t in &themes {
             assert_eq!(contrast_problems(t), Vec::<String>::new(), "{}", t.id);
@@ -486,7 +491,10 @@ mod tests {
             }
         }
         for bg in ["moss", "torch", "ember"] {
-            assert!(contrast(get("on-accent"), get(bg)) >= 7.0, "on-accent on {bg}");
+            assert!(
+                contrast(get("on-accent"), get(bg)) >= 7.0,
+                "on-accent on {bg}"
+            );
         }
     }
 
