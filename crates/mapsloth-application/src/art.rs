@@ -1,27 +1,75 @@
 //! Door and portal images (ADR-0066) as placed objects, so the editor and
 //! the bake draw them like any object, with the wall art: a door's image in
-//! its span, turned along the wall and stretched to the span; a portal
-//! end's image filling its area, turned by its facing.
+//! its span, turned along the wall and stretched to the span (a double
+//! door: the image in each half, the right one mirrored); a portal end's
+//! image filling its area, turned by its facing.
+//!
+//! A door can be shown part-way open as Foundry VTT v14 animates it
+//! (`DoorMesh`), for previewing its opening (ADR-0069).
+
+use std::f64::consts::{FRAC_PI_2, PI};
 
 use mapsloth_domain::{
-    door::Door,
+    color::{Appearance, Color},
+    door::{Door, DoorAnimation, Hinge, OpenStyle, SwingSide},
     geometry::{Point, Rect, Transform},
-    id::{LayerId, ObjectId},
+    id::{DoorId, LayerId, ObjectId},
     opaque::Opaque,
     portal::{Anchor, Target},
     scene::{ContentHash, PlacedObject, Scene},
 };
 
-use crate::ports::AssetLookup;
+use crate::ports::{ASSET_PIXELS_PER_CELL, AssetLookup};
 
-/// The images of the current level's doors (if `doors`) and portal ends.
-pub fn placed(scene: &Scene, assets: &dyn AssetLookup, doors: bool) -> Vec<PlacedObject> {
+/// How long a door takes to open or close, in seconds (Foundry's default
+/// `animation.duration`, 750 ms, which the export keeps).
+pub const DOOR_OPENING: f64 = 0.75;
+/// How long a previewed door stays open before it closes, in seconds.
+pub const DOOR_HOLD: f64 = 0.6;
+/// The grid size (pixels per cell) Foundry's scale changes are judged at:
+/// the export's default resolution.
+const FOUNDRY_GRID: f64 = 100.0;
+
+/// A door shown part-way open (ADR-0069).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoorPreview {
+    /// The door.
+    pub door: DoorId,
+    /// How far through its opening, 0 (closed) to 1 (open), in time; eased
+    /// like Foundry's.
+    pub open: f64,
+}
+
+/// How far open a previewed door is `seconds` after the preview started:
+/// it opens, stays open a moment and closes; `None` once it is over.
+pub fn preview_progress(seconds: f64) -> Option<f64> {
+    let t = seconds.max(0.0);
+    if t < DOOR_OPENING {
+        Some(t / DOOR_OPENING)
+    } else if t < DOOR_OPENING + DOOR_HOLD {
+        Some(1.0)
+    } else if t < 2.0 * DOOR_OPENING + DOOR_HOLD {
+        Some(1.0 - (t - DOOR_OPENING - DOOR_HOLD) / DOOR_OPENING)
+    } else {
+        None
+    }
+}
+
+/// The images of the current level's doors (if `doors`; `preview` shows
+/// one part-way open) and portal ends.
+pub fn placed(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    doors: bool,
+    preview: Option<DoorPreview>,
+) -> Vec<PlacedObject> {
     let mut out = Vec::new();
     if doors {
         for door in scene.level_doors() {
-            if let Some(o) = door_image(scene, door, assets) {
-                out.push(o);
-            }
+            let open = preview
+                .filter(|p| p.door == door.id)
+                .map_or(0.0, |p| p.open);
+            out.extend(door_leaves(scene, door, assets, open));
         }
     }
     let level = scene.level.id;
@@ -54,25 +102,164 @@ fn object(asset: &ContentHash, transform: Transform) -> PlacedObject {
     }
 }
 
-/// A door's image: centred on its span, turned along the wall, as long as
-/// the span and as high as the image's own size.
-pub fn door_image(scene: &Scene, door: &Door, assets: &dyn AssetLookup) -> Option<PlacedObject> {
-    let art = door.art.as_ref()?;
-    let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
-    let length = a.distance(b);
+/// How a door from `a` to `b` opens in Foundry's terms (ADR-0069): its
+/// wall from the hinge end on, and Foundry's `animation.direction` (1:
+/// clockwise around the hinge, a sliding door retracting towards it; -1
+/// the other way).
+pub fn foundry_opening(animation: &DoorAnimation, a: Point, b: Point) -> (Point, Point, f64) {
+    // A double door's leaves hinge at both ends.
+    let swapped = animation.hinge == Hinge::End && !animation.double;
+    let (from, to) = if swapped { (b, a) } else { (a, b) };
+    let direction = match animation.style {
+        OpenStyle::Swing | OpenStyle::Swivel => {
+            // The side is seen from the door's start: from its end the
+            // other way round.
+            if (animation.side == SwingSide::Right) != swapped {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+        OpenStyle::Slide | OpenStyle::Ascend | OpenStyle::Descend => 1.0,
+    };
+    (from, to, direction)
+}
+
+/// Foundry's easing of door animations (`easeInOutCosine`).
+fn eased(t: f64) -> f64 {
+    (1.0 - (PI * t.clamp(0.0, 1.0)).cos()) * 0.5
+}
+
+/// A door's image `open` (0..=1 in time) of the way open, as Foundry's
+/// `DoorMesh` draws it: one leaf, or two for a double door. Closed, a leaf
+/// is centred on its span (half the span for a double door's), turned along
+/// the wall, as long as the span and as high as the image's own size.
+pub fn door_leaves(
+    scene: &Scene,
+    door: &Door,
+    assets: &dyn AssetLookup,
+    open: f64,
+) -> Vec<PlacedObject> {
+    let Some(art) = door.art.as_ref() else {
+        return Vec::new();
+    };
+    let Some((a, b)) = scene.wall(door.wall).and_then(|w| door.endpoints(w)) else {
+        return Vec::new();
+    };
     let base = assets.base_size(art);
-    if length <= 0.0 || base.x <= 0.0 {
-        return None;
+    if a.distance(b) <= 0.0 || base.x <= 0.0 || base.y <= 0.0 {
+        return Vec::new();
     }
-    Some(object(
+    let leaves: &[Leaf] = if door.animation.double {
+        &[Leaf::Left, Leaf::Right]
+    } else {
+        &[Leaf::Single]
+    };
+    let e = eased(open);
+    let (a, b, direction) = foundry_opening(&door.animation, a, b);
+    leaves
+        .iter()
+        .map(|&leaf| leaf_object(art, base, door.animation.style, leaf, (a, b, direction), e))
+        .collect()
+}
+
+/// One of Foundry's door styles (`DOOR_STYLES`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Leaf {
+    Single,
+    Left,
+    Right,
+}
+
+/// A leaf of a door from `a` to `b`, eased `e` of the way open.
+fn leaf_object(
+    art: &ContentHash,
+    base: Point,
+    style: OpenStyle,
+    leaf: Leaf,
+    (a, b, sense): (Point, Point, f64),
+    e: f64,
+) -> PlacedObject {
+    let along = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    let angle = (b.y - a.y).atan2(b.x - a.x);
+    let span = a.distance(b);
+    let midpoint = matches!(
+        style,
+        OpenStyle::Ascend | OpenStyle::Descend | OpenStyle::Swivel
+    );
+    // Pivot, length, the closed rotation and direction (Foundry turns the
+    // right leaf half round and flips it upside down).
+    let (pivot, length, rotation, direction) = match (leaf, midpoint) {
+        (Leaf::Single, true) => (along(0.5), span, angle, sense),
+        (Leaf::Single, false) => (a, span, angle, sense),
+        (Leaf::Left, true) => (along(0.25), span / 2.0, angle, sense),
+        (Leaf::Left, false) => (a, span / 2.0, angle, sense),
+        (Leaf::Right, true) => (along(0.75), span / 2.0, angle - PI, -sense),
+        (Leaf::Right, false) => (b, span / 2.0, angle - PI, -sense),
+    };
+    // Foundry's sprite scales (canvas pixels per image pixel), for the
+    // scale changes it adds to them.
+    let (fx, fy) = (
+        length * FOUNDRY_GRID / (base.x * ASSET_PIXELS_PER_CELL),
+        FOUNDRY_GRID / ASSET_PIXELS_PER_CELL,
+    );
+    let mut position = pivot;
+    let mut turned = rotation;
+    let (mut grow, mut tint, mut alpha) = (0.0, 1.0, 1.0);
+    match style {
+        OpenStyle::Swing | OpenStyle::Swivel => turned += FRAC_PI_2 * direction * e,
+        OpenStyle::Slide => {
+            // Retracts towards a (a double door's right leaf towards b).
+            let m = if leaf == Leaf::Single { 1.0 } else { 0.5 };
+            position.x += (a.x - b.x) * direction * m * e;
+            position.y += (a.y - b.y) * direction * m * e;
+        }
+        OpenStyle::Ascend => {
+            grow = 0.1 * e;
+            tint = 1.0 - e * (1.0 - f64::from(0x22) / 255.0);
+            alpha = 1.0 - 0.25 * e;
+        }
+        OpenStyle::Descend => {
+            grow = -0.05 * e;
+            tint = 1.0 - e * (1.0 - f64::from(0x66) / 255.0);
+        }
+    }
+    let (kx, ky) = ((fx + grow) / fx, (fy + grow) / fy);
+    let drawn = length * kx;
+    // The sprite's anchor (its middle, or its left end) sits on the pivot.
+    let offset = if midpoint { 0.0 } else { drawn / 2.0 };
+    // Along the wall (exactly) unless turned.
+    let (dx, dy) = if turned == rotation {
+        let sign = if leaf == Leaf::Right { -1.0 } else { 1.0 };
+        (sign * (b.x - a.x) / span, sign * (b.y - a.y) / span)
+    } else {
+        (turned.cos(), turned.sin())
+    };
+    let centre = Point::new(position.x + offset * dx, position.y + offset * dy);
+    // Half round and upside down is the same as mirrored left to right.
+    let flipped = leaf == Leaf::Right;
+    let mut o = object(
         art,
         Transform {
-            position: Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
-            rotation: (b.y - a.y).atan2(b.x - a.x).to_degrees(),
-            scale: Point::new(length / base.x, 1.0),
-            mirror: false,
+            position: centre,
+            rotation: (if flipped { turned + PI } else { turned }).to_degrees(),
+            scale: Point::new(drawn / base.x, ky),
+            mirror: flipped,
         },
-    ))
+    );
+    if tint < 1.0 || alpha < 1.0 {
+        let c = |v: f64| (v * 255.0).round() as u8;
+        o.appearance = Appearance {
+            tint: Some(Color {
+                r: c(tint),
+                g: c(tint),
+                b: c(tint),
+                a: c(alpha),
+            }),
+            ..Appearance::default()
+        };
+    }
+    o
 }
 
 /// A portal end's image, filling its area turned by its facing.
@@ -104,7 +291,7 @@ fn fill(rect: Rect, facing: f64, base: Point) -> Transform {
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::{
-        door::{DoorKind, DoorState},
+        door::{DoorAnimation, DoorKind, DoorState},
         id::{AnchorId, DoorId, PortalId, WallId},
         portal::{Portal, Trigger},
         wall::{Blocking, Wall},
@@ -162,7 +349,7 @@ mod tests {
             opaque: Opaque::default(),
         };
         scene.doors.push(door.clone());
-        let [o] = placed(&scene, &Tall, true).try_into().unwrap();
+        let [o] = placed(&scene, &Tall, true, None).try_into().unwrap();
         assert_eq!(o.transform.position, Point::new(0.0, 3.0));
         assert_eq!(o.transform.rotation, 90.0, "turned along the wall");
         assert_eq!(
@@ -171,12 +358,156 @@ mod tests {
             "2 cells long, own height"
         );
         assert!(
-            placed(&scene, &Tall, false).is_empty(),
+            placed(&scene, &Tall, false, None).is_empty(),
             "left out for Foundry"
         );
         door.art = None;
         scene.doors[0] = door;
-        assert!(placed(&scene, &Tall, true).is_empty());
+        assert!(placed(&scene, &Tall, true, None).is_empty());
+    }
+
+    /// A scene with a door from (0, 0) to (4, 0) opening `style`.
+    fn door_scene(style: OpenStyle, double: bool) -> Scene {
+        let mut scene = new_scene(&mut SequentialIdGenerator::default());
+        scene.walls.push(Wall {
+            id: WallId(1),
+            points: vec![Point::new(0.0, 0.0), Point::new(8.0, 0.0)],
+            blocks: Blocking::default(),
+            style: None,
+            thickness: None,
+            levels: Vec::new(),
+            opaque: Opaque::default(),
+        });
+        scene.doors.push(Door {
+            id: DoorId(2),
+            wall: WallId(1),
+            segment: 0,
+            span: (0.0, 0.5),
+            kind: DoorKind::Door,
+            state: DoorState::Closed,
+            art: Some(hash(3)),
+            animation: DoorAnimation {
+                style,
+                double,
+                ..DoorAnimation::default()
+            },
+            opaque: Opaque::default(),
+        });
+        scene
+    }
+
+    fn leaves(scene: &Scene, open: f64) -> Vec<Transform> {
+        let preview = DoorPreview {
+            door: DoorId(2),
+            open,
+        };
+        placed(scene, &Tall, true, Some(preview))
+            .into_iter()
+            .map(|o| o.transform)
+            .collect()
+    }
+
+    fn near(a: Point, b: Point) -> bool {
+        a.distance(b) < 1e-9
+    }
+
+    #[test]
+    fn a_swinging_door_turns_a_quarter_on_its_hinge() {
+        let scene = door_scene(OpenStyle::Swing, false);
+        let [closed] = leaves(&scene, 0.0).try_into().unwrap();
+        assert!(near(closed.position, Point::new(2.0, 0.0)));
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        // Clockwise (y down) around (0, 0): it now points down.
+        assert!(near(open.position, Point::new(0.0, 2.0)), "{open:?}");
+        assert!((open.rotation - 90.0).abs() < 1e-9);
+        let [half] = leaves(&scene, 0.5).try_into().unwrap();
+        assert!(
+            (half.rotation - 45.0).abs() < 1e-9,
+            "eased: half way at half time"
+        );
+        let [early] = leaves(&scene, 0.25).try_into().unwrap();
+        assert!(early.rotation < 22.5, "eased: slow at the start");
+    }
+
+    #[test]
+    fn the_hinge_end_and_side_choose_where_a_door_swings() {
+        let mut scene = door_scene(OpenStyle::Swing, false);
+        scene.doors[0].animation.side = SwingSide::Left;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(0.0, -2.0)), "up: {open:?}");
+        scene.doors[0].animation.hinge = Hinge::End;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(4.0, -2.0)), "{open:?}");
+        scene.doors[0].animation.side = SwingSide::Right;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(4.0, 2.0)), "{open:?}");
+        // A sliding door slides towards its hinge end.
+        scene.doors[0].animation.style = OpenStyle::Slide;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(6.0, 0.0)), "{open:?}");
+    }
+
+    #[test]
+    fn a_double_door_opens_both_leaves_away_from_each_other() {
+        let scene = door_scene(OpenStyle::Swing, true);
+        let [left, right] = leaves(&scene, 0.0).try_into().unwrap();
+        assert!(near(left.position, Point::new(1.0, 0.0)));
+        assert!(near(right.position, Point::new(3.0, 0.0)));
+        assert_eq!(left.scale, Point::new(2.0, 1.0), "each half the span long");
+        assert!(right.mirror && !left.mirror, "the right leaf mirrored");
+        let [left, right] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(left.position, Point::new(0.0, 1.0)), "{left:?}");
+        assert!(near(right.position, Point::new(4.0, 1.0)), "{right:?}");
+    }
+
+    #[test]
+    fn a_sliding_door_retracts_along_the_wall() {
+        let scene = door_scene(OpenStyle::Slide, false);
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(-2.0, 0.0)), "{open:?}");
+        assert_eq!(open.rotation, 0.0);
+        let scene = door_scene(OpenStyle::Slide, true);
+        let [left, right] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(left.position, Point::new(-1.0, 0.0)), "{left:?}");
+        assert!(near(right.position, Point::new(5.0, 0.0)), "{right:?}");
+    }
+
+    #[test]
+    fn a_swivelling_door_turns_on_its_middle_and_a_rising_one_fades() {
+        let scene = door_scene(OpenStyle::Swivel, false);
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(2.0, 0.0)));
+        assert!((open.rotation - 90.0).abs() < 1e-9);
+        let scene = door_scene(OpenStyle::Ascend, false);
+        let [o] = placed(
+            &scene,
+            &Tall,
+            true,
+            Some(DoorPreview {
+                door: DoorId(2),
+                open: 1.0,
+            }),
+        )
+        .try_into()
+        .unwrap();
+        let tint = o.appearance.tint.expect("darkened");
+        assert_eq!((tint.r, tint.a), (0x22, 191), "{tint:?}");
+        assert!(
+            o.transform.scale.x > 2.0 && o.transform.scale.y > 1.0,
+            "grows"
+        );
+        let [closed] = placed(&scene, &Tall, true, None).try_into().unwrap();
+        assert_eq!(closed.appearance.tint, None, "closed as drawn");
+    }
+
+    #[test]
+    fn a_preview_opens_holds_and_closes() {
+        assert_eq!(preview_progress(0.0), Some(0.0));
+        assert_eq!(preview_progress(DOOR_OPENING), Some(1.0));
+        assert_eq!(preview_progress(DOOR_OPENING + DOOR_HOLD / 2.0), Some(1.0));
+        let closing = preview_progress(DOOR_OPENING * 1.5 + DOOR_HOLD).unwrap();
+        assert!((closing - 0.5).abs() < 1e-9);
+        assert_eq!(preview_progress(2.0 * DOOR_OPENING + DOOR_HOLD), None);
     }
 
     #[test]
@@ -202,7 +533,7 @@ mod tests {
             levels: Vec::new(),
             opaque: Opaque::default(),
         });
-        let shown = placed(&scene, &Tall, true);
+        let shown = placed(&scene, &Tall, true, None);
         assert_eq!(shown.len(), 1, "the target is on another level");
         let t = shown[0].transform;
         assert_eq!(t.position, Point::new(1.0, 0.5));

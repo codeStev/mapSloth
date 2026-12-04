@@ -3,13 +3,14 @@
 //! door's ends to resize it.
 
 use mapsloth_application::{
+    bake,
     doors::{self, DoorLook},
     selection::Element,
     snap::SnapMode,
     walls::{self},
 };
 use mapsloth_domain::{
-    door::{DoorAnimation, DoorKind, DoorState, OpenStyle},
+    door::{DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::Point,
     id::DoorId,
     scene::{ContentHash, GridKind, Scene},
@@ -94,6 +95,26 @@ fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
         ]);
     }
     out
+}
+
+/// Buttons turning a door's opening round (ADR-0069): a single swinging
+/// door's hinge end and side, a double one's side, the end a single
+/// sliding door slides to.
+fn direction_buttons(a: &DoorAnimation) -> Vec<Widget> {
+    let button = |id: &str, label: &str| Widget::Button {
+        id: id.into(),
+        label: label.into(),
+        enabled: true,
+    };
+    match (a.style, a.double) {
+        (OpenStyle::Swing, false) => vec![
+            button("sel-hinge", "Hinge at the other end"),
+            button("sel-side", "Swing to the other side"),
+        ],
+        (OpenStyle::Swing, true) => vec![button("sel-side", "Swing to the other side")],
+        (OpenStyle::Slide, false) => vec![button("sel-hinge", "Slide to the other end")],
+        _ => Vec::new(),
+    }
 }
 
 /// What the pointer is doing between press and release.
@@ -200,6 +221,22 @@ impl DoorTool {
             Err(e) => format!("Could not add the door: {e}"),
         };
         cx.say(message);
+    }
+
+    /// Plays the selected door's opening and closing in the map view, as
+    /// Foundry animates it (ADR-0069); its state stays.
+    fn preview(cx: &mut ToolContext) {
+        let Some(door) = cx
+            .selection
+            .door()
+            .and_then(|id| cx.editor.scene().door(id))
+        else {
+            return;
+        };
+        if !bake::animated(door) {
+            return;
+        }
+        *cx.preview_door = Some(door.id);
     }
 
     /// Changes the selected door's look (one undo step).
@@ -376,6 +413,16 @@ impl Tool for DoorTool {
                 animation: door.animation,
             };
             panel.widgets.extend(image_widgets("sel-", &look, picked));
+            if look.art.is_some() {
+                if door.kind != DoorKind::Window {
+                    panel.widgets.extend(direction_buttons(&door.animation));
+                }
+                panel.widgets.push(Widget::Button {
+                    id: "sel-preview".into(),
+                    label: "Preview opening".into(),
+                    enabled: door.kind != DoorKind::Window,
+                });
+            }
         }
         panel
     }
@@ -428,11 +475,32 @@ impl Tool for DoorTool {
             PanelEvent::Menu { id, index } if id == "sel-opens" => {
                 if let Some(&(style, _)) = OPENS.get(*index) {
                     Self::edit_selected(cx, |l| l.animation.style = style);
+                    Self::preview(cx);
                 }
             }
             PanelEvent::Menu { id, index } if id == "sel-leaves" => {
                 let double = *index == 1;
                 Self::edit_selected(cx, |l| l.animation.double = double);
+                Self::preview(cx);
+            }
+            PanelEvent::Button { id } if id == "sel-preview" => Self::preview(cx),
+            PanelEvent::Button { id } if id == "sel-hinge" => {
+                Self::edit_selected(cx, |l| {
+                    l.animation.hinge = match l.animation.hinge {
+                        Hinge::Start => Hinge::End,
+                        Hinge::End => Hinge::Start,
+                    };
+                });
+                Self::preview(cx);
+            }
+            PanelEvent::Button { id } if id == "sel-side" => {
+                Self::edit_selected(cx, |l| {
+                    l.animation.side = match l.animation.side {
+                        SwingSide::Right => SwingSide::Left,
+                        SwingSide::Left => SwingSide::Right,
+                    };
+                });
+                Self::preview(cx);
             }
             _ => {}
         }
@@ -486,6 +554,7 @@ impl Tool for DoorTool {
                     .and_then(|i| OPENS.get(i))
                     .map_or_else(Default::default, |o| o.0),
                 double: settings.get("double").is_some_and(|d| d == "true"),
+                ..DoorAnimation::default()
             },
         };
     }
@@ -560,7 +629,8 @@ mod tests {
             door.animation,
             DoorAnimation {
                 style: OpenStyle::Slide,
-                double: true
+                double: true,
+                ..DoorAnimation::default()
             }
         );
         // The selected door changes on its own; new doors keep theirs.
@@ -571,6 +641,50 @@ mod tests {
                 index: 4,
             },
         );
+        assert_eq!(h.preview_door, Some(id), "a new way of opening plays");
+        h.preview_door = None;
+        assert!(
+            h.panel(&tool).widgets.iter().any(
+                |w| matches!(w, Widget::Button { id, enabled: true, .. } if id == "sel-preview")
+            )
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-preview".into(),
+            },
+        );
+        assert_eq!(h.preview_door, Some(id), "previewed on request");
+        // Swivel has no direction to set; a single swinging door has two.
+        let has = |h: &Harness, tool: &DoorTool, button: &str| {
+            h.panel(tool)
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::Button { id, .. } if id == button))
+        };
+        assert!(!has(&h, &tool, "sel-hinge"));
+        for (id, index) in [("sel-opens", 0), ("sel-leaves", 0)] {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Menu {
+                    id: id.into(),
+                    index,
+                },
+            );
+        }
+        h.preview_door = None;
+        assert!(has(&h, &tool, "sel-hinge") && has(&h, &tool, "sel-side"));
+        for id in ["sel-hinge", "sel-side"] {
+            h.panel_event(&mut tool, PanelEvent::Button { id: id.into() });
+        }
+        let a = h.scene().door(id).unwrap().animation;
+        assert_eq!((a.hinge, a.side), (Hinge::End, SwingSide::Left));
+        assert_eq!(h.preview_door, Some(id), "the new way plays");
+        assert_eq!(
+            h.scene().door(id).unwrap().state,
+            DoorState::Closed,
+            "its state stays"
+        );
         h.panel_event(
             &mut tool,
             PanelEvent::Button {
@@ -580,7 +694,7 @@ mod tests {
         let door = h.scene().door(id).unwrap();
         assert_eq!(
             (door.art.clone(), door.animation.style),
-            (None, OpenStyle::Swivel)
+            (None, OpenStyle::Swing)
         );
         assert_eq!(tool.look.art, Some(image));
         // Kept for the next start.

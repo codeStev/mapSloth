@@ -16,7 +16,7 @@ use mapsloth_domain::{
     scene::{ContentHash, PLACEHOLDER_SIZE, Scene},
 };
 
-use crate::camera::Camera;
+use crate::{art::DoorPreview, camera::Camera};
 
 /// Loads and saves scenes (implemented by `mapsloth-adapter-file`).
 pub trait SceneRepository {
@@ -169,6 +169,8 @@ pub struct ViewportFrame<'a> {
     /// What is drawn around the map: the UI theme's ground (ADR-0063; the
     /// map itself doesn't follow the theme).
     pub backdrop: Color,
+    /// A door shown part-way open (previewing its opening, ADR-0069).
+    pub door_preview: Option<DoorPreview>,
 }
 
 /// The editor's marks drawn on top of the map.

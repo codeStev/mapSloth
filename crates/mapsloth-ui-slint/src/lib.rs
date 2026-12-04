@@ -39,6 +39,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Instant,
 };
 
 use mapsloth_application::{
@@ -57,7 +58,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{LayerId, LevelId},
+    id::{DoorId, LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
@@ -162,6 +163,8 @@ struct State {
     overlaps: RefCell<OverlapCache>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
+    /// The door whose opening is being previewed, since when (ADR-0069).
+    door_preview: Option<(DoorId, Instant)>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -313,6 +316,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         service_list: services::hosted(service_plugins),
         selected_asset: None,
         vision_from: None,
+        door_preview: None,
         link_choice: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),

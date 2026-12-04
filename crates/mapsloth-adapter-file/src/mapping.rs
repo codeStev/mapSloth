@@ -4,7 +4,7 @@
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::MAX_MAP_CELLS,
-    door::{Door, DoorAnimation, DoorKind, DoorState, OpenStyle},
+    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
@@ -453,9 +453,62 @@ fn door_art(extra: &mut Map<String, Value>) -> (Option<ContentHash>, DoorAnimati
                 _ => OpenStyle::Swing,
             },
             double: a.get("double").and_then(Value::as_bool).unwrap_or(false),
+            ..DoorAnimation::default()
         })
         .unwrap_or_default();
-    (art, animation)
+    let (hinge, side) = door_swing(extra);
+    (
+        art,
+        DoorAnimation {
+            hinge,
+            side,
+            ..animation
+        },
+    )
+}
+
+/// The door's hinge end and swing side (`swing.hinge`, `swing.side`, ADR-0069),
+/// taken out of `swing` (its other keys, such as `arc`, stay).
+fn door_swing(extra: &mut Map<String, Value>) -> (Hinge, SwingSide) {
+    let Some(swing) = extra.get_mut("swing").and_then(Value::as_object_mut) else {
+        return Default::default();
+    };
+    let hinge = match swing.shift_remove("hinge").as_ref().and_then(Value::as_str) {
+        Some("end") => Hinge::End,
+        _ => Hinge::Start,
+    };
+    let side = match swing.shift_remove("side").as_ref().and_then(Value::as_str) {
+        Some("left") => SwingSide::Left,
+        _ => SwingSide::Right,
+    };
+    if swing.is_empty() {
+        extra.shift_remove("swing");
+    }
+    (hinge, side)
+}
+
+/// Writes the door's hinge and swing side into `swing` (if not the
+/// defaults, or `swing` is there anyway).
+fn door_swing_dto(extra: &mut Map<String, Value>, a: &DoorAnimation) {
+    let default = a.hinge == Hinge::Start && a.side == SwingSide::Right;
+    if default && !extra.contains_key("swing") {
+        return;
+    }
+    let swing = extra
+        .entry("swing")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Some(s) = swing.as_object_mut() {
+        let hinge = match a.hinge {
+            Hinge::Start => "start",
+            Hinge::End => "end",
+        };
+        let side = match a.side {
+            SwingSide::Right => "right",
+            SwingSide::Left => "left",
+        };
+        s.insert("hinge".into(), Value::String(hinge.into()));
+        s.insert("side".into(), Value::String(side.into()));
+    }
 }
 
 fn door(d: &DoorDto) -> Result<Door> {
@@ -664,6 +717,7 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
                     json!({ "type": style, "double": d.animation.double }),
                 );
             }
+            door_swing_dto(&mut extra, &d.animation);
             extra
         },
     })

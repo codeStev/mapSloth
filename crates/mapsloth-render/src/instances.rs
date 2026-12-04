@@ -102,7 +102,19 @@ pub fn art_instances(
     let mut out = Vec::new();
     for o in objects {
         match slot(&o.asset) {
-            Some(s) => push(&mut out, o, assets, [1.0; 4], Some(s), None, [0.0, 0.0]),
+            Some(s) => {
+                // A door part-way open may be darkened and see-through.
+                let [r, g, b, t] = o.appearance.tint.map_or([1.0; 4], unit);
+                push(
+                    &mut out,
+                    o,
+                    assets,
+                    [r * t, g * t, b * t, t],
+                    Some(s),
+                    None,
+                    [0.0, 0.0],
+                );
+            }
             None => {
                 let [r, g, b] = placeholder_color(&o.asset);
                 push(

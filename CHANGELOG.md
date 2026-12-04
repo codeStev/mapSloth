@@ -22,6 +22,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- Paths can be drawn freehand: drag with the Path tool and the stroke becomes a path (a few points, editable like any path).
+- The Door tool previews how a door opens in Foundry: **Preview opening** in *Selected door* (also when you pick another way of opening) plays it on the map. Swinging and sliding doors can be turned round: **Hinge at the other end**, **Swing to the other side**, **Slide to the other end**, taken along to Foundry.
+- Path ends connect: with the Path tool, click or drag from a path's end to make it longer, end on another path's end to join them (same texture and width: one path), or end where you started to close a loop.
 - Directional lights: a light's **Beam** (360° = all around) and its **Direction** (also Shift/Alt + mouse wheel) in the Light tool, shown in the light preview and kept in the Foundry export; Universal VTT exports them all around (the export summary says so). MCP's `add_light`/`edit_light` take `angle` and `rotation`.
 - Doors and portals can have an image: the Door tool's image (a library click, category *portals*) is drawn in the wall's gap; in Foundry such doors are animated doors that swing, slide, rise, sink or swivel open (single or double), elsewhere the image is drawn in closed. A portal's entrance and target take an image each (stairs, ladders, trapdoors). Dungeondraft maps' door images become the doors' images.
 - The Terrain brush shows what it does: the chosen texture at its ring, or a dashed ring with a minus while it erases (Shift too).
@@ -38,6 +41,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- Double doors with an image are drawn as Foundry draws them: the image in each half of the door, the right one mirrored (it was one image across the door), in the editor and in exports that draw doors in.
+- Paths no longer fold their texture over itself in tight bends (darker, crumpled slivers), and curves are smooth instead of turning in visible corners.
 - The Map menu's grid, darkness and export resolution entries work again (picking one did nothing).
 - With the vision preview on, walls being drawn no longer get a blue block over the area seen from the cursor.
 - Placed objects are no longer selected (Place tool and assets dropped onto the map), so picking a colour for the next object doesn't recolour the one just placed.

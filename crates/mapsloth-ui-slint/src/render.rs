@@ -1,7 +1,10 @@
 //! Hands the window's OpenGL context to the `Viewport` port and draws the
 //! map underneath the UI every frame (ADR-0021).
 
-use mapsloth_application::ports::{Marks, ViewportFrame};
+use mapsloth_application::{
+    art::{self, DoorPreview},
+    ports::{Marks, ViewportFrame},
+};
 use mapsloth_domain::{color::Color as DomainColor, geometry::Point};
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
@@ -92,8 +95,16 @@ fn draw(ui: &MainWindow, s: &mut State) {
         map_size,
         assets,
         vision_from,
+        door_preview,
         ..
     } = s;
+    // A previewed door opens and closes; then the preview ends.
+    let preview = door_preview.and_then(|(door, since)| {
+        art::preview_progress(since.elapsed().as_secs_f64()).map(|open| DoorPreview { door, open })
+    });
+    if preview.is_none() {
+        *door_preview = None;
+    }
     let frame = ViewportFrame {
         scene: document.scene(),
         scene_state: (document.generation(), document.editor().revision()),
@@ -114,8 +125,9 @@ fn draw(ui: &MainWindow, s: &mut State) {
             let c = ui.global::<Tokens>().get_ground();
             DomainColor::rgb(c.red(), c.green(), c.blue())
         },
+        door_preview: preview,
     };
-    if services.viewport.render(&frame) {
+    if services.viewport.render(&frame) || preview.is_some() {
         ui.window().request_redraw();
     }
 }

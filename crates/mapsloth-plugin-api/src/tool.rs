@@ -15,7 +15,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     geometry::{Point, Rect},
-    id::LayerId,
+    id::{DoorId, LayerId},
     scene::{ContentHash, Scene},
 };
 
@@ -238,6 +238,9 @@ pub struct ToolContext<'a> {
     pub target_layer: Option<LayerId>,
     /// The status bar message; tools say what happened or went wrong.
     pub status: &'a mut String,
+    /// Set to play a door's opening and closing in the map view (a
+    /// preview, the door's state stays; ADR-0069).
+    pub preview_door: &'a mut Option<DoorId>,
 }
 
 impl ToolContext<'_> {

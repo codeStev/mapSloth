@@ -640,7 +640,7 @@ fn draw_scene(
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
     // Door and portal images go with the wall art (ADR-0066).
-    let art = art::placed(scene, assets, true);
+    let art = art::placed(scene, assets, true, None);
     let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
         for piece in &walls {
             draw_path(canvas, piece, assets, images, ppc);

@@ -85,7 +85,7 @@ Separate objects that sit in a wall segment:
   "animation": { "type": "swing|slide|ascend|descend|swivel", "double": false },
   "sounds": { "open": "sha256-…", "close": "sha256-…" } }
 ```
-`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image.
+`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image. `swing.hinge` is the end of the door its hinge is at (`start`: its lower `span` fraction; a sliding door slides towards it), `swing.side` the side it swings to, looking from the door's start to its end with y pointing down (`right` = clockwise around a hinge at the start); both default to `start`/`right`; a double door's leaves hinge at both ends and take only the side (ADR-0069).
 
 ### Portals
 ```json
