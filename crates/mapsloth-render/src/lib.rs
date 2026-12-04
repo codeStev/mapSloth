@@ -274,9 +274,10 @@ fn marks(frame: &ViewportFrame) -> Vec<f32> {
 /// The GL context must be current.
 unsafe fn upload_art(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFrame) {
     let art = art::placed(frame.scene, frame.assets, true, frame.door_preview);
-    let data = instances::art_instances(&art, frame.assets, &|h| atlas.get(h));
+    let mut clips = Vec::new();
+    let data = instances::art_instances(&art, frame.assets, &|h| atlas.get(h), &mut clips);
     // SAFETY: the context is current (this function's contract).
-    if let Err(e) = unsafe { gpu.upload_art(&data) } {
+    if let Err(e) = unsafe { gpu.upload_art(&data, &clips) } {
         eprintln!("mapsloth: door and portal images: {e}");
     }
 }
@@ -313,7 +314,7 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
             eprintln!("mapsloth: layer buffers: {e}");
         }
         gpu.upload_lights(&lights::light_vertices(frame.scene));
-        gpu.upload_walls(&fills::strip_vertices(&walls, frame.assets, &|h| {
+        gpu.upload_walls(&fills::wall_vertices(&walls, frame.assets, &|h| {
             atlas.get(h)
         }));
         gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {

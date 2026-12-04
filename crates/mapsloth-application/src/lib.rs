@@ -4,6 +4,7 @@ pub mod arrange;
 pub mod art;
 pub mod autosave;
 pub mod bake;
+pub mod breach;
 pub mod breaking;
 pub mod camera;
 pub mod document;

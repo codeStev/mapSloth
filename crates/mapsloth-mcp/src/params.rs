@@ -186,6 +186,9 @@ pub struct EditDoor {
     pub kind: Option<String>,
     /// Open (true) or close (false) it.
     pub open: Option<bool>,
+    /// Break it (true: an opening for good, a breach if it has no image;
+    /// a broken window still keeps tokens out) or repair it (false: closed).
+    pub broken: Option<bool>,
     /// Width in cells, around its middle.
     pub width: Option<f64>,
 }

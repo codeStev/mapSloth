@@ -959,6 +959,7 @@ async fn notes_lights_and_doors_are_edited() {
             id: door["id"].as_str().unwrap().into(),
             kind: Some("secret".into()),
             open: Some(true),
+            broken: None,
             width: Some(2.0),
         }))
         .await,
@@ -969,6 +970,17 @@ async fn notes_lights_and_doors_are_edited() {
     let width = ends[1][0].as_f64().unwrap() - ends[0][0].as_f64().unwrap();
     assert_eq!(width.abs(), 2.0);
     assert_eq!(doors[0]["state"], "open");
+    json_of(
+        &t.edit_door(Parameters(EditDoor {
+            id: door["id"].as_str().unwrap().into(),
+            kind: None,
+            open: None,
+            broken: Some(true),
+            width: None,
+        }))
+        .await,
+    );
+    assert_eq!(listed(&t, "doors").await[0]["state"], "broken");
     let light = json_of(
         &t.add_light(Parameters(AddLight {
             x: 3.0,

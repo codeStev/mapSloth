@@ -9,7 +9,7 @@ use mapsloth_domain::{
         AddLightCommand, Command, CommandError, CompositeCommand, RemoveLightCommand,
         SetLightCommand,
     },
-    door::{DoorKind, DoorState},
+    door::DoorKind,
     geometry::Point,
     id::LightId,
     light::{FULL_CIRCLE, Light},
@@ -166,7 +166,7 @@ pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
             // sorted fraction ranges.
             let gaps: Vec<(f64, f64)> = doors::gaps(scene, wall, i)
                 .into_iter()
-                .filter(|g| g.door.kind == DoorKind::Window || g.door.state == DoorState::Open)
+                .filter(|g| g.door.kind == DoorKind::Window || g.door.state.is_open())
                 .map(|g| g.span)
                 .collect();
             let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
@@ -289,6 +289,8 @@ fn sweep(
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::wall::Blocking;
+
+    use mapsloth_domain::door::DoorState;
 
     use super::*;
     use crate::{

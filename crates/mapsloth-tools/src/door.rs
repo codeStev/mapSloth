@@ -259,11 +259,31 @@ impl DoorTool {
         });
     }
 
+    /// Repairs the selected broken door or breach (ADR-0070): closed again.
+    fn repair(cx: &mut ToolContext) {
+        let Some(id) = cx.selection.door() else {
+            return;
+        };
+        let result = doors::edit_door(cx.editor, id, |d| d.state = DoorState::Closed);
+        cx.say(match result {
+            Ok(()) => "Repaired – closed again".to_string(),
+            Err(e) => format!("Could not repair it: {e}"),
+        });
+    }
+
     /// Opens or closes the selected door.
     fn toggle(cx: &mut ToolContext) {
         let Some(id) = cx.selection.door() else {
             return;
         };
+        if cx
+            .scene()
+            .door(id)
+            .is_some_and(|d| d.state == DoorState::Broken)
+        {
+            cx.say("It is broken: it stays open until repaired (Repair it)");
+            return;
+        }
         let result = doors::edit_door(cx.editor, id, |d| d.state = d.state.toggled());
         let message = match result {
             Ok(()) => match cx.scene().door(id).map(|d| d.state) {
@@ -397,15 +417,23 @@ impl Tool for DoorTool {
                         .position(|k| k.0 == door.kind)
                         .unwrap_or_default(),
                 },
-                Widget::Button {
-                    id: "toggle".into(),
-                    label: if door.state == DoorState::Open {
-                        "Close it (O)"
-                    } else {
-                        "Open it (O)"
+                if door.state == DoorState::Broken {
+                    Widget::Button {
+                        id: "repair".into(),
+                        label: "Broken – repair it".into(),
+                        enabled: true,
                     }
-                    .into(),
-                    enabled: true,
+                } else {
+                    Widget::Button {
+                        id: "toggle".into(),
+                        label: if door.state == DoorState::Open {
+                            "Close it (O)"
+                        } else {
+                            "Open it (O)"
+                        }
+                        .into(),
+                        enabled: true,
+                    }
                 },
             ]);
             let look = DoorLook {
@@ -444,6 +472,7 @@ impl Tool for DoorTool {
                 });
             }
             PanelEvent::Button { id } if id == "toggle" => Self::toggle(cx),
+            PanelEvent::Button { id } if id == "repair" => Self::repair(cx),
             // New doors' look.
             PanelEvent::Drop { id, asset, .. } if id == "image" => {
                 self.look.art = Some(asset.clone());
@@ -721,7 +750,24 @@ mod tests {
         };
         h.panel_event(&mut tool, toggle.clone());
         assert_eq!(h.scene().door(id).unwrap().state, DoorState::Open);
+        h.panel_event(&mut tool, toggle.clone());
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
+        // Broken, it stays open until repaired (ADR-0070).
+        doors::break_door(&mut h.editor, id).unwrap();
         h.panel_event(&mut tool, toggle);
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Broken);
+        assert!(
+            h.panel(&tool)
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::Button { id, .. } if id == "repair"))
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "repair".into(),
+            },
+        );
         assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
     }
 

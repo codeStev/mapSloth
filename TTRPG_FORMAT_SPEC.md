@@ -76,7 +76,7 @@ Separate objects that sit in a wall segment:
 ```json
 { "id": "uuid", "wall": "wall-id", "segment": 0, "span": [0.3, 0.7],
   "type": "door|secret|window|portcullis|gate",
-  "state": "closed|open|locked|jammed",
+  "state": "closed|open|locked|jammed|broken",
   "blocksWhen": { "closed": { "move": "full", "sight": "full", "sound": "limited" },
                   "open": {} },
   "swing": { "hinge": "start|end", "side": "left|right", "arc": 90 },
@@ -85,7 +85,7 @@ Separate objects that sit in a wall segment:
   "animation": { "type": "swing|slide|ascend|descend|swivel", "double": false },
   "sounds": { "open": "sha256-…", "close": "sha256-…" } }
 ```
-`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image. `swing.hinge` is the end of the door its hinge is at (`start`: its lower `span` fraction; a sliding door slides towards it), `swing.side` the side it swings to, looking from the door's start to its end with y pointing down (`right` = clockwise around a hinge at the start); both default to `start`/`right`; a double door's leaves hinge at both ends and take only the side (ADR-0069).
+`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image. `swing.hinge` is the end of the door its hinge is at (`start`: its lower `span` fraction; a sliding door slides towards it), `swing.side` the side it swings to, looking from the door's start to its end with y pointing down (`right` = clockwise around a hinge at the start); both default to `start`/`right`; a double door's leaves hinge at both ends and take only the side (ADR-0069). A `broken` door is an opening for good (a broken window still blocks movement); one without an image is a breach in the wall (ADR-0070).
 
 ### Portals
 ```json
