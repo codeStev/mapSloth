@@ -2,11 +2,11 @@
 
 use mapsloth_domain::{
     command::{AddDoorCommand, CommandError, RemoveDoorCommand, SetDoorCommand},
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorState},
     geometry::Point,
     id::{DoorId, LevelId},
     opaque::Opaque,
-    scene::Scene,
+    scene::{ContentHash, Scene},
     wall::{Wall, closest_on_segment},
 };
 
@@ -121,8 +121,17 @@ fn span_at(p: Point, a: Point, b: Point, width: f64) -> (f64, f64) {
     (center - half, center + half)
 }
 
+/// How a new door looks: its image and how it opens (ADR-0066).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DoorLook {
+    /// The image drawn in the gap.
+    pub art: Option<ContentHash>,
+    /// How the image opens in VTTs that animate doors.
+    pub animation: DoorAnimation,
+}
+
 /// Places a door of `kind`, `width` wide, centered at `p` on the nearest
-/// wall segment within `reach`. One undo step.
+/// wall segment within `reach`, looking like `look`. One undo step.
 pub fn place_door(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
@@ -130,6 +139,7 @@ pub fn place_door(
     reach: f64,
     width: f64,
     kind: DoorKind,
+    look: DoorLook,
 ) -> Result<Option<DoorId>, CommandError> {
     let Some((wall, segment)) = segment_at(editor.scene(), p, reach) else {
         return Ok(None);
@@ -143,8 +153,8 @@ pub fn place_door(
         span: span_at(p, a, b, width),
         kind,
         state: DoorState::Closed,
-        art: None,
-        animation: Default::default(),
+        art: look.art,
+        animation: look.animation,
         opaque: Opaque::default(),
     };
     editor.execute(&AddDoorCommand { door, at: None })?;
@@ -319,6 +329,7 @@ mod tests {
                 0.3,
                 1.0,
                 DoorKind::Door,
+                DoorLook::default(),
             )
             .unwrap()
             .unwrap()
@@ -348,6 +359,7 @@ mod tests {
             0.3,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -359,6 +371,7 @@ mod tests {
             0.3,
             1.0,
             DoorKind::Window,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -374,6 +387,7 @@ mod tests {
             0.3,
             3.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -389,7 +403,8 @@ mod tests {
                 Point::new(4.0, 5.0),
                 0.3,
                 1.0,
-                DoorKind::Door
+                DoorKind::Door,
+                DoorLook::default()
             )
             .unwrap(),
             None,
@@ -408,6 +423,7 @@ mod tests {
             0.3,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -446,6 +462,7 @@ mod tests {
             0.3,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap();
         let wall = doc.scene().walls[0].id;
@@ -466,6 +483,7 @@ mod tests {
             0.3,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -487,6 +505,7 @@ mod tests {
             0.5,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -514,6 +533,7 @@ mod tests {
             0.5,
             1.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();
@@ -549,6 +569,7 @@ mod tests {
             0.5,
             2.0,
             DoorKind::Door,
+            DoorLook::default(),
         )
         .unwrap()
         .unwrap();

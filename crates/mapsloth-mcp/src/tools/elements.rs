@@ -237,7 +237,15 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let width = p.width.unwrap_or(doors::DOOR_WIDTH);
-            match doors::place_door(cx.editor, cx.ids, Point::new(p.x, p.y), 0.5, width, kind) {
+            match doors::place_door(
+                cx.editor,
+                cx.ids,
+                Point::new(p.x, p.y),
+                0.5,
+                width,
+                kind,
+                doors::DoorLook::default(),
+            ) {
                 Ok(Some(id)) => ok(json!({ "id": id_text(id.0) })),
                 Ok(None) => fail("no wall within half a cell of that point"),
                 Err(e) => fail(e.to_string()),

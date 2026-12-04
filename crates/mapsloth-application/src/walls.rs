@@ -663,6 +663,7 @@ mod tests {
             0.5,
             2.0,
             DoorKind::Door,
+            doors::DoorLook::default(),
         )
         .unwrap();
         let scene = doc.scene();
