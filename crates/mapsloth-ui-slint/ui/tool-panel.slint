@@ -1,14 +1,56 @@
 // The active tool's panel: widgets the tool describes (plugin API,
 // ADR-0036). Every event goes back to the window, which hands it to the tool.
 
-import { Button, ScrollArea as ScrollView, Select as ComboBox, Slider, TextArea as TextEdit, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
+import { Button, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, TextArea as TextEdit, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
 import { PanelWidget } from "types.slint";
 import { Caption, Hint } from "widgets.slint";
+
+// Options side by side, one on: full width without a label, compact on
+// the right of a section title with one.
+component ChoiceRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <[string]> options;
+    in property <int> selected;
+    callback picked(int);
+    spacing: Tokens.dense(8px);
+    if root.label != "": SectionTitle { text: root.label; vertical-alignment: center; horizontal-stretch: 1; }
+    Rectangle {
+        horizontal-stretch: root.label == "" ? 1 : 0;
+        height: root.label == "" ? Tokens.dense(36px) : Tokens.dense(26px);
+        background: Tokens.ground;
+        border-radius: Tokens.radius-md;
+        border-width: 1px;
+        border-color: Tokens.line;
+        HorizontalLayout {
+            padding: 2px;
+            spacing: 2px;
+            for o[oi] in root.options: Rectangle {
+                horizontal-stretch: 1;
+                min-width: option-text.preferred-width + 16px;
+                border-radius: Tokens.radius-sm;
+                background: oi == root.selected ? Tokens.moss-wash : option-ta.has-hover ? Tokens.raised : transparent;
+                border-width: oi == root.selected ? 1px : 0px;
+                border-color: Tokens.moss;
+                option-text := Text {
+                    text: o;
+                    color: oi == root.selected ? Tokens.moss : Tokens.ink-muted;
+                    font-size: root.label == "" ? 12px : 11px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                option-ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(oi); } }
+            }
+        }
+    }
+}
 
 export component ToolPanel inherits Rectangle {
     in property <bool> has-options;
     in property <string> title;
     in property <[PanelWidget]> widgets;
+    // Rows kept at the bottom, below the scrolling ones (the panel's footer).
+    in property <[PanelWidget]> footer;
     // The panel is folded away.
     callback close();
     // An event was handled; the map takes the keyboard again.
@@ -36,8 +78,10 @@ export component ToolPanel inherits Rectangle {
     in property <bool> show-title: true;
     background: Tokens.panel;
     // As tall as its rows would like; a dock may give it less (it scrolls).
-    preferred-height: content.preferred-height;
+    preferred-height: content.preferred-height + (root.footer.length > 0 ? footer-area.preferred-height : 0px);
+    VerticalLayout {
     panel-scroll := ScrollView {
+        vertical-stretch: 1;
         // As wide as the panel: rows shrink (names elide)
         // instead of pushing buttons out of view.
         content := VerticalLayout {
@@ -165,6 +209,71 @@ export component ToolPanel inherits Rectangle {
                         transform-rotation: w.rotation * 1deg;
                     }
                 }
+                if w.kind == 11: ChoiceRow {
+                    label: w.label;
+                    options: w.options;
+                    selected: w.selected;
+                    picked(i) => { root.menu(w.id, i); root.done(); }
+                }
+                // Tiles in rows of four, as wide as the panel allows; a tile
+                // is its picture plus a name line.
+                if w.kind == 12: Rectangle {
+                    property <length> gap: Tokens.dense(6px);
+                    property <length> tile-w: (self.width - 3 * self.gap) / 4;
+                    property <length> tile-h: self.tile-w + 14px;
+                    init => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed absolute-position => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed width => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    changed height => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                    min-height: max(1, Math.ceil(w.assets.length / 4)) * (self.tile-h + self.gap) - self.gap;
+                    for a[i] in w.assets: Rectangle {
+                        x: Math.mod(i, 4) * (parent.tile-w + parent.gap);
+                        y: Math.floor(i / 4) * (parent.tile-h + parent.gap);
+                        width: parent.tile-w;
+                        height: parent.tile-h;
+                        border-radius: Tokens.radius-md;
+                        background: a.adds ? transparent : Tokens.raised;
+                        border-width: a.adds && i != w.drop-hover && !a.selected ? 1px : 2px;
+                        border-color: i == w.drop-hover ? Tokens.torch : a.selected ? Tokens.moss : a.adds ? (w.drop-ready ? Tokens.rune : Tokens.edge) : transparent;
+                        Rectangle {
+                            x: 3px;
+                            y: 3px;
+                            width: parent.width - 6px;
+                            height: self.width;
+                            border-radius: Tokens.radius-sm;
+                            clip: true;
+                            background: a.adds ? transparent : !a.filled && a.has-dot ? a.dot : Tokens.line;
+                            if a.filled: Image { source: a.image; width: parent.width; height: parent.height; image-fit: cover; }
+                            if a.adds: Text { text: "+"; color: w.drop-ready ? Tokens.rune : Tokens.ink-muted; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        Text {
+                            x: 3px;
+                            y: parent.height - 14px;
+                            width: parent.width - 6px;
+                            height: 12px;
+                            text: a.adds ? "Add" : a.name;
+                            color: Tokens.ink-muted;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        // On top: the tile's click, and its × while the pointer is on it.
+                        tile-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.list-pick(w.id, i); root.done(); }
+                            if w.removable && !a.adds && tile-ta.has-hover: Rectangle {
+                                x: parent.width - 18px;
+                                y: 2px;
+                                width: 16px;
+                                height: 16px;
+                                border-radius: 8px;
+                                background: remove-ta.has-hover ? Tokens.ember : Tokens.panel;
+                                Text { text: "×"; color: remove-ta.has-hover ? Tokens.on-accent : Tokens.ink; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                                remove-ta := TouchArea { clicked => { root.remove(w.id, i); root.done(); } }
+                            }
+                        }
+                    }
+                }
                 if w.kind == 8: Rectangle {
                     init => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                     changed absolute-position => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
@@ -226,5 +335,31 @@ export component ToolPanel inherits Rectangle {
             }
 
         }
+    }
+    if root.footer.length > 0: Rectangle { height: 1px; background: Tokens.line; }
+    footer-area := VerticalLayout {
+        padding: Tokens.dense(8px);
+        spacing: Tokens.dense(6px);
+        for w in root.footer: VerticalLayout {
+            if w.kind == 0: Caption { text: w.label; }
+            if w.kind == 1: Hint { text: w.label; }
+            if w.kind == 2: ComboBox {
+                model: w.options;
+                current-index <=> w.selected;
+                selected => { root.menu(w.id, self.current-index); root.done(); }
+            }
+            if w.kind == 4: Button {
+                text: w.label;
+                enabled: w.enabled;
+                clicked => { root.button(w.id); root.done(); }
+            }
+            if w.kind == 11: ChoiceRow {
+                label: w.label;
+                options: w.options;
+                selected: w.selected;
+                picked(i) => { root.menu(w.id, i); root.done(); }
+            }
+        }
+    }
     }
 }

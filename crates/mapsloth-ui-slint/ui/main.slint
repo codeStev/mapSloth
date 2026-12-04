@@ -270,6 +270,8 @@ export component MainWindow inherits Window {
     // tools dock, the "Selected …" part in the inspector.
     in property <[PanelWidget]> tool-widgets-new;
     in property <[PanelWidget]> tool-widgets-selected;
+    // The panel's footer (e.g. where a brush paints), below the settings.
+    in property <[PanelWidget]> tool-widgets-footer;
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -300,6 +302,8 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    // How far the brush's soft edge reaches (fainter).
+    in property <string> tool-brush-edge;
     in property <[ToolLabel]> tool-labels;
     in property <string> tool-selection;
     in property <string> tool-guides;
@@ -399,6 +403,8 @@ export component MainWindow inherits Window {
     in property <string> level-unit;
     callback level-heights(string, string);
     callback level-removed();
+    // Map › Remove this level's terrain… (asks first).
+    callback level-terrain-removed();
     callback level-renamed(string);
     // Moves the selection to the level at this index (the current one stays).
     callback selection-to-level(int);
@@ -865,6 +871,7 @@ export component MainWindow inherits Window {
                             width: 240px;
                             MenuSurface {
                                 MenuEntry { text: "Map size…"; activated => { map-menu.close(); map-size-popup.show(); } }
+                                MenuEntry { text: "Remove this level's terrain…"; activated => { map-menu.close(); root.level-terrain-removed(); } }
                                 MenuLine { }
                                 SectionTitle { text: "GRID"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {
@@ -1032,6 +1039,7 @@ export component MainWindow inherits Window {
                             has-options: root.tool-has-options;
                             title: root.tool-title;
                             widgets: root.tool-widgets-new;
+                            footer: root.tool-widgets-footer;
                             close => { root.tool-panel-open = false; keys.focus(); }
                             done => { keys.focus(); }
                             menu(id, index) => { root.tool-menu(id, index); }
@@ -1218,6 +1226,16 @@ export component MainWindow inherits Window {
                             viewbox-height: self.height / 1px;
                             commands: root.tool-guides;
                             stroke: Tokens.rune;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-brush-edge != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-brush-edge;
+                            stroke: #ffffff66;
                             stroke-width: 1px;
                         }
                         if root.tool-brush != "": Path {
@@ -1578,7 +1596,7 @@ export component MainWindow inherits Window {
                             max-height: 380px;
                             foldable: false;
                             show-title: false;
-                            row-offset: root.tool-widgets-new.length;
+                            row-offset: root.tool-widgets-new.length + root.tool-widgets-footer.length;
                             has-options: true;
                             title: root.tool-title;
                             widgets: root.tool-widgets-selected;
