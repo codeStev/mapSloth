@@ -40,7 +40,12 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
                     movement: Block::Full,
                     sight: Block::None,
                     light: Block::None,
-                    sound: Block::Limited,
+                    // A broken window lets sound through, too (ADR-0070).
+                    sound: if d.state == DoorState::Broken {
+                        Block::None
+                    } else {
+                        Block::Limited
+                    },
                 };
             }
             DoorKind::Secret => door_type = 2,
@@ -51,6 +56,8 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
                 DoorState::Closed => 0,
                 DoorState::Open => 1,
                 DoorState::Locked | DoorState::Jammed => 2,
+                // Not written: a broken door is a gap (ADR-0070).
+                DoorState::Broken => 1,
             };
         }
     }
@@ -160,7 +167,10 @@ impl Walls {
                     if g0 > start {
                         self.push(wall(at(start), at(g0), w.blocks, None), &wall_levels);
                     }
-                    if gap.own {
+                    // A broken door is a gap: no wall at all (ADR-0070).
+                    let gone =
+                        gap.door.state == DoorState::Broken && gap.door.kind != DoorKind::Window;
+                    if gap.own && !gone {
                         let from = g0.max(start);
                         let mut doc = wall(at(from), at(g1), w.blocks, Some(gap.door));
                         animate(&mut doc, gap.door, textures);

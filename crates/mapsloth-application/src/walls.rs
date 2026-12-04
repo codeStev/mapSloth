@@ -7,6 +7,7 @@ use mapsloth_domain::{
         AddWallCommand, Command, CommandError, CompositeCommand, RemoveDoorCommand,
         RemoveWallCommand, SetDoorCommand, SetWallCommand,
     },
+    door::{Door, DoorState},
     geometry::Point,
     id::{PathId, WallId},
     opaque::Opaque,
@@ -16,9 +17,11 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    doors,
+    art, doors,
     editor::SceneEditor,
+    paths::{self, StripVertex},
     ports::{AssetLookup, IdGenerator},
+    scatter::Rng,
     snap::{SnapMode, snap_point_on},
 };
 
@@ -400,18 +403,136 @@ pub fn reshape_wall(
     })
 }
 
+/// A piece of a wall's art: a strip of its texture, its ends ragged where
+/// it meets a breach (ADR-0070).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WallArt {
+    /// The strip, as a path of the wall's texture.
+    pub path: Path,
+    /// Ragged start and end: the seed of their jagged edge.
+    pub ragged: [Option<u64>; 2],
+}
+
+/// How far a ragged end's jags reach back into the strip and out of it, as
+/// a share of its thickness.
+const RAGGED: f64 = 0.45;
+/// How many jags across a ragged end.
+const JAGS: usize = 7;
+
+impl WallArt {
+    /// Triangles covering the strip ([`paths::strip`]), its ragged ends
+    /// cut back and given jagged edges.
+    pub fn strip(&self) -> Vec<StripVertex> {
+        let mut path = self.path.clone();
+        let n = path.points.len();
+        let depth = RAGGED * path.width;
+        // Cut back, so the jags reach both into and past the old end.
+        let back = |end: Point, from: Point| {
+            let l = end.distance(from).max(1e-9);
+            let k = (depth / l).min(0.45);
+            Point::new(end.x + (from.x - end.x) * k, end.y + (from.y - end.y) * k)
+        };
+        if self.ragged[0].is_some() && n >= 2 {
+            path.points[0] = back(path.points[0], path.points[1]);
+        }
+        if self.ragged[1].is_some() && n >= 2 {
+            path.points[n - 1] = back(path.points[n - 1], path.points[n - 2]);
+        }
+        let mut out = paths::strip(&path);
+        if out.len() < 6 {
+            return out;
+        }
+        let total = out.iter().map(|v| v.along).fold(0.0, f64::max);
+        let ends = [
+            (self.ragged[0], 0.0, -1.0, path.points[0], path.points[1]),
+            (
+                self.ragged[1],
+                total,
+                1.0,
+                path.points[n - 1],
+                path.points[n - 2],
+            ),
+        ];
+        for (seed, along, outward, end, from) in ends {
+            if let Some(seed) = seed {
+                out.extend(jagged_cap(&out, seed, along, outward, (end, from), depth));
+            }
+        }
+        out
+    }
+}
+
+/// Triangles of a jagged edge on the strip's end at `along`: from the end's
+/// straight edge out by up to twice `depth` (seeded), `outward` the
+/// direction `along` grows out of the strip.
+fn jagged_cap(
+    strip: &[StripVertex],
+    seed: u64,
+    along: f64,
+    outward: f64,
+    (end, from): (Point, Point),
+    depth: f64,
+) -> Vec<StripVertex> {
+    let at_end = |across: f64| {
+        strip
+            .iter()
+            .filter(|v| (v.along - along).abs() < 1e-9 && (v.across - across).abs() < 1e-9)
+            .map(|v| v.position)
+            .next()
+    };
+    let (Some(left), Some(right)) = (at_end(0.0), at_end(1.0)) else {
+        return Vec::new();
+    };
+    let l = end.distance(from).max(1e-9);
+    let out_dir = Point::new((end.x - from.x) / l, (end.y - from.y) / l);
+    let mut rng = Rng::new(seed);
+    let vertex = |t: f64, d: f64| StripVertex {
+        position: Point::new(
+            left.x + (right.x - left.x) * t + out_dir.x * d,
+            left.y + (right.y - left.y) * t + out_dir.y * d,
+        ),
+        along: along + outward * d,
+        across: t,
+    };
+    // Jag tips alternate long and short; the sides stay short.
+    let reach: Vec<f64> = (0..=JAGS)
+        .map(|k| {
+            let long = k % 2 == 1;
+            let r = rng.unit();
+            depth * if long { 1.2 + 0.8 * r } else { 0.2 * r }
+        })
+        .collect();
+    let mut out = Vec::new();
+    for k in 0..JAGS {
+        let (t0, t1) = (k as f64 / JAGS as f64, (k + 1) as f64 / JAGS as f64);
+        let (b0, b1) = (vertex(t0, 0.0), vertex(t1, 0.0));
+        let (o0, o1) = (vertex(t0, reach[k]), vertex(t1, reach[k + 1]));
+        out.extend([b0, b1, o1, b0, o1, o0]);
+    }
+    out
+}
+
 /// The strips wall `wall` is drawn with, as paths of its texture (ADR-0042):
 /// cut at doors (also doors of walls lying on it), as thick as
 /// [`drawn_thickness`], with free ends extended by half that so meeting
-/// walls close. Empty for walls without a style.
-pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
+/// walls close; ragged where they meet a breach (ADR-0070). Empty for
+/// walls without a style.
+pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt> {
     let (Some(texture), Some(thickness)) = (&wall.style, drawn_thickness(assets, wall)) else {
         return Vec::new();
     };
-    // Pieces between door gaps: points and whether each end is free.
-    let mut pieces: Vec<(Vec<Point>, bool, bool)> = Vec::new();
+    // A breach (a broken opening without an image) leaves ragged ends.
+    let ragged = |door: &Door, end: u64| {
+        (door.state == DoorState::Broken && door.art.is_none())
+            .then_some(art::seed(door.id.0).wrapping_mul(2).wrapping_add(end))
+    };
+    // Pieces between door gaps: points, whether each end is free, ragged
+    // ends.
+    type Piece = (Vec<Point>, bool, bool, [Option<u64>; 2]);
+    let mut pieces: Vec<Piece> = Vec::new();
     let mut current = vec![wall.points[0]];
     let mut free_start = true;
+    let mut ragged_start = None;
     for (i, (a, b)) in wall.segments().enumerate() {
         let at = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
         let mut done = 0.0;
@@ -421,18 +542,20 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
                 continue;
             }
             current.push(at(g0.max(done)));
-            pieces.push((std::mem::take(&mut current), free_start, false));
+            let ends = [ragged_start, ragged(gap.door, 0)];
+            pieces.push((std::mem::take(&mut current), free_start, false, ends));
             current.push(at(g1));
             free_start = false;
+            ragged_start = ragged(gap.door, 1);
             done = g1;
         }
         current.push(b);
     }
-    pieces.push((current, free_start, true));
+    pieces.push((current, free_start, true, [ragged_start, None]));
     let half = thickness / 2.0;
     pieces
         .into_iter()
-        .filter_map(|(mut points, free_start, free_end)| {
+        .filter_map(|(mut points, free_start, free_end, ragged)| {
             points.dedup_by(|p, q| p.distance(*q) < 1e-9);
             if points.len() < 2 {
                 return None;
@@ -451,15 +574,18 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
             if free_end {
                 points[n - 1] = extend(points[n - 1], points[n - 2]);
             }
-            Some(Path {
-                id: PathId(wall.id.0),
-                points,
-                width: thickness,
-                texture: texture.clone(),
-                closed: false,
-                smooth: false,
-                fade: 0.0,
-                opaque: Opaque::default(),
+            Some(WallArt {
+                path: Path {
+                    id: PathId(wall.id.0),
+                    points,
+                    width: thickness,
+                    texture: texture.clone(),
+                    closed: false,
+                    smooth: false,
+                    fade: 0.0,
+                    opaque: Opaque::default(),
+                },
+                ragged,
             })
         })
         .collect()
@@ -467,7 +593,7 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<Path> {
 
 /// The strips of every wall on the current level that has a style, in wall
 /// order (drawn above objects, ADR-0042).
-pub fn level_art(scene: &Scene, assets: &dyn AssetLookup) -> Vec<Path> {
+pub fn level_art(scene: &Scene, assets: &dyn AssetLookup) -> Vec<WallArt> {
     scene
         .level_walls()
         .flat_map(|w| art(scene, assets, w))
@@ -670,11 +796,11 @@ mod tests {
         let pieces = art(scene, &Thin, scene.wall(id).unwrap());
         assert_eq!(pieces.len(), 2, "split at the door");
         assert_eq!(
-            pieces[0].points,
+            pieces[0].path.points,
             [Point::new(-0.25, 0.0), Point::new(3.0, 0.0)]
         );
         assert_eq!(
-            pieces[1].points,
+            pieces[1].path.points,
             [
                 Point::new(5.0, 0.0),
                 Point::new(8.0, 0.0),
@@ -682,16 +808,44 @@ mod tests {
             ],
             "the corner stays mitred, the free end grows by half the thickness"
         );
-        assert_eq!((pieces[1].width, &pieces[1].texture), (0.5, &texture));
+        assert_eq!(
+            (pieces[1].path.width, &pieces[1].path.texture),
+            (0.5, &texture)
+        );
         assert_eq!(level_art(scene, &Thin).len(), 2);
+
+        // Broken, the door is a breach: the strips end ragged there.
+        let door = scene.doors[0].id;
+        doors::break_door(doc.editor_mut(), door).unwrap();
+        let scene = doc.scene();
+        let pieces = art(scene, &Thin, scene.wall(id).unwrap());
+        assert_eq!(
+            pieces
+                .iter()
+                .map(|p| p.ragged.map(|r| r.is_some()))
+                .collect::<Vec<_>>(),
+            [[false, true], [true, false]]
+        );
+        let plain = paths::strip(&pieces[0].path);
+        let ragged = pieces[0].strip();
+        assert!(ragged.len() > plain.len(), "jags added");
+        let reach = |s: &[StripVertex]| s.iter().map(|v| v.position.x).fold(f64::MIN, f64::max);
+        assert!(reach(&ragged) > 3.0, "jags reach into the breach");
+        assert!(
+            ragged
+                .iter()
+                .all(|v| v.position.x <= 3.0 + 2.0 * RAGGED * 0.5 + 1e-9),
+            "but not far"
+        );
+        assert!(doc.editor_mut().undo().unwrap());
 
         // Its own thickness wins over the texture's height.
         set_thickness(doc.editor_mut(), id, Some(0.2)).unwrap();
         let scene = doc.scene();
         let pieces = art(scene, &Thin, scene.wall(id).unwrap());
-        assert_eq!(pieces[1].width, 0.2);
+        assert_eq!(pieces[1].path.width, 0.2);
         assert_eq!(
-            pieces[1].points.last(),
+            pieces[1].path.points.last(),
             Some(&Point::new(8.0, 2.1)),
             "the free end grows by half the new thickness"
         );

@@ -11,7 +11,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, DoorAnimation, Hinge, OpenStyle, SwingSide},
+    door::{Door, DoorAnimation, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{DoorId, LayerId, ObjectId},
     opaque::Opaque,
@@ -19,7 +19,10 @@ use mapsloth_domain::{
     scene::{ContentHash, PlacedObject, Scene},
 };
 
-use crate::ports::{ASSET_PIXELS_PER_CELL, AssetLookup};
+use crate::{
+    breaking::{self, BreakOptions, Cut},
+    ports::{ASSET_PIXELS_PER_CELL, AssetLookup},
+};
 
 /// How long a door takes to open or close, in seconds (Foundry's default
 /// `animation.duration`, 750 ms, which the export keeps).
@@ -155,12 +158,58 @@ pub fn door_leaves(
     } else {
         &[Leaf::Single]
     };
+    if door.state == DoorState::Broken {
+        let style = door.animation.style;
+        return leaves
+            .iter()
+            .flat_map(|&leaf| {
+                let whole = leaf_object(art, base, style, leaf, (a, b, 1.0), 0.0);
+                shattered(whole, base, seed(door.id.0) ^ leaf as u64)
+            })
+            .collect();
+    }
     let e = eased(open);
     let (a, b, direction) = foundry_opening(&door.animation, a, b);
     leaves
         .iter()
         .map(|&leaf| leaf_object(art, base, door.animation.style, leaf, (a, b, direction), e))
         .collect()
+}
+
+/// A seed from an id (folded to 64 bits).
+pub fn seed(id: u128) -> u64 {
+    (id ^ (id >> 64)) as u64
+}
+
+/// How far from a broken door leaf's middle (image units) the pieces
+/// wholly inside are knocked out.
+const KNOCKED_OUT: f64 = 0.27;
+
+/// A broken door's leaf (ADR-0070): its image cracked from its middle,
+/// the pieces there knocked out.
+fn shattered(leaf: PlacedObject, base: Point, seed: u64) -> Vec<PlacedObject> {
+    let options = BreakOptions {
+        pieces: 12,
+        roughness: 0.6,
+        seed,
+    };
+    let cut = Cut::Impacts(vec![leaf.transform.position]);
+    let pieces = breaking::fracture(&leaf, base, &cut, options);
+    // The small shards around the impact: wholly near the middle.
+    let middle = |piece: &Vec<Point>| {
+        piece
+            .iter()
+            .all(|p| (p.x - 0.5).hypot(p.y - 0.5) < KNOCKED_OUT)
+    };
+    let kept: Vec<PlacedObject> = pieces
+        .iter()
+        .filter(|p| !middle(p))
+        .map(|clip| PlacedObject {
+            clip: Some(clip.clone()),
+            ..leaf.clone()
+        })
+        .collect();
+    if kept.is_empty() { vec![leaf] } else { kept }
 }
 
 /// One of Foundry's door styles (`DOOR_STYLES`).
@@ -498,6 +547,47 @@ mod tests {
         );
         let [closed] = placed(&scene, &Tall, true, None).try_into().unwrap();
         assert_eq!(closed.appearance.tint, None, "closed as drawn");
+    }
+
+    #[test]
+    fn a_broken_door_is_shattered_with_its_middle_knocked_out() {
+        let mut scene = door_scene(OpenStyle::Swing, false);
+        scene.doors[0].state = DoorState::Broken;
+        let pieces = placed(
+            &scene,
+            &Tall,
+            true,
+            Some(DoorPreview {
+                door: DoorId(2),
+                open: 1.0,
+            }),
+        );
+        assert!(pieces.len() >= 3, "{}", pieces.len());
+        for p in &pieces {
+            let clip = p.clip.as_ref().expect("a piece");
+            assert!(
+                clip.iter()
+                    .any(|q| (q.x - 0.5).hypot(q.y - 0.5) >= KNOCKED_OUT),
+                "the middle is gone"
+            );
+            // Not animated: in its closed place.
+            assert!(near(p.transform.position, Point::new(2.0, 0.0)));
+        }
+        assert_eq!(
+            pieces,
+            placed(&scene, &Tall, true, None),
+            "the same each time"
+        );
+        // A double door: each leaf shattered.
+        let mut scene = door_scene(OpenStyle::Swing, true);
+        scene.doors[0].state = DoorState::Broken;
+        let pieces = placed(&scene, &Tall, true, None);
+        let mirrored = pieces.iter().filter(|p| p.transform.mirror).count();
+        assert!(
+            mirrored >= 2 && pieces.len() - mirrored >= 2,
+            "{} {mirrored}",
+            pieces.len()
+        );
     }
 
     #[test]

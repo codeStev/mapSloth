@@ -108,6 +108,7 @@ fn door_state() -> impl Strategy<Value = DoorState> {
         Just(DoorState::Open),
         Just(DoorState::Locked),
         Just(DoorState::Jammed),
+        Just(DoorState::Broken),
     ]
 }
 

@@ -532,6 +532,7 @@ fn door(d: &DoorDto) -> Result<Door> {
             "open" => DoorState::Open,
             "locked" => DoorState::Locked,
             "jammed" => DoorState::Jammed,
+            "broken" => DoorState::Broken,
             other => return Err(format!("unknown door state {other:?}")),
         },
         art,
@@ -694,6 +695,7 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
             DoorState::Open => "open",
             DoorState::Locked => "locked",
             DoorState::Jammed => "jammed",
+            DoorState::Broken => "broken",
         }
         .into(),
         extra: {

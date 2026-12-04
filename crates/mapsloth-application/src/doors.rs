@@ -161,6 +161,59 @@ pub fn place_door(
     Ok(Some(id))
 }
 
+/// Breaks a breach into the wall segment nearest to `from` within `reach`
+/// (ADR-0070): a broken opening without an image, from `from` to `to`
+/// along the segment, or `width` wide around `from` if `to` is `None` (or
+/// too close). One undo step.
+pub fn breach(
+    editor: &mut SceneEditor,
+    ids: &mut dyn IdGenerator,
+    from: Point,
+    to: Option<Point>,
+    reach: f64,
+    width: f64,
+) -> Result<Option<DoorId>, CommandError> {
+    let Some((wall, segment)) = segment_at(editor.scene(), from, reach) else {
+        return Ok(None);
+    };
+    let (a, b) = (wall.points[segment], wall.points[segment + 1]);
+    let len = length(a, b);
+    let span = match to {
+        Some(to) => {
+            let (s, e) = (
+                fraction(from, a, b).clamp(0.0, 1.0),
+                fraction(to, a, b).clamp(0.0, 1.0),
+            );
+            if (e - s).abs() * len >= MIN_DOOR_WIDTH {
+                (s.min(e), s.max(e))
+            } else {
+                span_at(from, a, b, width)
+            }
+        }
+        None => span_at(from, a, b, width),
+    };
+    let id = DoorId(ids.next_id());
+    let door = Door {
+        id,
+        wall: wall.id,
+        segment,
+        span,
+        kind: DoorKind::Door,
+        state: DoorState::Broken,
+        art: None,
+        animation: DoorAnimation::default(),
+        opaque: Opaque::default(),
+    };
+    editor.execute(&AddDoorCommand { door, at: None })?;
+    Ok(Some(id))
+}
+
+/// Breaks door or window `id` (ADR-0070): it stays open for good, its
+/// image shattered. One undo step.
+pub fn break_door(editor: &mut SceneEditor, id: DoorId) -> Result<(), CommandError> {
+    edit_door(editor, id, |d| d.state = DoorState::Broken)
+}
+
 /// The door nearest to `p` within `reach`.
 pub fn door_at(scene: &Scene, p: Point, reach: f64) -> Option<DoorId> {
     scene
@@ -347,6 +400,59 @@ mod tests {
         assert_eq!(span(&doc), (0.375, 0.375 + 0.25 / 8.0));
         move_door_end(doc.editor_mut(), door, 0, Point::new(-5.0, 0.0)).unwrap();
         assert_eq!(span(&doc).0, 0.0, "not off the segment");
+    }
+
+    #[test]
+    fn a_breach_is_a_broken_opening_dragged_or_clicked() {
+        let (mut doc, mut ids) = setup();
+        let dragged = breach(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(5.0, 0.1),
+            Some(Point::new(2.0, -0.2)),
+            0.3,
+            1.0,
+        )
+        .unwrap()
+        .unwrap();
+        let d = doc.scene().door(dragged).unwrap();
+        assert_eq!(d.span, (0.25, 0.625), "from 2 to 5 along the wall");
+        assert_eq!((d.state, d.art.clone()), (DoorState::Broken, None));
+        let sight = lights::blockers(doc.scene(), lights::Sense::Sight);
+        assert!(
+            !sight
+                .iter()
+                .any(|(a, b)| a.y == 0.0 && b.y == 0.0 && a.x.min(b.x) < 4.0 && a.x.max(b.x) > 3.0),
+            "sight passes: {sight:?}"
+        );
+        let clicked = breach(
+            doc.editor_mut(),
+            &mut ids,
+            Point::new(8.0, 1.0),
+            None,
+            0.3,
+            1.0,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(doc.scene().door(clicked).unwrap().span, (0.25, 0.75));
+        assert!(
+            breach(
+                doc.editor_mut(),
+                &mut ids,
+                Point::new(4.0, 5.0),
+                None,
+                0.3,
+                1.0
+            )
+            .unwrap()
+            .is_none(),
+            "no wall there"
+        );
+        // A broken door stays open; breaking is one step.
+        assert_eq!(DoorState::Broken.toggled(), DoorState::Broken);
+        assert!(doc.editor_mut().undo().unwrap());
+        assert!(doc.scene().door(clicked).is_none());
     }
 
     #[test]

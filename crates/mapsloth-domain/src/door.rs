@@ -38,15 +38,25 @@ pub enum DoorState {
     Locked,
     /// Stuck.
     Jammed,
+    /// Broken (ADR-0070): an opening for good, until it is repaired; a
+    /// broken window still keeps tokens out.
+    Broken,
 }
 
 impl DoorState {
-    /// Open becomes closed; everything else opens.
+    /// Open becomes closed; a broken door stays broken; everything else
+    /// opens.
     pub fn toggled(self) -> Self {
         match self {
             Self::Open => Self::Closed,
+            Self::Broken => Self::Broken,
             _ => Self::Open,
         }
+    }
+
+    /// Whether sight and light pass (open or broken).
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Open | Self::Broken)
     }
 }
 

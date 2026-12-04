@@ -12,7 +12,7 @@ use std::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{Command, SwitchLevelCommand},
-    door::{Door, DoorKind},
+    door::{Door, DoorKind, DoorState},
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, polygon_contains, rotate},
@@ -27,7 +27,8 @@ use mapsloth_domain::{
 use crate::{
     art,
     fluids::{self, FluidField},
-    layers, levels, paths,
+    layers, levels,
+    paths::{self, StripVertex},
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain, walls,
 };
@@ -521,9 +522,10 @@ pub struct DoorImage {
 }
 
 /// Whether an exporter that animates doors draws `door` itself: doors and
-/// secret doors with an image (a VTT's windows are walls, not doors).
+/// secret doors with an image, not broken (a VTT's windows are walls, not
+/// doors; a broken door is drawn in, ADR-0070).
 pub fn animated(door: &Door) -> bool {
-    door.art.is_some() && door.kind != DoorKind::Window
+    door.art.is_some() && door.kind != DoorKind::Window && door.state != DoorState::Broken
 }
 
 /// Bakes `scene`'s levels for an export (split for exporters drawing roofs
@@ -643,7 +645,7 @@ fn draw_scene(
     let art = art::placed(scene, assets, true, None);
     let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
         for piece in &walls {
-            draw_path(canvas, piece, assets, images, ppc);
+            draw_strip(canvas, &piece.path, &piece.strip(), assets, images, ppc);
         }
         for object in &art {
             draw_object(canvas, object, assets, images, ppc, 1.0);
@@ -806,7 +808,18 @@ fn draw_path(
     images: &mut Images,
     ppc: f64,
 ) {
-    let strip = paths::strip(path);
+    draw_strip(canvas, path, &paths::strip(path), assets, images, ppc);
+}
+
+/// Draws `strip` (triangles) with `path`'s texture, width and fade.
+fn draw_strip(
+    canvas: &mut Canvas,
+    path: &Path,
+    strip: &[StripVertex],
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+) {
     if strip.is_empty() {
         return;
     }

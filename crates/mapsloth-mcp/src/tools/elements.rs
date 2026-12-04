@@ -285,6 +285,11 @@ impl MapSlothMcp {
                         DoorState::Closed
                     };
                 }
+                match p.broken {
+                    Some(true) => d.state = DoorState::Broken,
+                    Some(false) if d.state == DoorState::Broken => d.state = DoorState::Closed,
+                    _ => {}
+                }
             });
             if let (Some(width), true) = (p.width, result.is_ok()) {
                 result = doors::resize_door(cx.editor, id, width);

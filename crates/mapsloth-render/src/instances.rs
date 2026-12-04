@@ -93,11 +93,13 @@ pub fn object_instances(
     out
 }
 
-/// Instances of door and portal images (ADR-0066), drawn with the wall art.
+/// Instances of door and portal images (ADR-0066), drawn with the wall art;
+/// a broken door's pieces put their clips into `clips` (ADR-0070).
 pub fn art_instances(
     objects: &[PlacedObject],
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+    clips: &mut Vec<f32>,
 ) -> Vec<f32> {
     let mut out = Vec::new();
     for o in objects {
@@ -112,7 +114,7 @@ pub fn art_instances(
                     [r * t, g * t, b * t, t],
                     Some(s),
                     None,
-                    [0.0, 0.0],
+                    clip_range(o, clips),
                 );
             }
             None => {
@@ -124,7 +126,7 @@ pub fn art_instances(
                     [r * 0.9, g * 0.9, b * 0.9, 0.9],
                     None,
                     None,
-                    [0.0, 0.0],
+                    clip_range(o, clips),
                 );
             }
         }
@@ -200,11 +202,7 @@ pub fn door_instances(scene: &Scene) -> Vec<f32> {
         if matches!(door.state, DoorState::Locked | DoorState::Jammed) {
             [r, g, b] = [r * 0.6 + 0.4, g * 0.5, b * 0.5];
         }
-        let alpha = if door.state == DoorState::Open {
-            0.45
-        } else {
-            1.0
-        };
+        let alpha = if door.state.is_open() { 0.45 } else { 1.0 };
         let (dx, dy) = (z.x - a.x, z.y - a.y);
         push_quad(
             &mut out,

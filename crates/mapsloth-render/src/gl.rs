@@ -597,10 +597,12 @@ pub struct Gpu {
     pages_uniform: Option<glow::UniformLocation>,
     masks: glow::Texture,
     masks_uniform: Option<glow::UniformLocation>,
-    /// Clip polygons of the layers' objects and of the selection (ADR-0047).
+    /// Clip polygons of the layers' objects, of the selection (ADR-0047)
+    /// and of the door and portal images (a broken door's pieces, ADR-0070).
     clips_uniform: Option<glow::UniformLocation>,
     scene_clips: glow::Texture,
     selection_clips: glow::Texture,
+    art_clips: glow::Texture,
     mips_dirty: bool,
 }
 
@@ -1081,6 +1083,7 @@ impl Gpu {
             let clips_uniform = gl.get_uniform_location(objects.id, "u_clips");
             let scene_clips = clip_texture(&gl)?;
             let selection_clips = clip_texture(&gl)?;
+            let art_clips = clip_texture(&gl)?;
 
             // Asset images (RGBA) and their colorable masks (R8).
             let pages = texture_array(&gl, glow::RGBA8)?;
@@ -1148,6 +1151,7 @@ impl Gpu {
                 clips_uniform,
                 scene_clips,
                 selection_clips,
+                art_clips,
                 mips_dirty: false,
             })
         }
@@ -1252,15 +1256,31 @@ impl Gpu {
             }
         }
         if let Some(art) = &self.art {
+            let gl = &self.gl;
+            // SAFETY: only called from `draw`, with the context current.
+            unsafe {
+                gl.active_texture(glow::TEXTURE3);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.art_clips));
+                gl.active_texture(glow::TEXTURE0);
+            }
             self.draw_objects(frame, art, 0, usize::MAX);
+            // SAFETY: as above; the layers drawn after use theirs.
+            unsafe {
+                gl.active_texture(glow::TEXTURE3);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.scene_clips));
+                gl.active_texture(glow::TEXTURE0);
+            }
         }
     }
 
-    /// Replaces the door and portal images (object instance layout).
+    /// Replaces the door and portal images (object instance layout) and
+    /// their clip polygons.
     ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_art(&mut self, data: &[f32]) -> Result<(), String> {
+    pub unsafe fn upload_art(&mut self, data: &[f32], clips: &[f32]) -> Result<(), String> {
+        // SAFETY: the context is current (caller's contract).
+        unsafe { upload_clips(&self.gl, self.art_clips, clips) };
         if self.art.is_none() {
             // SAFETY: the context is current (caller's contract).
             let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
@@ -1795,6 +1815,7 @@ impl Gpu {
             gl.delete_texture(self.fluid_mask);
             gl.delete_texture(self.scene_clips);
             gl.delete_texture(self.selection_clips);
+            gl.delete_texture(self.art_clips);
             gl.delete_program(self.underlay.id);
             gl.delete_texture(self.underlay_texture);
             gl.delete_texture(self.weights);

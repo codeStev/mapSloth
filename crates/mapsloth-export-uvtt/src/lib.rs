@@ -131,6 +131,8 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         // Windows let sight through; UVTT portals are doors, so windows are
         // only a gap in the line of sight. Secret doors stay wall.
         .filter(|d| !matches!(d.kind, DoorKind::Window | DoorKind::Secret))
+        // A broken door is only a gap (ADR-0070).
+        .filter(|d| d.state != DoorState::Broken)
         .filter_map(|d| {
             let (a, b) = d.endpoints(scene.wall(d.wall)?)?;
             Some(json!({
@@ -415,6 +417,19 @@ mod tests {
             doc["line_of_sight"][0][1],
             json!({ "x": 4.0, "y": 0.0 }),
             "no gap where it is"
+        );
+    }
+
+    #[test]
+    fn a_broken_door_is_only_a_gap() {
+        let mut s = scene();
+        s.doors[0].state = DoorState::Broken;
+        let doc = uvtt(&s, 100, "");
+        assert!(doc["portals"].as_array().unwrap().is_empty(), "no door");
+        assert_ne!(
+            doc["line_of_sight"][0][1],
+            json!({ "x": 4.0, "y": 0.0 }),
+            "a gap where it is"
         );
     }
 

@@ -435,6 +435,29 @@ fn darkness_sets_the_scene_environment_so_lights_show() {
 }
 
 #[test]
+fn a_broken_door_is_a_gap_and_a_broken_window_lets_sound_through() {
+    let mut s = scene();
+    let count = |s: &Scene| {
+        foundry(s, &one(baked()), &images(), &DoorTextures::new())["walls"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    let before = count(&s);
+    s.doors[0].state = DoorState::Broken;
+    assert_eq!(count(&s), before - 1, "no wall where the door was");
+    s.doors[1].state = DoorState::Broken;
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let window = doc["walls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["move"] == 20 && w["sight"] == 0)
+        .expect("the window still keeps tokens out");
+    assert_eq!(window["sound"], 0);
+}
+
+#[test]
 fn doors_with_an_image_become_animated_foundry_doors() {
     use mapsloth_domain::door::{DoorAnimation, Hinge, OpenStyle};
     let art =
