@@ -77,7 +77,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
   - **Object counts per layer** in the layers list.
   - **A permanent issue counter** (Wall check and the checklist), visible without switching Wall check on.
   - **Prefabs in the library** (done: the library's Stamps tab), browsed and picked next to assets, not only in the Stamp tool.
-  - Small conveniences: a saved/unsaved indicator, the current level and layer shown on the map, key caps next to every hint.
+  - Small conveniences: a saved/unsaved indicator (the map's name gets a * while unsaved), the current level and layer shown on the map (done: a chip at its top left), key caps next to every hint (done: keys a status message names are drawn as key caps).
 - **Usability backlog** (from the project owner's list, 2026-12-02), in the recommended order:
   1. **Right after UI2 (small):**
      - **Stamps, one name** (done): the UI says *stamp* everywhere (the tool is Stamp); *prefab* stays in code, file format (ADR-0034) and MCP. The picked stamp's **name is editable** in the Stamp tool's panel.
