@@ -467,10 +467,26 @@ mod tests {
         let (themes, _) = load(None);
         assert_eq!(
             themes.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            ["moss-dark", "parchment-light", "islands-dark"]
+            ["moss-dark", "parchment-light", "islands-dark", "high-contrast"]
         );
         for t in &themes {
             assert_eq!(contrast_problems(t), Vec::<String>::new(), "{}", t.id);
+        }
+    }
+
+    #[test]
+    fn high_contrast_reaches_seven_to_one() {
+        let (themes, _) = load(None);
+        let t = pick(&themes, "high-contrast", true);
+        let get = |n: &str| color(&t.tokens[n]).unwrap();
+        for fg in ["ink", "ink-muted", "edge", "moss", "torch", "rune", "ember"] {
+            for bg in ["ground", "panel", "raised"] {
+                let ratio = contrast(get(fg), get(bg));
+                assert!(ratio >= 7.0, "{fg} on {bg}: {ratio:.1}:1");
+            }
+        }
+        for bg in ["moss", "torch", "ember"] {
+            assert!(contrast(get("on-accent"), get(bg)) >= 7.0, "on-accent on {bg}");
         }
     }
 
