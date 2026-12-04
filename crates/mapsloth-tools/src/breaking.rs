@@ -266,7 +266,7 @@ impl Tool for BreakTool {
     }
 
     fn hint(&self) -> &str {
-        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over. Click a door or window to break it, a wall to break a breach into it (or drag along the wall)."
+        "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over. Click a door or window to break it, a wall to break a breach into it (or drag along the wall); those break their own way, without the object settings."
     }
 
     fn cursor(&self) -> Cursor {
@@ -396,7 +396,7 @@ impl Tool for BreakTool {
             (Some(_), n) => format!("Breaks into {n} pieces (Enter)."),
         };
         Panel::new(vec![
-                Widget::Caption("Break".into()),
+                Widget::Caption("Objects".into()),
                 Widget::Menu {
                     id: "mode".into(),
                     options: vec!["Impact points".into(), "Crack line".into()],
@@ -431,7 +431,7 @@ impl Tool for BreakTool {
                     "Backspace takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool."
                         .into(),
                 ),
-                Widget::Caption("Walls".into()),
+                Widget::Caption("Walls, doors and windows".into()),
                 Widget::Slider {
                     id: "breach".into(),
                     label: format!("Breach width: {:.1} cells", self.breach),
@@ -440,7 +440,7 @@ impl Tool for BreakTool {
                     value: self.breach,
                 },
                 Widget::Hint(
-                    "Click a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. The Door tool repairs them."
+                    "Click a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. They break their own way: the settings for objects above don't change them. The Door tool repairs them."
                         .into(),
                 ),
         ])
