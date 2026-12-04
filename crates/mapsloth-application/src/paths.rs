@@ -14,8 +14,14 @@ use mapsloth_domain::{
 
 use crate::{editor::SceneEditor, ports::IdGenerator};
 
-/// Curve points per segment of a smooth path.
-const SUBDIVISIONS: usize = 8;
+/// Curve points per segment of a smooth path: at least this many…
+const MIN_STEPS: usize = 4;
+/// …at most this many…
+const MAX_STEPS: usize = 96;
+/// …so that steps are at most this long (grid units)…
+const STEP_LENGTH: f64 = 0.2;
+/// …and turn at most this much each (radians, about 5°).
+const STEP_TURN: f64 = 0.09;
 
 /// The line the path follows: a Catmull–Rom curve through the points if
 /// smooth, else the points; closed paths end where they start.
@@ -40,11 +46,12 @@ pub fn centerline(path: &Path) -> Vec<Point> {
             pts[i.clamp(0, n as isize - 1) as usize]
         }
     };
-    let mut out = Vec::with_capacity(segments * SUBDIVISIONS + 1);
+    let mut out = Vec::new();
     for s in 0..segments as isize {
         let (p0, p1, p2, p3) = (at(s - 1), at(s), at(s + 1), at(s + 2));
-        for k in 0..SUBDIVISIONS {
-            let t = k as f64 / SUBDIVISIONS as f64;
+        let steps = steps(p0, p1, p2, p3);
+        for k in 0..steps {
+            let t = k as f64 / steps as f64;
             let (t2, t3) = (t * t, t * t * t);
             let c = |a: f64, b: f64, c: f64, d: f64| {
                 0.5 * (2.0 * b
@@ -60,6 +67,22 @@ pub fn centerline(path: &Path) -> Vec<Point> {
     }
     out.push(at(segments as isize));
     out
+}
+
+/// How many steps the curve from `p1` to `p2` gets: enough that each is
+/// short and turns little (long segments and tight bends get more).
+fn steps(p0: Point, p1: Point, p2: Point, p3: Point) -> usize {
+    // The curve's tangents at its ends (Catmull–Rom), and how far it turns.
+    let t1 = Point::new(p2.x - p0.x, p2.y - p0.y);
+    let t2 = Point::new(p3.x - p1.x, p3.y - p1.y);
+    let turn = (t1.x * t2.y - t1.y * t2.x)
+        .atan2(t1.x * t2.x + t1.y * t2.y)
+        .abs();
+    // The curve is no longer than its control polygon's middle third and tangents.
+    let length = p1.distance(p2) + (t1.x.hypot(t1.y) + t2.x.hypot(t2.y)) / 6.0;
+    let by_length = (length / STEP_LENGTH).ceil();
+    let by_turn = (turn / STEP_TURN).ceil();
+    (by_length.max(by_turn) as usize).clamp(MIN_STEPS, MAX_STEPS)
 }
 
 /// One vertex of a path strip.
@@ -119,12 +142,40 @@ pub fn strip(path: &Path) -> Vec<StripVertex> {
             },
         ));
     }
+    unfold(&mut sides, &line, |s| &mut s.0);
+    unfold(&mut sides, &line, |s| &mut s.1);
     let mut out = Vec::with_capacity((n - 1) * 6);
     for w in sides.windows(2) {
         let ((l0, r0), (l1, r1)) = (w[0], w[1]);
         out.extend([l0, r0, l1, l1, r0, r1]);
     }
     out
+}
+
+/// Keeps one edge of a strip from folding back over itself on the inside
+/// of a bend tighter than half the width: a vertex that would lie behind
+/// the one before it (against the line's direction there) stays where that
+/// one is, so the inner edge pivots on a point and the texture is drawn
+/// once there instead of crumpled twice.
+fn unfold(
+    sides: &mut [(StripVertex, StripVertex)],
+    line: &[Point],
+    edge: impl Fn(&mut (StripVertex, StripVertex)) -> &mut StripVertex,
+) {
+    let mut last: Option<Point> = None;
+    for (i, side) in sides.iter_mut().enumerate() {
+        let v = edge(side);
+        let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        let dir = Point::new(b.x - a.x, b.y - a.y);
+        if let Some(prev) = last {
+            let step = Point::new(v.position.x - prev.x, v.position.y - prev.y);
+            if step.x * dir.x + step.y * dir.y < 0.0 {
+                v.position = prev;
+                continue;
+            }
+        }
+        last = Some(v.position);
+    }
 }
 
 /// Where `p` lies relative to a centerline: the distance to it, the
@@ -142,6 +193,38 @@ pub fn locate(line: &[Point], p: Point) -> Option<(f64, f64, f64)> {
         along += a.distance(b);
     }
     best
+}
+
+/// How far (grid units) the control points of a freehand stroke may let
+/// the path stray from where the pointer went.
+pub const STROKE_TOLERANCE: f64 = 0.15;
+
+/// The few points of a freehand stroke that keep its shape (within
+/// `tolerance`): Ramer–Douglas–Peucker. The first and last point stay.
+pub fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut keep = vec![false; points.len()];
+    keep[0] = true;
+    keep[points.len() - 1] = true;
+    let mut spans = vec![(0, points.len() - 1)];
+    while let Some((a, b)) = spans.pop() {
+        let farthest = (a + 1..b)
+            .map(|i| (i, closest_on_segment(points[i], points[a], points[b]).1))
+            .max_by(|x, y| x.1.total_cmp(&y.1));
+        if let Some((i, d)) = farthest
+            && d > tolerance
+        {
+            keep[i] = true;
+            spans.extend([(a, i), (i, b)]);
+        }
+    }
+    points
+        .iter()
+        .zip(keep)
+        .filter_map(|(p, k)| k.then_some(*p))
+        .collect()
 }
 
 /// Adds a path through `points` (one undo step).
@@ -245,11 +328,74 @@ mod tests {
             Point::new(8.0, 0.0),
         ];
         let line = centerline(&road(pts.clone(), true));
-        assert_eq!(line.len(), 2 * SUBDIVISIONS + 1);
+        let steps = line.windows(2).map(|w| w[0].distance(w[1]));
+        assert!(
+            steps.clone().all(|d| d <= STEP_LENGTH + 1e-9),
+            "short steps"
+        );
         for p in &pts {
             assert!(line.iter().any(|q| p.distance(*q) < 1e-9), "{p:?}");
         }
         assert_eq!(centerline(&road(pts.clone(), false)), pts);
+    }
+
+    #[test]
+    fn a_tight_bend_turns_in_small_steps_and_its_inner_edge_never_folds_back() {
+        // A hairpin narrower than the path is wide.
+        let path = Path {
+            width: 2.0,
+            ..road(
+                vec![
+                    Point::new(0.0, 0.0),
+                    Point::new(6.0, 0.0),
+                    Point::new(6.0, 1.0),
+                    Point::new(0.0, 1.0),
+                ],
+                true,
+            )
+        };
+        let line = centerline(&path);
+        for w in line.windows(3) {
+            let (a, b) = (
+                Point::new(w[1].x - w[0].x, w[1].y - w[0].y),
+                Point::new(w[2].x - w[1].x, w[2].y - w[1].y),
+            );
+            let turn = (a.x * b.y - a.y * b.x).atan2(a.x * b.x + a.y * b.y).abs();
+            assert!(turn < 0.2, "turns {turn} rad in one step");
+        }
+        // Along each edge, no vertex lies behind the one before it.
+        let s = strip(&path);
+        let quads: Vec<&[StripVertex]> = s.chunks(6).collect();
+        for (i, q) in quads.iter().enumerate() {
+            let (l0, r0, l1, r1) = (q[0], q[1], q[2], q[5]);
+            let mid = |a: Point, b: Point| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+            let (c0, c1) = (mid(l0.position, r0.position), mid(l1.position, r1.position));
+            let dir = Point::new(c1.x - c0.x, c1.y - c0.y);
+            for (a, b) in [(l0, l1), (r0, r1)] {
+                let step = Point::new(b.position.x - a.position.x, b.position.y - a.position.y);
+                assert!(
+                    step.x * dir.x + step.y * dir.y >= -1e-9,
+                    "quad {i}: an edge runs backwards"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_stroke_keeps_few_points_and_its_shape() {
+        // A wobbly line along x, then a corner up.
+        let mut stroke: Vec<Point> = (0..=50)
+            .map(|i| Point::new(i as f64 * 0.1, (i as f64).sin() * 0.03))
+            .collect();
+        stroke.extend((1..=30).map(|i| Point::new(5.0, i as f64 * -0.1)));
+        let kept = simplify(&stroke, STROKE_TOLERANCE);
+        assert_eq!(kept.first(), stroke.first());
+        assert_eq!(kept.last(), stroke.last());
+        assert!(kept.len() <= 4, "{kept:?}");
+        assert!(
+            kept.iter().any(|p| p.distance(Point::new(5.0, 0.0)) < 0.2),
+            "the corner stays"
+        );
     }
 
     #[test]
