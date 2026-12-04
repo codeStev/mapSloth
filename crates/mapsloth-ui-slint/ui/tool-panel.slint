@@ -42,11 +42,11 @@ export component ToolPanel inherits Rectangle {
         // instead of pushing buttons out of view.
         content := VerticalLayout {
             width: panel-scroll.visible-width;
-            padding: 8px;
-            spacing: 6px;
+            padding: Tokens.dense(8px);
+            spacing: Tokens.dense(6px);
             alignment: start;
             if root.show-title: HorizontalLayout {
-                spacing: 4px;
+                spacing: Tokens.dense(4px);
                 Text { text: root.has-options ? root.title : "Selection"; color: Tokens.ink; font-weight: 700; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
                 if root.foldable: Button { text: "‹"; clicked => { root.close(); } }
             }
@@ -54,7 +54,7 @@ export component ToolPanel inherits Rectangle {
 
 
             for w[wi] in root.widgets: VerticalLayout {
-                spacing: 4px;
+                spacing: Tokens.dense(4px);
                 if w.kind == 0: Caption { text: w.label; }
                 if w.kind == 1: Hint { text: w.label; }
                 if w.kind == 2: ComboBox {
@@ -63,7 +63,7 @@ export component ToolPanel inherits Rectangle {
                     selected => { root.menu(w.id, self.current-index); root.done(); }
                 }
                 if w.kind == 3: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Tokens.dense(4px);
                     Caption { text: w.label; }
                     Slider {
                         minimum: w.min;
@@ -79,7 +79,7 @@ export component ToolPanel inherits Rectangle {
                     clicked => { root.button(w.id); root.done(); }
                 }
                 if w.kind == 5: HorizontalLayout {
-                    spacing: 4px;
+                    spacing: Tokens.dense(4px);
                     if w.label != "" && w.label != w.placeholder: Text { text: w.label; color: Tokens.ink; vertical-alignment: center; }
                     LineEdit {
                         // Typed since the last Enter: leaving the field applies it too.
@@ -99,10 +99,10 @@ export component ToolPanel inherits Rectangle {
                     }
                 }
                 if w.kind == 10: VerticalLayout {
-                    spacing: 4px;
+                    spacing: Tokens.dense(4px);
                     Caption { text: w.label; }
                     HorizontalLayout {
-                        spacing: 4px;
+                        spacing: Tokens.dense(4px);
                         Slider {
                             horizontal-stretch: 1;
                             minimum: w.min;
@@ -129,7 +129,7 @@ export component ToolPanel inherits Rectangle {
                     if w.placeholder != "": Hint { text: w.placeholder; }
                 }
                 if w.kind == 6: VerticalLayout {
-                    spacing: 2px;
+                    spacing: Tokens.dense(2px);
                     Text { text: w.label; color: Tokens.ink-muted; font-size: 11px; }
                     TextEdit {
                         height: 110px;
@@ -138,15 +138,15 @@ export component ToolPanel inherits Rectangle {
                     }
                 }
                 if w.kind == 7: VerticalLayout {
-                    spacing: 2px;
+                    spacing: Tokens.dense(2px);
                     for row[i] in w.rows: Rectangle {
-                        height: 22px;
+                        height: Tokens.dense(22px);
                         border-radius: 3px;
                         background: row.selected ? Tokens.moss-wash : panel-row-touch.has-hover ? Tokens.raised : transparent;
                         panel-row-touch := TouchArea { clicked => { root.list-pick(w.id, i); root.done(); } }
                         HorizontalLayout {
-                            padding-left: 6px;
-                            spacing: 6px;
+                            padding-left: Tokens.dense(6px);
+                            spacing: Tokens.dense(6px);
                             if row.key != "": Text { text: row.key; color: Tokens.torch; font-weight: 700; vertical-alignment: center; width: 32px; }
                             Text { text: row.label; color: row.selected ? Tokens.ink : Tokens.ink; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
                         }
@@ -177,8 +177,8 @@ export component ToolPanel inherits Rectangle {
                     // panel taller than the window scrolls instead of squeezing it.
                     min-height: max(44px, w.assets.length * 52px + 4px);
                     VerticalLayout {
-                        padding: 4px;
-                        spacing: 4px;
+                        padding: Tokens.dense(4px);
+                        spacing: Tokens.dense(4px);
                         for a[i] in w.assets: Rectangle {
                             height: 48px;
                             border-radius: 4px;
@@ -187,8 +187,8 @@ export component ToolPanel inherits Rectangle {
                             border-width: a.adds && i != w.drop-hover ? 1px : 2px;
                             asset-touch := TouchArea { clicked => { root.list-pick(w.id, i); root.done(); } }
                             HorizontalLayout {
-                                padding: 4px;
-                                spacing: 6px;
+                                padding: Tokens.dense(4px);
+                                spacing: Tokens.dense(6px);
                                 // The "+" of an entry that adds one.
                                 if a.adds: Rectangle {
                                     width: 40px;

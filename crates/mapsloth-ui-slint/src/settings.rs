@@ -33,6 +33,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     }
     s.color = Color::from_hex(&settings.color);
     s.autosave_seconds = settings.autosave_seconds;
+    theme::set_density(ui, s, settings.density == theme::COMPACT);
     theme::choose(ui, s, &settings.theme);
     hosted::restore(s, &settings.tools);
     services::restore(ui, s, &settings.services);
@@ -53,6 +54,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         map_open: ui.get_map_open(),
         autosave_seconds: s.autosave_seconds,
         theme: s.themes.choice().to_string(),
+        density: s.themes.density().to_string(),
         tools: hosted::settings(s),
         services: services::settings(s),
         layout: {

@@ -161,6 +161,9 @@ export component MainWindow inherits Window {
     in property <[string]> theme-names;
     in property <int> theme-index;
     callback theme-picked(int);
+    // Density (ADR-0063): Compact draws gaps and controls smaller.
+    in property <bool> compact;
+    callback density-picked(bool);
     out property <bool> system-dark: Palette.color-scheme != ColorScheme.light;
     changed system-dark => { root.system-scheme-changed(); }
     callback system-scheme-changed();
@@ -475,13 +478,13 @@ export component MainWindow inherits Window {
     // (Commands, Stamps, Assets); arrows move, Enter runs, Esc closes.
     command-popup := PopupWindow {
         x: (root.width - 560px) / 2;
-        y: 46px;
+        y: Tokens.dense(40px) + 6px;
         width: 560px;
         close-policy: close-on-click-outside;
         MenuSurface {
             VerticalLayout {
-                padding: 8px;
-                spacing: 6px;
+                padding: Tokens.dense(8px);
+                spacing: Tokens.dense(6px);
                 FocusScope {
                     height: palette-field.height;
                     capture-key-pressed(event) => {
@@ -516,15 +519,15 @@ export component MainWindow inherits Window {
                 }
                 if root.command-rows.length == 0: Text { text: "Nothing found"; color: Tokens.ink-muted; font-size: 12px; }
                 for row[i] in root.command-rows: VerticalLayout {
-                    if row.head: SectionTitle { text: row.group; height: 22px; vertical-alignment: center; }
+                    if row.head: SectionTitle { text: row.group; height: Tokens.dense(22px); vertical-alignment: center; }
                     Rectangle {
-                        height: 28px;
+                        height: Tokens.dense(28px);
                         border-radius: Tokens.radius-sm;
                         background: i == root.command-index ? Tokens.moss-wash : row-ta.has-hover ? Tokens.raised : transparent;
                         HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            spacing: 8px;
+                            padding-left: Tokens.dense(8px);
+                            padding-right: Tokens.dense(8px);
+                            spacing: Tokens.dense(8px);
                             Text { text: row.label; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                             Text { text: row.detail; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
                         }
@@ -550,11 +553,11 @@ export component MainWindow inherits Window {
         close-policy: close-on-click-outside;
         MenuSurface {
             VerticalLayout {
-                padding: 12px;
-                spacing: 10px;
+                padding: Tokens.dense(12px);
+                spacing: Tokens.dense(10px);
                 Heading { text: "Export map"; }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Tokens.dense(8px);
                     Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
                     ComboBox {
                         horizontal-stretch: 1;
@@ -564,7 +567,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Tokens.dense(8px);
                     Text { text: "Resolution"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
                     ComboBox {
                         horizontal-stretch: 1;
@@ -577,13 +580,13 @@ export component MainWindow inherits Window {
                     border-radius: Tokens.radius-md;
                     background: Tokens.raised;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 6px;
+                        padding: Tokens.dense(10px);
+                        spacing: Tokens.dense(6px);
                         for line in root.export-summary: Text { text: line; color: Tokens.ink; font-size: 12px; wrap: word-wrap; }
                     }
                 }
                 if root.export-issues > 0: HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Tokens.dense(8px);
                     Icon { icon: "M12 3l10 18H2zM12 10v5M12 18h.01"; color: Tokens.torch; size: 16px; y: 4px; }
                     Text {
                         text: root.export-issues == 1 ? "1 thing needs a look first" : root.export-issues + " things need a look first";
@@ -595,7 +598,7 @@ export component MainWindow inherits Window {
                     Button { text: "Ready for the VTT?"; clicked => { export-popup.close(); root.check-opened(); check-popup.show(); } }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: Tokens.dense(8px);
                     alignment: end;
                     Button { text: "Cancel"; clicked => { export-popup.close(); keys.focus(); } }
                     Button { text: "Choose file and export…"; primary: true; clicked => { export-popup.close(); root.export-map(); keys.focus(); } }
@@ -608,13 +611,13 @@ export component MainWindow inherits Window {
     // with Fix or Show where there is something to do.
     check-popup := PopupWindow {
         x: root.width - 400px;
-        y: 42px;
+        y: Tokens.dense(40px) + 2px;
         width: 390px;
         close-policy: close-on-click-outside;
         MenuSurface {
             VerticalLayout {
-                padding: 10px;
-                spacing: 8px;
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
                 HorizontalLayout {
                     Heading { text: "Ready for the VTT?"; horizontal-stretch: 1; }
                     IconButton { glyph: "✕"; label: "Close"; clicked => { check-popup.close(); keys.focus(); } }
@@ -624,8 +627,8 @@ export component MainWindow inherits Window {
                     border-radius: Tokens.radius-md;
                     background: Tokens.raised;
                     HorizontalLayout {
-                        padding: 8px;
-                        spacing: 8px;
+                        padding: Tokens.dense(8px);
+                        spacing: Tokens.dense(8px);
                         VerticalLayout {
                             alignment: start;
                             Icon {
@@ -636,7 +639,7 @@ export component MainWindow inherits Window {
                         }
                         VerticalLayout {
                             horizontal-stretch: 1;
-                            spacing: 2px;
+                            spacing: Tokens.dense(2px);
                             Text { text: ck.title; color: Tokens.ink; font-size: 12px; font-weight: 600; wrap: word-wrap; }
                             if ck.detail != "": Text { text: ck.detail; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
                         }
@@ -658,8 +661,8 @@ export component MainWindow inherits Window {
         close-policy: close-on-click-outside;
         MenuSurface {
             VerticalLayout {
-                padding: 8px;
-                spacing: 8px;
+                padding: Tokens.dense(8px);
+                spacing: Tokens.dense(8px);
                 HorizontalLayout {
                     Heading { text: "Map size"; horizontal-stretch: 1; }
                     Text { text: root.map-cells-x + " × " + root.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; }
@@ -667,7 +670,7 @@ export component MainWindow inherits Window {
                             // Cells where they're needed, at any side; at the left
                             // and top the content moves along.
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 ComboBox {
                                     min-width: 80px;
                                     horizontal-stretch: 1;
@@ -686,7 +689,7 @@ export component MainWindow inherits Window {
 
     new-map-popup := PopupWindow {
         x: 8px;
-        y: 40px;
+        y: Tokens.dense(40px);
         close-policy: close-on-click-outside;
         Rectangle {
             background: Tokens.panel;
@@ -694,19 +697,19 @@ export component MainWindow inherits Window {
             border-width: 1px;
             border-radius: 4px;
             VerticalLayout {
-                padding: 10px;
-                spacing: 8px;
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
                 Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
                 Text { text: "Size in grid cells (add or remove cells later under Map size, in the right dock)."; color: Tokens.ink-muted; font-size: 11px; }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Tokens.dense(6px);
                     Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-width; }
                     Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Tokens.dense(6px);
                     alignment: end;
                     Button { text: "Cancel"; clicked => { new-map-popup.close(); keys.focus(); } }
                     Button {
@@ -772,12 +775,12 @@ export component MainWindow inherits Window {
             // Menu bar (ADR-0059): the menus, the map's name, undo, redo and
             // Export. View and map settings live in the menus and the status bar.
             menubar := Rectangle {
-                height: 40px;
+                height: Tokens.dense(40px);
                 background: root.islands ? Tokens.ground : Tokens.panel;
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    spacing: 2px;
+                    padding-left: Tokens.dense(10px);
+                    padding-right: Tokens.dense(10px);
+                    spacing: Tokens.dense(2px);
                     VerticalLayout {
                         alignment: center;
                         Rectangle { width: 18px; height: 18px; border-radius: 5px; background: Tokens.moss; }
@@ -838,7 +841,7 @@ export component MainWindow inherits Window {
                                 MenuLine { }
                                 MenuEntry { text: "Snap to objects"; checkable: true; checked: root.snap-objects; activated => { view-menu.close(); root.snap-objects = !root.snap-objects; } }
                                 MenuLine { }
-                                SectionTitle { text: "THEME"; height: 22px; vertical-alignment: center; x: 6px; }
+                                SectionTitle { text: "THEME"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for t[i] in root.theme-names: MenuEntry {
                                     text: t;
                                     checkable: true;
@@ -846,6 +849,10 @@ export component MainWindow inherits Window {
                                     // Act first: closing the popup drops this repeated entry.
                                     activated => { root.theme-picked(i); keys.focus(); view-menu.close(); }
                                 }
+                                MenuLine { }
+                                SectionTitle { text: "DENSITY"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                MenuEntry { text: "Comfortable"; checkable: true; checked: !root.compact; activated => { view-menu.close(); root.density-picked(false); } }
+                                MenuEntry { text: "Compact"; checkable: true; checked: root.compact; activated => { view-menu.close(); root.density-picked(true); } }
                             }
                         }
                     }
@@ -859,7 +866,7 @@ export component MainWindow inherits Window {
                             MenuSurface {
                                 MenuEntry { text: "Map size…"; activated => { map-menu.close(); map-size-popup.show(); } }
                                 MenuLine { }
-                                SectionTitle { text: "GRID"; height: 22px; vertical-alignment: center; x: 6px; }
+                                SectionTitle { text: "GRID"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {
                                     text: g;
                                     checkable: true;
@@ -869,7 +876,7 @@ export component MainWindow inherits Window {
                                     activated => { root.grid-kind-changed(i); keys.focus(); map-menu.close(); }
                                 }
                                 MenuLine { }
-                                SectionTitle { text: "DARKNESS"; height: 22px; vertical-alignment: center; x: 6px; }
+                                SectionTitle { text: "DARKNESS"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for d[i] in ["Daylight", "Dusk", "Night", "Pitch dark"]: MenuEntry {
                                     text: d;
                                     checkable: true;
@@ -877,7 +884,7 @@ export component MainWindow inherits Window {
                                     activated => { root.darkness-changed(i); keys.focus(); map-menu.close(); }
                                 }
                                 MenuLine { }
-                                SectionTitle { text: "EXPORT RESOLUTION"; height: 22px; vertical-alignment: center; x: 6px; }
+                                SectionTitle { text: "EXPORT RESOLUTION"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for r[i] in ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"]: MenuEntry {
                                     text: r;
                                     checkable: true;
@@ -903,9 +910,9 @@ export component MainWindow inherits Window {
                             accessible-role: button;
                             accessible-label: "Find a tool, command or asset (Ctrl+K)";
                             HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 6px;
-                                spacing: 6px;
+                                padding-left: Tokens.dense(8px);
+                                padding-right: Tokens.dense(6px);
+                                spacing: Tokens.dense(6px);
                                 VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
                                 Text { text: "Find a tool, command or asset"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                                 VerticalLayout { alignment: center; KeyCap { text: "Ctrl K"; } }
@@ -917,8 +924,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 30px;
-                            height: 30px;
+                            width: Tokens.dense(30px);
+                            height: Tokens.dense(30px);
                             border-radius: Tokens.radius-md;
                             background: undo-ta.has-hover && root.can-undo ? Tokens.raised : transparent;
                             opacity: root.can-undo ? 1 : 0.45;
@@ -931,8 +938,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Rectangle {
-                            width: 30px;
-                            height: 30px;
+                            width: Tokens.dense(30px);
+                            height: Tokens.dense(30px);
                             border-radius: Tokens.radius-md;
                             background: redo-ta.has-hover && root.can-redo ? Tokens.raised : transparent;
                             opacity: root.can-redo ? 1 : 0.45;
@@ -956,9 +963,9 @@ export component MainWindow inherits Window {
                             accessible-role: button;
                             accessible-label: "Ready for the VTT?";
                             HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 6px;
-                                spacing: 6px;
+                                padding-left: Tokens.dense(10px);
+                                padding-right: Tokens.dense(6px);
+                                spacing: Tokens.dense(6px);
                                 check-label := Text { text: "Ready for the VTT?"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
                                 if root.check-issues > 0: VerticalLayout {
                                     alignment: center;
@@ -998,14 +1005,14 @@ export component MainWindow inherits Window {
                             fold => { root.tool-panel-open = false; keys.focus(); }
                         }
                         VerticalLayout {
-                            padding: 10px;
-                            spacing: 8px;
+                            padding: Tokens.dense(10px);
+                            spacing: Tokens.dense(8px);
                             vertical-stretch: 0;
                             for g in root.tool-groups: VerticalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 SectionTitle { text: g.name; }
                                 for r in g.rows: HorizontalLayout {
-                                    spacing: 4px;
+                                    spacing: Tokens.dense(4px);
                                     alignment: start;
                                     for t in r.tools: ToolButton {
                                         icon: t.icon;
@@ -1062,20 +1069,20 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         HorizontalLayout {
                             alignment: center;
-                            padding-top: 6px;
+                            padding-top: Tokens.dense(6px);
                             IconButton { glyph: "›"; label: "Unfold the tools dock"; clicked => { root.tool-panel-open = true; keys.focus(); } }
                         }
                         ScrollArea {
                             VerticalLayout {
-                                padding-top: 4px;
-                                padding-bottom: 6px;
-                                spacing: 2px;
+                                padding-top: Tokens.dense(4px);
+                                padding-bottom: Tokens.dense(6px);
+                                spacing: Tokens.dense(2px);
                                 for t in root.tool-buttons: VerticalLayout {
-                                    spacing: 2px;
+                                    spacing: Tokens.dense(2px);
                                     if t.gap: HorizontalLayout {
                                         alignment: center;
-                                        padding-top: 3px;
-                                        padding-bottom: 3px;
+                                        padding-top: Tokens.dense(3px);
+                                        padding-bottom: Tokens.dense(3px);
                                         Rectangle { width: 28px; height: 1px; background: Tokens.line; }
                                     }
                                     HorizontalLayout {
@@ -1433,27 +1440,27 @@ export component MainWindow inherits Window {
                     }
                     if root.islands && root.bottom-folded: Rectangle { height: root.gap; background: Tokens.ground; }
                     Rectangle {
-                        height: root.bottom-folded ? 34px : root.bottom-dock-height;
+                        height: root.bottom-folded ? Tokens.dense(34px) : root.bottom-dock-height;
                         background: Tokens.panel;
                         border-radius: root.dock-radius;
                         clip: root.islands;
                         VerticalLayout {
                             // Tabs: Assets and Stamps; the fold button.
                             Rectangle {
-                                height: 34px;
+                                height: Tokens.dense(34px);
                                 background: Tokens.panel;
                                 HorizontalLayout {
-                                    padding-left: 6px;
-                                    padding-right: 6px;
-                                    spacing: 2px;
+                                    padding-left: Tokens.dense(6px);
+                                    padding-right: Tokens.dense(6px);
+                                    spacing: Tokens.dense(2px);
                                     Tab {
-                                        height: 34px;
+                                        height: Tokens.dense(34px);
                                         text: "Assets";
                                         active: root.library-tab == 0;
                                         clicked => { root.library-tab = 0; root.library-tab-changed(0); keys.focus(); }
                                     }
                                     Tab {
-                                        height: 34px;
+                                        height: Tokens.dense(34px);
                                         text: "Stamps";
                                         active: root.library-tab == 1;
                                         clicked => { root.library-tab = 1; root.library-tab-changed(1); keys.focus(); }
@@ -1542,8 +1549,8 @@ export component MainWindow inherits Window {
                     clip: root.islands;
                     if !root.islands: Rectangle { x: 0; width: 1px; background: Tokens.line; }
                     VerticalLayout {
-                        padding-top: 6px;
-                        spacing: 6px;
+                        padding-top: Tokens.dense(6px);
+                        spacing: Tokens.dense(6px);
                         alignment: start;
                         HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.unfold-right(); keys.focus(); } } }
                         HorizontalLayout { alignment: center; VerticalTab { text: "Map"; clicked => { root.unfold-right(); keys.focus(); } } }
@@ -1590,10 +1597,10 @@ export component MainWindow inherits Window {
                         }
                         // The selected objects' colour (the design's Colour row).
                         if root.inspector-color-shown: HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
-                            padding-bottom: 8px;
-                            spacing: 4px;
+                            padding-left: Tokens.dense(12px);
+                            padding-right: Tokens.dense(12px);
+                            padding-bottom: Tokens.dense(8px);
+                            spacing: Tokens.dense(4px);
                             Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 52px; }
                             for c in root.palette: Swatch {
                                 hex: c.hex;
@@ -1611,18 +1618,18 @@ export component MainWindow inherits Window {
                         fold => { root.right-folded = true; keys.focus(); }
                       }
                       VerticalLayout {
-                        padding: 6px;
-                        spacing: 6px;
+                        padding: Tokens.dense(6px);
+                        spacing: Tokens.dense(6px);
                         // Levels and layers (ADR-0059): a tree, top level first; the
                         // current level's layers below it. Folds away (`map-open`).
                         HorizontalLayout {
-                            height: 28px;
-                            spacing: 4px;
+                            height: Tokens.dense(28px);
+                            spacing: Tokens.dense(4px);
                             Rectangle {
                                 horizontal-stretch: 1;
                                 TouchArea { clicked => { root.map-open = !root.map-open; } }
                                 HorizontalLayout {
-                                    spacing: 6px;
+                                    spacing: Tokens.dense(6px);
                                     alignment: start;
                                     Text { text: root.map-open ? "▾" : "▸"; color: Tokens.ink-muted; font-size: 10px; vertical-alignment: center; }
                                     SectionTitle { text: "LEVELS AND LAYERS"; vertical-alignment: center; }
@@ -1654,20 +1661,20 @@ export component MainWindow inherits Window {
                             preferred-height: map-section.preferred-height;
                             map-section := VerticalLayout {
                             width: map-scroll.visible-width;
-                            spacing: 2px;
+                            spacing: Tokens.dense(2px);
                             for lv in root.level-rows: VerticalLayout {
-                                spacing: 2px;
+                                spacing: Tokens.dense(2px);
                                 Rectangle {
-                                    height: 28px;
+                                    height: Tokens.dense(28px);
                                     border-radius: Tokens.radius-md;
                                     background: level-touch.has-hover && !lv.current ? Tokens.raised : transparent;
                                     level-touch := TouchArea { clicked => { if !lv.current { root.level-switched(lv.index); } keys.focus(); } }
                                     TreeRow { caret: lv.current ? "open" : "closed"; text: lv.name; meta: lv.meta; current: lv.current; }
                                 }
                                 if lv.current: VerticalLayout {
-                                spacing: 2px;
+                                spacing: Tokens.dense(2px);
                                 for layer in root.layer-rows: Rectangle {
-                                    height: 28px;
+                                    height: Tokens.dense(28px);
                                     border-radius: Tokens.radius-md;
                                     background: layer.target ? Tokens.raised : row-touch.has-hover ? Tokens.raised.with-alpha(0.5) : transparent;
                                     row-touch := TouchArea {
@@ -1675,9 +1682,9 @@ export component MainWindow inherits Window {
                                         clicked => { root.layer-targeted(layer.id); keys.focus(); }
                                     }
                                     HorizontalLayout {
-                                        padding-left: 24px;
-                                        padding-right: 6px;
-                                        spacing: 6px;
+                                        padding-left: Tokens.dense(24px);
+                                        padding-right: Tokens.dense(6px);
+                                        spacing: Tokens.dense(6px);
                                         VerticalLayout {
                                             alignment: center;
                                             IconButton {
@@ -1700,7 +1707,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             // The current level's properties.
-                            SectionTitle { text: "LEVEL"; height: 26px; vertical-alignment: bottom; }
+                            SectionTitle { text: "LEVEL"; height: Tokens.dense(26px); vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.level-name;
@@ -1710,7 +1717,7 @@ export component MainWindow inherits Window {
                                 changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-renamed(self.text); } }
                             }
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 Text { text: "Floor at"; color: Tokens.ink; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
@@ -1736,7 +1743,7 @@ export component MainWindow inherits Window {
                                 Text { text: root.level-unit; color: Tokens.ink; vertical-alignment: center; }
                             }
                             if root.level-names.length > 1: HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 Text { text: "Move selection to"; color: Tokens.ink; vertical-alignment: center; }
                                 ComboBox {
                                     horizontal-stretch: 1;
@@ -1751,7 +1758,7 @@ export component MainWindow inherits Window {
                                 Button { text: "Remove level"; kind: "danger"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); keys.focus(); } }
                             }
                             // The highlighted layer's properties: new objects go on it.
-                            SectionTitle { text: "LAYER"; height: 26px; vertical-alignment: bottom; }
+                            SectionTitle { text: "LAYER"; height: Tokens.dense(26px); vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.layer-name;
@@ -1761,7 +1768,7 @@ export component MainWindow inherits Window {
                                 changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.layer-renamed(self.text); } }
                             }
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: Tokens.dense(6px);
                                 ComboBox {
                                     horizontal-stretch: 1;
                                     model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
@@ -1778,7 +1785,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
                                 Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
                                 Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
@@ -1788,18 +1795,18 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { height: 1px; background: Tokens.line; }
                         if root.portal-selected: VerticalLayout {
-                            spacing: 4px;
+                            spacing: Tokens.dense(4px);
                             // Label and trigger are in the Portal tool's panel; linking
                             // to other maps needs the file dialog, so it is here.
                             Text { text: "Portal link"; color: Tokens.ink; font-weight: 700; }
                             Text { text: root.portal-target; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
                                 Button { horizontal-stretch: 1; text: "Go to"; clicked => { root.portal-follow(); } }
                             }
                             if root.link-choices.length > 0: HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
                             }
@@ -1815,14 +1822,14 @@ export component MainWindow inherits Window {
             // Status bar: what the tool does (two lines, so explanations fit;
             // fixed so the map doesn't jump), the cursor and the view settings.
             Rectangle {
-                height: 40px;
+                height: Tokens.dense(40px);
                 background: root.islands ? Tokens.ground : Tokens.panel;
                 if !root.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
                 HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    padding-top: 3px;
-                    spacing: 14px;
+                    padding-left: Tokens.dense(10px);
+                    padding-right: Tokens.dense(10px);
+                    padding-top: Tokens.dense(3px);
+                    spacing: Tokens.dense(14px);
                     // Long texts show their start; the end is elided.
                     Text { text: root.status; color: Tokens.ink; font-size: 12px; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
                     if root.wall-check && root.wall-issues: StatusItem {

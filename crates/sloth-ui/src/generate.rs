@@ -48,6 +48,19 @@ pub fn tokens_slint(json: &str) -> Result<String, String> {
         )
         .unwrap();
     }
+    for t in list(&tokens["scale"])? {
+        writeln!(
+            s,
+            "    in-out property <float> {}: {};",
+            ident(str_of(t, "name")?),
+            str_of(t, "value")?
+        )
+        .unwrap();
+    }
+    // A size at the current density, in whole pixels.
+    s.push_str(
+        "    public pure function dense(size: length) -> length {\n        return round(size * density / 1px) * 1px;\n    }\n",
+    );
     let families = tokens["type"]["families"]
         .as_object()
         .ok_or("tokens.json: no type families")?;

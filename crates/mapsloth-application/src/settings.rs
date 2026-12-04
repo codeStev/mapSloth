@@ -32,6 +32,8 @@ pub struct Settings {
     /// The UI theme's id (ADR-0063), or `system` to follow the desktop's
     /// dark or light setting. An unknown id falls back to the default.
     pub theme: String,
+    /// The UI density (ADR-0063): `comfortable` or `compact`.
+    pub density: String,
     /// Options of tools on the plugin API, by tool id, then option name.
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
     /// Options of service plugins (incl. whether they run), by id.
@@ -56,6 +58,7 @@ impl Default for Settings {
             map_open: true,
             autosave_seconds: 30,
             theme: "moss-dark".into(),
+            density: "comfortable".into(),
             tools: BTreeMap::new(),
             services: BTreeMap::new(),
             layout: BTreeMap::new(),

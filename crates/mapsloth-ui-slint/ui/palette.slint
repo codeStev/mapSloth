@@ -30,10 +30,10 @@ export component ColorPalette inherits VerticalLayout {
     callback wheel-moved(length, length, length);
     callback value-changed(float);
     callback hex-entered(string);
-    spacing: 6px;
+    spacing: Tokens.dense(6px);
     // Ten swatches and the wheel fit the panel's 298 px at 20 px, 3 px apart.
     HorizontalLayout {
-        spacing: 3px;
+        spacing: Tokens.dense(3px);
         Text { text: "Color"; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; width: 34px; }
         for c in root.colors: Swatch { hex: c.hex; fill: c.fill; current: root.current; pick(hex) => { root.pick(hex); } }
         // Any colour: opens the colour wheel.
@@ -71,8 +71,8 @@ export component ColorPalette inherits VerticalLayout {
                     border-width: 1px;
                     border-color: Tokens.edge;
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
+                        padding: Tokens.dense(10px);
+                        spacing: Tokens.dense(8px);
                         Text { text: "Pick any colour"; color: Tokens.ink; font-weight: 700; }
                         wheel := Rectangle {
                             width: 200px;
@@ -115,7 +115,7 @@ export component ColorPalette inherits VerticalLayout {
                             changed(v) => { root.value-changed(v); }
                         }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Tokens.dense(6px);
                             Rectangle {
                                 width: 30px;
                                 border-radius: 4px;
@@ -130,7 +130,7 @@ export component ColorPalette inherits VerticalLayout {
                             }
                         }
                         HorizontalLayout {
-                            spacing: 6px;
+                            spacing: Tokens.dense(6px);
                             Button {
                                 text: "Apply";
                                 primary: true;

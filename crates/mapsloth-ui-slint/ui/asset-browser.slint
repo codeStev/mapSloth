@@ -35,7 +35,7 @@ export component TileGrid inherits Rectangle {
         horizontal-scrollbar-policy: always-off;
         for row in root.rows: HorizontalLayout {
             height: root.thumb-size + 26px;
-            spacing: 6px;
+            spacing: Tokens.dense(6px);
             alignment: start;
             for cell in row.cells: AssetTile {
                 cell: cell;
@@ -112,14 +112,14 @@ export component AssetBrowser inherits HorizontalLayout {
         // Wide enough for the colour palette row.
         width: 300px;
         VerticalLayout {
-            padding: 8px;
-            spacing: 6px;
+            padding: Tokens.dense(8px);
+            spacing: Tokens.dense(6px);
             search := LineEdit {
                 placeholder-text: "Search assets (name, tag, folder)";
                 edited(text) => { root.search(text); }
             }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Tokens.dense(6px);
                 Button {
                     text: root.browse-open ? "Browse ▾" : "Browse ▸";
                     clicked => { root.browse-open = !root.browse-open; }
@@ -143,7 +143,7 @@ export component AssetBrowser inherits HorizontalLayout {
                 }
             }
             HorizontalLayout {
-                spacing: 6px;
+                spacing: Tokens.dense(6px);
                 Button { text: "Import packs…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-packs(); } }
                 Button { text: "Folder…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-folder(); } }
             }
@@ -155,12 +155,12 @@ export component AssetBrowser inherits HorizontalLayout {
     // The grid.
     VerticalLayout {
         horizontal-stretch: 1;
-        padding-left: 8px;
-        padding-top: 6px;
-        spacing: 4px;
+        padding-left: Tokens.dense(8px);
+        padding-top: Tokens.dense(6px);
+        spacing: Tokens.dense(4px);
         HorizontalLayout {
-            spacing: 8px;
-            padding-right: 10px;
+            spacing: Tokens.dense(8px);
+            padding-right: Tokens.dense(10px);
             Chip {
                 text: root.tool-category == "" ? "For this tool" : "For this tool: " + root.tool-category;
                 on <=> root.for-tool;
@@ -204,8 +204,8 @@ export component StampBrowser inherits HorizontalLayout {
     spacing: 0;
     VerticalLayout {
         width: 300px;
-        padding: 8px;
-        spacing: 8px;
+        padding: Tokens.dense(8px);
+        spacing: Tokens.dense(8px);
         alignment: start;
         Text {
             text: root.count == 0
@@ -220,13 +220,13 @@ export component StampBrowser inherits HorizontalLayout {
     Rectangle { width: 1px; background: Tokens.line; }
     VerticalLayout {
         horizontal-stretch: 1;
-        padding-left: 8px;
-        padding-top: 6px;
-        spacing: 4px;
+        padding-left: Tokens.dense(8px);
+        padding-top: Tokens.dense(6px);
+        spacing: Tokens.dense(4px);
         HorizontalLayout {
-            spacing: 8px;
-            padding-right: 10px;
-            height: 28px;
+            spacing: Tokens.dense(8px);
+            padding-right: Tokens.dense(10px);
+            height: Tokens.dense(28px);
             Caption { text: root.count == 1 ? "1 stamp" : root.count + " stamps"; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
             Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
             Slider {
