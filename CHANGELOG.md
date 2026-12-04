@@ -22,6 +22,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- The Terrain brush shows what it does: the chosen texture at its ring, or a dashed ring with a minus while it erases (Shift too).
 - The Terrain tool can erase only some textures: **What to erase › Chosen**; the other textures fill in, else the background shows.
 - **View › Density**: Comfortable or Compact (smaller gaps, rows and controls; text and icons unchanged).
 - Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.

@@ -7,20 +7,22 @@
 //! like in every brush. A level's terrain or a sheet can be removed as a
 //! whole. A drag is one undo step.
 
+use std::{cell::RefCell, sync::Arc};
+
 use mapsloth_application::{
-    ports::AssetLookup,
+    ports::{AssetLookup, DecodedImage},
     terrain::{self, Brush},
 };
 use mapsloth_domain::{
     color::Color,
-    geometry::Point,
+    geometry::{Point, Rect},
     id::{LayerId, PaintId, SceneId},
     scene::{ContentHash, Scene},
     terrain::{MAX_SLOTS, Surface},
 };
 use mapsloth_plugin_api::{
-    AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
-    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Cursor, Drops, Handled, Panel, PanelEvent, Picture, PointerEvent, PointerPhase,
+    Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::brush::{self, BrushSize};
@@ -45,6 +47,11 @@ pub struct TerrainTool {
     erase_only: Option<u32>,
     /// The stroke in progress and its last dab.
     stroke: Option<(Point, terrain::Stroke)>,
+    /// Shift is held (the next stroke does the other mode): the cursor
+    /// shows it.
+    shift: bool,
+    /// A plain colour as a picture, for the cursor's swatch.
+    plain: RefCell<Option<(Color, Picture)>>,
     /// What is painted and the map it was chosen in (`None`, another map
     /// or gone: the ground terrain).
     target: Option<(SceneId, Target)>,
@@ -71,6 +78,8 @@ impl Default for TerrainTool {
             erase: false,
             erase_only: None,
             stroke: None,
+            shift: false,
+            plain: RefCell::default(),
             target: None,
         }
     }
@@ -188,6 +197,89 @@ impl TerrainTool {
             }
             Err(e) => cx.say(format!("Could not make the sheet: {e}")),
         }
+    }
+
+    /// The brush on the map: a ring with the texture it paints at its edge,
+    /// or a dashed ring with a minus while it erases (Shift included).
+    fn cursor(&self, view: &ToolView) -> Vec<Shape> {
+        let Some(center) = self.size.cursor else {
+            return vec![self.size.outline(view)];
+        };
+        let r = self.size.radius;
+        // A pixel in grid units: marks keep their size at any zoom.
+        let px = 1.0 / view.camera.zoom.max(1e-6);
+        let mark = Point::new(center.x + r * 0.707, center.y - r * 0.707);
+        let erase = self.erase != self.shift;
+        if erase {
+            const DASHES: usize = 24;
+            let at = |a: f64| Point::new(center.x + r * a.cos(), center.y + r * a.sin());
+            let step = std::f64::consts::TAU / (DASHES * 2) as f64;
+            let mut shapes: Vec<Shape> = (0..DASHES)
+                .map(|i| {
+                    let a = (i * 2) as f64 * step;
+                    Shape::Line {
+                        points: vec![at(a), at(a + step * 0.5), at(a + step)],
+                        closed: false,
+                        style: Style::Brush,
+                    }
+                })
+                .collect();
+            shapes.push(Shape::Circle {
+                center: mark,
+                radius: 8.0 * px,
+                style: Style::Brush,
+            });
+            shapes.push(Shape::Line {
+                points: vec![
+                    Point::new(mark.x - 4.0 * px, mark.y),
+                    Point::new(mark.x + 4.0 * px, mark.y),
+                ],
+                closed: false,
+                style: Style::Brush,
+            });
+            return shapes;
+        }
+        let mut shapes = vec![self.size.outline(view)];
+        if let Some(picture) = self.swatch(view) {
+            let side = 16.0 * px;
+            shapes.push(Shape::Image {
+                picture,
+                at: mark,
+                origin: Point::new(side / 2.0, side / 2.0),
+                size: Point::new(side, side),
+                rotation: 0.0,
+            });
+            // Framed like the ring, so it reads on any ground.
+            let half = side / 2.0 + px;
+            shapes.push(Shape::Rect {
+                rect: Rect::spanning(
+                    Point::new(mark.x - half, mark.y - half),
+                    Point::new(mark.x + half, mark.y + half),
+                ),
+                style: Style::Brush,
+            });
+        }
+        shapes
+    }
+
+    /// The chosen texture as a picture: its image, or its plain colour.
+    fn swatch(&self, view: &ToolView) -> Option<Picture> {
+        let surface = self.surface(view.scene)?;
+        let terrain = view.scene.surface(surface)?;
+        if let Some(asset) = terrain.slots.get(self.slot).cloned().flatten() {
+            return view.assets.texture(&asset).map(Picture);
+        }
+        let color = terrain.colors.get(self.slot).copied().flatten()?;
+        let mut plain = self.plain.borrow_mut();
+        if plain.as_ref().is_none_or(|(c, _)| *c != color) {
+            let image = DecodedImage {
+                width: 2,
+                height: 2,
+                rgba: [color.r, color.g, color.b, 255].repeat(4),
+            };
+            *plain = Some((color, Picture(Arc::new(image))));
+        }
+        plain.as_ref().map(|(_, p)| p.clone())
     }
 
     /// Whether slot `slot` of `surface` has neither a texture nor a colour.
@@ -322,6 +414,7 @@ impl Tool for TerrainTool {
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.size.cursor = Some(event.world);
+        self.shift = event.modifiers.shift;
         match event.phase {
             PointerPhase::Press => {
                 // Shift does the other mode for this drag.
@@ -380,7 +473,7 @@ impl Tool for TerrainTool {
     }
 
     fn overlay(&self, view: &ToolView) -> Vec<Shape> {
-        let mut shapes = vec![self.size.outline(view)];
+        let mut shapes = self.cursor(view);
         // The object a chosen sheet lies on.
         if let Target::Sheet(id) = self.target(view.scene)
             && let Some(object) = view
@@ -972,6 +1065,34 @@ mod tests {
             w[0] > 0.95,
             "the background shows, nothing transparent: {w:?}"
         );
+    }
+
+    #[test]
+    fn the_cursor_shows_the_texture_or_a_dashed_ring_for_erase() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        let sand = Color::rgb(220, 200, 140);
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(sand)), Handled::Yes);
+        tool.size.cursor = Some(Point::new(5.0, 5.0));
+        let shapes = tool.overlay(&h.view());
+        assert!(
+            matches!(
+                shapes.as_slice(),
+                [
+                    Shape::Circle { .. },
+                    Shape::Image { .. },
+                    Shape::Rect { .. }
+                ]
+            ),
+            "a ring and the colour's framed swatch: {shapes:?}"
+        );
+        tool.erase = true;
+        let dashes = tool
+            .overlay(&h.view())
+            .iter()
+            .filter(|s| matches!(s, Shape::Line { closed: false, .. }))
+            .count();
+        assert!(dashes > 20, "a dashed ring and a minus: {dashes}");
     }
 
     #[test]
