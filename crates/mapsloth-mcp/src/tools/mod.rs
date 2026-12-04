@@ -13,7 +13,7 @@ mod objects;
 
 use mapsloth_application::{
     arrange::{self, Arrange},
-    bake::{BakeOptions, bake, bake_levels, bake_levels_split},
+    bake::{BakeOptions, bake, for_export},
     breaking,
     document::place_object,
     doors, fills,

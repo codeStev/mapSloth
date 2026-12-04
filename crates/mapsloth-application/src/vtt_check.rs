@@ -155,7 +155,7 @@ pub fn check(scene: &Scene, in_library: &dyn Fn(&ContentHash) -> bool) -> Readin
     used.extend(scene.doors.iter().filter_map(|d| d.art.clone()));
     for p in &scene.portals {
         used.extend(p.anchor.art.clone());
-        if let mapsloth_domain::portal::Target::Here(t) = &p.target {
+        if let Target::Here(t) = &p.target {
             used.extend(t.art.clone());
         }
     }

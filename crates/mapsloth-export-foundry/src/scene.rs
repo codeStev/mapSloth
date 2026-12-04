@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use crate::{
     LevelImages, regions,
-    walls::{Walls, wall},
+    walls::{DoorTextures, Walls, wall},
 };
 
 /// The Foundry core version the scene data is written for (Scene Levels,
@@ -51,7 +51,12 @@ impl Placement {
 
 /// The scene data for `scene`: one Foundry level per baked level (`images`
 /// are their file paths), walls, lights and regions with their levels.
-pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> Value {
+pub fn foundry(
+    scene: &Scene,
+    levels: &[LevelBake],
+    images: &[LevelImages],
+    doors: &DoorTextures,
+) -> Value {
     let Some(first) = levels.first() else {
         return Value::Null;
     };
@@ -61,7 +66,7 @@ pub fn foundry(scene: &Scene, levels: &[LevelBake], images: &[LevelImages]) -> V
         all: levels.iter().map(|l| level_doc_id(l.info.id)).collect(),
     };
     let mut walls = Walls::default();
-    walls.push_scene(scene, px, &on);
+    walls.push_scene(scene, px, &on, doors);
     let mut regions = regions::fluids(scene, levels, px);
     let (floors, edges) = regions::surfaces(levels, scene.size, |p| px.at(p));
     regions.extend(floors);

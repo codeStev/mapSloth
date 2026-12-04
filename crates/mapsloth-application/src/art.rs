@@ -110,8 +110,15 @@ mod tests {
         wall::{Blocking, Wall},
     };
 
+    use std::sync::Arc;
+
+    use mapsloth_domain::id::LevelId;
+
     use super::*;
-    use crate::{document::new_scene, ports::SequentialIdGenerator};
+    use crate::{
+        document::new_scene,
+        ports::{DecodedImage, SequentialIdGenerator},
+    };
 
     fn hash(n: u8) -> ContentHash {
         ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap()
@@ -123,7 +130,7 @@ mod tests {
         fn base_size(&self, _: &ContentHash) -> Point {
             Point::new(1.0, 2.0)
         }
-        fn texture(&self, _: &ContentHash) -> Option<std::sync::Arc<crate::ports::DecodedImage>> {
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
             None
         }
         fn colorable(&self, _: &ContentHash) -> bool {
@@ -175,7 +182,7 @@ mod tests {
     #[test]
     fn portal_images_fill_their_areas_on_their_levels() {
         let mut scene = new_scene(&mut SequentialIdGenerator::default());
-        let other = mapsloth_domain::id::LevelId(99);
+        let other = LevelId(99);
         let anchor = |id, x: f64, level| Anchor {
             id: AnchorId(id),
             rect: Rect::spanning(Point::new(x, 0.0), Point::new(x + 2.0, 1.0)),
