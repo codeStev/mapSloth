@@ -436,7 +436,7 @@ fn darkness_sets_the_scene_environment_so_lights_show() {
 
 #[test]
 fn doors_with_an_image_become_animated_foundry_doors() {
-    use mapsloth_domain::door::{DoorAnimation, OpenStyle};
+    use mapsloth_domain::door::{DoorAnimation, Hinge, OpenStyle};
     let art =
         |n: u8| ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -450,6 +450,7 @@ fn doors_with_an_image_become_animated_foundry_doors() {
     s.doors[0].animation = DoorAnimation {
         style: OpenStyle::Slide,
         double: true,
+        ..DoorAnimation::default()
     };
     s.doors[1].art = Some(art(8));
     let image = DoorImage {
@@ -475,7 +476,12 @@ fn doors_with_an_image_become_animated_foundry_doors() {
     let file = "crypt-door-090909090909.png";
     assert_eq!(
         walls[1]["animation"],
-        json!({ "type": "slide", "texture": format!("mapsloth/crypt/{file}"), "double": true })
+        json!({
+            "type": "slide",
+            "texture": format!("mapsloth/crypt/{file}"),
+            "double": true,
+            "direction": 1,
+        })
     );
     assert_eq!(walls[1]["flags"]["core"]["textureGridSize"], 50.0);
     assert!(walls[3].get("animation").is_none(), "windows stay baked");
@@ -491,6 +497,40 @@ fn doors_with_an_image_become_animated_foundry_doors() {
         "only the animated door's image"
     );
     assert!(FoundryExporter.animates_doors());
+    // Hinged at its end, swinging to the right seen from its start: Foundry
+    // gets the wall from the end on, swinging the other way (ADR-0069).
+    let ends = walls[1]["c"].clone();
+    s.doors[0].animation = DoorAnimation {
+        style: OpenStyle::Swing,
+        hinge: Hinge::End,
+        ..DoorAnimation::default()
+    };
+    let mut b = baked();
+    b.image = image_again().image;
+    FoundryExporter
+        .export_doors(&s, &one(b), &[image_again()], &path)
+        .unwrap();
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let door = &doc["walls"][1];
+    assert_eq!(
+        door["c"],
+        json!([ends[2], ends[3], ends[0], ends[1]]),
+        "from the hinge on"
+    );
+    assert_eq!(door["animation"]["direction"], -1);
+}
+
+/// The door image of `doors_with_an_image_become_animated_foundry_doors`.
+fn image_again() -> DoorImage {
+    DoorImage {
+        asset: ContentHash::parse(&format!("sha256-{}", "09".repeat(32))).unwrap(),
+        image: DecodedImage {
+            width: 2,
+            height: 1,
+            rgba: vec![0; 8],
+        },
+        pixels_per_cell: 50.0,
+    }
 }
 
 #[test]

@@ -11,7 +11,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, OpenStyle},
+    door::{Door, DoorAnimation, Hinge, OpenStyle, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{DoorId, LayerId, ObjectId},
     opaque::Opaque,
@@ -102,6 +102,29 @@ fn object(asset: &ContentHash, transform: Transform) -> PlacedObject {
     }
 }
 
+/// How a door from `a` to `b` opens in Foundry's terms (ADR-0069): its
+/// wall from the hinge end on, and Foundry's `animation.direction` (1:
+/// clockwise around the hinge, a sliding door retracting towards it; -1
+/// the other way).
+pub fn foundry_opening(animation: &DoorAnimation, a: Point, b: Point) -> (Point, Point, f64) {
+    // A double door's leaves hinge at both ends.
+    let swapped = animation.hinge == Hinge::End && !animation.double;
+    let (from, to) = if swapped { (b, a) } else { (a, b) };
+    let direction = match animation.style {
+        OpenStyle::Swing | OpenStyle::Swivel => {
+            // The side is seen from the door's start: from its end the
+            // other way round.
+            if (animation.side == SwingSide::Right) != swapped {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+        OpenStyle::Slide | OpenStyle::Ascend | OpenStyle::Descend => 1.0,
+    };
+    (from, to, direction)
+}
+
 /// Foundry's easing of door animations (`easeInOutCosine`).
 fn eased(t: f64) -> f64 {
     (1.0 - (PI * t.clamp(0.0, 1.0)).cos()) * 0.5
@@ -133,9 +156,10 @@ pub fn door_leaves(
         &[Leaf::Single]
     };
     let e = eased(open);
+    let (a, b, direction) = foundry_opening(&door.animation, a, b);
     leaves
         .iter()
-        .map(|&leaf| leaf_object(art, base, door.animation.style, leaf, (a, b), e))
+        .map(|&leaf| leaf_object(art, base, door.animation.style, leaf, (a, b, direction), e))
         .collect()
 }
 
@@ -153,7 +177,7 @@ fn leaf_object(
     base: Point,
     style: OpenStyle,
     leaf: Leaf,
-    (a, b): (Point, Point),
+    (a, b, sense): (Point, Point, f64),
     e: f64,
 ) -> PlacedObject {
     let along = |t: f64| Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
@@ -166,12 +190,12 @@ fn leaf_object(
     // Pivot, length, the closed rotation and direction (Foundry turns the
     // right leaf half round and flips it upside down).
     let (pivot, length, rotation, direction) = match (leaf, midpoint) {
-        (Leaf::Single, true) => (along(0.5), span, angle, 1.0),
-        (Leaf::Single, false) => (a, span, angle, 1.0),
-        (Leaf::Left, true) => (along(0.25), span / 2.0, angle, 1.0),
-        (Leaf::Left, false) => (a, span / 2.0, angle, 1.0),
-        (Leaf::Right, true) => (along(0.75), span / 2.0, angle - PI, -1.0),
-        (Leaf::Right, false) => (b, span / 2.0, angle - PI, -1.0),
+        (Leaf::Single, true) => (along(0.5), span, angle, sense),
+        (Leaf::Single, false) => (a, span, angle, sense),
+        (Leaf::Left, true) => (along(0.25), span / 2.0, angle, sense),
+        (Leaf::Left, false) => (a, span / 2.0, angle, sense),
+        (Leaf::Right, true) => (along(0.75), span / 2.0, angle - PI, -sense),
+        (Leaf::Right, false) => (b, span / 2.0, angle - PI, -sense),
     };
     // Foundry's sprite scales (canvas pixels per image pixel), for the
     // scale changes it adds to them.
@@ -362,7 +386,11 @@ mod tests {
             kind: DoorKind::Door,
             state: DoorState::Closed,
             art: Some(hash(3)),
-            animation: DoorAnimation { style, double },
+            animation: DoorAnimation {
+                style,
+                double,
+                ..DoorAnimation::default()
+            },
             opaque: Opaque::default(),
         });
         scene
@@ -399,6 +427,24 @@ mod tests {
         );
         let [early] = leaves(&scene, 0.25).try_into().unwrap();
         assert!(early.rotation < 22.5, "eased: slow at the start");
+    }
+
+    #[test]
+    fn the_hinge_end_and_side_choose_where_a_door_swings() {
+        let mut scene = door_scene(OpenStyle::Swing, false);
+        scene.doors[0].animation.side = SwingSide::Left;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(0.0, -2.0)), "up: {open:?}");
+        scene.doors[0].animation.hinge = Hinge::End;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(4.0, -2.0)), "{open:?}");
+        scene.doors[0].animation.side = SwingSide::Right;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(4.0, 2.0)), "{open:?}");
+        // A sliding door slides towards its hinge end.
+        scene.doors[0].animation.style = OpenStyle::Slide;
+        let [open] = leaves(&scene, 1.0).try_into().unwrap();
+        assert!(near(open.position, Point::new(6.0, 0.0)), "{open:?}");
     }
 
     #[test]

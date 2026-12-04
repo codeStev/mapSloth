@@ -12,7 +12,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
-    door::DoorState,
+    door::{DoorState, Hinge, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, PaintId, SceneId, WallId},
     portal::Target,
@@ -323,6 +323,11 @@ fn doors_are_typed_and_keep_unknown_fields() {
     let door = &mut scene.doors[0];
     assert_eq!(door.span, (0.3, 0.7));
     assert_eq!(door.wall, scene.walls[0].id);
+    assert_eq!(
+        (door.animation.hinge, door.animation.side),
+        (Hinge::Start, SwingSide::Left)
+    );
+    door.animation.hinge = Hinge::End;
     scene.doors[0].state = DoorState::Open;
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
@@ -332,6 +337,8 @@ fn doors_are_typed_and_keep_unknown_fields() {
         saved["doors"][0]["swing"]["arc"], 90.0,
         "unknown fields kept"
     );
+    assert_eq!(saved["doors"][0]["swing"]["hinge"], "end");
+    assert_eq!(saved["doors"][0]["swing"]["side"], "left");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 

@@ -67,13 +67,38 @@ pub enum OpenStyle {
     Swivel,
 }
 
-/// How a door's image moves when it opens (ADR-0066).
+/// The end of a door its hinge is at (or a sliding door slides to).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Hinge {
+    /// The door's start (its lower fraction along the segment).
+    #[default]
+    Start,
+    /// The door's end.
+    End,
+}
+
+/// The side of the wall a door swings to, looking from the door's start to
+/// its end on the map (y down).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SwingSide {
+    /// To the right (clockwise around a hinge at the start).
+    #[default]
+    Right,
+    /// To the left.
+    Left,
+}
+
+/// How a door's image moves when it opens (ADR-0066, ADR-0069).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DoorAnimation {
     /// The movement.
     pub style: OpenStyle,
-    /// Two leaves: the image split in the middle, each half opening.
+    /// Two leaves: the image in each half of the door, each opening.
     pub double: bool,
+    /// Where a single door's hinge is (a sliding door slides to it).
+    pub hinge: Hinge,
+    /// Where a swinging door swings to.
+    pub side: SwingSide,
 }
 
 /// A door in a wall segment.
@@ -95,7 +120,7 @@ pub struct Door {
     pub art: Option<ContentHash>,
     /// How the image opens in VTTs that animate doors.
     pub animation: DoorAnimation,
-    /// File content not modeled by the domain (swing, lock, assets, …).
+    /// File content not modeled by the domain (lock, sounds, …).
     pub opaque: Opaque,
 }
 

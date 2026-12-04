@@ -5,7 +5,7 @@ use mapsloth_adapter_file::FileSceneRepository;
 use mapsloth_application::ports::SceneRepository;
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, DoorAnimation, DoorKind, DoorState, OpenStyle},
+    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     geometry::{Point, Transform},
     id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
@@ -130,8 +130,9 @@ fn door() -> impl Strategy<Value = Door> {
         door_kind(),
         door_state(),
         option::of((hash(), open_style(), any::<bool>())),
+        any::<(bool, bool)>(),
     )
-        .prop_map(|(start, length, kind, state, art)| Door {
+        .prop_map(|(start, length, kind, state, art, (end, left))| Door {
             id: DoorId(0),
             wall: WallId(0),
             segment: 0,
@@ -139,10 +140,19 @@ fn door() -> impl Strategy<Value = Door> {
             kind,
             state,
             art: art.as_ref().map(|(h, ..)| h.clone()),
-            animation: art.map_or_else(Default::default, |(_, style, double)| DoorAnimation {
-                style,
-                double,
-            }),
+            animation: DoorAnimation {
+                hinge: if end { Hinge::End } else { Hinge::Start },
+                side: if left {
+                    SwingSide::Left
+                } else {
+                    SwingSide::Right
+                },
+                ..art.map_or_else(Default::default, |(_, style, double)| DoorAnimation {
+                    style,
+                    double,
+                    ..DoorAnimation::default()
+                })
+            },
             opaque: Opaque::default(),
         })
 }

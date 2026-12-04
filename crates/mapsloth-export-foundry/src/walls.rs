@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use mapsloth_application::{bake::animated, doors};
+use mapsloth_application::{art, bake::animated, doors};
 use mapsloth_domain::{
     door::{Door, DoorKind, DoorState, OpenStyle},
     geometry::Point,
@@ -86,7 +86,21 @@ fn animate(doc: &mut Value, door: &Door, textures: &DoorTextures) {
         OpenStyle::Descend => "descend",
         OpenStyle::Swivel => "swivel",
     };
-    doc["animation"] = json!({ "type": style, "texture": src, "double": door.animation.double });
+    // Foundry hinges a door at its wall's first end and swings it by
+    // `direction` (ADR-0069).
+    let c = |i: usize| doc["c"][i].as_f64().unwrap_or(0.0);
+    let (a, b, direction) = art::foundry_opening(
+        &door.animation,
+        Point::new(c(0), c(1)),
+        Point::new(c(2), c(3)),
+    );
+    doc["c"] = json!([a.x, a.y, b.x, b.y]);
+    doc["animation"] = json!({
+        "type": style,
+        "texture": src,
+        "double": door.animation.double,
+        "direction": direction as i64,
+    });
     // Foundry scales the image's height by grid size / this: as tall as
     // MapSloth draws it.
     doc["flags"] = json!({ "core": { "textureGridSize": pixels_per_cell.round() } });
