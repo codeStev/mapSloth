@@ -1,7 +1,7 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow } from "types.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow } from "types.slint";
 import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
@@ -201,6 +201,7 @@ export component MainWindow inherits Window {
         else if name == "levels-below" { root.levels-below = !root.levels-below; }
         else if name == "vision-preview" { root.vision-preview = !root.vision-preview; }
         else if name == "editor-marks" { root.editor-marks = !root.editor-marks; }
+        else if name == "legend" { root.show-legend = !root.show-legend; }
         else if name == "wall-check" { root.wall-check = !root.wall-check; }
         else if name == "snap-objects" { root.snap-objects = !root.snap-objects; }
     }
@@ -364,6 +365,11 @@ export component MainWindow inherits Window {
     out property <bool> show-notes: editor-marks || tool == "mapsloth.note";
     // Show the levels below an upper level under it.
     in-out property <bool> levels-below: true;
+    // The map's legend (ADR-0072): its rows, shown with the wall marks,
+    // folded to a button; changes are saved with the layout.
+    in property <[LegendRow]> legend-rows;
+    in-out property <bool> show-legend: true;
+    in-out property <bool> legend-folded: false;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
     in property <int> darkness-index;
     callback darkness-changed(int);
@@ -843,6 +849,7 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
                                 MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
                                 MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: root.editor-marks; activated => { view-menu.close(); root.editor-marks = !root.editor-marks; } }
+                                MenuEntry { text: "Legend"; checkable: true; checked: root.show-legend; activated => { view-menu.close(); root.show-legend = !root.show-legend; } }
                                 MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
                                 MenuLine { }
                                 MenuEntry { text: "Snap to objects"; checkable: true; checked: root.snap-objects; activated => { view-menu.close(); root.snap-objects = !root.snap-objects; } }
@@ -1173,8 +1180,8 @@ export component MainWindow inherits Window {
                             y: root.box-y;
                             width: root.box-width;
                             height: root.box-height;
-                            background: Tokens.torch.with-alpha(0.125);
-                            border-color: Tokens.torch;
+                            background: Tokens.canvas-select.with-alpha(0.125);
+                            border-color: Tokens.canvas-select;
                             border-width: 1px;
                         }
                         if root.show-walls && root.wall-check && root.overlap-path != "": Path {
@@ -1184,7 +1191,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.overlap-path;
-                            stroke: Tokens.ember;
+                            stroke: Tokens.canvas-warning;
                             stroke-width: 4px;
                         }
                         if root.show-walls && root.wall-check && root.narrow-path != "": Path {
@@ -1194,7 +1201,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.narrow-path;
-                            stroke: #ffa020;
+                            stroke: Tokens.canvas-notice;
                             stroke-width: 5px;
                         }
                         if root.highlight-path != "": Path {
@@ -1204,7 +1211,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.highlight-path;
-                            stroke: Tokens.torch;
+                            stroke: Tokens.canvas-select;
                             stroke-width: 2px;
                         }
                         if root.tool-selection != "": Path {
@@ -1214,8 +1221,8 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-selection;
-                            fill: Tokens.torch.with-alpha(0.125);
-                            stroke: Tokens.torch;
+                            fill: Tokens.canvas-select.with-alpha(0.125);
+                            stroke: Tokens.canvas-select;
                             stroke-width: 1px;
                         }
                         if root.tool-guides != "": Path {
@@ -1225,7 +1232,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-guides;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-draft;
                             stroke-width: 1px;
                         }
                         if root.tool-brush-edge != "": Path {
@@ -1235,7 +1242,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-brush-edge;
-                            stroke: #ffffff66;
+                            stroke: Tokens.canvas-brush-edge;
                             stroke-width: 1px;
                         }
                         if root.tool-brush != "": Path {
@@ -1245,7 +1252,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-brush;
-                            stroke: #ffffffcc;
+                            stroke: Tokens.canvas-brush;
                             stroke-width: 1.5px;
                         }
                         if root.tool-warning != "": Path {
@@ -1255,7 +1262,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-warning;
-                            stroke: Tokens.ember;
+                            stroke: Tokens.canvas-warning;
                             stroke-width: 4px;
                         }
                         if root.tool-notice != "": Path {
@@ -1265,7 +1272,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-notice;
-                            stroke: #ffa020;
+                            stroke: Tokens.canvas-notice;
                             stroke-width: 5px;
                         }
                         if root.tool-highlight != "": Path {
@@ -1275,7 +1282,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-highlight;
-                            stroke: Tokens.torch;
+                            stroke: Tokens.canvas-select;
                             stroke-width: 2px;
                         }
                         if root.tool-next != "": Path {
@@ -1285,7 +1292,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-next;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                             opacity: 0.6;
                         }
@@ -1296,7 +1303,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-draft;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                         }
                         if root.tool-dots != "": Path {
@@ -1306,8 +1313,8 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.tool-dots;
-                            fill: Tokens.rune;
-                            stroke: #0b2a36;
+                            fill: Tokens.canvas-draft;
+                            stroke: Tokens.canvas-draft-dot;
                             stroke-width: 1px;
                         }
                         if root.tool-image-visible: Image {
@@ -1327,7 +1334,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.draft-next;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                             opacity: 0.6;
                         }
@@ -1338,8 +1345,8 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.draft-dots;
-                            fill: Tokens.rune;
-                            stroke: #0b2a36;
+                            fill: Tokens.canvas-draft;
+                            stroke: Tokens.canvas-draft-dot;
                             stroke-width: 1px;
                         }
                         if root.draft-path != "": Path {
@@ -1349,7 +1356,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.draft-path;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                         }
                         if root.show-walls && root.wall-check: Rectangle {
@@ -1359,12 +1366,12 @@ export component MainWindow inherits Window {
                                 width: badge-text.preferred-width + 10px;
                                 height: 18px;
                                 border-radius: 9px;
-                                background: b.current ? #ffa020 : #c06a08e0;
-                                border-color: b.current ? Tokens.ink : #ffd090;
+                                background: b.current ? Tokens.canvas-notice : Tokens.canvas-notice-soft;
+                                border-color: b.current ? Tokens.canvas-ink : Tokens.canvas-notice-line;
                                 border-width: b.current ? 2px : 1px;
                                 badge-text := Text {
                                     text: b.label;
-                                    color: Tokens.ink;
+                                    color: Tokens.canvas-ink;
                                     font-size: 11px;
                                     font-weight: 700;
                                     horizontal-alignment: center;
@@ -1378,14 +1385,14 @@ export component MainWindow inherits Window {
                                 y: m.y;
                                 width: m.width;
                                 height: m.height;
-                                background: m.selected ? Tokens.rune.with-alpha(0.19) : Tokens.rune.with-alpha(0.08);
-                                border-color: Tokens.rune;
+                                background: m.selected ? Tokens.canvas-portal.with-alpha(0.19) : Tokens.canvas-portal.with-alpha(0.08);
+                                border-color: Tokens.canvas-portal;
                                 border-width: m.selected ? 2px : 1px;
                                 Text {
                                     x: 3px;
                                     y: 2px;
                                     text: m.label;
-                                    color: #b8ecff;
+                                    color: Tokens.canvas-link-label;
                                     font-size: 10px;
                                 }
                             }
@@ -1394,7 +1401,7 @@ export component MainWindow inherits Window {
                             x: l.x + 3px;
                             y: l.y + 2px;
                             text: l.text;
-                            color: #ffe9a8;
+                            color: Tokens.canvas-label;
                             font-size: 10px;
                         }
                         if root.show-portals && root.portal-links != "": Path {
@@ -1404,7 +1411,7 @@ export component MainWindow inherits Window {
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
                             commands: root.portal-links;
-                            stroke: Tokens.rune;
+                            stroke: Tokens.canvas-portal;
                             stroke-width: 1.5px;
                         }
                         if root.show-notes: Rectangle {
@@ -1414,12 +1421,12 @@ export component MainWindow inherits Window {
                                 width: 22px;
                                 height: 22px;
                                 border-radius: 11px;
-                                background: m.selected ? Tokens.torch : #1d1f22e0;
-                                border-color: Tokens.torch;
+                                background: m.selected ? Tokens.canvas-select : Tokens.canvas-card;
+                                border-color: Tokens.canvas-select;
                                 border-width: 2px;
                                 Text {
                                     text: m.key;
-                                    color: m.selected ? Tokens.ground : Tokens.torch;
+                                    color: m.selected ? Tokens.canvas-on-select : Tokens.canvas-select;
                                     font-size: 11px;
                                     font-weight: 700;
                                     horizontal-alignment: center;
@@ -1429,26 +1436,93 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.rune; }
-                        if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.rune; }
+                        if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.canvas-draft; }
+                        if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.canvas-draft; }
                         if root.handles-visible: Rectangle {
                             x: root.handles-x;
                             y: root.handles-y;
                             width: root.handles-width;
                             height: root.handles-height;
-                            border-color: Tokens.torch.with-alpha(0.5);
+                            border-color: Tokens.canvas-select.with-alpha(0.5);
                             border-width: 1px;
-                            Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.torch.with-alpha(0.5); }
-                            Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.torch; border-color: Tokens.panel; border-width: 1px; }
+                            Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.canvas-select.with-alpha(0.5); }
+                            Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.canvas-select; border-color: Tokens.canvas-on-select; border-width: 1px; }
                             for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
                                 x: parent.width * c.x - 4px;
                                 y: parent.height * c.y - 4px;
                                 width: 8px;
                                 height: 8px;
-                                background: Tokens.ink;
-                                border-color: Tokens.panel;
+                                background: Tokens.canvas-ink;
+                                border-color: Tokens.canvas-on-select;
                                 border-width: 1px;
                             }
+                        }
+                        // The legend (ADR-0072): what the marks' colours mean.
+                        if root.show-walls && root.show-legend && root.legend-rows.length > 0 && !root.legend-folded: Rectangle {
+                            x: 12px;
+                            y: parent.height - self.height - 12px;
+                            width: 190px;
+                            height: legend-column.preferred-height;
+                            border-radius: 8px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            legend-column := VerticalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-top: 8px;
+                                padding-bottom: 10px;
+                                spacing: 4px;
+                                Rectangle {
+                                    height: 16px;
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = true; keys.focus(); } }
+                                    HorizontalLayout {
+                                        Text { text: "LEGEND"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; font-weight: 600; letter-spacing: 0.7px; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Text { text: "▾"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; vertical-alignment: center; }
+                                    }
+                                }
+                                for r in root.legend-rows: HorizontalLayout {
+                                    spacing: 8px;
+                                    padding-top: r.heading ? 3px : 0px;
+                                    if !r.heading: Rectangle {
+                                        width: 18px;
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            height: r.bar ? 12px : 7px;
+                                            background: Tokens.canvas-casing;
+                                            opacity: r.faded ? 0.45 : 1.0;
+                                            Rectangle {
+                                                x: 1.5px;
+                                                width: parent.width - 3px;
+                                                height: r.bar ? 9px : 4px;
+                                                background: r.color;
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: r.label;
+                                        color: Tokens.canvas-ink;
+                                        opacity: r.heading ? 0.7 : 1.0;
+                                        font-size: r.heading ? 10px : 12px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+                        }
+                        if root.show-walls && root.show-legend && root.legend-rows.length > 0 && root.legend-folded: Rectangle {
+                            x: 12px;
+                            y: parent.height - self.height - 12px;
+                            width: legend-button.preferred-width + 20px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            legend-button := Text { text: "Legend ▴"; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = false; keys.focus(); } }
                         }
                     }
                     if !root.bottom-folded: DockDivider {

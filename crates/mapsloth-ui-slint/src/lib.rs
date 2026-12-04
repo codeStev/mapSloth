@@ -19,6 +19,7 @@ mod hosted;
 mod import;
 mod input;
 mod layers;
+mod legend;
 mod light;
 mod note;
 mod path;
@@ -410,6 +411,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     });
     note::show(ui, state);
     portal::show(ui, state);
+    legend::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);

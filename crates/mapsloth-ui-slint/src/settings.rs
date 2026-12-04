@@ -98,6 +98,8 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     ui.set_library_tab(i32::from(
         layout.get(LIBRARY_TAB).is_some_and(|v| v == "stamps"),
     ));
+    ui.set_show_legend(layout.get(LEGEND).is_none_or(|v| v == "true"));
+    ui.set_legend_folded(layout.get(LEGEND_FOLDED).is_some_and(|v| v == "true"));
 }
 
 fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
@@ -124,6 +126,11 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
             ui.get_thumb_size().round().to_string(),
         ),
         (FOR_TOOL.to_string(), ui.get_library_for_tool().to_string()),
+        (LEGEND.to_string(), ui.get_show_legend().to_string()),
+        (
+            LEGEND_FOLDED.to_string(),
+            ui.get_legend_folded().to_string(),
+        ),
         (SHOW_RECENT.to_string(), ui.get_library_recent().to_string()),
         (
             LIBRARY_TAB.to_string(),
@@ -149,6 +156,9 @@ const LIBRARY_TAB: &str = "libraryTab";
 /// Assets picked lately, newest first, separated by spaces.
 const RECENT: &str = "libraryRecentAssets";
 const THUMB_SIZE: &str = "thumbnailSize";
+/// The map's legend is shown (with editor marks); folded to a button.
+const LEGEND: &str = "mapLegend";
+const LEGEND_FOLDED: &str = "mapLegendFolded";
 
 /// Stores the current settings; failures only go to the status bar.
 pub fn save(ui: &MainWindow, s: &mut State) {
