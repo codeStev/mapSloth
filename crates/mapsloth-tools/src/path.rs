@@ -1,6 +1,7 @@
-//! The Path tool: draw a road or trail point by point with the texture in
-//! the tool's slot (ADR-0030); the selected path's texture and width can
-//! be changed below the settings for new paths.
+//! The Path tool: draw a road or trail point by point or as a freehand
+//! stroke with the texture in the tool's slot (ADR-0030, ADR-0068); the
+//! selected path's texture and width can be changed below the settings for
+//! new paths.
 
 use mapsloth_application::{limits, paths, selection::Element, snap};
 use mapsloth_domain::{geometry::Point, scene::ContentHash};
@@ -19,6 +20,8 @@ const WIDTH: (f64, f64) = (0.25, 6.0);
 const WIDTH_LIMIT: f64 = limits::MAX_PATH_WIDTH;
 /// How close (logical pixels) a click must be to the last point to finish.
 const REACH: f64 = 10.0;
+/// A freehand stroke records the pointer every this many grid units.
+const STROKE_SPACING: f64 = 0.05;
 
 /// Draws paths.
 #[derive(Debug)]
@@ -32,6 +35,8 @@ pub struct PathTool {
     /// The width slider is moving the selected path (an open transaction).
     widening: bool,
     click: Option<Click>,
+    /// Where the pointer went since the press (a freehand stroke once dragged).
+    stroke: Vec<Point>,
     cursor: Option<Point>,
 }
 
@@ -43,6 +48,7 @@ impl Default for PathTool {
             width: 1.5,
             widening: false,
             click: None,
+            stroke: Vec::new(),
             cursor: None,
         }
     }
@@ -95,9 +101,31 @@ impl PathTool {
         ));
     }
 
+    /// A freehand stroke ended: its shape in a few points becomes the path,
+    /// or continues the points clicked so far.
+    fn stroke_done(&mut self, cx: &mut ToolContext) {
+        let stroke = std::mem::take(&mut self.stroke);
+        let mut points = paths::simplify(&stroke, paths::STROKE_TOLERANCE);
+        if self.draft.is_empty() {
+            self.draft = points;
+            self.finish(cx);
+            return;
+        }
+        if let (Some(last), Some(first)) = (self.draft.last(), points.first())
+            && last.distance(*first) < STROKE_SPACING
+        {
+            points.remove(0);
+        }
+        self.draft.extend(points);
+        cx.say(format!(
+            "{} points – go on clicking or drawing; click the last point again or press Enter to finish",
+            self.draft.len()
+        ));
+    }
+
     fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
         self.texture = Some(asset);
-        cx.say("New paths use this texture – click points on the map");
+        cx.say("New paths use this texture – click points or draw on the map");
     }
 
     fn set_selected_texture(cx: &mut ToolContext, asset: ContentHash) {
@@ -191,7 +219,7 @@ impl Tool for PathTool {
     }
 
     fn hint(&self) -> &str {
-        "Click points of a road with the texture in the slot; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off). In the Select tool, drag a selected path's points."
+        "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
@@ -206,6 +234,7 @@ impl Tool for PathTool {
         self.finish_width(cx);
         self.draft.clear();
         self.click = None;
+        self.stroke.clear();
         self.cursor = None;
     }
 
@@ -235,22 +264,47 @@ impl Tool for PathTool {
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.cursor = Some(event.world);
         match event.phase {
-            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
+            PointerPhase::Press => {
+                self.click = Some(Click::press(event.screen));
+                self.stroke = vec![event.world];
+            }
             PointerPhase::Drag => {
                 if let Some(click) = &mut self.click {
                     click.moved(event.screen);
+                    if self
+                        .stroke
+                        .last()
+                        .is_none_or(|p| p.distance(event.world) >= STROKE_SPACING)
+                    {
+                        self.stroke.push(event.world);
+                    }
                 }
             }
-            PointerPhase::Release => {
-                if self.click.take().is_some_and(|c| !c.dragged()) {
+            PointerPhase::Release => match self.click.take() {
+                Some(click) if click.dragged() => {
+                    self.stroke.push(event.world);
+                    self.stroke_done(cx);
+                }
+                Some(_) => {
+                    self.stroke.clear();
                     self.click(cx, event);
                 }
-            }
+                None => {}
+            },
             PointerPhase::Hover => {}
         }
     }
 
     fn overlay(&self, view: &ToolView) -> Vec<Shape> {
+        if self.click.as_ref().is_some_and(Click::dragged) {
+            let mut line = self.draft.clone();
+            line.extend(&self.stroke);
+            return vec![Shape::Line {
+                points: line,
+                closed: false,
+                style: Style::Draft,
+            }];
+        }
         if self.draft.is_empty() {
             return Vec::new();
         }
@@ -379,6 +433,53 @@ mod tests {
         assert_eq!(path.points.len(), 2);
         assert_eq!(path.width, 1.5);
         assert_eq!(h.selection.path(), Some(path.id));
+    }
+
+    #[test]
+    fn a_freehand_stroke_becomes_a_path_through_few_points() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        tool.asset_picked(&mut h.cx(), &road());
+        // Right along y = 3, then down: an L drawn by hand.
+        let mut trail: Vec<(f64, f64)> = (0..=40).map(|i| (2.0 + i as f64 * 0.2, 3.0)).collect();
+        trail.extend((1..=20).map(|i| (10.0, 3.0 + i as f64 * 0.2)));
+        let start = h.at(trail[0].0, trail[0].1);
+        h.press(&mut tool, start);
+        for &(x, y) in &trail[1..] {
+            let p = h.at(x, y);
+            h.drag(&mut tool, p);
+        }
+        assert!(
+            matches!(tool.overlay(&h.view()).as_slice(), [Shape::Line { points, .. }] if points.len() > 20),
+            "the stroke shows while drawing"
+        );
+        let end = h.at(10.0, 7.0);
+        h.release(&mut tool, end);
+        let path = h.scene().paths.first().expect("a path");
+        assert!(path.points.len() <= 4, "{:?}", path.points);
+        assert_eq!(path.points[0], Point::new(2.0, 3.0));
+        assert_eq!(path.points.last(), Some(&Point::new(10.0, 7.0)));
+        assert!(h.editor.undo().unwrap());
+        assert!(h.scene().paths.is_empty(), "one undo step");
+    }
+
+    #[test]
+    fn a_stroke_continues_clicked_points() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        tool.asset_picked(&mut h.cx(), &road());
+        h.click(&mut tool, 2.0, 2.0);
+        h.drag_from(&mut tool, (6.0, 2.0), (6.0, 8.0));
+        assert!(h.scene().paths.is_empty(), "still drawing");
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Enter), Handled::Yes);
+        assert_eq!(
+            h.scene().paths[0].points,
+            [
+                Point::new(2.0, 2.0),
+                Point::new(6.0, 2.0),
+                Point::new(6.0, 8.0)
+            ]
+        );
     }
 
     #[test]
