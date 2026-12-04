@@ -8,7 +8,6 @@
 //! whole. A drag is one undo step.
 
 use mapsloth_application::{
-    levels,
     ports::AssetLookup,
     terrain::{self, Brush},
 };
@@ -41,6 +40,9 @@ pub struct TerrainTool {
     hardness: f64,
     /// Erases to transparency instead of painting a slot.
     erase: bool,
+    /// What erasing takes away: `None` every texture (All), else the slots
+    /// in the mask (Chosen; empty until some are picked).
+    erase_only: Option<u32>,
     /// The stroke in progress and its last dab.
     stroke: Option<(Point, terrain::Stroke)>,
     /// What is painted and the map it was chosen in (`None`, another map
@@ -67,6 +69,7 @@ impl Default for TerrainTool {
             strength: 1.0,
             hardness: terrain::HARDNESS,
             erase: false,
+            erase_only: None,
             stroke: None,
             target: None,
         }
@@ -143,7 +146,7 @@ impl TerrainTool {
                 slot: self.slot,
                 strength: self.strength,
                 erase,
-                spare: 0,
+                spare: self.erase_only.map_or(0, |only| !only),
                 hardness: self.hardness,
             },
         )
@@ -158,24 +161,72 @@ impl TerrainTool {
     fn assign(&mut self, cx: &mut ToolContext, slot: usize, asset: ContentHash) {
         self.edit(cx, "terrain texture", |cx, surface| {
             terrain::set_slot(cx.editor, surface, slot, Some(asset))
-                .map(|()| {
-                    format!(
-                        "Slot {} uses the asset – drag on the map to paint it",
-                        slot + 1
-                    )
-                })
+                .map(|()| "Added the texture – drag on the map to paint it".to_string())
                 .map_err(|e| format!("Could not set the terrain texture: {e}"))
         });
         self.slot = slot.min(slot_count(cx.scene(), self.surface(cx.scene())) - 1);
     }
 
+    /// Makes a sheet above the selected object and paints on it.
+    fn new_sheet(&mut self, cx: &mut ToolContext) {
+        let map = cx.scene().id;
+        let object = match cx.selection.ids() {
+            [id] => cx.scene().object(*id).map(|o| (o.id, o.layer)),
+            _ => None,
+        };
+        let Some((object, layer)) = object else {
+            cx.say("Select one object first (Select tool), then come back");
+            return;
+        };
+        match terrain::sheet(cx.editor, cx.ids, layer, Some(object)) {
+            Ok(sheet) => {
+                self.target = Some((map, Target::Sheet(sheet)));
+                self.slot = 0;
+                cx.say(
+                    "New sheet above the selected object – pick a colour or texture, then paint",
+                );
+            }
+            Err(e) => cx.say(format!("Could not make the sheet: {e}")),
+        }
+    }
+
+    /// Whether slot `slot` of `surface` has neither a texture nor a colour.
+    fn slot_is_empty(scene: &Scene, surface: Option<Surface>, slot: usize) -> bool {
+        surface.and_then(|s| scene.surface(s)).is_none_or(|t| {
+            t.slots.get(slot).is_none_or(Option::is_none)
+                && t.colors.get(slot).is_none_or(Option::is_none)
+        })
+    }
+
+    /// The slot a picked texture or colour goes into: the chosen one while
+    /// it is empty (or Add is chosen), else a new one at the end.
+    fn slot_to_fill(&self, scene: &Scene) -> usize {
+        let surface = self.surface(scene);
+        let count = slot_count(scene, surface);
+        if self.slot >= count || Self::slot_is_empty(scene, surface, self.slot) {
+            self.slot.min(count)
+        } else {
+            count
+        }
+    }
+
+    /// Picks slot `slot` in Erase's Chosen set, or takes it out; choosing
+    /// every slot is All again.
+    fn toggle_erased(&mut self, slot: usize, count: usize) {
+        let every = if count >= 32 {
+            u32::MAX
+        } else {
+            (1u32 << count) - 1
+        };
+        let bit = 1u32 << slot.min(31);
+        let mask = self.erase_only.unwrap_or(every) ^ bit;
+        self.erase_only = (mask & every != every).then_some(mask);
+    }
+
     /// The entries of the Paint on menu: the ground, then per layer (top
     /// first) its sheet under its objects and its sheets above objects.
     fn entries(scene: &Scene, assets: &dyn AssetLookup) -> Vec<(String, Target)> {
-        let mut out = vec![(
-            "Ground terrain (below all layers)".to_string(),
-            Target::Ground,
-        )];
+        let mut out = vec![("The ground".to_string(), Target::Ground)];
         for layer in scene.layers.iter().rev() {
             out.push((
                 format!("“{}”: under its objects", layer.name),
@@ -234,7 +285,7 @@ impl Tool for TerrainTool {
     }
 
     fn hint(&self) -> &str {
-        "Drag to paint the chosen slot, or erase in Erase mode (Shift: the other one), on the ground terrain or the paint sheet chosen under Paint on (a sheet lies over a layer's floors, under its objects or right above one of them). Click an asset to put it into the chosen slot. [ and ] change the brush size."
+        "Drag to paint the chosen texture, Shift-drag to erase (or the other way round in Erase). A library click adds a texture. [ and ] change the brush size."
     }
 
     fn cursor(&self) -> Cursor {
@@ -289,9 +340,14 @@ impl Tool for TerrainTool {
                         return;
                     }
                 };
+                if erase && self.erase_only == Some(0) {
+                    let _ = cx.editor.rollback_transaction();
+                    cx.say("Choose at least one texture to erase");
+                    return;
+                }
                 if !erase && self.slot >= slot_count(cx.scene(), Some(surface)) {
                     let _ = cx.editor.rollback_transaction();
-                    cx.say("Drop a texture on New slot first, or pick a slot to paint with");
+                    cx.say("Click a texture in the library first, or pick one to paint with");
                     return;
                 }
                 let mut stroke = self.stroke(surface, erase);
@@ -347,18 +403,10 @@ impl Tool for TerrainTool {
         let Some(color) = color else {
             return Handled::Yes;
         };
-        let slot = self
-            .slot
-            .min(slot_count(cx.scene(), self.surface(cx.scene())));
+        let slot = self.slot_to_fill(cx.scene());
         self.edit(cx, "terrain colour", |cx, surface| {
             terrain::set_slot_color(cx.editor, surface, slot, color)
-                .map(|()| {
-                    format!(
-                        "Slot {} is plain {} – drag on the map to paint it",
-                        slot + 1,
-                        color.to_hex()
-                    )
-                })
+                .map(|()| format!("Plain {} – drag on the map to paint it", color.to_hex()))
                 .map_err(|e| format!("Could not set the colour: {e}"))
         });
         self.slot = slot;
@@ -366,24 +414,35 @@ impl Tool for TerrainTool {
         Handled::Yes
     }
 
-    // Like the Fill, Wall and Path tools: a clicked asset goes into the
-    // chosen slot (New slot: a new one).
+    // A clicked asset adds a texture (or picks it if it's there already);
+    // an empty chosen slot takes it. Dropping one on a texture replaces it.
     fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
-        let slot = self
-            .slot
-            .min(slot_count(cx.scene(), self.surface(cx.scene())));
-        self.assign(cx, slot, asset.clone());
+        let surface = self.surface(cx.scene());
+        let existing = surface
+            .and_then(|s| cx.scene().surface(s))
+            .and_then(|t| t.slots.iter().position(|a| a.as_ref() == Some(asset)));
+        if let Some(slot) = existing {
+            self.slot = slot;
+            cx.say("Picked that texture – drag on the map to paint it");
+        } else {
+            let slot = self.slot_to_fill(cx.scene());
+            self.assign(cx, slot, asset.clone());
+        }
         self.erase = false;
         Handled::Yes
     }
 
     fn color_target(&self, view: &ToolView) -> Option<String> {
         let count = slot_count(view.scene, self.surface(view.scene));
-        Some(if self.slot >= count {
-            "A colour adds a plain colour slot".into()
-        } else {
-            format!("A colour makes slot {} plain", self.slot + 1)
-        })
+        Some(
+            if self.slot < count
+                && !Self::slot_is_empty(view.scene, self.surface(view.scene), self.slot)
+            {
+                "A colour adds it as a plain texture".into()
+            } else {
+                "A colour fills the chosen texture plainly".into()
+            },
+        )
     }
 
     fn panel(&self, view: &ToolView) -> Panel {
@@ -396,172 +455,186 @@ impl Tool for TerrainTool {
                 (t.slots.clone(), t.colors.clone())
             });
         let count = slots.len();
-        let mut items: Vec<AssetItem> = slots
-            .into_iter()
-            .zip(colors)
-            .enumerate()
-            .map(|(i, (asset, color))| {
-                let base = if i == 0 && ground { " · base" } else { "" };
-                // A slot without a texture shows its plain colour.
-                let plain = color.filter(|_| asset.is_none());
-                AssetItem {
-                    asset,
-                    caption: match plain {
-                        Some(c) => format!("Slot {}{base} · {}", i + 1, c.to_hex()),
-                        None => format!("Slot {}{base}", i + 1),
-                    },
-                    empty: if plain.is_some() {
-                        "Plain colour".into()
-                    } else {
-                        "Empty – drop a texture or pick a colour".into()
-                    },
-                    selected: i == self.slot,
-                    color: plain,
-                    adds: false,
-                }
-            })
+        let erasing = self.erase;
+        let erased = |i: usize| self.erase_only.is_none_or(|m| i < 32 && m & (1 << i) != 0);
+        // A slot as an entry: its texture, or its plain colour.
+        let entry = |i: usize, asset: &Option<ContentHash>, color: &Option<Color>| {
+            let plain = color.filter(|_| asset.is_none());
+            AssetItem {
+                asset: asset.clone(),
+                caption: if i == 0 && ground {
+                    "Background · under everything".into()
+                } else {
+                    String::new()
+                },
+                empty: match plain {
+                    Some(c) => c.to_hex(),
+                    None => "Empty".into(),
+                },
+                selected: if erasing { erased(i) } else { i == self.slot },
+                color: plain,
+                adds: false,
+            }
+        };
+        // On the ground the first slot is the background, a row of its own.
+        let first = usize::from(ground);
+        let mut tiles: Vec<AssetItem> = (first..count)
+            .map(|i| entry(i, &slots[i], &colors[i]))
             .collect();
-        // One more entry that adds a slot.
-        if count < MAX_SLOTS {
-            items.push(AssetItem {
-                asset: None,
-                caption: "New slot".into(),
-                empty: "Drop a texture here".into(),
+        if count < MAX_SLOTS && !erasing {
+            tiles.push(AssetItem {
+                empty: "Add".into(),
                 selected: self.slot >= count,
-                color: None,
                 adds: true,
+                ..AssetItem::default()
             });
         }
-        // Paint on: the ground terrain, or a sheet on a layer (top layer
-        // first, like the Layers list).
+        let mut widgets = vec![
+            Widget::Choice {
+                id: "mode".into(),
+                label: String::new(),
+                options: vec!["Paint".into(), "Erase".into()],
+                selected: usize::from(erasing),
+            },
+            Widget::Hint("Hold Shift to do the other for one stroke".into()),
+            self.size.slider(view),
+            Widget::Slider {
+                id: "hardness".into(),
+                label: format!("Edge: {:.0} % hard", self.hardness * 100.0),
+                min: 0.0,
+                max: 1.0,
+                value: self.hardness,
+            },
+            Widget::Slider {
+                id: "strength".into(),
+                label: format!("Strength: {:.0} %", self.strength * 100.0),
+                min: STRENGTH.0,
+                max: STRENGTH.1,
+                value: self.strength,
+            },
+        ];
+        widgets.push(if erasing {
+            Widget::Choice {
+                id: "erase-what".into(),
+                label: "WHAT TO ERASE".into(),
+                options: vec!["All".into(), "Chosen".into()],
+                selected: usize::from(self.erase_only.is_some()),
+            }
+        } else {
+            Widget::Caption("Textures".into())
+        });
+        if ground {
+            widgets.push(Widget::Assets {
+                id: "background".into(),
+                items: vec![entry(0, &slots[0], &colors[0])],
+                empty: String::new(),
+                removable: false,
+                drops: Drops::Items,
+            });
+        }
+        widgets.push(Widget::Swatches {
+            id: "slots".into(),
+            items: tiles,
+            removable: !erasing,
+            drops: if erasing { Drops::None } else { Drops::Items },
+        });
+        let hint = match self.erase_only {
+            _ if !erasing => {
+                "A library click adds a texture · drop one on a texture to replace it".to_string()
+            }
+            None => "Every texture: transparent under the brush · click one to leave it".into(),
+            Some(0) => "Choose at least one texture to erase".into(),
+            Some(mask) => {
+                let n = mask.count_ones();
+                let what = if n == 1 { "it" } else { "them" };
+                if ground && mask & 1 == 0 {
+                    format!("Erases {what}; the others fill in, else the background")
+                } else {
+                    format!("Erases {what}; the others fill in, else transparent")
+                }
+            }
+        };
+        widgets.push(Widget::Hint(hint));
+        let mut panel = Panel::new(widgets);
+        // Where it paints, at the bottom: the ground or a sheet.
         let entries = Self::entries(view.scene, view.assets);
         let chosen = entries.iter().position(|(_, t)| *t == target).unwrap_or(0);
-        let (removed, remove_label) = if ground {
-            (
-                "× removes a slot (its paint goes to the base).",
-                "Remove all terrain on this level",
-            )
-        } else {
-            (
-                "× removes a slot and what it painted.",
-                "Remove this paint sheet",
-            )
-        };
-        let one_object = match view.selection.ids() {
-            [id] => view.scene.object(*id),
-            _ => None,
-        };
-        Panel::new(vec![
-                Widget::Caption("Paint on".into()),
-                Widget::Menu {
-                    id: "surface".into(),
-                    options: entries.into_iter().map(|(name, _)| name).collect(),
-                    selected: chosen,
-                },
+        let mut options: Vec<String> = entries.into_iter().map(|(name, _)| name).collect();
+        options.push("New sheet above the selection…".into());
+        let mut footer = vec![
+            Widget::Caption("Painting on".into()),
+            Widget::Menu {
+                id: "surface".into(),
+                options,
+                selected: chosen,
+            },
+        ];
+        if !ground {
+            footer.extend([
                 Widget::Hint(
-                    if ground {
-                        "The ground lies below every layer. A paint sheet lies over its layer's floors and the layers below; under all the layer's objects, or right above one of them (over it, under the ones above it)."
-                    } else {
-                        "Where nothing is painted the sheet is transparent. Up and Down move it past one object of its layer."
-                    }
-                    .into(),
+                    "Transparent where unpainted; Up and Down move it past one object of its layer."
+                        .into(),
                 ),
-                Widget::Button {
-                    id: "new-sheet".into(),
-                    label: "New sheet above selection".into(),
-                    enabled: one_object.is_some(),
-                },
                 Widget::Button {
                     id: "sheet-up".into(),
                     label: "Up one object".into(),
-                    enabled: surface.is_some() && !ground,
+                    enabled: surface.is_some(),
                 },
                 Widget::Button {
                     id: "sheet-down".into(),
                     label: "Down one object".into(),
                     enabled: matches!(target, Target::Sheet(_)),
                 },
-                Widget::Caption("Slots: click to paint with one".into()),
-                Widget::Hint(format!(
-                    "Click an asset to put it into the chosen slot (New slot: adds one), or drop it on a slot; a palette colour paints the chosen slot in plain colour. {removed}"
-                )),
-                Widget::Assets {
-                    id: "slots".into(),
-                    items,
-                    empty: String::new(),
-                    removable: true,
-                    drops: Drops::Items,
-                },
                 Widget::Button {
-                    id: "use".into(),
-                    label: "Use picked asset for the slot".into(),
-                    enabled: view.picked_asset.is_some(),
-                },
-                Widget::Menu {
-                    id: "mode".into(),
-                    options: vec![
-                        "Paint the chosen slot".into(),
-                        "Erase (transparent)".into(),
-                    ],
-                    selected: usize::from(self.erase),
-                },
-                Widget::Hint("Shift-drag does the other mode.".into()),
-                Widget::Slider {
-                    id: "hardness".into(),
-                    label: format!("Hardness: {:.0} % (soft edge outside)", self.hardness * 100.0),
-                    min: 0.0,
-                    max: 1.0,
-                    value: self.hardness,
-                },
-                Widget::Slider {
-                    id: "strength".into(),
-                    label: format!("Strength: {:.0} % per stroke", self.strength * 100.0),
-                    min: STRENGTH.0,
-                    max: STRENGTH.1,
-                    value: self.strength,
-                },
-                self.size.slider(view),
-                Widget::Hint(
-                    "Erased or removed terrain is transparent: on upper levels the levels below show through in VTTs."
-                        .into(),
-                ),
-                Widget::Button {
-                    id: "remove".into(),
-                    label: remove_label.into(),
+                    id: "remove-sheet".into(),
+                    label: "Remove this sheet".into(),
                     enabled: surface.and_then(|s| view.scene.surface(s)).is_some(),
                 },
-        ])
+            ]);
+        }
+        panel.footer(footer);
+        panel
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
         let surface = self.surface(cx.scene());
         let map = cx.scene().id;
+        // On the ground the grid starts at the second slot (the first is
+        // the background, a row of its own).
+        let first = usize::from(self.target(cx.scene()) == Target::Ground);
         match event {
             PanelEvent::Menu { id, index } if id == "surface" => {
                 let entries = Self::entries(cx.scene(), cx.assets);
                 if let Some((name, target)) = entries.get(*index) {
                     self.target = Some((map, *target));
                     self.slot = 0;
+                    self.erase_only = None;
                     cx.say(format!("Painting on {name}"));
+                } else {
+                    self.new_sheet(cx);
                 }
             }
-            PanelEvent::Button { id } if id == "new-sheet" => {
-                let object = match cx.selection.ids() {
-                    [id] => cx.scene().object(*id).map(|o| (o.id, o.layer)),
-                    _ => None,
-                };
-                let Some((object, layer)) = object else {
-                    cx.say("Select one object first (Select tool), then come back");
-                    return;
-                };
-                match terrain::sheet(cx.editor, cx.ids, layer, Some(object)) {
-                    Ok(sheet) => {
-                        self.target = Some((map, Target::Sheet(sheet)));
-                        self.slot = 0;
-                        cx.say("New sheet above the selected object – pick a colour or texture, then paint");
-                    }
-                    Err(e) => cx.say(format!("Could not make the sheet: {e}")),
+            PanelEvent::Menu { id, index } if id == "erase-what" => {
+                self.erase_only = (*index == 1).then_some(0);
+                cx.say(if *index == 1 {
+                    "Click the textures to erase"
+                } else {
+                    "Erases every texture"
+                });
+            }
+            PanelEvent::ListPick { id, .. } if id == "background" => {
+                if self.erase {
+                    self.toggle_erased(0, slot_count(cx.scene(), surface));
+                } else {
+                    self.slot = 0;
                 }
+            }
+            PanelEvent::Drop {
+                id,
+                index: Some(0),
+                asset,
+            } if id == "background" => {
+                self.assign(cx, 0, asset.clone());
             }
             PanelEvent::Button { id } if id == "sheet-up" || id == "sheet-down" => {
                 let Some(Surface::Paint(sheet)) = surface else {
@@ -578,11 +651,17 @@ impl Tool for TerrainTool {
                 };
                 cx.say(message);
             }
-            PanelEvent::ListPick { id, index } if id == "slots" && *index < MAX_SLOTS => {
-                self.slot = *index;
-                self.erase = false;
+            PanelEvent::ListPick { id, index } if id == "slots" => {
+                let count = slot_count(cx.scene(), surface);
+                let slot = (index + first).min(count);
+                if !self.erase {
+                    self.slot = slot;
+                } else if slot < count {
+                    self.toggle_erased(slot, count);
+                }
             }
             PanelEvent::Remove { id, index } if id == "slots" => {
+                let index = &(index + first);
                 let count = slot_count(cx.scene(), surface);
                 let Some(surface) = surface.filter(|_| *index < count) else {
                     return;
@@ -594,44 +673,38 @@ impl Tool for TerrainTool {
                         }
                         match surface {
                             Surface::Ground => {
-                                format!("Removed slot {} – its paint went to the base", index + 1)
+                                "Removed the texture – where it was, the background shows"
+                                    .to_string()
                             }
                             Surface::Paint(_) => {
-                                format!("Removed slot {} and what it painted", index + 1)
+                                "Removed the texture and what it painted".to_string()
                             }
                         }
                     }
-                    Err(_) => "The last slot stays".to_string(),
+                    Err(_) => "The last texture stays".to_string(),
                 };
                 cx.say(message);
             }
             PanelEvent::Menu { id, index } if id == "mode" => {
                 self.erase = *index == 1;
+                self.erase_only = None;
                 cx.say(if self.erase {
                     "Drag to erase: the terrain gets transparent, lower levels show through in VTTs"
                 } else {
-                    "Drag to paint the chosen slot"
+                    "Drag to paint the chosen texture"
                 });
             }
-            PanelEvent::Button { id } if id == "remove" => {
-                let message = match surface {
-                    None => "Nothing painted here yet",
-                    Some(Surface::Ground) => {
-                        let level = cx.editor.scene().level.id;
-                        match levels::remove_terrain(cx.editor, level) {
-                            Ok(true) => "Removed this level's terrain – it is transparent now",
-                            Ok(false) => "This level has no terrain",
-                            Err(_) => "Could not remove the terrain",
-                        }
+            PanelEvent::Button { id } if id == "remove-sheet" => {
+                let Some(Surface::Paint(sheet)) = surface else {
+                    return;
+                };
+                let message = match terrain::remove_paint(cx.editor, sheet) {
+                    Ok(true) => {
+                        self.target = None;
+                        "Removed the paint sheet"
                     }
-                    Some(Surface::Paint(sheet)) => match terrain::remove_paint(cx.editor, sheet) {
-                        Ok(true) => {
-                            self.target = None;
-                            "Removed the paint sheet"
-                        }
-                        Ok(false) => "There is no such sheet",
-                        Err(_) => "Could not remove the sheet",
-                    },
+                    Ok(false) => "There is no such sheet",
+                    Err(_) => "Could not remove the sheet",
                 };
                 cx.say(message);
             }
@@ -639,13 +712,9 @@ impl Tool for TerrainTool {
                 id,
                 index: Some(slot),
                 asset,
-            } if id == "slots" && *slot <= slot_count(cx.scene(), surface) => {
-                self.assign(cx, *slot, asset.clone());
+            } if id == "slots" && slot + first <= slot_count(cx.scene(), surface) => {
+                self.assign(cx, slot + first, asset.clone());
             }
-            PanelEvent::Button { id } if id == "use" => match cx.picked_asset.cloned() {
-                Some(asset) => self.assign(cx, self.slot, asset),
-                None => cx.say("Pick a terrain texture in the library first"),
-            },
             PanelEvent::Slider { id, value } if id == "strength" => {
                 self.strength = value.clamp(STRENGTH.0, STRENGTH.1);
             }
@@ -699,7 +768,7 @@ mod tests {
     }
 
     #[test]
-    fn the_eraser_makes_terrain_transparent_and_remove_drops_it() {
+    fn the_eraser_makes_terrain_transparent() {
         let mut h = Harness::new();
         let mut tool = TerrainTool::default();
         h.drag_from(&mut tool, (2.0, 2.0), (3.0, 2.0));
@@ -723,16 +792,6 @@ mod tests {
         assert!(erased < 0.05, "transparent: {erased}");
         let kept: f32 = weights_at(t, Point::new(1.0, 9.0)).iter().sum();
         assert!(kept > 0.99, "untouched stays covered: {kept}");
-
-        h.panel_event(
-            &mut tool,
-            PanelEvent::Button {
-                id: "remove".into(),
-            },
-        );
-        assert!(h.scene().terrain.is_none());
-        assert!(h.editor.undo().unwrap());
-        assert!(h.scene().terrain.is_some(), "one undo step");
     }
 
     #[test]
@@ -743,8 +802,8 @@ mod tests {
             &mut tool,
             PanelEvent::Drop {
                 id: "slots".into(),
-                // The base slot, then "New slot".
-                index: Some(1),
+                // The background has its own row: the grid holds only Add.
+                index: Some(0),
                 asset: texture('b'),
             },
         );
@@ -766,12 +825,13 @@ mod tests {
     fn a_palette_colour_paints_the_chosen_slot_plainly() {
         let mut h = Harness::new();
         let mut tool = TerrainTool::default();
-        // "New slot" after the base, then a colour.
+        // Add (the grid's first tile: the background has its own row),
+        // then a colour.
         h.panel_event(
             &mut tool,
             PanelEvent::ListPick {
                 id: "slots".into(),
-                index: 1,
+                index: 0,
             },
         );
         let sand = Color::rgb(220, 200, 140);
@@ -797,20 +857,21 @@ mod tests {
                 },
             );
         }
-        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 6);
+        // Each drop lands on Add (grid tile i is slot i + 1).
+        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 7);
         let panel = h.panel(&tool);
         let entries = panel
             .widgets
             .iter()
             .find_map(|w| match w {
-                Widget::Assets { items, .. } => Some(items.clone()),
+                Widget::Swatches { items, .. } => Some(items.clone()),
                 _ => None,
             })
             .unwrap();
-        assert_eq!(entries.len(), 7, "six slots and New slot");
+        assert_eq!(entries.len(), 7, "six textures and Add");
         assert!(
             entries[6].adds && entries[..6].iter().all(|e| !e.adds),
-            "New slot is the \"+\" entry"
+            "Add is the \"+\" tile"
         );
         h.panel_event(
             &mut tool,
@@ -819,26 +880,129 @@ mod tests {
                 index: 2,
             },
         );
-        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 5);
+        assert_eq!(h.scene().terrain.as_ref().unwrap().slot_count(), 6);
+    }
+
+    /// Three textures painted side by side: b everywhere, then c and d.
+    fn three_textures(h: &mut Harness, tool: &mut TerrainTool) {
+        for c in ['b', 'c', 'd'] {
+            tool.asset_picked(&mut h.cx(), &texture(c));
+        }
+        h.panel_event(
+            tool,
+            PanelEvent::Slider {
+                id: "strength".into(),
+                value: 1.0,
+            },
+        );
+        tool.slot = 0;
+        h.drag_from(tool, (0.5, 5.0), (12.0, 5.0));
+        tool.slot = 1;
+        h.drag_from(tool, (3.0, 5.0), (4.0, 5.0));
+    }
+
+    fn pick(h: &mut Harness, tool: &mut TerrainTool, id: &str, index: usize) {
+        h.panel_event(
+            tool,
+            PanelEvent::ListPick {
+                id: id.into(),
+                index,
+            },
+        );
     }
 
     #[test]
-    fn the_picked_asset_goes_into_the_chosen_slot() {
+    fn erase_starts_with_all_and_chosen_follows_the_picks() {
         let mut h = Harness::new();
         let mut tool = TerrainTool::default();
+        three_textures(&mut h, &mut tool);
+        let mode = |h: &mut Harness, tool: &mut TerrainTool, id: &str, index| {
+            h.panel_event(
+                tool,
+                PanelEvent::Menu {
+                    id: id.into(),
+                    index,
+                },
+            );
+        };
+        mode(&mut h, &mut tool, "mode", 1);
+        assert_eq!(tool.erase_only, None, "Erase starts with All");
+        // Leaving one out makes it Chosen with the others.
+        pick(&mut h, &mut tool, "slots", 0);
+        assert_eq!(tool.erase_only, Some(0b101));
+        // Choosing it again is All.
+        pick(&mut h, &mut tool, "slots", 0);
+        assert_eq!(tool.erase_only, None);
+        // Chosen starts empty: nothing is erased until one is picked.
+        mode(&mut h, &mut tool, "erase-what", 1);
+        assert_eq!(tool.erase_only, Some(0));
+        let before = h.scene().terrain.clone();
+        h.drag_from(&mut tool, (3.0, 5.0), (4.0, 5.0));
+        assert_eq!(h.scene().terrain, before, "nothing chosen, nothing erased");
+        pick(&mut h, &mut tool, "background", 0);
+        pick(&mut h, &mut tool, "slots", 0);
+        pick(&mut h, &mut tool, "slots", 1);
+        assert_eq!(tool.erase_only, None, "every one chosen is All");
+    }
+
+    #[test]
+    fn erasing_one_texture_lets_the_background_show() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        three_textures(&mut h, &mut tool);
         h.panel_event(
             &mut tool,
-            PanelEvent::ListPick {
-                id: "slots".into(),
+            PanelEvent::Menu {
+                id: "mode".into(),
                 index: 1,
             },
         );
-        h.picked_asset = Some(texture('c'));
-        h.panel_event(&mut tool, PanelEvent::Button { id: "use".into() });
-        assert_eq!(
-            h.scene().terrain.as_ref().unwrap().slots[1],
-            Some(texture('c'))
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "erase-what".into(),
+                index: 1,
+            },
         );
+        pick(&mut h, &mut tool, "slots", 0);
+        h.drag_from(&mut tool, (3.0, 5.0), (4.0, 5.0));
+        let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(3.5, 5.0));
+        assert!(w[1] < 0.05, "c is gone: {w:?}");
+        assert!(
+            w[0] > 0.95,
+            "the background shows, nothing transparent: {w:?}"
+        );
+    }
+
+    #[test]
+    fn a_library_click_adds_a_texture_or_picks_the_one_there() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        let slots = |h: &Harness| h.scene().terrain.as_ref().unwrap().slots.clone();
+        // The empty background takes the first one.
+        tool.asset_picked(&mut h.cx(), &texture('b'));
+        assert_eq!(slots(&h), [Some(texture('b'))]);
+        // The next ones are added, not put over the chosen texture.
+        tool.asset_picked(&mut h.cx(), &texture('c'));
+        tool.asset_picked(&mut h.cx(), &texture('d'));
+        assert_eq!(
+            slots(&h),
+            [Some(texture('b')), Some(texture('c')), Some(texture('d'))]
+        );
+        assert_eq!(tool.slot, 2, "the added one is chosen");
+        // One already there is picked.
+        tool.asset_picked(&mut h.cx(), &texture('c'));
+        assert_eq!((slots(&h).len(), tool.slot), (3, 1));
+        // A drop on a texture replaces it (grid tile 0 is slot 1).
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Drop {
+                id: "slots".into(),
+                index: Some(0),
+                asset: texture('e'),
+            },
+        );
+        assert_eq!(slots(&h)[1], Some(texture('e')));
     }
 
     #[test]
@@ -938,7 +1102,7 @@ mod tests {
         h.panel_event(
             &mut tool,
             PanelEvent::Button {
-                id: "remove".into(),
+                id: "remove-sheet".into(),
             },
         );
         assert!(h.scene().paints.is_empty());
@@ -961,10 +1125,13 @@ mod tests {
         };
         let (a, b) = (place(&mut h, 2.0), place(&mut h, 3.0));
         h.selection.set([a]);
+        // The surface menu's last entry makes a sheet above the selection.
+        let entries = TerrainTool::entries(h.scene(), h.view().assets);
         h.panel_event(
             &mut tool,
-            PanelEvent::Button {
-                id: "new-sheet".into(),
+            PanelEvent::Menu {
+                id: "surface".into(),
+                index: entries.len(),
             },
         );
         let sheet = h.scene().paints.first().expect("a sheet").id;

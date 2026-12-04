@@ -401,6 +401,8 @@ export component MainWindow inherits Window {
     in property <string> level-unit;
     callback level-heights(string, string);
     callback level-removed();
+    // Map › Remove this level's terrain… (asks first).
+    callback level-terrain-removed();
     callback level-renamed(string);
     // Moves the selection to the level at this index (the current one stays).
     callback selection-to-level(int);
@@ -867,6 +869,7 @@ export component MainWindow inherits Window {
                             width: 240px;
                             MenuSurface {
                                 MenuEntry { text: "Map size…"; activated => { map-menu.close(); map-size-popup.show(); } }
+                                MenuEntry { text: "Remove this level's terrain…"; activated => { map-menu.close(); root.level-terrain-removed(); } }
                                 MenuLine { }
                                 SectionTitle { text: "GRID"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {

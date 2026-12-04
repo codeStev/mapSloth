@@ -5,6 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
+- The Terrain tool's panel is reworked: Paint | Erase on top, then the brush, then the textures as named tiles with the background in a row of its own; where it paints (ground or a sheet) stays at the bottom. A library click adds a texture instead of replacing the chosen one (drop on a texture to replace it). Removing a level's terrain moved to **Map › Remove this level's terrain…**.
 - A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
 - The package's third-party licences now also list the bundled fonts.
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
@@ -21,6 +22,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- The Terrain tool can erase only some textures: **What to erase › Chosen**; the other textures fill in, else the background shows.
 - **View › Density**: Comfortable or Compact (smaller gaps, rows and controls; text and icons unchanged).
 - Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.
 - A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
