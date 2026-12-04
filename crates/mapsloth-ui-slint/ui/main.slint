@@ -1,7 +1,7 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow } from "types.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart } from "types.slint";
 import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
@@ -368,6 +368,12 @@ export component MainWindow inherits Window {
     // The map's legend (ADR-0072): its rows, shown with the wall marks,
     // folded to a button; changes are saved with the layout.
     in property <[LegendRow]> legend-rows;
+    // The status text as words and key caps (`hints.rs`).
+    in property <[StatusPart]> status-parts;
+    // The current level and the layer new objects go on, shown at the
+    // map's top left.
+    in property <string> map-level;
+    in property <string> map-layer;
     in-out property <bool> show-legend: true;
     in-out property <bool> legend-folded: false;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
@@ -1457,6 +1463,26 @@ export component MainWindow inherits Window {
                                 border-width: 1px;
                             }
                         }
+                        // Where you are: the level and the layer for new objects.
+                        if root.map-level != "": Rectangle {
+                            x: 12px;
+                            y: 12px;
+                            width: chip-row.preferred-width + 20px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            chip-row := HorizontalLayout {
+                                x: 10px;
+                                spacing: 6px;
+                                Text { text: root.map-level; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; }
+                                Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
+                                Text { text: root.map-layer; color: Tokens.canvas-ink; opacity: 0.7; font-size: 12px; vertical-alignment: center; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.right-folded = false; keys.focus(); } }
+                        }
                         // The legend (ADR-0072): what the marks' colours mean.
                         if root.show-walls && root.show-legend && root.legend-rows.length > 0 && !root.legend-folded: Rectangle {
                             x: 12px;
@@ -1923,7 +1949,22 @@ export component MainWindow inherits Window {
                     padding-top: Tokens.dense(3px);
                     spacing: Tokens.dense(14px);
                     // Long texts show their start; the end is elided.
-                    Text { text: root.status; color: Tokens.ink; font-size: 12px; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
+                    // Words and key caps, wrapping onto the second line.
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        FlexboxLayout {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            spacing: 0px;
+                            for p in root.status-parts: HorizontalLayout {
+                                height: 18px;
+                                if p.key: KeyCap { text: p.text; }
+                                if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                            }
+                        }
+                    }
                     if root.wall-check && root.wall-issues: StatusItem {
                         text: root.overlap-summary + "  ▶";
                         color: root.overlap-count > 0 ? Tokens.ember : Tokens.torch;
