@@ -11,7 +11,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, DoorAnimation, DoorState, Hinge, OpenStyle, SwingSide},
+    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::{Point, Rect, Transform, rotate},
     id::{DoorId, LayerId, ObjectId},
     opaque::Opaque,
@@ -20,6 +20,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    breaking::{self, BreakOptions, Cut},
     ports::{ASSET_PIXELS_PER_CELL, AssetLookup},
     scatter::Rng,
 };
@@ -164,7 +165,12 @@ pub fn door_leaves(
             .iter()
             .flat_map(|&leaf| {
                 let whole = leaf_object(art, base, style, leaf, (a, b, 1.0), 0.0);
-                shattered(whole, base, seed(door.id.0) ^ leaf as u64)
+                let seed = seed(door.id.0) ^ leaf as u64;
+                if door.kind == DoorKind::Window {
+                    smashed(whole, base, seed)
+                } else {
+                    shattered(whole, base, seed)
+                }
             })
             .collect();
     }
@@ -179,6 +185,67 @@ pub fn door_leaves(
 /// A seed from an id (folded to 64 bits).
 pub fn seed(id: u128) -> u64 {
     (id ^ (id >> 64)) as u64
+}
+
+/// A broken window (ADR-0070): the glass smashed in from a point near its
+/// middle; the shards there fall out, a few lie on the floor inside; the
+/// rest stays where it was (a window doesn't swing).
+fn smashed(window: PlacedObject, base: Point, seed: u64) -> Vec<PlacedObject> {
+    let mut rng = Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
+    let t = window.transform;
+    let size = t.size(base);
+    let (length, depth) = (size.x.abs().max(1e-6), size.y.abs().max(1e-6));
+    let struck = 0.5 + 0.2 * (rng.unit() - 0.5);
+    let impact = t.image_point(base, Point::new(struck, 0.5));
+    let options = BreakOptions {
+        pieces: 24,
+        roughness: 0.4,
+        seed,
+    };
+    let pieces = breaking::fracture(&window, base, &Cut::Impacts(vec![impact]), options);
+    if pieces.is_empty() {
+        return vec![window];
+    }
+    let inwards = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
+    let normal = rotate(Point::new(0.0, inwards), t.rotation);
+    // How far a point (image units) is from where it was struck, in cells.
+    let from_impact = |p: &Point| ((p.x - struck) * length).hypot((p.y - 0.5) * depth);
+    let hole = length * (0.11 + 0.08 * rng.unit());
+    let mut out = Vec::new();
+    let mut fallen = Vec::new();
+    for clip in pieces {
+        let n = clip.len().max(1) as f64;
+        let centre = Point::new(
+            clip.iter().map(|p| p.x).sum::<f64>() / n,
+            clip.iter().map(|p| p.y).sum::<f64>() / n,
+        );
+        let inside = clip.iter().all(|p| from_impact(p) < hole);
+        let loose = from_impact(&centre) < hole && rng.unit() < 0.6;
+        let piece = PlacedObject {
+            clip: Some(clip),
+            ..window.clone()
+        };
+        if inside || loose {
+            fallen.push((piece, centre));
+        } else {
+            out.push(piece);
+        }
+    }
+    // Some of the fallen shards lie on the floor just inside.
+    for (piece, centre) in fallen {
+        if rng.unit() < 0.45 {
+            continue;
+        }
+        let at = t.image_point(base, centre);
+        let away = depth * (0.8 + 2.5 * rng.unit()) + 0.05;
+        let along = rotate(
+            Point::new(length * 0.3 * (rng.unit() - 0.5), 0.0),
+            t.rotation,
+        );
+        let by = Point::new(normal.x * away + along.x, normal.y * away + along.y);
+        out.push(moved(piece, at, 360.0 * rng.unit(), by));
+    }
+    if out.is_empty() { vec![window] } else { out }
 }
 
 /// Points across a leaf (`v` 0 to 1) of a splintered break at `u`: long
@@ -667,6 +734,21 @@ mod tests {
             placed(&scene, &Tall, true, None),
             "the same each time"
         );
+        // A window is smashed in, not swung: what is left stays in place.
+        let mut scene = door_scene(OpenStyle::Swing, false);
+        scene.doors[0].kind = DoorKind::Window;
+        scene.doors[0].state = DoorState::Broken;
+        let pieces = placed(&scene, &Tall, true, None);
+        let whole = placed(&door_scene(OpenStyle::Swing, false), &Tall, true, None)[0].transform;
+        let in_place = pieces.iter().filter(|p| p.transform == whole).count();
+        assert!(in_place >= 3, "{in_place} of {}", pieces.len());
+        let left: f64 = pieces
+            .iter()
+            .filter(|p| p.transform == whole)
+            .map(|p| area(p.clip.as_ref().unwrap()))
+            .sum();
+        assert!(left < 0.95, "a hole: {left}");
+        assert!(pieces.len() > in_place, "shards on the floor");
         // A double door: each leaf shattered.
         let mut scene = door_scene(OpenStyle::Swing, true);
         scene.doors[0].state = DoorState::Broken;
