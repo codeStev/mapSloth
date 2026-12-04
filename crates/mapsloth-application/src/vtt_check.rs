@@ -225,6 +225,8 @@ mod tests {
             span: (0.0, 0.1),
             kind: DoorKind::Door,
             state: DoorState::Closed,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         });
         let layer: LayerId = scene.layers[0].id;
@@ -243,6 +245,7 @@ mod tests {
             rect: Rect::spanning(Point::new(2.0, 2.0), Point::new(3.0, 3.0)),
             facing: 0.0,
             level,
+            art: None,
         };
         let portal = |id: u128, target, levels| Portal {
             id: PortalId(id),

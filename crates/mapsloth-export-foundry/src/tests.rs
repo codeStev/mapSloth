@@ -84,6 +84,8 @@ fn scene() -> Scene {
             span,
             kind,
             state,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         });
     }
@@ -434,6 +436,7 @@ fn portals_become_change_level_and_teleport_regions() {
         rect: area(x),
         facing: 0.0,
         level,
+        art: None,
     };
     let portal = |id: u128, target: Target| Portal {
         id: PortalId(id),

@@ -6,6 +6,7 @@ use crate::{
     geometry::Point,
     id::{DoorId, WallId},
     opaque::Opaque,
+    scene::ContentHash,
     wall::Wall,
 };
 
@@ -49,6 +50,32 @@ impl DoorState {
     }
 }
 
+/// How a door with an image opens in a VTT that animates doors (Foundry's
+/// door animation types, ADR-0066).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenStyle {
+    /// Turns on its hinge.
+    #[default]
+    Swing,
+    /// Slides along the wall.
+    Slide,
+    /// Rises out of the way.
+    Ascend,
+    /// Sinks out of the way.
+    Descend,
+    /// Turns around its middle.
+    Swivel,
+}
+
+/// How a door's image moves when it opens (ADR-0066).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DoorAnimation {
+    /// The movement.
+    pub style: OpenStyle,
+    /// Two leaves: the image split in the middle, each half opening.
+    pub double: bool,
+}
+
 /// A door in a wall segment.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Door {
@@ -64,6 +91,10 @@ pub struct Door {
     pub kind: DoorKind,
     /// Open, closed, …
     pub state: DoorState,
+    /// How it looks closed, drawn in the wall's gap (ADR-0066).
+    pub art: Option<ContentHash>,
+    /// How the image opens in VTTs that animate doors.
+    pub animation: DoorAnimation,
     /// File content not modeled by the domain (swing, lock, assets, …).
     pub opaque: Opaque,
 }
@@ -105,6 +136,8 @@ mod tests {
             span: (0.25, 0.5),
             kind: DoorKind::Door,
             state: DoorState::Closed,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         };
         assert_eq!(

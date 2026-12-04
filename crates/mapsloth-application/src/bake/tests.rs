@@ -414,6 +414,8 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         span: (0.5, 0.75),
         kind: DoorKind::Door,
         state: DoorState::Closed,
+        art: None,
+        animation: Default::default(),
         opaque: Opaque::default(),
     });
     let b = bake(

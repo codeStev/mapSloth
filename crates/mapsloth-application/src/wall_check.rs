@@ -335,6 +335,8 @@ mod tests {
             span,
             kind: DoorKind::Door,
             state: DoorState::Open,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         }
     }

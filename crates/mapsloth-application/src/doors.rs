@@ -143,6 +143,8 @@ pub fn place_door(
         span: span_at(p, a, b, width),
         kind,
         state: DoorState::Closed,
+        art: None,
+        animation: Default::default(),
         opaque: Opaque::default(),
     };
     editor.execute(&AddDoorCommand { door, at: None })?;

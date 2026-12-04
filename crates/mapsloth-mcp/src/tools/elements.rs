@@ -500,6 +500,7 @@ impl MapSlothMcp {
                                 rect: rect(target),
                                 facing: 0.0,
                                 level: on_other_level.then_some(here),
+                                art: None,
                             });
                         }
                     }

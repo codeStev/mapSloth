@@ -295,6 +295,8 @@ mod tests {
             span: (0.25, 0.5),
             kind: DoorKind::Door,
             state: DoorState::Open,
+            art: None,
+            animation: Default::default(),
             opaque: Opaque::default(),
         });
         s.lights

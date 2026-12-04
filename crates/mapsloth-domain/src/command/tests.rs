@@ -74,6 +74,8 @@ fn door(id: u128, wall: u128) -> Door {
         span: (0.25, 0.75),
         kind: Default::default(),
         state: Default::default(),
+        art: None,
+        animation: Default::default(),
         opaque: Default::default(),
     }
 }

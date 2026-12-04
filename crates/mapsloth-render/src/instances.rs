@@ -558,6 +558,8 @@ mod tests {
             span: (0.25, 0.75),
             kind: DoorKind::Door,
             state,
+            art: None,
+            animation: Default::default(),
             opaque: Default::default(),
         };
         s.doors.push(door(1, DoorState::Closed));
