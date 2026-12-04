@@ -79,3 +79,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0065](0065-terrain-panel-reworked.md) | The Terrain panel reworked | Accepted |
 | [0066](0066-door-and-portal-images.md) | Door and portal images | Accepted |
 | [0067](0067-directional-light.md) | Directional light | Accepted |
+| [0068](0068-freehand-paths-and-smoother-curves.md) | Freehand paths and smoother curves | Accepted |
