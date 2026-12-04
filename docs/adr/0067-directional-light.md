@@ -12,7 +12,7 @@ Foundry VTT's code (v14.368: `common/documents/ambient-light.mjs`, `common/data/
 ## Decision
 - **A light has a beam:** `angle`, its width in degrees (1 to 360, 360 = all around, the default), and `rotation`, where its middle points: degrees clockwise from straight down, Foundry's convention, so files and Foundry agree without converting. Format: the light's `angle` and `rotation` (360 and 0 when missing).
 - **Editor:** the light preview lights a wedge from the light (still stopped by walls); a directional light's marker has a pointer in its direction; the selected light's outline is the wedge.
-- **Light tool:** *Beam* (width) and *Points* (direction, shown when the beam is narrower than 360°) for new lights and under *Selected light*. Shift + wheel turns the selected light (else new lights) by 45°, Alt + wheel finely, like objects; each wheel step is one undo step.
+- **Light tool:** *Beam* (width) and *Direction* (both always shown) for new lights and under *Selected light*. Shift + wheel turns the selected light (else new lights) by 45°, Alt + wheel finely, like objects; each wheel step is one undo step.
 - **Foundry:** `rotation` and `config.angle` are written as they are.
 - **Universal VTT:** the format has no directions; directional lights are exported all around and the export summary says so (`VttData::light_directions`).
 - **MCP:** `add_light`/`edit_light` take `angle` and `rotation`, `list_elements` shows them.

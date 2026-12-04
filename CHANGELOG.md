@@ -22,7 +22,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
-- Directional lights: a light's **Beam** (360° = all around) and where it **Points** (also Shift/Alt + mouse wheel) in the Light tool, shown in the light preview and kept in the Foundry export; Universal VTT exports them all around (the export summary says so). MCP's `add_light`/`edit_light` take `angle` and `rotation`.
+- Directional lights: a light's **Beam** (360° = all around) and its **Direction** (also Shift/Alt + mouse wheel) in the Light tool, shown in the light preview and kept in the Foundry export; Universal VTT exports them all around (the export summary says so). MCP's `add_light`/`edit_light` take `angle` and `rotation`.
 - Doors and portals can have an image: the Door tool's image (a library click, category *portals*) is drawn in the wall's gap; in Foundry such doors are animated doors that swing, slide, rise, sink or swivel open (single or double), elsewhere the image is drawn in closed. A portal's entrance and target take an image each (stairs, ladders, trapdoors). Dungeondraft maps' door images become the doors' images.
 - The Terrain brush shows what it does: the chosen texture at its ring, or a dashed ring with a minus while it erases (Shift too).
 - The Terrain tool can erase only some textures: **What to erase › Chosen**; the other textures fill in, else the background shows.

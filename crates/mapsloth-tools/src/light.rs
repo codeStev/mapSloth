@@ -121,7 +121,7 @@ fn beam_widgets(prefix: &str, angle: f64, rotation: f64) -> Vec<Widget> {
         ),
         degrees(
             &format!("{prefix}rotation"),
-            "Points",
+            "Direction",
             rotation,
             "° clockwise from down (Shift/Alt + wheel)",
         ),
@@ -134,7 +134,7 @@ impl LightTool {
         if let Some(id) = cx.selection.light() {
             let message = match lights::turn_light(cx.editor, id, degrees) {
                 Ok(()) => match cx.scene().light(id) {
-                    Some(l) if l.directional() => format!("Light points {:.0}°", l.rotation),
+                    Some(l) if l.directional() => format!("Light direction {:.0}°", l.rotation),
                     _ => "The light shines all around – narrow its beam to aim it".into(),
                 },
                 Err(e) => format!("Could not turn the light: {e}"),
@@ -149,7 +149,7 @@ impl LightTool {
             turned
         };
         cx.say(if self.angle < FULL_CIRCLE {
-            format!("New lights point {:.0}°", self.rotation)
+            format!("New lights: direction {:.0}°", self.rotation)
         } else {
             "New lights shine all around – narrow their beam to aim them".into()
         });
