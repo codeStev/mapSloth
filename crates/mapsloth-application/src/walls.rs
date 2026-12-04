@@ -17,11 +17,10 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    art, doors,
+    art, breach, doors,
     editor::SceneEditor,
     paths::{self, StripVertex},
     ports::{AssetLookup, IdGenerator},
-    scatter::Rng,
     snap::{SnapMode, snap_point_on},
 };
 
@@ -410,32 +409,28 @@ pub struct WallArt {
     /// The strip, as a path of the wall's texture.
     pub path: Path,
     /// Ragged start and end: the seed of their jagged edge.
-    pub ragged: [Option<u64>; 2],
+    pub ragged: [Option<breach::Ragged>; 2],
 }
-
-/// How far a ragged end's jags reach back into the strip and out of it, as
-/// a share of its thickness.
-const RAGGED: f64 = 0.45;
-/// How many jags across a ragged end.
-const JAGS: usize = 7;
 
 impl WallArt {
     /// Triangles covering the strip ([`paths::strip`]), its ragged ends
-    /// cut back and given jagged edges.
+    /// cut back, crumbled and with rubble in front ([`breach`]).
     pub fn strip(&self) -> Vec<StripVertex> {
         let mut path = self.path.clone();
         let n = path.points.len();
-        let depth = RAGGED * path.width;
-        // Cut back, so the jags reach both into and past the old end.
+        let width = path.width;
         let back = |end: Point, from: Point| {
             let l = end.distance(from).max(1e-9);
-            let k = (depth / l).min(0.45);
+            let k = (breach::CUT_BACK * width / l).min(0.45);
             Point::new(end.x + (from.x - end.x) * k, end.y + (from.y - end.y) * k)
         };
-        if self.ragged[0].is_some() && n >= 2 {
+        if n < 2 {
+            return paths::strip(&path);
+        }
+        if self.ragged[0].is_some() {
             path.points[0] = back(path.points[0], path.points[1]);
         }
-        if self.ragged[1].is_some() && n >= 2 {
+        if self.ragged[1].is_some() {
             path.points[n - 1] = back(path.points[n - 1], path.points[n - 2]);
         }
         let mut out = paths::strip(&path);
@@ -443,6 +438,11 @@ impl WallArt {
             return out;
         }
         let total = out.iter().map(|v| v.along).fold(0.0, f64::max);
+        let corner = |along: f64, across: f64| {
+            out.iter()
+                .find(|v| (v.along - along).abs() < 1e-9 && (v.across - across).abs() < 1e-9)
+                .map(|v| v.position)
+        };
         let ends = [
             (self.ragged[0], 0.0, -1.0, path.points[0], path.points[1]),
             (
@@ -453,63 +453,28 @@ impl WallArt {
                 path.points[n - 2],
             ),
         ];
-        for (seed, along, outward, end, from) in ends {
-            if let Some(seed) = seed {
-                out.extend(jagged_cap(&out, seed, along, outward, (end, from), depth));
-            }
+        let mut extra = Vec::new();
+        for (seed, along, sense, end, from) in ends {
+            let (Some(seed), Some(left), Some(right)) =
+                (seed, corner(along, 0.0), corner(along, 1.0))
+            else {
+                continue;
+            };
+            let l = end.distance(from).max(1e-9);
+            let out_dir = Point::new((end.x - from.x) / l, (end.y - from.y) / l);
+            let end = breach::End {
+                left,
+                right,
+                out: out_dir,
+                along,
+                sense,
+                width,
+            };
+            extra.extend(breach::ragged_end(&end, seed));
         }
+        out.extend(extra);
         out
     }
-}
-
-/// Triangles of a jagged edge on the strip's end at `along`: from the end's
-/// straight edge out by up to twice `depth` (seeded), `outward` the
-/// direction `along` grows out of the strip.
-fn jagged_cap(
-    strip: &[StripVertex],
-    seed: u64,
-    along: f64,
-    outward: f64,
-    (end, from): (Point, Point),
-    depth: f64,
-) -> Vec<StripVertex> {
-    let at_end = |across: f64| {
-        strip
-            .iter()
-            .filter(|v| (v.along - along).abs() < 1e-9 && (v.across - across).abs() < 1e-9)
-            .map(|v| v.position)
-            .next()
-    };
-    let (Some(left), Some(right)) = (at_end(0.0), at_end(1.0)) else {
-        return Vec::new();
-    };
-    let l = end.distance(from).max(1e-9);
-    let out_dir = Point::new((end.x - from.x) / l, (end.y - from.y) / l);
-    let mut rng = Rng::new(seed);
-    let vertex = |t: f64, d: f64| StripVertex {
-        position: Point::new(
-            left.x + (right.x - left.x) * t + out_dir.x * d,
-            left.y + (right.y - left.y) * t + out_dir.y * d,
-        ),
-        along: along + outward * d,
-        across: t,
-    };
-    // Jag tips alternate long and short; the sides stay short.
-    let reach: Vec<f64> = (0..=JAGS)
-        .map(|k| {
-            let long = k % 2 == 1;
-            let r = rng.unit();
-            depth * if long { 1.2 + 0.8 * r } else { 0.2 * r }
-        })
-        .collect();
-    let mut out = Vec::new();
-    for k in 0..JAGS {
-        let (t0, t1) = (k as f64 / JAGS as f64, (k + 1) as f64 / JAGS as f64);
-        let (b0, b1) = (vertex(t0, 0.0), vertex(t1, 0.0));
-        let (o0, o1) = (vertex(t0, reach[k]), vertex(t1, reach[k + 1]));
-        out.extend([b0, b1, o1, b0, o1, o0]);
-    }
-    out
 }
 
 /// The strips wall `wall` is drawn with, as paths of its texture (ADR-0042):
@@ -522,13 +487,15 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
         return Vec::new();
     };
     // A breach (a broken opening without an image) leaves ragged ends.
-    let ragged = |door: &Door, end: u64| {
-        (door.state == DoorState::Broken && door.art.is_none())
-            .then_some(art::seed(door.id.0).wrapping_mul(2).wrapping_add(end))
+    let ragged = |door: &Door, end: u64, gap: f64| {
+        (door.state == DoorState::Broken && door.art.is_none()).then_some(breach::Ragged {
+            seed: art::seed(door.id.0).wrapping_mul(2).wrapping_add(end),
+            gap,
+        })
     };
     // Pieces between door gaps: points, whether each end is free, ragged
     // ends.
-    type Piece = (Vec<Point>, bool, bool, [Option<u64>; 2]);
+    type Piece = (Vec<Point>, bool, bool, [Option<breach::Ragged>; 2]);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut current = vec![wall.points[0]];
     let mut free_start = true;
@@ -542,11 +509,12 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
                 continue;
             }
             current.push(at(g0.max(done)));
-            let ends = [ragged_start, ragged(gap.door, 0)];
+            let long = at(g0.max(done)).distance(at(g1));
+            let ends = [ragged_start, ragged(gap.door, 0, long)];
             pieces.push((std::mem::take(&mut current), free_start, false, ends));
             current.push(at(g1));
             free_start = false;
-            ragged_start = ragged(gap.door, 1);
+            ragged_start = ragged(gap.door, 1, long);
             done = g1;
         }
         current.push(b);
@@ -828,15 +796,16 @@ mod tests {
         );
         let plain = paths::strip(&pieces[0].path);
         let ragged = pieces[0].strip();
-        assert!(ragged.len() > plain.len(), "jags added");
+        assert!(ragged.len() > plain.len(), "crumbled edge and rubble added");
         let reach = |s: &[StripVertex]| s.iter().map(|v| v.position.x).fold(f64::MIN, f64::max);
-        assert!(reach(&ragged) > 3.0, "jags reach into the breach");
-        assert!(
-            ragged
-                .iter()
-                .all(|v| v.position.x <= 3.0 + 2.0 * RAGGED * 0.5 + 1e-9),
-            "but not far"
-        );
+        assert!(reach(&ragged) > 3.0, "it reaches into the breach");
+        assert!(reach(&ragged) <= 3.0 + 2.5 * 0.5, "but not far");
+        let solid = ragged
+            .iter()
+            .take(plain.len())
+            .map(|v| v.position.x)
+            .fold(f64::MIN, f64::max);
+        assert!(solid < 3.0, "the strip itself is cut back");
         assert!(doc.editor_mut().undo().unwrap());
 
         // Its own thickness wins over the texture's height.

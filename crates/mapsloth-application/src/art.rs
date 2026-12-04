@@ -12,7 +12,7 @@ use std::f64::consts::{FRAC_PI_2, PI};
 use mapsloth_domain::{
     color::{Appearance, Color},
     door::{Door, DoorAnimation, DoorState, Hinge, OpenStyle, SwingSide},
-    geometry::{Point, Rect, Transform},
+    geometry::{Point, Rect, Transform, rotate},
     id::{DoorId, LayerId, ObjectId},
     opaque::Opaque,
     portal::{Anchor, Target},
@@ -20,8 +20,8 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    breaking::{self, BreakOptions, Cut},
     ports::{ASSET_PIXELS_PER_CELL, AssetLookup},
+    scatter::Rng,
 };
 
 /// How long a door takes to open or close, in seconds (Foundry's default
@@ -181,35 +181,104 @@ pub fn seed(id: u128) -> u64 {
     (id ^ (id >> 64)) as u64
 }
 
-/// How far from a broken door leaf's middle (image units) the pieces
-/// wholly inside are knocked out.
-const KNOCKED_OUT: f64 = 0.27;
-
-/// A broken door's leaf (ADR-0070): its image cracked from its middle,
-/// the pieces there knocked out.
-fn shattered(leaf: PlacedObject, base: Point, seed: u64) -> Vec<PlacedObject> {
-    let options = BreakOptions {
-        pieces: 12,
-        roughness: 0.6,
-        seed,
-    };
-    let cut = Cut::Impacts(vec![leaf.transform.position]);
-    let pieces = breaking::fracture(&leaf, base, &cut, options);
-    // The small shards around the impact: wholly near the middle.
-    let middle = |piece: &Vec<Point>| {
-        piece
-            .iter()
-            .all(|p| (p.x - 0.5).hypot(p.y - 0.5) < KNOCKED_OUT)
-    };
-    let kept: Vec<PlacedObject> = pieces
-        .iter()
-        .filter(|p| !middle(p))
-        .map(|clip| PlacedObject {
-            clip: Some(clip.clone()),
-            ..leaf.clone()
+/// Points across a leaf (`v` 0 to 1) of a splintered break at `u`: long
+/// spikes along the leaf (its grain), towards `towards` (+1: growing `u`).
+fn splintered(u: f64, towards: f64, rng: &mut Rng) -> Vec<Point> {
+    const STEPS: usize = 9;
+    (0..=STEPS)
+        .map(|k| {
+            let v = k as f64 / STEPS as f64;
+            // Mostly short, now and then a long spike.
+            let spike = 0.015 + 0.13 * rng.unit().powi(3);
+            Point::new((u + towards * spike).clamp(0.0, 1.0), v)
         })
-        .collect();
-    if kept.is_empty() { vec![leaf] } else { kept }
+        .collect()
+}
+
+/// `piece` turned by `degrees` around `pivot` and moved by `by` (map).
+fn moved(mut piece: PlacedObject, pivot: Point, degrees: f64, by: Point) -> PlacedObject {
+    let t = &mut piece.transform;
+    let r = rotate(
+        Point::new(t.position.x - pivot.x, t.position.y - pivot.y),
+        degrees,
+    );
+    t.position = Point::new(pivot.x + r.x + by.x, pivot.y + r.y + by.y);
+    t.rotation += degrees;
+    piece
+}
+
+/// A broken door's leaf (ADR-0070), as if kicked in: it breaks across in
+/// two places with splintered ends; the part at the hinge (`u` 0) stays,
+/// the part at the other end is swung inwards, the part between is gone
+/// but for a few splinters lying inside.
+fn shattered(leaf: PlacedObject, base: Point, seed: u64) -> Vec<PlacedObject> {
+    let mut rng = Rng::new(seed ^ 0x2545_f491_4f6c_dd1d);
+    let t = leaf.transform;
+    let size = t.size(base);
+    let length = size.x.abs().max(1e-6);
+    let inwards = if rng.unit() < 0.5 { 1.0 } else { -1.0 };
+    let normal = {
+        let n = rotate(Point::new(0.0, 1.0), t.rotation);
+        Point::new(n.x * inwards, n.y * inwards)
+    };
+    let at = |uv: Point| t.image_point(base, uv);
+    // A small clockwise turn moves `tip` around `pivot` by (-d.y, d.x):
+    // the sign that moves it inwards.
+    let inward_turn = |pivot: Point, tip: Point| {
+        let d = Point::new(tip.x - pivot.x, tip.y - pivot.y);
+        (-d.y * normal.x + d.x * normal.y).signum()
+    };
+    let (b1, b2) = {
+        let b1 = 0.3 + 0.15 * rng.unit();
+        (b1, b1 + 0.18 + 0.14 * rng.unit())
+    };
+    let with_clip = |clip: Vec<Point>| PlacedObject {
+        clip: Some(clip),
+        ..leaf.clone()
+    };
+    let mut out = Vec::new();
+    // At the hinge: up to the first break, leaning in a little.
+    let mut hinge = vec![Point::new(0.0, 1.0), Point::new(0.0, 0.0)];
+    hinge.extend(splintered(b1, 1.0, &mut rng));
+    let pivot = at(Point::new(0.0, 0.5));
+    let lean = inward_turn(pivot, at(Point::new(b1, 0.5))) * (2.0 + 4.0 * rng.unit());
+    out.push(moved(with_clip(hinge), pivot, lean, Point::new(0.0, 0.0)));
+    // The far part: from the second break, swung in around its far end.
+    let mut far = splintered(b2, -1.0, &mut rng);
+    far.extend([Point::new(1.0, 1.0), Point::new(1.0, 0.0)]);
+    far.reverse();
+    let pivot = at(Point::new(1.0, 0.5));
+    let swing = inward_turn(pivot, at(Point::new(b2, 0.5))) * (18.0 + 30.0 * rng.unit());
+    out.push(moved(with_clip(far), pivot, swing, Point::new(0.0, 0.0)));
+    // Splinters of the part between, lying inside.
+    for _ in 0..(3 + (rng.unit() * 3.0) as usize) {
+        let u = b1 + (b2 - b1) * rng.unit();
+        let (len, thick) = (0.08 + 0.14 * rng.unit(), 0.45 + 0.45 * rng.unit());
+        let v = (1.0 - thick) * rng.unit();
+        let tip = 0.3 + 0.4 * rng.unit();
+        let clip = vec![
+            Point::new(u, v + thick * tip),
+            Point::new(u + len * 0.3, v),
+            Point::new(u + len, v + thick * 0.4),
+            Point::new(u + len * 0.8, v + thick),
+            Point::new(u + len * 0.15, v + thick * 0.9),
+        ];
+        let centre = at(Point::new(u + len / 2.0, v + thick / 2.0));
+        let away = size.y.abs() * (0.4 + 1.4 * rng.unit());
+        let along = length * 0.1 * (rng.unit() - 0.5);
+        let dir = rotate(Point::new(1.0, 0.0), t.rotation);
+        let by = Point::new(
+            normal.x * away + dir.x * along,
+            normal.y * away + dir.y * along,
+        );
+        out.push(moved(
+            with_clip(clip),
+            centre,
+            80.0 * (rng.unit() - 0.5),
+            by,
+        ));
+    }
+    out
 }
 
 /// One of Foundry's door styles (`DOOR_STYLES`).
@@ -456,6 +525,18 @@ mod tests {
             .collect()
     }
 
+    fn area(ring: &[Point]) -> f64 {
+        let n = ring.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % n]);
+                a.x * b.y - b.x * a.y
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    }
+
     fn near(a: Point, b: Point) -> bool {
         a.distance(b) < 1e-9
     }
@@ -562,17 +643,25 @@ mod tests {
                 open: 1.0,
             }),
         );
-        assert!(pieces.len() >= 3, "{}", pieces.len());
-        for p in &pieces {
-            let clip = p.clip.as_ref().expect("a piece");
-            assert!(
-                clip.iter()
-                    .any(|q| (q.x - 0.5).hypot(q.y - 0.5) >= KNOCKED_OUT),
-                "the middle is gone"
-            );
-            // Not animated: in its closed place.
-            assert!(near(p.transform.position, Point::new(2.0, 0.0)));
-        }
+        assert!(
+            pieces.len() >= 5,
+            "two parts and splinters: {}",
+            pieces.len()
+        );
+        assert!(pieces.iter().all(|p| p.clip.is_some()));
+        // A hole: the two parts left cover much less than the door.
+        let parts: f64 = pieces[..2]
+            .iter()
+            .map(|p| area(p.clip.as_ref().unwrap()))
+            .sum();
+        assert!((0.4..0.85).contains(&parts), "{parts}");
+        // The part at the hinge stays at the hinge.
+        let hinge = &pieces[0];
+        assert!(hinge.clip.as_ref().unwrap().iter().any(|q| q.x == 0.0));
+        let at_hinge = hinge
+            .transform
+            .image_point(Point::new(1.0, 2.0), Point::new(0.0, 0.5));
+        assert!(near(at_hinge, Point::new(0.0, 0.0)), "{at_hinge:?}");
         assert_eq!(
             pieces,
             placed(&scene, &Tall, true, None),
