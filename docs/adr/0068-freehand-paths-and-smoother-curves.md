@@ -11,6 +11,7 @@ Paths are drawn by clicking control points; a smooth path is a Catmull–Rom cur
 
 ## Decision
 - **Freehand strokes:** dragging in the Path tool draws a stroke; on release its shape is thinned to a few control points (Ramer–Douglas–Peucker, 0.15 cells, `paths::simplify`) and becomes a normal smooth path: editable, saved and exported like any path, one undo step. A stroke after clicked points continues them (finish as before). Clicked points still snap; strokes don't.
+- **Continuing a path:** with a path selected (a finished path is), a click or stroke starting within reach of one of its ends (shown as dots) continues that path instead of starting a new one; finishing adds the new points to that end in one undo step (`paths::edit_path`), so a path that came out too short can be lengthened.
 - **Smoother curves:** a smooth segment gets as many steps as it needs to keep each step at most 0.2 cells long and turning at most about 5° (4 to 96 steps).
 - **No folding:** along each edge of the strip, a vertex that would lie behind the one before it stays where that one is, so the inner edge of a tight bend pivots on a point; the texture is drawn once there. The texture still runs along the centerline.
 - No format change.

@@ -23,6 +23,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ### Added
 - Paths can be drawn freehand: drag with the Path tool and the stroke becomes a path (a few points, editable like any path).
+- A path can be made longer: with the Path tool, click or drag from an end of the selected path to continue it.
 - Directional lights: a light's **Beam** (360° = all around) and its **Direction** (also Shift/Alt + mouse wheel) in the Light tool, shown in the light preview and kept in the Foundry export; Universal VTT exports them all around (the export summary says so). MCP's `add_light`/`edit_light` take `angle` and `rotation`.
 - Doors and portals can have an image: the Door tool's image (a library click, category *portals*) is drawn in the wall's gap; in Foundry such doors are animated doors that swing, slide, rise, sink or swivel open (single or double), elsewhere the image is drawn in closed. A portal's entrance and target take an image each (stairs, ladders, trapdoors). Dungeondraft maps' door images become the doors' images.
 - The Terrain brush shows what it does: the chosen texture at its ring, or a dashed ring with a minus while it erases (Shift too).
