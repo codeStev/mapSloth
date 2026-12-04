@@ -5,6 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
+- Every wall type and door kind has a colour of its own on the map (windows no longer look like invisible walls, secret doors like ethereal walls, gates like portcullises), and walls and doors have a dark edge, so they stay visible on light floors. The map's other marks keep their colours whatever the theme.
 - The Terrain brush's Edge and Strength sliders sit side by side, so the panel is shorter.
 - The Terrain tool's panel is reworked: Paint | Erase on top, then the brush, then the textures as named tiles with the background in a row of its own; where it paints (ground or a sheet) stays at the bottom. A library click adds a texture instead of replacing the chosen one (drop on a texture to replace it). Removing a level's terrain moved to **Map › Remove this level's terrain…**.
 - A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
@@ -23,6 +24,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- A legend on the map says what the colours of walls and doors mean (only what the current level has); it folds to a button, **View › Legend** switches it off.
 - Paths can be drawn freehand: drag with the Path tool and the stroke becomes a path (a few points, editable like any path).
 - The Door tool previews how a door opens in Foundry: **Preview opening** in *Selected door* (also when you pick another way of opening) plays it on the map. Swinging and sliding doors can be turned round: **Hinge at the other end**, **Swing to the other side**, **Slide to the other end**, taken along to Foundry.
 - The Break tool breaks walls, doors and windows: a click on a door breaks it as if kicked in, a click on a window smashes it in; either stays open for good (a broken window still keeps tokens out), a click or drag on a wall breaks a breach into it: the wall crumbles there, rubble lies in the opening; exports leave a gap. The Door tool repairs them. MCP's `edit_door` takes `broken`.
