@@ -105,7 +105,18 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
                 if !unknown.is_empty() {
                     problems.push(format!("Theme {id}: unknown tokens {unknown:?}"));
                 }
-                tokens.extend(own.into_iter().filter(|(k, _)| base.contains_key(k)));
+                // The map doesn't follow the theme: its overlays' canvas
+                // tokens stay as they are (ADR-0063).
+                let canvas: Vec<&String> = own.keys().filter(|k| is_canvas(k)).collect();
+                if !canvas.is_empty() {
+                    problems.push(format!(
+                        "Theme {id}: canvas tokens are the same in every theme, ignored: {canvas:?}"
+                    ));
+                }
+                tokens.extend(
+                    own.into_iter()
+                        .filter(|(k, _)| base.contains_key(k) && !is_canvas(k)),
+                );
                 if id == LIGHT {
                     light_base = tokens.clone();
                 }
@@ -120,6 +131,12 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
         }
     }
     (themes, problems)
+}
+
+/// Whether `token` colours the map's overlays (`canvas-…`), which no theme
+/// changes.
+fn is_canvas(token: &str) -> bool {
+    token.starts_with("canvas-")
 }
 
 /// The theme for the setting `choice` (`system`: by the desktop's mode).
@@ -295,6 +312,22 @@ fn setter(name: &str) -> Option<Setter> {
         "ember" => C(|t, v| t.set_ember(v)),
         "on-accent" => C(|t, v| t.set_on_accent(v)),
         "shadow" => C(|t, v| t.set_shadow(v)),
+        "canvas-select" => C(|t, v| t.set_canvas_select(v)),
+        "canvas-draft" => C(|t, v| t.set_canvas_draft(v)),
+        "canvas-draft-dot" => C(|t, v| t.set_canvas_draft_dot(v)),
+        "canvas-warning" => C(|t, v| t.set_canvas_warning(v)),
+        "canvas-notice" => C(|t, v| t.set_canvas_notice(v)),
+        "canvas-notice-soft" => C(|t, v| t.set_canvas_notice_soft(v)),
+        "canvas-notice-line" => C(|t, v| t.set_canvas_notice_line(v)),
+        "canvas-brush" => C(|t, v| t.set_canvas_brush(v)),
+        "canvas-brush-edge" => C(|t, v| t.set_canvas_brush_edge(v)),
+        "canvas-portal" => C(|t, v| t.set_canvas_portal(v)),
+        "canvas-label" => C(|t, v| t.set_canvas_label(v)),
+        "canvas-link-label" => C(|t, v| t.set_canvas_link_label(v)),
+        "canvas-card" => C(|t, v| t.set_canvas_card(v)),
+        "canvas-ink" => C(|t, v| t.set_canvas_ink(v)),
+        "canvas-on-select" => C(|t, v| t.set_canvas_on_select(v)),
+        "canvas-casing" => C(|t, v| t.set_canvas_casing(v)),
         "space-1" => L(|t, v| t.set_space_1(v)),
         "space-2" => L(|t, v| t.set_space_2(v)),
         "space-3" => L(|t, v| t.set_space_3(v)),
@@ -414,6 +447,22 @@ mod tests {
     }
 
     #[test]
+    fn canvas_tokens_are_the_same_in_every_theme() {
+        let (themes, _) = load(None);
+        let canvas = |t: &Theme| -> Vec<(String, String)> {
+            t.tokens
+                .iter()
+                .filter(|(k, _)| is_canvas(k))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        };
+        assert!(!canvas(&themes[0]).is_empty());
+        for t in &themes {
+            assert_eq!(canvas(t), canvas(&themes[0]), "{}", t.id);
+        }
+    }
+
+    #[test]
     fn built_in_themes_pass_the_contrast_test() {
         let (themes, _) = load(None);
         assert_eq!(
@@ -437,10 +486,11 @@ mod tests {
         assert_eq!(islands.tokens["panel-style"], "islands");
         let light = pick(&themes, "parchment-light", true);
         assert_eq!(light.tokens["panel-style"], "flush");
-        // Parchment Light sets every colour: nothing dark is left.
+        // Parchment Light sets every colour but the map's: nothing dark is
+        // left.
         let (_, _, own) = read(sloth_ui::THEMES[0].1).unwrap();
         for (name, value) in &themes[0].tokens {
-            if color(value).is_some() {
+            if color(value).is_some() && !is_canvas(name) {
                 assert!(own.contains_key(name), "Parchment Light lacks {name}");
             }
         }
