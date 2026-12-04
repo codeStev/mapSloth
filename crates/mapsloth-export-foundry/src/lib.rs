@@ -40,6 +40,7 @@ impl Exporter for FoundryExporter {
             walls: true,
             doors: true,
             lights: true,
+            light_directions: true,
             stairs: true,
         }
     }

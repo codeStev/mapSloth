@@ -107,7 +107,7 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
   "animation": { "type": "torch|pulse|flicker|none", "speed": 0.5 },
   "elevation": 0, "state": "on" }
 ```
-Radii are in grid units.
+Radii are in grid units. `angle` is the beam's width in degrees (1 to 360; 360, the default, shines all around) and `rotation` where its middle points, in degrees clockwise from straight down (as Foundry VTT turns lights); when left out they are 360 and 0 (ADR-0067).
 
 ### Levels
 Floors of a map (ADR-0032). Maps with one level keep their art at the top level. With several levels, the art moves into `levels` (bottom first) and map-wide elements (walls, lights, notes, portals) name their levels:

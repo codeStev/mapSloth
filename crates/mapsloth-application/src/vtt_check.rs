@@ -278,6 +278,8 @@ mod tests {
             color: Color::rgb(255, 255, 255),
             intensity: 1.0,
             on: true,
+            angle: 360.0,
+            rotation: 0.0,
             levels: Vec::new(),
             opaque: Opaque::default(),
         });

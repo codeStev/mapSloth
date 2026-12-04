@@ -12,7 +12,7 @@ use mapsloth_domain::{
     door::{DoorKind, DoorState},
     geometry::Point,
     id::LightId,
-    light::Light,
+    light::{FULL_CIRCLE, Light},
     scene::Scene,
     wall::{Block, closest_on_segment},
 };
@@ -60,7 +60,27 @@ pub fn edit_light(
     change(&mut light);
     light.dim = light.dim.max(0.5);
     light.bright = light.bright.clamp(0.0, light.dim);
+    light.angle = light.angle.clamp(MIN_BEAM, FULL_CIRCLE);
+    light.rotation = whole(light.rotation.rem_euclid(360.0)) % 360.0;
     editor.execute(&SetLightCommand { light })
+}
+
+/// The narrowest beam, in degrees.
+pub const MIN_BEAM: f64 = 1.0;
+
+/// `degrees`, landing exactly on whole degrees after many small turns.
+fn whole(degrees: f64) -> f64 {
+    if (degrees - degrees.round()).abs() < 1e-6 {
+        degrees.round()
+    } else {
+        degrees
+    }
+}
+
+/// Turns light `id` by `degrees` clockwise (one step; within a
+/// transaction part of it).
+pub fn turn_light(editor: &mut SceneEditor, id: LightId, degrees: f64) -> Result<(), CommandError> {
+    edit_light(editor, id, |l| l.rotation += degrees)
 }
 
 /// Grows (factor > 1) or shrinks both radii of light `id`.
@@ -178,28 +198,84 @@ fn ray_hit(o: Point, d: Point, a: Point, b: Point) -> Option<f64> {
     (t >= 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u)).then_some(t)
 }
 
+/// The area `light` lights, clipped by `blockers`: all around it (see
+/// [`visibility`]), or for a beam a wedge starting at the light (ADR-0067).
+pub fn lit_area(light: &Light, blockers: &[(Point, Point)]) -> Vec<Point> {
+    if light.directional() {
+        let width = light.angle.to_radians();
+        beam(
+            light.position,
+            light.dim,
+            light.heading() - width / 2.0,
+            width,
+            blockers,
+        )
+    } else {
+        visibility(light.position, light.dim, blockers)
+    }
+}
+
 /// The area lit from `origin` up to `radius`, as a polygon around it
 /// (angle order), stopped by `blockers`.
 pub fn visibility(origin: Point, radius: f64, blockers: &[(Point, Point)]) -> Vec<Point> {
+    sweep(origin, radius, -PI, TAU, blockers)
+}
+
+/// The wedge lit from `origin` up to `radius` between the angles `start`
+/// and `start + width` (radians, y down), stopped by `blockers`: the
+/// origin, then the outline in angle order.
+pub fn beam(
+    origin: Point,
+    radius: f64,
+    start: f64,
+    width: f64,
+    blockers: &[(Point, Point)],
+) -> Vec<Point> {
+    let mut out = vec![origin];
+    out.extend(sweep(origin, radius, start, width, blockers));
+    out
+}
+
+/// Where rays from `origin` between `start` and `start + width` stop
+/// (at `radius` or the first blocker), in angle order: rays at the
+/// blockers' ends and evenly spread ones so the outline follows the circle.
+fn sweep(
+    origin: Point,
+    radius: f64,
+    start: f64,
+    width: f64,
+    blockers: &[(Point, Point)],
+) -> Vec<Point> {
     let near: Vec<(Point, Point)> = blockers
         .iter()
         .copied()
         .filter(|(a, b)| closest_on_segment(origin, *a, *b).1 < radius)
         .collect();
-    let mut angles: Vec<f64> = (0..CIRCLE_RAYS)
-        // Same range as atan2 (-π..π), so all rays sort into one sweep.
-        .map(|i| i as f64 / CIRCLE_RAYS as f64 * TAU - PI)
+    let full = width >= TAU - 1e-9;
+    let steps = ((CIRCLE_RAYS as f64 * width / TAU).ceil() as usize).max(1);
+    // Angles as offsets from `start`, so all rays sort into one sweep.
+    let mut offsets: Vec<f64> = (0..steps)
+        .map(|i| i as f64 / steps as f64 * width)
         .collect();
+    if !full {
+        offsets.push(width);
+    }
     for (a, b) in &near {
         for p in [a, b] {
             let angle = (p.y - origin.y).atan2(p.x - origin.x);
-            angles.extend([angle - 1e-4, angle, angle + 1e-4]);
+            for d in [-1e-4, 0.0, 1e-4] {
+                let offset = (angle + d - start).rem_euclid(TAU);
+                if offset <= width {
+                    offsets.push(offset);
+                }
+            }
         }
     }
-    angles.sort_by(f64::total_cmp);
-    angles
+    offsets.sort_by(f64::total_cmp);
+    offsets
         .into_iter()
-        .map(|angle| {
+        .map(|offset| {
+            let angle = start + offset;
             let d = Point::new(angle.cos(), angle.sin());
             let t = near
                 .iter()
@@ -265,6 +341,46 @@ mod tests {
         doc.editor_mut().undo().unwrap();
         doc.editor_mut().undo().unwrap();
         assert_eq!(doc.scene(), &before);
+    }
+
+    #[test]
+    fn a_beam_lights_a_wedge_in_its_direction_stopped_by_walls() {
+        let mut light = Light::torch(LightId(1), Point::new(0.0, 0.0));
+        light.dim = 6.0;
+        light.angle = 90.0;
+        // Pointing right: a quarter turn counter-clockwise from straight down.
+        light.rotation = 270.0;
+        let area = lit_area(&light, &[]);
+        assert_eq!(area[0], light.position, "the wedge starts at the light");
+        for p in &area[1..] {
+            assert!(
+                p.x > 0.0 && p.y.abs() <= p.x + 1e-9,
+                "{p:?} is outside the beam"
+            );
+            assert!((far(*p, light.position) - 6.0).abs() < 1e-9);
+        }
+        assert!(area.len() > 10, "the arc follows the circle");
+        let wall = [(Point::new(3.0, -5.0), Point::new(3.0, 5.0))];
+        let area = lit_area(&light, &wall);
+        assert!(
+            area.iter().all(|p| p.x <= 3.0 + 1e-9),
+            "stopped by the wall"
+        );
+        light.angle = 360.0;
+        assert_eq!(lit_area(&light, &[]).len(), CIRCLE_RAYS, "all around");
+    }
+
+    #[test]
+    fn turning_a_light_lands_on_whole_degrees_and_wraps() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let id = place_light(doc.editor_mut(), &mut ids, Point::new(1.0, 1.0), None).unwrap();
+        for _ in 0..30 {
+            turn_light(doc.editor_mut(), id, -0.1).unwrap();
+        }
+        assert_eq!(doc.scene().light(id).unwrap().rotation, 357.0);
+        edit_light(doc.editor_mut(), id, |l| l.angle = 0.0).unwrap();
+        assert_eq!(doc.scene().light(id).unwrap().angle, MIN_BEAM);
     }
 
     #[test]

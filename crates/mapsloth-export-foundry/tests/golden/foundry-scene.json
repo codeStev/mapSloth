@@ -120,7 +120,9 @@
       "x": 200.0,
       "y": 200.0,
       "hidden": false,
+      "rotation": 0.0,
       "config": {
+        "angle": 360.0,
         "bright": 20.0,
         "dim": 40.0,
         "color": "#ffb060",

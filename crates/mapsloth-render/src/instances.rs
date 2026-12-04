@@ -208,24 +208,41 @@ pub fn door_instances(scene: &Scene) -> Vec<f32> {
 /// Side of the marker drawn at each light, in grid units.
 const LIGHT_MARKER: f64 = 0.4;
 
-/// A small marker in the light's color at each light (dimmed when off).
+/// Length and thickness of the pointer showing where a beam points.
+const LIGHT_POINTER: (f64, f64) = (0.7, 0.08);
+
+/// A small marker in the light's color at each light (dimmed when off),
+/// with a pointer in its beam's direction for a directional light.
 pub fn light_markers(scene: &Scene) -> Vec<f32> {
     let mut out = Vec::new();
     for light in scene.level_lights() {
         let c = light.color;
         let k = if light.on { 1.0 } else { 0.35 };
+        let color = [
+            c.r as f32 / 255.0 * k,
+            c.g as f32 / 255.0 * k,
+            c.b as f32 / 255.0 * k,
+            k,
+        ];
+        let p = light.position;
         push_quad(
             &mut out,
-            [light.position.x, light.position.y],
+            [p.x, p.y],
             [LIGHT_MARKER / 2.0; 2],
             std::f64::consts::FRAC_PI_4,
-            [
-                c.r as f32 / 255.0 * k,
-                c.g as f32 / 255.0 * k,
-                c.b as f32 / 255.0 * k,
-                k,
-            ],
+            color,
         );
+        if light.directional() {
+            let heading = light.heading();
+            let half = LIGHT_POINTER.0 / 2.0;
+            push_quad(
+                &mut out,
+                [p.x + heading.cos() * half, p.y + heading.sin() * half],
+                [half, LIGHT_POINTER.1 / 2.0],
+                heading,
+                color,
+            );
+        }
     }
     out
 }

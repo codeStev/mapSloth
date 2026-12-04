@@ -233,15 +233,25 @@ pub struct LightDto {
     /// 0.0 to 1.0.
     #[serde(default = "one")]
     pub intensity: f64,
+    /// Beam width in degrees (absent = 360, all around).
+    #[serde(default = "full_circle")]
+    pub angle: f64,
+    /// Where the beam points, degrees clockwise from straight down (absent = 0).
+    #[serde(default)]
+    pub rotation: f64,
     /// `on` or `off`.
     #[serde(default = "on")]
     pub state: String,
     /// Ids of the levels it is on (absent = every level).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<String>,
-    /// Other fields (e.g. `angle`, `rotation`, `animation`, `elevation`).
+    /// Other fields (e.g. `animation`, `elevation`).
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+fn full_circle() -> f64 {
+    360.0
 }
 
 fn white() -> String {

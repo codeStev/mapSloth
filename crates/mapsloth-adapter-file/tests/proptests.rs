@@ -155,18 +155,24 @@ fn light() -> impl Strategy<Value = Light> {
         color(),
         0.0..2.0f64,
         any::<bool>(),
+        prop_oneof![Just(360.0), 1.0..360.0f64],
+        0.0..360.0f64,
     )
-        .prop_map(|(position, bright, extra, color, intensity, on)| Light {
-            id: LightId(0),
-            position,
-            bright,
-            dim: bright + extra,
-            color,
-            intensity,
-            on,
-            levels: Vec::new(),
-            opaque: Opaque::default(),
-        })
+        .prop_map(
+            |(position, bright, extra, color, intensity, on, angle, rotation)| Light {
+                id: LightId(0),
+                position,
+                bright,
+                dim: bright + extra,
+                color,
+                intensity,
+                on,
+                angle,
+                rotation,
+                levels: Vec::new(),
+                opaque: Opaque::default(),
+            },
+        )
 }
 
 fn fill() -> impl Strategy<Value = Fill> {

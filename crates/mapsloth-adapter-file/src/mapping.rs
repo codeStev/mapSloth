@@ -13,7 +13,7 @@ use mapsloth_domain::{
         PathId, PortalId, SceneId, WallId,
     },
     level::LevelInfo,
-    light::Light,
+    light::{FULL_CIRCLE, Light},
     note::Note,
     opaque::Opaque,
     path::Path,
@@ -496,6 +496,8 @@ fn light(l: &LightDto) -> Result<Light> {
         color: Color::from_hex(&l.color)
             .ok_or_else(|| format!("invalid light color {:?}", l.color))?,
         intensity: l.intensity,
+        angle: l.angle.clamp(1.0, FULL_CIRCLE),
+        rotation: l.rotation.rem_euclid(360.0),
         on: match l.state.as_str() {
             "on" => true,
             "off" => false,
@@ -675,6 +677,8 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         dim: l.dim,
         color: l.color.to_hex(),
         intensity: l.intensity,
+        angle: l.angle,
+        rotation: l.rotation,
         state: if l.on { "on" } else { "off" }.into(),
         levels: level_texts(&l.levels),
         extra: extra(&l.opaque)?,

@@ -51,6 +51,8 @@ pub struct VttData {
     pub doors: bool,
     /// Lights light the scene.
     pub lights: bool,
+    /// Directional lights keep their beam (else they shine all around).
+    pub light_directions: bool,
     /// Stairs and other portals between levels move tokens.
     pub stairs: bool,
 }
