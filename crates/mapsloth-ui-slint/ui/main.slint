@@ -471,6 +471,13 @@ export component MainWindow inherits Window {
     callback vtt-progress(string);
     callback close-export();
     close-export => { export-popup.close(); }
+    // *File › Send to …* and the palette: the dialog with that target.
+    callback open-send(int);
+    open-send(target) => {
+        root.export-target = target;
+        root.open-export();
+        root.vtt-target-changed();
+    }
 
     // New map popup: size in cells. Map size row: the open map's size.
     callback new-map(int, int);
@@ -890,6 +897,12 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
                                 MenuLine { }
                                 MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
+                                for name[i] in root.export-targets: VerticalLayout {
+                                    if i > 0: MenuEntry {
+                                        text: "Send to " + name + "…";
+                                        activated => { root.open-send(i); file-menu.close(); }
+                                    }
+                                }
                             }
                         }
                     }

@@ -457,6 +457,7 @@ fn confirm_update(name: &str, world: &str) -> bool {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    ui.set_export_targets(ModelRc::new(VecModel::from(targets(&state.borrow()))));
     ui.on_vtt_refresh(action(ui, state, refresh));
     ui.on_vtt_send(action(ui, state, send));
     ui.on_vtt_target_changed(action(ui, state, |ui, s| {

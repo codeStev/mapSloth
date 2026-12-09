@@ -9,7 +9,7 @@ use mapsloth_domain::scene::ContentHash;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    MainWindow, OpenLibrary, Shared, State, action, generated::CommandRow, hosted, refresh,
+    MainWindow, OpenLibrary, Shared, State, action, generated::CommandRow, hosted, refresh, vtt,
     with_state,
 };
 
@@ -34,6 +34,8 @@ pub enum Action {
     Darkness(i32),
     /// Remove redundant overlapping walls on every level.
     FixWalls,
+    /// Open the export dialog sending to this target (1 = the first link).
+    Send(i32),
     /// Pick this stamp (its store key).
     Stamp(String),
     /// Pick this asset (like a click in the library).
@@ -158,6 +160,14 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
     ];
     for (label, detail, name) in window {
         out.push(Entry::new("Commands", label, detail, Action::Window(name)));
+    }
+    for (i, name) in (0..).zip(vtt::targets(s)).skip(1) {
+        out.push(Entry::new(
+            "Commands",
+            format!("Send to {name}…"),
+            "",
+            Action::Send(i),
+        ));
     }
     let switches = [
         ("Light preview", ui.get_light_preview(), "light-preview"),
@@ -397,6 +407,7 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
     match entry.action {
         Action::Tool(id) => ui.set_tool(id.into()),
         Action::Window(name) => ui.invoke_ui_command(name.into()),
+        Action::Send(target) => ui.invoke_open_send(target),
         Action::Level(i) => ui.invoke_level_switched(i32::try_from(i).unwrap_or(0)),
         Action::Grid(i) => ui.invoke_grid_kind_changed(i),
         Action::Darkness(i) => ui.invoke_darkness_changed(i),
