@@ -66,16 +66,16 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
   4. Tablets get a UI of their own after the Android spike, on the same tools and panels.
 
   New features from the design directions:
-  - **VTT readiness checklist**: one list of what an export needs on every level, each item with Fix or Show: overlapping walls and narrow doors (from Wall check), missing assets (today only reported after exporting), unlinked stairs and portals, lights on a Daylight map. The app's own version of MCP's `prepare_for_vtt` prompt.
-  - **Export summary** before writing files: levels, background and foreground images, walls, lights, stairs that reach the VTT.
-  - **Command palette** (Ctrl+K): search tools, actions, checks and settings by name; room for actions without a button, e.g. "Select all walls on this level".
-  - **Assets for the current tool**: the browser filters to what the tool takes first (wall textures for Wall, floors for Fill, …), and a line says what clicking an asset does right now.
-  - **Numeric transform fields** in an inspector (position, turn, scale; planned in M2.6, deferred to M7).
-  - **Recently used assets** as a browser filter.
-  - **Cursor position in cells** in the status bar.
-  - **Thumbnail size** slider in the asset browser.
-  - **Object counts per layer** in the layers list.
-  - **A permanent issue counter** (Wall check and the checklist), visible without switching Wall check on.
+  - **VTT readiness checklist** (done, UI5): one list of what an export needs on every level, each item with Fix or Show: overlapping walls and narrow doors (from Wall check), missing assets (today only reported after exporting), unlinked stairs and portals, lights on a Daylight map. The app's own version of MCP's `prepare_for_vtt` prompt.
+  - **Export summary** (done, UI5) before writing files: levels, background and foreground images, walls, lights, stairs that reach the VTT.
+  - **Command palette** (done, UI6; Ctrl+K): search tools, actions, checks and settings by name; room for actions without a button, e.g. "Select all walls on this level".
+  - **Assets for the current tool** (done: *For this tool*): the browser filters to what the tool takes first (wall textures for Wall, floors for Fill, …), and a line says what clicking an asset does right now.
+  - **Numeric transform fields** (done, UI4) in an inspector (position, turn, scale; planned in M2.6, deferred to M7).
+  - **Recently used assets** (done: *Recent*) as a browser filter.
+  - **Cursor position in cells** (done) in the status bar.
+  - **Thumbnail size** (done) slider in the asset browser.
+  - **Object counts per layer** (done) in the layers list.
+  - **A permanent issue counter** (done: the issue count on *Ready for the VTT?*, which includes Wall check's findings) (Wall check and the checklist), visible without switching Wall check on.
   - **Prefabs in the library** (done: the library's Stamps tab), browsed and picked next to assets, not only in the Stamp tool.
   - Small conveniences: a saved/unsaved indicator (done: the map's name gets a * while unsaved), the current level and layer shown on the map (done: a chip at its top left), key caps next to every hint (done: keys a status message names are drawn as key caps).
 - **Usability backlog** (from the project owner's list, 2026-12-02), in the recommended order:
