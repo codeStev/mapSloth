@@ -1,6 +1,6 @@
 # 0077. Named VTT connections with a connection check
 
-- Status: Accepted
+- Status: Accepted (where keys are kept amended by 0078)
 - Date: 2026-12-10
 - Amends: [0073](0073-direct-foundry-export.md) (where the relay and key are entered, the key file's name)
 

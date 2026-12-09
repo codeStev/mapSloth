@@ -89,3 +89,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0075](0075-scene-folders-when-sending.md) | Scene folders when sending to a VTT | Accepted |
 | [0076](0076-scene-tree-and-updating-any-scene.md) | A scene tree in the send dialog, updating any scene, one-click update | Accepted |
 | [0077](0077-named-vtt-connections.md) | Named VTT connections with a connection check | Accepted |
+| [0078](0078-api-keys-in-the-system-password-store.md) | API keys in the system's password store | Accepted |
