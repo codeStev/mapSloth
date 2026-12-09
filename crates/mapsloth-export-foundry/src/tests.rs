@@ -426,6 +426,48 @@ fn levels_become_foundry_levels_with_walls_and_lights_on_them() {
 }
 
 #[test]
+fn foundry_orders_levels_by_elevation_whatever_the_list_order() {
+    // Listed cellar, roof, ground: the ground's floor was moved after the
+    // roof was added.
+    let level = |id, name: &str, elevation| LevelBake {
+        info: LevelInfo {
+            id: LevelId(id),
+            name: name.into(),
+            elevation,
+            height: 10.0,
+        },
+        baked: baked(),
+        foreground: None,
+    };
+    let levels = vec![
+        level(1, "Cellar", -10.0),
+        level(2, "Roof", 10.0),
+        level(3, "Ground", 0.0),
+    ];
+    let images = named(&["a.png", "b.png", "c.png"]);
+    let doc = foundry(&scene(), &levels, &images, &DoorTextures::new());
+    let sorts: Vec<(String, u64)> = doc["levels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["name"].as_str().unwrap().to_string(),
+                l["sort"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sorts,
+        [
+            ("Cellar".to_string(), 0),
+            ("Roof".to_string(), 2),
+            ("Ground".to_string(), 1)
+        ]
+    );
+}
+
+#[test]
 fn darkness_sets_the_scene_environment_so_lights_show() {
     let mut s = scene();
     s.darkness = 0.7;

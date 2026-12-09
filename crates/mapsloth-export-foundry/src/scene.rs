@@ -113,12 +113,27 @@ pub fn foundry(
 }
 
 /// One Foundry level per baked level, with its images and what it sees.
+/// Foundry orders levels by `sort` (its level list, stepping up and down),
+/// so they are numbered by elevation, not by the map's list order: a
+/// level's *Floor at* may have been changed after it was added.
 fn level_docs(levels: &[LevelBake], images: &[LevelImages]) -> Vec<Value> {
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    order.sort_by(|a, b| {
+        levels[*a]
+            .info
+            .elevation
+            .total_cmp(&levels[*b].info.elevation)
+            .then(a.cmp(b))
+    });
+    let mut sort = vec![0; levels.len()];
+    for (rank, i) in order.into_iter().enumerate() {
+        sort[i] = rank;
+    }
     levels
         .iter()
         .zip(images)
-        .enumerate()
-        .map(|(i, (l, image))| {
+        .zip(sort)
+        .map(|((l, image), i)| {
             json!({
                 "_id": level_doc_id(l.info.id),
                 "name": l.info.name,
