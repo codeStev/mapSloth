@@ -20,7 +20,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
- mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, Importer; AssetSource to come)
+ mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, VttLink, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
@@ -42,6 +42,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `Viewport` | `GlViewport` (`mapsloth-render`) |
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-app`); `SequentialIdGenerator` in tests |
 | `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
+| `VttLink` (plugin API) | `FoundryVttLink`: sends a map into a running Foundry world through the REST API relay (ADR-0073) |
 | `Importer` (plugin API) | `DungeondraftImporter` |
 | `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
 
