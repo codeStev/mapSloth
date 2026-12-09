@@ -1467,7 +1467,7 @@ export component MainWindow inherits Window {
                         if root.map-level != "": Rectangle {
                             x: 12px;
                             y: 12px;
-                            width: chip-row.preferred-width + 20px;
+                            width: chip-row.preferred-width;
                             height: 26px;
                             border-radius: 13px;
                             background: Tokens.canvas-card;
@@ -1475,7 +1475,8 @@ export component MainWindow inherits Window {
                             drop-shadow-offset-y: 4px;
                             drop-shadow-color: #0000008c;
                             chip-row := HorizontalLayout {
-                                x: 10px;
+                                padding-left: 10px;
+                                padding-right: 10px;
                                 spacing: 6px;
                                 Text { text: root.map-level; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; }
                                 Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
