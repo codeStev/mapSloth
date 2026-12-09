@@ -24,6 +24,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
 
 ### Added
+- The command palette (Ctrl+K) selects objects in ways without a button: **Select objects on this layer**, **Select the same asset** (e.g. every copy of a barrel), **Invert the selection**, **Select nothing**.
 - The map shows the current level and the layer new objects go on at its top left (a click opens the levels and layers); the status bar draws the keys its hints name (Enter, Esc, Shift, …) as key caps; a hint too long for the bar ends in “…”, and hovering it shows all of it.
 - **High Contrast** theme (View › Theme): black and white with bright accents, every text and accent at 7:1 or more.
 - A legend on the map says what the colours of walls and doors mean (only what the current level has); it folds to a button, **View › Legend** switches it off.

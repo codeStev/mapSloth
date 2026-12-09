@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, mpsc};
 
-use mapsloth_application::{ports::AssetQuery, wall_check};
+use mapsloth_application::{ports::AssetQuery, selection, wall_check};
 use mapsloth_domain::scene::ContentHash;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -38,6 +38,21 @@ pub enum Action {
     Stamp(String),
     /// Pick this asset (like a click in the library).
     Asset(ContentHash),
+    /// Change which objects are selected.
+    Select(Pick),
+}
+
+/// Objects the palette selects (actions without a button, UI6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    /// The objects on the layer new objects go on.
+    Layer,
+    /// Every object showing an asset a selected object shows.
+    SameAsset,
+    /// The visible objects that aren't selected.
+    Invert,
+    /// Nothing.
+    Nothing,
 }
 
 /// One thing the palette can find.
@@ -160,6 +175,26 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
             format!("{} – switch {}", on(state), on(!state)),
             Action::Window(name),
         ));
+    }
+    let layer = s
+        .document
+        .object_layer()
+        .ok()
+        .and_then(|id| s.document.scene().layers.iter().find(|l| l.id == id))
+        .map(|l| l.name.clone())
+        .unwrap_or_default();
+    let picks = [
+        ("Select objects on this layer", layer, Pick::Layer),
+        (
+            "Select the same asset",
+            "every object like the selected".to_string(),
+            Pick::SameAsset,
+        ),
+        ("Invert the selection", "objects".to_string(), Pick::Invert),
+        ("Select nothing", String::new(), Pick::Nothing),
+    ];
+    for (label, detail, pick) in picks {
+        out.push(Entry::new("Commands", label, detail, Action::Select(pick)));
     }
     out.push(Entry::new(
         "Commands",
@@ -380,6 +415,30 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
                 Err(e) => format!("Could not fix the walls: {e}"),
             };
             s.status = status;
+            refresh(ui, &s);
+        }
+        Action::Select(pick) => {
+            let mut s = state.borrow_mut();
+            let scene = s.document.scene();
+            let ids = match pick {
+                Pick::Layer => s
+                    .document
+                    .object_layer()
+                    .map(|l| selection::on_layer(scene, l))
+                    .unwrap_or_default(),
+                Pick::SameAsset => selection::same_assets(scene, &s.selection),
+                Pick::Invert => selection::inverted(scene, &s.selection),
+                Pick::Nothing => Vec::new(),
+            };
+            if pick == Pick::SameAsset && s.selection.ids().is_empty() {
+                s.status = "Select an object first; this selects every one like it".into();
+            } else {
+                if pick != Pick::Invert {
+                    s.selection.clear_element();
+                }
+                s.selection.set(ids);
+                s.status = s.selection_status();
+            }
             refresh(ui, &s);
         }
         Action::Stamp(key) => {
