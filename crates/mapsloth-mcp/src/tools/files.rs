@@ -330,6 +330,13 @@ impl MapSlothMcp {
                     world.title
                 ));
             }
+            let place = match &p.folder {
+                Some(path) => Some(
+                    folder_at(link.as_ref(), &connection, &world, path)
+                        .map_err(|e| e.to_string())?,
+                ),
+                None => None,
+            };
             let exporter = link.exporter();
             let (levels, doors) = for_export(
                 &scene,
@@ -343,7 +350,16 @@ impl MapSlothMcp {
             )
             .map_err(|e| e.to_string())?;
             let sent = link
-                .send(&connection, &world, &scene, &levels, &doors, &title, &mut |_| {})
+                .send(
+                    &connection,
+                    &world,
+                    &scene,
+                    &levels,
+                    &doors,
+                    &title,
+                    place.as_ref().map(|f| f.id.as_str()),
+                    &mut |_| {},
+                )
                 .map_err(|e| e.to_string())?;
             let mut missing: Vec<&str> = levels
                 .iter()
@@ -356,6 +372,7 @@ impl MapSlothMcp {
                 "vtt": link.name(),
                 "scene": if sent.created { "created" } else { "updated" },
                 "scene_name": scene.name,
+                "folder": place.map(|f| f.label()),
                 "images": sent.images,
                 "removed": sent.removed,
                 "pixels_per_cell": ppc,
@@ -434,4 +451,36 @@ fn prefab_key(ports: &Ports, wanted: &str) -> Result<String, String> {
         })
         .map(|i| i.key.clone())
         .ok_or_else(|| format!("no prefab named {wanted}"))
+}
+
+/// The scene folder at `path` ("Campaign/Act 1") in `world`, creating the
+/// parts that are missing.
+fn folder_at(
+    link: &dyn VttLink,
+    connection: &Connection,
+    world: &World,
+    path: &str,
+) -> Result<VttFolder, LinkError> {
+    let names: Vec<&str> = path
+        .split('/')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Err(LinkError::Remote("give the folder a name".into()));
+    }
+    let existing = link.folders(connection, world)?;
+    let mut parent: Option<VttFolder> = None;
+    for (depth, name) in names.iter().enumerate() {
+        let wanted = &names[..=depth];
+        let found = existing
+            .iter()
+            .find(|f| f.path.iter().map(String::as_str).eq(wanted.iter().copied()))
+            .cloned();
+        parent = Some(match found {
+            Some(f) => f,
+            None => link.create_folder(connection, world, name, parent.as_ref())?,
+        });
+    }
+    parent.ok_or_else(|| LinkError::Remote("no folder".into()))
 }

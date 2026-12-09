@@ -43,6 +43,22 @@ pub struct World {
     pub online: bool,
 }
 
+/// A folder for scenes in a world (folders may be nested).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct VttFolder {
+    /// Its names from the top level down, e.g. `["Campaign", "Act 1"]`.
+    pub path: Vec<String>,
+    /// The VTT's id for it.
+    pub id: String,
+}
+
+impl VttFolder {
+    /// The path as shown, e.g. `Campaign / Act 1`.
+    pub fn label(&self) -> String {
+        self.path.join(" / ")
+    }
+}
+
 /// Where the user sends maps: the link, its connection and the world
 /// last picked in the export dialog (ADR-0074). Services send only there.
 #[derive(Clone)]
@@ -126,10 +142,25 @@ pub trait VttLink: Send + Sync {
         scene: &Scene,
     ) -> Result<bool, LinkError>;
 
+    /// The folders for scenes in `world`, sorted by path.
+    fn folders(&self, connection: &Connection, world: &World) -> Result<Vec<VttFolder>, LinkError>;
+
+    /// Creates a folder for scenes named `name` in `world`, inside
+    /// `parent` (`None`: at the top level).
+    fn create_folder(
+        &self,
+        connection: &Connection,
+        world: &World,
+        name: &str,
+        parent: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError>;
+
     /// Sends `scene` with its baked levels (bottom first) and the door
     /// images the VTT draws itself into `world`: creates the scene or
     /// updates the one sent before, keeping what was added in the VTT.
-    /// `folder` names where its images go; `progress` hears each step.
+    /// `files` names where its images go; `place` is the folder (id) the
+    /// scene goes into (`None`: a new scene at the top level, a sent one
+    /// stays where it is); `progress` hears each step.
     #[allow(clippy::too_many_arguments)]
     fn send(
         &self,
@@ -138,7 +169,8 @@ pub trait VttLink: Send + Sync {
         scene: &Scene,
         levels: &[LevelBake],
         doors: &[DoorImage],
-        folder: &str,
+        files: &str,
+        place: Option<&str>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError>;
 }

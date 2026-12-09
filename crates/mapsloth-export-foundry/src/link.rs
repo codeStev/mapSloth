@@ -15,7 +15,7 @@ use mapsloth_application::{
     ports::DecodedImage,
 };
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{Connection, Exporter, LinkError, Sent, VttLink, World};
+use mapsloth_plugin_api::{Connection, Exporter, LinkError, Sent, VttFolder, VttLink, World};
 use rustls::crypto::ring;
 use serde_json::{Map, Value, json};
 use ureq::{
@@ -74,6 +74,45 @@ impl VttLink for FoundryVttLink {
             .is_some())
     }
 
+    fn folders(&self, connection: &Connection, world: &World) -> Result<Vec<VttFolder>, LinkError> {
+        let answer = Relay::new(connection).get(
+            "/structure",
+            &[
+                ("clientId", &world.id),
+                ("types", "Scene"),
+                ("recursive", "true"),
+                ("recursiveDepth", "20"),
+            ],
+        )?;
+        let mut out = Vec::new();
+        scene_folders(&answer["data"]["folders"], &[], &mut out);
+        out.sort();
+        Ok(out)
+    }
+
+    fn create_folder(
+        &self,
+        connection: &Connection,
+        world: &World,
+        name: &str,
+        parent: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError> {
+        let mut body = json!({ "name": name, "folderType": "Scene" });
+        if let Some(parent) = parent {
+            body["parentFolderId"] = json!(parent.id);
+        }
+        let answer = Relay::new(connection).post("/create-folder", world, &body)?;
+        let id = answer["data"]["id"]
+            .as_str()
+            .ok_or_else(|| LinkError::Remote("the relay sent no folder id".into()))?;
+        let mut path = parent.map(|p| p.path.clone()).unwrap_or_default();
+        path.push(name.to_string());
+        Ok(VttFolder {
+            path,
+            id: id.to_string(),
+        })
+    }
+
     fn send(
         &self,
         connection: &Connection,
@@ -81,7 +120,8 @@ impl VttLink for FoundryVttLink {
         scene: &Scene,
         levels: &[LevelBake],
         doors: &[DoorImage],
-        folder: &str,
+        files: &str,
+        place: Option<&str>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
         if !supported(&world.version) {
@@ -91,7 +131,7 @@ impl VttLink for FoundryVttLink {
             )));
         }
         let relay = Relay::new(connection);
-        let folder = folder_name(folder);
+        let folder = folder_name(files);
         let package = package(
             scene,
             levels,
@@ -146,6 +186,11 @@ impl VttLink for FoundryVttLink {
                 "data": document,
             }),
         )?;
+        // `create` ignores a folder for a scene that exists: moved apart.
+        if let Some(place) = place {
+            progress("Putting the scene into its folder…");
+            relay.update(world, &format!("Scene.{id}"), &json!({ "folder": place }))?;
+        }
         // Levels go last: a scene can't lose its last one.
         if let Some(old) = &existing {
             let (_, after) = stale(old, &document);
@@ -159,6 +204,27 @@ impl VttLink for FoundryVttLink {
             images: total,
             removed,
         })
+    }
+}
+
+/// The scene folders in the relay's `/structure` answer: each folder is
+/// keyed by its name and holds its `id`, `type` and its subfolders (keyed
+/// by their names, like it).
+fn scene_folders(folders: &Value, parent: &[String], out: &mut Vec<VttFolder>) {
+    let Some(folders) = folders.as_object() else {
+        return;
+    };
+    for (name, folder) in folders {
+        let (Some(id), Some("Scene")) = (folder["id"].as_str(), folder["type"].as_str()) else {
+            continue;
+        };
+        let mut path = parent.to_vec();
+        path.push(name.clone());
+        scene_folders(folder, &path, out);
+        out.push(VttFolder {
+            path,
+            id: id.to_string(),
+        });
     }
 }
 
@@ -368,6 +434,19 @@ impl<'a> Relay<'a> {
         )
     }
 
+    /// Changes fields of document `uuid` (`PUT /update`).
+    fn update(&self, world: &World, uuid: &str, data: &Value) -> Result<Value, LinkError> {
+        answer(
+            self.agent
+                .put(self.url("/update"))
+                .header("x-api-key", &self.connection.key)
+                .header("content-type", "application/json")
+                .query("clientId", &world.id)
+                .query("uuid", uuid)
+                .send(json!({ "data": data }).to_string()),
+        )
+    }
+
     fn delete(&self, world: &World, uuid: &str) -> Result<Value, LinkError> {
         answer(
             self.agent
@@ -424,6 +503,31 @@ fn answer(result: Result<Response<Body>, ureq::Error>) -> Result<Value, LinkErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_scene_folders_are_read_from_the_structure() {
+        // As the relay (3.4.1) answers.
+        let folders = json!({
+            "Campaign": {
+                "id": "a", "uuid": "Folder.a", "type": "Scene",
+                "Act 1": { "id": "b", "uuid": "Folder.b", "type": "Scene",
+                    "Town": { "id": "c", "uuid": "Folder.c", "type": "Scene" } }
+            },
+            "Heroes": { "id": "d", "uuid": "Folder.d", "type": "Actor" }
+        });
+        let mut out = Vec::new();
+        scene_folders(&folders, &[], &mut out);
+        out.sort();
+        let labels: Vec<(String, &str)> = out.iter().map(|f| (f.label(), f.id.as_str())).collect();
+        assert_eq!(
+            labels,
+            [
+                ("Campaign".to_string(), "a"),
+                ("Campaign / Act 1".to_string(), "b"),
+                ("Campaign / Act 1 / Town".to_string(), "c"),
+            ]
+        );
+    }
 
     #[test]
     fn base64_matches_the_standard() {
@@ -624,6 +728,7 @@ mod tests {
                 &levels,
                 &[],
                 "link-test",
+                None,
                 &mut |_| {},
             )
             .unwrap();
@@ -641,6 +746,15 @@ mod tests {
             )
             .unwrap();
 
+        // Into a nested folder made for it.
+        let parent = link
+            .create_folder(&connection, &world, "MapSloth link test", None)
+            .unwrap();
+        let child = link
+            .create_folder(&connection, &world, "Nested", Some(&parent))
+            .unwrap();
+        let folders = link.folders(&connection, &world).unwrap();
+
         // One wall gone, the light moved.
         scene.walls.truncate(1);
         scene.lights[0].position = Point::new(2.0, 2.0);
@@ -652,6 +766,7 @@ mod tests {
                 &levels,
                 &[],
                 "link-test",
+                Some(&child.id),
                 &mut |_| {},
             )
             .unwrap();
@@ -665,6 +780,21 @@ mod tests {
                 .query("sceneId", &id)
                 .call(),
         );
+        for folder in [&child, &parent] {
+            answer(
+                relay
+                    .agent
+                    .delete(relay.url("/delete-folder"))
+                    .header("x-api-key", &connection.key)
+                    .query("clientId", &world.id)
+                    .query("folderId", &folder.id)
+                    .call(),
+            )
+            .unwrap();
+        }
+        assert!(folders.contains(&child), "{folders:?}");
+        assert_eq!(child.label(), "MapSloth link test / Nested");
+        assert_eq!(updated["folder"], child.id.as_str(), "moved into it");
         assert!(!second.created);
         assert_eq!(second.removed, 2, "the gone wall and the moved light");
         let walls = ids(&updated, "walls");

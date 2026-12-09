@@ -471,6 +471,14 @@ export component MainWindow inherits Window {
     callback vtt-refresh();
     callback vtt-send();
     callback vtt-forget-key();
+    // The picked world's scene folders (*No folder* first), the one to
+    // send into, and a new one's name (made inside the picked one).
+    in property <[string]> vtt-folders;
+    in-out property <int> vtt-folder;
+    in-out property <string> vtt-new-folder;
+    in-out property <bool> vtt-adding-folder;
+    callback vtt-world-picked();
+    callback vtt-create-folder();
     callback vtt-opened();
     callback vtt-answered();
     callback vtt-progress(string);
@@ -663,8 +671,30 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         model: root.vtt-worlds;
                         current-index <=> root.vtt-world;
+                        selected => { root.vtt-world-picked(); }
                     }
                     Button { text: "↻"; enabled: !root.vtt-busy; clicked => { root.vtt-refresh(); } }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Folder"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.vtt-folders;
+                        current-index <=> root.vtt-folder;
+                    }
+                    Button { text: "New…"; enabled: root.vtt-world >= 0; clicked => { root.vtt-adding-folder = !root.vtt-adding-folder; } }
+                }
+                if root.export-target > 0 && root.vtt-adding-folder: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Rectangle { width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-new-folder;
+                        placeholder-text: root.vtt-folder > 0 ? "New folder inside the chosen one" : "New folder at the top level";
+                        accepted => { root.vtt-create-folder(); }
+                    }
+                    Button { text: "Create"; enabled: root.vtt-new-folder != ""; clicked => { root.vtt-create-folder(); } }
                 }
                 if root.export-target > 0 && root.vtt-note != "": Text {
                     text: root.vtt-note;

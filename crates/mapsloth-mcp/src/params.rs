@@ -432,6 +432,10 @@ pub struct SendMap {
     /// The scene's name in the VTT; renames the map (one undo step, kept
     /// for the next send). Default: the map's name.
     pub scene_name: Option<String>,
+    /// The VTT folder to put the scene in, nested with "/", e.g.
+    /// "Campaign/Act 1"; missing folders are created. Default: a new scene
+    /// at the top level, a sent one stays where it is.
+    pub folder: Option<String>,
     /// Pixels per cell; default 100, at most 256.
     pub pixels_per_cell: Option<u32>,
     /// Update the scene sent there before (its walls, doors, lights and

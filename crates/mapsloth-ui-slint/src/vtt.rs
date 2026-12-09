@@ -9,7 +9,7 @@ use std::{
 
 use mapsloth_application::bake::{self, BakeOptions, LibraryLookup};
 use mapsloth_domain::command::RenameMapCommand;
-use mapsloth_plugin_api::{Connection, LinkError, Sent, VttLink, VttTarget, World};
+use mapsloth_plugin_api::{Connection, LinkError, Sent, VttFolder, VttLink, VttTarget, World};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -18,6 +18,7 @@ use crate::{MainWindow, Shared, State, action, export, files::error_dialog, with
 /// Setting keys of a link (ADR-0073); its key lives in a file of its own.
 const URL: &str = "url";
 const WORLD: &str = "world";
+const FOLDER: &str = "folder";
 
 /// The links, their settings and the worlds last listed.
 pub struct Vtt {
@@ -27,6 +28,8 @@ pub struct Vtt {
     options: BTreeMap<String, BTreeMap<String, String>>,
     /// The worlds of the chosen link, as listed last.
     worlds: Vec<World>,
+    /// The scene folders of the picked world, as listed last.
+    folders: Vec<VttFolder>,
     /// A request is running.
     busy: bool,
     /// Answers of background requests, taken on the UI thread.
@@ -39,6 +42,10 @@ enum Answer {
     Listed(Result<Vec<World>, LinkError>),
     /// Whether the world has the scene, with what the send needs next.
     Checked(Box<Check>),
+    /// The scene folders of a world (by its id).
+    Folders(String, Result<Vec<VttFolder>, LinkError>),
+    /// A folder was created.
+    Created(Result<VttFolder, LinkError>),
 }
 
 /// The send after the scene check.
@@ -46,6 +53,8 @@ struct Check {
     link: Arc<dyn VttLink>,
     connection: Connection,
     world: World,
+    /// The folder (id) the scene goes into.
+    place: Option<String>,
     exists: Result<bool, LinkError>,
 }
 
@@ -64,6 +73,7 @@ impl Vtt {
             keys_dir,
             options: BTreeMap::new(),
             worlds: Vec::new(),
+            folders: Vec::new(),
             busy: false,
             inbox: Arc::default(),
         }
@@ -221,6 +231,127 @@ fn show_worlds(ui: &MainWindow, s: &State, link: &dyn VttLink) {
         .position(|w| w.id == last)
         .map_or(-1, |i| i32::try_from(i).unwrap_or(-1));
     ui.set_vtt_world(index);
+    show_folders(ui, s, link);
+}
+
+/// The folder list: *No folder* first, then the picked world's folders;
+/// the one used last is preselected.
+fn show_folders(ui: &MainWindow, s: &State, link: &dyn VttLink) {
+    let labels: Vec<SharedString> = std::iter::once("No folder (a sent scene stays put)".into())
+        .chain(s.vtt.folders.iter().map(|f| f.label().into()))
+        .collect();
+    ui.set_vtt_folders(ModelRc::new(VecModel::from(labels)));
+    let last = s.vtt.option(link, FOLDER);
+    let index = s
+        .vtt
+        .folders
+        .iter()
+        .position(|f| f.id == last)
+        .map_or(0, |i| i32::try_from(i + 1).unwrap_or(0));
+    ui.set_vtt_folder(index);
+}
+
+/// The world picked in the dialog (not remembered: only a send does that).
+fn selected_world(ui: &MainWindow, s: &State) -> Option<World> {
+    usize::try_from(ui.get_vtt_world())
+        .ok()
+        .and_then(|i| s.vtt.worlds.get(i))
+        .cloned()
+}
+
+/// The folder picked in the dialog, if any.
+fn selected_folder(ui: &MainWindow, s: &State) -> Option<VttFolder> {
+    usize::try_from(ui.get_vtt_folder())
+        .ok()?
+        .checked_sub(1)
+        .and_then(|i| s.vtt.folders.get(i))
+        .cloned()
+}
+
+/// Lists the picked world's scene folders in the background.
+fn load_folders(ui: &MainWindow, s: &mut State) {
+    let Some(link) = chosen(ui, s) else {
+        return;
+    };
+    s.vtt.folders.clear();
+    show_folders(ui, s, link.as_ref());
+    let Some(world) = selected_world(ui, s).filter(|w| w.online) else {
+        return;
+    };
+    let Ok(connection) = take_fields(ui, s, link.as_ref()) else {
+        return;
+    };
+    let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
+    std::thread::spawn(move || {
+        let result = link.folders(&connection, &world);
+        answer(&inbox, &weak, Answer::Folders(world.id, result));
+    });
+}
+
+fn folders_listed(
+    ui: &MainWindow,
+    s: &mut State,
+    world: &str,
+    result: Result<Vec<VttFolder>, LinkError>,
+) {
+    // An answer for a world no longer picked is dropped.
+    if selected_world(ui, s).is_none_or(|w| w.id != world) {
+        return;
+    }
+    match result {
+        Ok(folders) => s.vtt.folders = folders,
+        Err(e) => ui.set_vtt_note(format!("Could not list the folders: {e}").into()),
+    }
+    if let Some(link) = chosen(ui, s) {
+        show_folders(ui, s, link.as_ref());
+    }
+}
+
+/// *Create*: a folder named as typed, inside the picked one (or at the top).
+fn create_folder(ui: &MainWindow, s: &mut State) {
+    let Some(link) = chosen(ui, s) else {
+        return;
+    };
+    let name = ui.get_vtt_new_folder().trim().to_string();
+    if name.is_empty() {
+        return;
+    }
+    let Some(world) = selected_world(ui, s).filter(|w| w.online) else {
+        ui.set_vtt_note("Pick an open world first.".into());
+        return;
+    };
+    let connection = match take_fields(ui, s, link.as_ref()) {
+        Ok(c) => c,
+        Err(e) => {
+            ui.set_vtt_note(e.into());
+            return;
+        }
+    };
+    let parent = selected_folder(ui, s);
+    ui.set_vtt_note(format!("Creating “{name}”…").into());
+    let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
+    std::thread::spawn(move || {
+        let result = link.create_folder(&connection, &world, &name, parent.as_ref());
+        answer(&inbox, &weak, Answer::Created(result));
+    });
+}
+
+fn folder_created(ui: &MainWindow, s: &mut State, result: Result<VttFolder, LinkError>) {
+    let Some(link) = chosen(ui, s) else {
+        return;
+    };
+    match result {
+        Ok(folder) => {
+            ui.set_vtt_note(format!("Folder “{}” created.", folder.label()).into());
+            ui.set_vtt_new_folder(SharedString::new());
+            ui.set_vtt_adding_folder(false);
+            s.vtt.set_option(link.as_ref(), FOLDER, folder.id.clone());
+            s.vtt.folders.push(folder);
+            s.vtt.folders.sort();
+            show_folders(ui, s, link.as_ref());
+        }
+        Err(e) => ui.set_vtt_note(format!("Could not create the folder: {e}").into()),
+    }
 }
 
 /// Takes the URL and a newly entered key from the dialog: the URL into
@@ -303,6 +434,7 @@ fn listed(ui: &MainWindow, s: &mut State, result: &Result<Vec<World>, LinkError>
     if let Some(link) = chosen(ui, s) {
         show_worlds(ui, s, link.as_ref());
     }
+    load_folders(ui, s);
 }
 
 /// The world picked in the dialog, remembered for next time.
@@ -340,6 +472,9 @@ fn send(ui: &MainWindow, s: &mut State) {
         ui.set_vtt_note(format!("“{}” isn't open: open it as GM, then send.", world.title).into());
         return;
     }
+    let place = selected_folder(ui, s).map(|f| f.id);
+    s.vtt
+        .set_option(link.as_ref(), FOLDER, place.clone().unwrap_or_default());
     rename(ui, s);
     ui.invoke_close_export();
     s.exporting = true;
@@ -352,6 +487,7 @@ fn send(ui: &MainWindow, s: &mut State) {
             link,
             connection,
             world,
+            place,
             exists,
         };
         answer(&inbox, &weak, Answer::Checked(Box::new(check)));
@@ -382,6 +518,8 @@ fn answered(ui: &MainWindow, s: &mut State) {
         match a {
             Answer::Listed(result) => listed(ui, s, &result),
             Answer::Checked(check) => checked(ui, s, *check),
+            Answer::Folders(world, result) => folders_listed(ui, s, &world, result),
+            Answer::Created(result) => folder_created(ui, s, result),
         }
     }
 }
@@ -391,6 +529,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
         link,
         connection,
         world,
+        place,
         exists,
     } = check;
     let exists = match exists {
@@ -449,6 +588,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
                     &levels,
                     &doors,
                     &folder,
+                    place.as_deref(),
                     &mut progress,
                 )
                 .map_err(|e| e.to_string())?;
@@ -517,6 +657,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_vtt_refresh(action(ui, state, refresh));
     ui.on_vtt_send(action(ui, state, send));
     ui.on_vtt_forget_key(action(ui, state, forget));
+    ui.on_vtt_world_picked(action(ui, state, load_folders));
+    ui.on_vtt_create_folder(action(ui, state, create_folder));
     ui.on_vtt_opened(action(ui, state, |ui, s| {
         ui.set_vtt_scene_name(s.document.scene().name.clone().into());
     }));

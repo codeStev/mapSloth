@@ -2342,6 +2342,23 @@ async fn a_close_up_bakes_no_more_than_its_cells_allow() {
 struct FakeVttLink {
     online: bool,
     scenes: Mutex<Vec<String>>,
+    folders: Mutex<Vec<VttFolder>>,
+    /// The folder each send put its scene in.
+    places: Mutex<Vec<Option<String>>>,
+}
+
+impl FakeVttLink {
+    fn new(online: bool) -> Self {
+        Self {
+            online,
+            scenes: Mutex::default(),
+            folders: Mutex::new(vec![VttFolder {
+                path: vec!["Campaign".into()],
+                id: "f1".into(),
+            }]),
+            places: Mutex::default(),
+        }
+    }
 }
 
 impl VttLink for FakeVttLink {
@@ -2368,6 +2385,26 @@ impl VttLink for FakeVttLink {
             world("dev", "Dev", self.online),
         ])
     }
+    fn folders(&self, _: &Connection, _: &World) -> Result<Vec<VttFolder>, LinkError> {
+        Ok(self.folders.lock().unwrap().clone())
+    }
+    fn create_folder(
+        &self,
+        _: &Connection,
+        _: &World,
+        name: &str,
+        parent: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError> {
+        let mut folders = self.folders.lock().unwrap();
+        let mut path = parent.map(|p| p.path.clone()).unwrap_or_default();
+        path.push(name.into());
+        let folder = VttFolder {
+            path,
+            id: format!("f{}", folders.len() + 1),
+        };
+        folders.push(folder.clone());
+        Ok(folder)
+    }
     fn has_scene(&self, _: &Connection, world: &World, scene: &Scene) -> Result<bool, LinkError> {
         let key = format!("{}/{:?}", world.id, scene.id);
         Ok(self.scenes.lock().unwrap().contains(&key))
@@ -2380,8 +2417,10 @@ impl VttLink for FakeVttLink {
         levels: &[LevelBake],
         _: &[DoorImage],
         _: &str,
+        place: Option<&str>,
         _: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
+        self.places.lock().unwrap().push(place.map(str::to_string));
         let created = !self.has_scene(connection, world, scene)?;
         self.scenes
             .lock()
@@ -2418,23 +2457,18 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
         pixels_per_cell: Some(10),
         update,
         scene_name: None,
+        folder: None,
     };
     // Never picked: nowhere to send.
     let text = error_text(&tools().send_map(Parameters(send(None))).await);
     assert!(text.contains("no VTT world picked"), "{text}");
 
-    let closed = Arc::new(FakeVttLink {
-        online: false,
-        scenes: Mutex::default(),
-    });
+    let closed = Arc::new(FakeVttLink::new(false));
     let text = error_text(&sending_to(&closed).send_map(Parameters(send(None))).await);
     assert!(text.contains("“Dev” isn't open"), "{text}");
     assert!(closed.scenes.lock().unwrap().is_empty(), "not the campaign");
 
-    let link = Arc::new(FakeVttLink {
-        online: true,
-        scenes: Mutex::default(),
-    });
+    let link = Arc::new(FakeVttLink::new(true));
     let t = sending_to(&link);
     let sent = json_of(&t.send_map(Parameters(send(None))).await);
     assert_eq!(sent["world"], "Dev");
@@ -2457,6 +2491,21 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
     assert_eq!(named["scene_name"], "Raided square");
     let kept = json_of(&t.send_map(Parameters(send(Some(true)))).await);
     assert_eq!(kept["scene_name"], "Raided square");
+    // Into a nested folder: the missing part is made inside the one there.
+    let filed = json_of(
+        &t.send_map(Parameters(SendMap {
+            folder: Some(" Campaign / Act 1 ".into()),
+            ..send(Some(true))
+        }))
+        .await,
+    );
+    assert_eq!(filed["folder"], "Campaign / Act 1");
+    let folders = link.folders.lock().unwrap().clone();
+    assert_eq!(folders.len(), 2, "only Act 1 was missing: {folders:?}");
+    assert_eq!(folders[1].path, ["Campaign", "Act 1"]);
+    let places = link.places.lock().unwrap().clone();
+    assert_eq!(places.last().unwrap().as_deref(), Some("f2"));
+    assert_eq!(places[0], None, "no folder: left where it is");
     let scenes = link.scenes.lock().unwrap();
     assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
 }
