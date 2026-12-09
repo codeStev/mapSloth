@@ -15,10 +15,12 @@ mod edit;
 mod export;
 mod files;
 mod fill;
+mod hints;
 mod hosted;
 mod import;
 mod input;
 mod layers;
+mod legend;
 mod light;
 mod note;
 mod path;
@@ -386,7 +388,37 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_document_title(state.document.title().into());
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
+    if ui.get_status().as_str() != state.status {
+        let words: Vec<generated::StatusWord> = hints::words(&state.status)
+            .into_iter()
+            .map(|word| {
+                let parts: Vec<generated::StatusPart> = word
+                    .into_iter()
+                    .map(|p| generated::StatusPart {
+                        text: p.text.into(),
+                        key: p.key,
+                    })
+                    .collect();
+                generated::StatusWord {
+                    parts: ModelRc::new(slint::VecModel::from(parts)),
+                }
+            })
+            .collect();
+        ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
+    }
     ui.set_status(state.status.clone().into());
+    let scene = state.document.scene();
+    ui.set_map_level(scene.level.name.clone().into());
+    ui.set_map_layer(
+        state
+            .document
+            .object_layer()
+            .ok()
+            .and_then(|id| scene.layers.iter().find(|l| l.id == id))
+            .map(|l| l.name.clone())
+            .unwrap_or_default()
+            .into(),
+    );
     ui.set_importing(state.importing);
     ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
     color_wheel::show_current(ui, state.color);
@@ -410,6 +442,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     });
     note::show(ui, state);
     portal::show(ui, state);
+    legend::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);

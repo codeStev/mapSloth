@@ -902,8 +902,15 @@ fn show_panel(ui: &MainWindow, s: &State) {
             .enumerate()
             .map(|(row, w)| push(row, w))
             .unzip();
-        // New rows report where they are once they exist.
-        hosted.drop_areas.borrow_mut().clear();
+        // New rows report where they are once they exist. Slint reuses the
+        // rows' elements, so a row that neither appears nor moves reports
+        // nothing: its area stays, only rows no longer taking drops go.
+        hosted.drop_areas.borrow_mut().retain(|(row, _)| {
+            panel
+                .widgets
+                .get(*row)
+                .is_some_and(|w| drops(w) != Drops::None)
+        });
         hosted.model.set_vec(rows);
         *shown = (target.map(|(i, _)| i), kept);
     } else {

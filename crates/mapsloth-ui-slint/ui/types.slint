@@ -16,6 +16,15 @@ export struct ToolGroup { name: string, rows: [ToolRow] }
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// A piece of the status text: a word (with its space) or a key cap.
+export struct StatusPart { text: string, key: bool }
+// A word of the status text: its pieces, kept on one line.
+export struct StatusWord { parts: [StatusPart] }
+
+// A row of the map's legend: a section heading, or a mark's colour and
+// what it stands for (ADR-0072).
+export struct LegendRow { heading: bool, label: string, color: color, bar: bool, faded: bool }
+
 // A slider in a row of sliders side by side (`Widget::Row`).
 export struct PanelCell { id: string, label: string, min: float, max: float, value: float }
 

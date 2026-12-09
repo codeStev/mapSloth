@@ -149,6 +149,7 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
         ("Levels below", ui.get_levels_below(), "levels-below"),
         ("Vision preview", ui.get_vision_preview(), "vision-preview"),
         ("Editor marks", ui.get_editor_marks(), "editor-marks"),
+        ("Legend", ui.get_show_legend(), "legend"),
         ("Wall check", ui.get_wall_check(), "wall-check"),
         ("Snap to objects", ui.get_snap_objects(), "snap-objects"),
     ];

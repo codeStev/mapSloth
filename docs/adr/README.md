@@ -83,3 +83,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0069](0069-door-animation-preview.md) | Door animation preview and opening direction | Accepted |
 | [0070](0070-broken-doors-and-breaches.md) | Broken doors and breaches | Accepted |
 | [0071](0071-widgets-side-by-side.md) | Widgets side by side | Accepted |
+| [0072](0072-canvas-tokens-mark-colours-and-legend.md) | Canvas tokens, mark colours and a legend | Accepted |

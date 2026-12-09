@@ -1,0 +1,65 @@
+{
+  "name": "High Contrast",
+  "base": "dark",
+  "note": "Pure black and white with bright accents, every text and accent at 7:1 or more on its surface (ADR-0063). The map's own colours (canvas tokens) stay as they are.",
+  "color": {
+    "tokens": [
+      {
+        "name": "ground",
+        "value": "#000000"
+      },
+      {
+        "name": "panel",
+        "value": "#0b0b0b"
+      },
+      {
+        "name": "raised",
+        "value": "#1a1a1a"
+      },
+      {
+        "name": "line",
+        "value": "#6a6a6a"
+      },
+      {
+        "name": "edge",
+        "value": "#c8c8c8"
+      },
+      {
+        "name": "ink",
+        "value": "#ffffff"
+      },
+      {
+        "name": "ink-muted",
+        "value": "#e0e0e0"
+      },
+      {
+        "name": "moss",
+        "value": "#9cf07e"
+      },
+      {
+        "name": "moss-wash",
+        "value": "#9cf07e33"
+      },
+      {
+        "name": "torch",
+        "value": "#ffd24d"
+      },
+      {
+        "name": "rune",
+        "value": "#80deff"
+      },
+      {
+        "name": "ember",
+        "value": "#ff8070"
+      },
+      {
+        "name": "on-accent",
+        "value": "#000000"
+      },
+      {
+        "name": "shadow",
+        "value": "#000000cc"
+      }
+    ]
+  }
+}

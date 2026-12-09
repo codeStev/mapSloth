@@ -164,9 +164,11 @@ pub fn strip(path: &Path) -> Vec<StripVertex> {
 
 /// Keeps one edge of a strip from folding back over itself on the inside
 /// of a bend tighter than half the width: a vertex that would lie behind
-/// the one before it (against the line's direction there) stays where that
-/// one is, so the inner edge pivots on a point and the texture is drawn
-/// once there instead of crumpled twice.
+/// the one before it (against the direction of the line's step between
+/// them) stays where that one is, so the inner edge pivots on a point and
+/// the texture is drawn once there instead of crumpled twice. (Measured
+/// against that step, not the chord around the point: at a sharp corner
+/// the chord points back and whole sides would collapse.)
 fn unfold(
     sides: &mut [(StripVertex, StripVertex)],
     line: &[Point],
@@ -175,7 +177,7 @@ fn unfold(
     let mut last: Option<Point> = None;
     for (i, side) in sides.iter_mut().enumerate() {
         let v = edge(side);
-        let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
+        let (a, b) = (line[i.saturating_sub(1)], line[i]);
         let dir = Point::new(b.x - a.x, b.y - a.y);
         if let Some(prev) = last {
             let step = Point::new(v.position.x - prev.x, v.position.y - prev.y);
@@ -386,6 +388,40 @@ mod tests {
                 assert!(
                     step.x * dir.x + step.y * dir.y >= -1e-9,
                     "quad {i}: an edge runs backwards"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_sharp_corner_before_a_longer_side_keeps_both_sides_drawn() {
+        // A thin wall's triangle (in cells) with corners of about 40°: every
+        // side is covered, none collapses to a line.
+        let corners = [
+            Point::new(28.0, 8.0),
+            Point::new(25.1, 4.0),
+            Point::new(33.0, 5.3),
+            Point::new(28.0, 8.0),
+        ];
+        for start in 0..3 {
+            let points: Vec<Point> = (0..4).map(|k| corners[(start + k) % 3]).collect();
+            let path = Path {
+                width: 0.3,
+                ..road(points.clone(), false)
+            };
+            let s = strip(&path);
+            assert_eq!(s.len(), 18, "three quads");
+            for (i, q) in s.chunks(6).enumerate() {
+                let area = |a: Point, b: Point, c: Point| {
+                    ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs() / 2.0
+                };
+                let covered = area(q[0].position, q[1].position, q[2].position)
+                    + area(q[3].position, q[4].position, q[5].position);
+                let side = points[i].distance(points[i + 1]);
+                assert!(
+                    covered > 0.5 * side * path.width,
+                    "start {start}, side {i}: covers {covered}, should be about {}",
+                    side * path.width
                 );
             }
         }

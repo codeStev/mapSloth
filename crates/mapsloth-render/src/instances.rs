@@ -2,13 +2,12 @@
 
 use std::collections::HashSet;
 
-use mapsloth_application::ports::AssetLookup;
+use mapsloth_application::{marks, ports::AssetLookup};
 use mapsloth_domain::{
     color::Color,
-    door::{DoorKind, DoorState},
+    door::DoorState,
     id::ObjectId,
     scene::{ContentHash, Layer, PlacedObject, Scene},
-    wall::Blocking,
 };
 
 /// Floats per object instance: center (2), half size (2), rotation (1),
@@ -144,12 +143,24 @@ const WALL_WIDTH: f64 = 0.14;
 /// Side of the squares drawn at wall vertices, in grid units.
 const VERTEX_SIZE: f64 = 0.22;
 
+/// How much wider than a mark its dark casing is, in grid units.
+const CASING: f64 = 0.06;
+
+/// `color` (straight) with alpha `alpha`, premultiplied for the GPU.
+fn premultiplied(color: Color, alpha: f64) -> [f32; 4] {
+    let a = (f64::from(color.a) / 255.0 * alpha) as f32;
+    let c = |v: u8| v as f32 / 255.0 * a;
+    [c(color.r), c(color.g), c(color.b), a]
+}
+
 /// Instance data for walls (above all objects): one quad per segment,
-/// colored by what the wall blocks, and a small square per vertex.
+/// coloured by what the wall blocks (ADR-0072), and a small square per
+/// vertex; a dark casing under all of them first, so they stay visible on
+/// light floors.
 pub fn wall_instances(scene: &Scene) -> Vec<f32> {
-    let mut out = Vec::new();
+    let (mut casing, mut drawn) = (Vec::new(), Vec::new());
     for wall in scene.level_walls() {
-        let [r, g, b] = wall_color(wall.blocks);
+        let color = marks::wall(wall.blocks);
         // A drawn wall (ADR-0042) shows its art: only a thin, faint line
         // marks its logical course.
         let (width, alpha) = if wall.style.is_some() {
@@ -157,62 +168,99 @@ pub fn wall_instances(scene: &Scene) -> Vec<f32> {
         } else {
             (WALL_WIDTH, 1.0)
         };
-        let color = [r * alpha, g * alpha, b * alpha, alpha];
         for (a, z) in wall.segments() {
             let (dx, dy) = (z.x - a.x, z.y - a.y);
-            let len = dx.hypot(dy);
-            push_quad(
-                &mut out,
+            let (center, len, turn) = (
                 [(a.x + z.x) / 2.0, (a.y + z.y) / 2.0],
-                [(len + width) / 2.0, width / 2.0],
+                dx.hypot(dy),
                 dy.atan2(dx),
-                color,
+            );
+            push_quad(
+                &mut casing,
+                center,
+                [(len + width + CASING) / 2.0, (width + CASING) / 2.0],
+                turn,
+                premultiplied(marks::CASING, alpha),
+            );
+            push_quad(
+                &mut drawn,
+                center,
+                [(len + width) / 2.0, width / 2.0],
+                turn,
+                premultiplied(color, alpha),
             );
         }
+        let corner = Color {
+            r: (f64::from(color.r) * 0.6) as u8,
+            g: (f64::from(color.g) * 0.6) as u8,
+            b: (f64::from(color.b) * 0.6) as u8,
+            a: 255,
+        };
         for v in &wall.points {
             push_quad(
-                &mut out,
+                &mut casing,
+                [v.x, v.y],
+                [(VERTEX_SIZE + CASING) / 2.0; 2],
+                0.0,
+                premultiplied(marks::CASING, 1.0),
+            );
+            push_quad(
+                &mut drawn,
                 [v.x, v.y],
                 [VERTEX_SIZE / 2.0; 2],
                 0.0,
-                [r * 0.6, g * 0.6, b * 0.6, 1.0],
+                premultiplied(corner, 1.0),
             );
         }
     }
-    out
+    casing.extend(drawn);
+    casing
 }
 
 /// Thickness of drawn doors, in grid units (thicker than walls).
 const DOOR_WIDTH: f64 = 0.28;
 
-/// Instance data for doors and windows (above walls): one quad per door,
-/// colored by kind; open doors are translucent, locked ones reddish.
+/// Instance data for doors and windows (above walls): one quad per door
+/// on a dark casing, coloured by kind (ADR-0072); open or broken doors are
+/// faded, locked or jammed ones tinted red.
 pub fn door_instances(scene: &Scene) -> Vec<f32> {
-    let mut out = Vec::new();
+    let (mut casing, mut drawn) = (Vec::new(), Vec::new());
     for door in scene.level_doors() {
         let Some((a, z)) = scene.wall(door.wall).and_then(|w| door.endpoints(w)) else {
             continue;
         };
-        let [mut r, mut g, mut b] = match door.kind {
-            DoorKind::Door => [0.78, 0.52, 0.26],
-            DoorKind::Secret => [0.72, 0.42, 0.92],
-            DoorKind::Window => [0.62, 0.86, 1.0],
-            DoorKind::Portcullis | DoorKind::Gate => [0.62, 0.62, 0.62],
-        };
+        let mut color = marks::door(door.kind);
         if matches!(door.state, DoorState::Locked | DoorState::Jammed) {
-            [r, g, b] = [r * 0.6 + 0.4, g * 0.5, b * 0.5];
+            color = marks::locked(color);
         }
-        let alpha = if door.state.is_open() { 0.45 } else { 1.0 };
+        let alpha = if door.state.is_open() {
+            marks::OPEN_ALPHA
+        } else {
+            1.0
+        };
         let (dx, dy) = (z.x - a.x, z.y - a.y);
-        push_quad(
-            &mut out,
+        let (center, len, turn) = (
             [(a.x + z.x) / 2.0, (a.y + z.y) / 2.0],
-            [dx.hypot(dy) / 2.0, DOOR_WIDTH / 2.0],
+            dx.hypot(dy),
             dy.atan2(dx),
-            [r * alpha, g * alpha, b * alpha, alpha],
+        );
+        push_quad(
+            &mut casing,
+            center,
+            [(len + CASING) / 2.0, (DOOR_WIDTH + CASING) / 2.0],
+            turn,
+            premultiplied(marks::CASING, alpha),
+        );
+        push_quad(
+            &mut drawn,
+            center,
+            [len / 2.0, DOOR_WIDTH / 2.0],
+            turn,
+            premultiplied(color, alpha),
         );
     }
-    out
+    casing.extend(drawn);
+    casing
 }
 
 /// Side of the marker drawn at each light, in grid units.
@@ -255,17 +303,6 @@ pub fn light_markers(scene: &Scene) -> Vec<f32> {
         }
     }
     out
-}
-
-/// Normal walls are light; other blockings get their own hue.
-fn wall_color(blocks: Blocking) -> [f32; 3] {
-    match blocks {
-        Blocking::WALL => [0.92, 0.92, 0.95],
-        Blocking::TERRAIN => [0.45, 0.85, 0.45],
-        Blocking::INVISIBLE => [0.45, 0.75, 1.0],
-        Blocking::ETHEREAL => [0.8, 0.5, 1.0],
-        _ => [1.0, 0.65, 0.3],
-    }
 }
 
 /// An untextured quad (placeholder style) at `center` with `half` size,
@@ -378,11 +415,11 @@ mod tests {
 
     use mapsloth_application::ports::{DecodedImage, NoAssets};
     use mapsloth_domain::{
-        door::Door,
+        door::{Door, DoorKind},
         geometry::{Point, Transform},
         id::{DoorId, LayerId, SceneId, WallId},
         scene::{Grid, Layer, LayerKind},
-        wall::Wall,
+        wall::{Blocking, Wall},
     };
 
     use super::*;
@@ -578,15 +615,18 @@ mod tests {
         let data = wall_instances(&s);
         assert_eq!(
             data.len(),
-            (2 + 3) * FLOATS_PER_OBJECT,
-            "2 segments, 3 vertices"
+            2 * (2 + 3) * FLOATS_PER_OBJECT,
+            "2 segments, 3 vertices, each on a casing"
         );
-        assert_eq!((data[0], data[1]), (2.0, 0.0), "segment center");
+        // The casings first, then the marks over them.
+        let mark = &data[5 * FLOATS_PER_OBJECT..];
+        assert_eq!((mark[0], mark[1]), (2.0, 0.0), "segment center");
         assert!(
-            (data[2] - 2.07).abs() < 1e-6,
+            (mark[2] - 2.07).abs() < 1e-6,
             "half length incl. joint overlap"
         );
-        assert_eq!(data[13], -1.0, "untextured");
+        assert!(data[3] > mark[3], "the casing is wider");
+        assert_eq!(mark[13], -1.0, "untextured");
     }
 
     #[test]
@@ -619,15 +659,15 @@ mod tests {
         s.doors.push(door(1, DoorState::Closed));
         s.doors.push(door(2, DoorState::Open));
         let data = door_instances(&s);
-        assert_eq!(data.len(), 2 * FLOATS_PER_OBJECT);
+        assert_eq!(data.len(), 4 * FLOATS_PER_OBJECT, "two doors on casings");
+        let mark = &data[2 * FLOATS_PER_OBJECT..];
         assert_eq!(
-            (data[0], data[1], data[2]),
+            (mark[0], mark[1], mark[2]),
             (4.0, 2.0, 1.0),
             "center, half length"
         );
-        assert_eq!(
-            data[FLOATS_PER_OBJECT + 8],
-            0.45,
+        assert!(
+            (mark[FLOATS_PER_OBJECT + 8] - 0.45).abs() < 1e-6,
             "open doors are translucent"
         );
     }
