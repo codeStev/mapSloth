@@ -15,7 +15,10 @@ use mapsloth_application::{
     ports::DecodedImage,
 };
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{Connection, Exporter, LinkError, Sent, VttFolder, VttLink, World};
+use mapsloth_plugin_api::{
+    Connection, Destination, Exporter, LinkError, SceneState, Sent, VttFolder, VttLink, VttScene,
+    VttStructure, World,
+};
 use rustls::crypto::ring;
 use serde_json::{Map, Value, json};
 use ureq::{
@@ -63,18 +66,24 @@ impl VttLink for FoundryVttLink {
             .unwrap_or_default())
     }
 
-    fn has_scene(
+    fn scene_id(&self, scene: &Scene) -> String {
+        doc_id(scene.id.0)
+    }
+
+    fn scene_state(
         &self,
         connection: &Connection,
         world: &World,
-        scene: &Scene,
-    ) -> Result<bool, LinkError> {
-        Ok(Relay::new(connection)
-            .scene(world, &doc_id(scene.id.0))?
-            .is_some())
+        id: &str,
+    ) -> Result<SceneState, LinkError> {
+        Ok(match Relay::new(connection).scene(world, id)? {
+            None => SceneState::Missing,
+            Some(scene) if sent_by_mapsloth(&scene) => SceneState::Sent,
+            Some(_) => SceneState::Other,
+        })
     }
 
-    fn folders(&self, connection: &Connection, world: &World) -> Result<Vec<VttFolder>, LinkError> {
+    fn structure(&self, connection: &Connection, world: &World) -> Result<VttStructure, LinkError> {
         let answer = Relay::new(connection).get(
             "/structure",
             &[
@@ -84,10 +93,7 @@ impl VttLink for FoundryVttLink {
                 ("recursiveDepth", "20"),
             ],
         )?;
-        let mut out = Vec::new();
-        scene_folders(&answer["data"]["folders"], &[], &mut out);
-        out.sort();
-        Ok(out)
+        Ok(structure(&answer["data"]))
     }
 
     fn create_folder(
@@ -116,14 +122,13 @@ impl VttLink for FoundryVttLink {
     fn send(
         &self,
         connection: &Connection,
-        world: &World,
+        to: &Destination<'_>,
         scene: &Scene,
         levels: &[LevelBake],
         doors: &[DoorImage],
-        files: &str,
-        place: Option<&str>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
+        let world = to.world;
         if !supported(&world.version) {
             return Err(LinkError::Remote(format!(
                 "“{}” runs Foundry {}; MapSloth sends scenes to Foundry v14 and later",
@@ -131,7 +136,7 @@ impl VttLink for FoundryVttLink {
             )));
         }
         let relay = Relay::new(connection);
-        let folder = folder_name(files);
+        let folder = folder_name(to.files);
         let package = package(
             scene,
             levels,
@@ -158,13 +163,27 @@ impl VttLink for FoundryVttLink {
                 }),
             )?;
         }
-        let document = marked(package.document);
-        let id = doc_id(scene.id.0);
+        let id = to.scene.to_string();
+        let document = retarget(marked(package.document), &doc_id(scene.id.0), &id);
         progress("Checking the scene in Foundry…");
         let existing = relay.scene(world, &id)?;
+        // `override` resets what the data leaves out (folder, permissions,
+        // navigation, other modules' flags): the scene's own are kept.
+        let document = match &existing {
+            Some(old) => keep_theirs(old, document),
+            None => document,
+        };
+        let folder = to.folder.map(str::to_string).or_else(|| {
+            existing
+                .as_ref()
+                .and_then(|old| old["folder"].as_str().map(str::to_string))
+        });
+        // A scene MapSloth didn't send gets all its walls, lights, regions
+        // and levels replaced (it has no marks telling ours apart).
+        let adopt = existing.as_ref().is_some_and(|s| !sent_by_mapsloth(s));
         let mut removed = 0;
         if let Some(old) = &existing {
-            let (before, _) = stale(old, &document);
+            let (before, _) = stale(old, &document, adopt);
             for (i, uuid) in before.iter().enumerate() {
                 progress(&format!(
                     "Removing changed walls, lights and regions ({} of {})…",
@@ -186,14 +205,14 @@ impl VttLink for FoundryVttLink {
                 "data": document,
             }),
         )?;
-        // `create` ignores a folder for a scene that exists: moved apart.
-        if let Some(place) = place {
+        // `create` takes no folder (and `override` drops it): set apart.
+        if let Some(place) = folder {
             progress("Putting the scene into its folder…");
             relay.update(world, &format!("Scene.{id}"), &json!({ "folder": place }))?;
         }
         // Levels go last: a scene can't lose its last one.
         if let Some(old) = &existing {
-            let (_, after) = stale(old, &document);
+            let (_, after) = stale(old, &document, adopt);
             for uuid in &after {
                 relay.delete(world, &format!("Scene.{id}.{uuid}"))?;
             }
@@ -301,6 +320,94 @@ fn marked(mut document: Value) -> Value {
     document
 }
 
+/// `document` with what scene `old` has beyond it: its own settings
+/// (permissions, navigation, …) and other modules' flags. Embedded
+/// collections are left out: the relay merges those by id.
+fn keep_theirs(old: &Value, mut document: Value) -> Value {
+    let (Some(old), Some(new)) = (old.as_object(), document.as_object_mut()) else {
+        return document;
+    };
+    for (key, value) in old {
+        let ours = matches!(key.as_str(), "_stats" | "folder" | "flags");
+        if !ours && !value.is_array() && !new.contains_key(key) {
+            new.insert(key.clone(), value.clone());
+        }
+    }
+    if let Some(flags) = old.get("flags").and_then(Value::as_object) {
+        let mine = new.entry("flags").or_insert_with(|| json!({}));
+        for (scope, value) in flags {
+            if scope != SCOPE {
+                mine[scope] = value.clone();
+            }
+        }
+    }
+    document
+}
+
+/// Whether MapSloth sent `scene` (its own flag, ADR-0073).
+fn sent_by_mapsloth(scene: &Value) -> bool {
+    !scene["flags"][SCOPE].is_null()
+}
+
+/// `document` with scene id `own` replaced by `target`: its `_id` and the
+/// teleport destinations naming it (`Scene.<id>.Region.…`).
+fn retarget(mut document: Value, own: &str, target: &str) -> Value {
+    if own == target {
+        return document;
+    }
+    fn walk(value: &mut Value, from: &str, to: &str) {
+        match value {
+            Value::String(s) if s.starts_with(from) => *s = format!("{to}{}", &s[from.len()..]),
+            Value::Array(items) => items.iter_mut().for_each(|v| walk(v, from, to)),
+            Value::Object(map) => map.values_mut().for_each(|v| walk(v, from, to)),
+            _ => {}
+        }
+    }
+    walk(
+        &mut document,
+        &format!("Scene.{own}."),
+        &format!("Scene.{target}."),
+    );
+    document["_id"] = json!(target);
+    document
+}
+
+/// A world's scene folders and scenes from the relay's `/structure`
+/// answer: scenes at the top level under `entities.scenes`, the others in
+/// their folder's `entities`.
+fn structure(data: &Value) -> VttStructure {
+    let mut out = VttStructure::default();
+    scene_folders(&data["folders"], &[], &mut out.folders);
+    out.folders.sort();
+    let mut add = |entities: &Value, folder: Option<&str>| {
+        for e in entities.as_array().into_iter().flatten() {
+            if let (Some(id), Some(name)) = (e["id"].as_str(), e["name"].as_str()) {
+                out.scenes.push(VttScene {
+                    id: id.into(),
+                    name: name.into(),
+                    folder: folder.map(Into::into),
+                });
+            }
+        }
+    };
+    add(&data["entities"]["scenes"], None);
+    fn folder_entities<'a>(folders: &'a Value, out: &mut Vec<(&'a str, &'a Value)>) {
+        for folder in folders.as_object().into_iter().flat_map(|f| f.values()) {
+            if let Some(id) = folder["id"].as_str() {
+                out.push((id, &folder["entities"]));
+                folder_entities(folder, out);
+            }
+        }
+    }
+    let mut inside = Vec::new();
+    folder_entities(&data["folders"], &mut inside);
+    for (id, entities) in inside {
+        add(entities, Some(id));
+    }
+    out.scenes.sort_by(|a, b| a.name.cmp(&b.name));
+    out
+}
+
 /// 16 hex digits hashing a document's data (without flags).
 fn content_hash(doc: &Map<String, Value>) -> String {
     let mut data = doc.clone();
@@ -318,8 +425,9 @@ fn fnv(bytes: &[u8]) -> u64 {
 /// What an earlier send left in scene `old` that `new` no longer has, as
 /// UUIDs below the scene (`Wall.<id>`): walls, lights and regions that are
 /// gone or changed (removed before sending), and levels that are gone
-/// (removed after). Only documents MapSloth marked count.
-fn stale(old: &Value, new: &Value) -> (Vec<String>, Vec<String>) {
+/// (removed after). Only documents MapSloth marked count, unless `adopt`:
+/// then the scene wasn't sent by MapSloth, and all of them count.
+fn stale(old: &Value, new: &Value, adopt: bool) -> (Vec<String>, Vec<String>) {
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for (collection, kind) in COLLECTIONS {
         let sent: HashMap<&str, &str> = new[collection]
@@ -329,10 +437,14 @@ fn stale(old: &Value, new: &Value) -> (Vec<String>, Vec<String>) {
             .filter_map(|d| Some((d["_id"].as_str()?, d["flags"][SCOPE]["hash"].as_str()?)))
             .collect();
         for doc in old[collection].as_array().into_iter().flatten() {
-            let (Some(id), Some(hash)) =
-                (doc["_id"].as_str(), doc["flags"][SCOPE]["hash"].as_str())
-            else {
+            let Some(id) = doc["_id"].as_str() else {
                 continue;
+            };
+            let hash = match doc["flags"][SCOPE]["hash"].as_str() {
+                Some(hash) => hash,
+                // Never a match: replaced (levels with our id: updated).
+                None if adopt => "",
+                None => continue,
             };
             let uuid = format!("{kind}.{id}");
             match sent.get(id) {
@@ -605,12 +717,91 @@ mod tests {
             json!([{ "x": 6 }]),
             json!([{ "_id": "level1", "name": "Ground floor" }]),
         ));
-        let (before, after) = stale(&old, &new);
+        let (before, after) = stale(&old, &new, false);
         let gone_wall = format!("Wall.{}", old["walls"][1]["_id"].as_str().unwrap());
         let changed_light = format!("AmbientLight.{}", old["lights"][0]["_id"].as_str().unwrap());
         assert_eq!(before, vec![gone_wall, changed_light]);
         // The renamed level is updated in place; the gone one goes last.
         assert_eq!(after, vec!["Level.level2".to_string()]);
+    }
+
+    #[test]
+    fn a_scene_mapsloth_did_not_send_has_all_its_documents_replaced() {
+        // Imported by hand: nothing marked.
+        let old = scene(
+            json!([{ "_id": "handWall00000001", "c": [1, 1, 2, 2] }]),
+            json!([{ "_id": "handLight0000001", "x": 5 }]),
+            json!([{ "_id": "theirLevel000001", "name": "Ground" }]),
+        );
+        assert!(!sent_by_mapsloth(&old));
+        let new = marked(scene(
+            json!([{ "c": [0, 0, 100, 0] }]),
+            json!([]),
+            json!([{ "_id": "level1", "name": "Ground" }]),
+        ));
+        assert!(sent_by_mapsloth(&new));
+        let (before, after) = stale(&old, &new, true);
+        assert_eq!(
+            before,
+            ["Wall.handWall00000001", "AmbientLight.handLight0000001"]
+        );
+        assert_eq!(after, ["Level.theirLevel000001"]);
+        assert_eq!(stale(&old, &new, false), (vec![], vec![]), "else kept");
+    }
+
+    #[test]
+    fn an_update_keeps_the_scenes_own_settings_and_other_flags() {
+        let old = json!({
+            "_id": "s", "name": "Old name", "navigation": false,
+            "ownership": { "default": 2 }, "folder": "f1",
+            "tokens": [{ "_id": "t" }],
+            "flags": { "other-module": { "x": 1 }, "mapsloth": { "export": 1 } },
+        });
+        let new =
+            json!({ "_id": "s", "name": "New name", "flags": { "mapsloth": { "export": 1 } } });
+        let kept = keep_theirs(&old, new);
+        assert_eq!(kept["name"], "New name", "ours win");
+        assert_eq!(kept["navigation"], false);
+        assert_eq!(kept["ownership"]["default"], 2);
+        assert!(kept.get("tokens").is_none(), "merged by the relay");
+        assert!(kept.get("folder").is_none(), "set apart");
+        assert_eq!(kept["flags"]["other-module"]["x"], 1);
+        assert_eq!(kept["flags"]["mapsloth"]["export"], 1);
+    }
+
+    #[test]
+    fn another_scene_is_updated_under_its_own_id() {
+        let doc = json!({
+            "_id": "aaaa000000000001",
+            "regions": [{ "behaviors": [{ "system": {
+                "destinations": ["Scene.aaaa000000000001.Region.r2"] } }] }],
+        });
+        let moved = retarget(doc, "aaaa000000000001", "TheirSceneId0001");
+        assert_eq!(moved["_id"], "TheirSceneId0001");
+        assert_eq!(
+            moved["regions"][0]["behaviors"][0]["system"]["destinations"][0],
+            "Scene.TheirSceneId0001.Region.r2"
+        );
+    }
+
+    #[test]
+    fn the_structure_lists_scenes_at_the_top_and_in_folders() {
+        // As the relay (3.4.1) answers.
+        let data = json!({
+            "folders": { "Probe": { "id": "f1", "uuid": "Folder.f1", "type": "Scene",
+                "Inner": { "id": "f2", "uuid": "Folder.f2", "type": "Scene",
+                    "entities": [{ "uuid": "Scene.s1", "name": "Crypt", "id": "s1", "type": "Scene" }] } } },
+            "entities": { "scenes": [{ "uuid": "Scene.s2", "name": "Alley", "id": "s2", "type": "Scene" }] }
+        });
+        let s = structure(&data);
+        let folders: Vec<String> = s.folders.iter().map(VttFolder::label).collect();
+        assert_eq!(folders, ["Probe", "Probe / Inner"]);
+        let scenes: Vec<(&str, Option<&str>)> = s
+            .scenes
+            .iter()
+            .map(|s| (s.name.as_str(), s.folder.as_deref()))
+            .collect();
+        assert_eq!(scenes, [("Alley", None), ("Crypt", Some("f2"))]);
     }
 
     #[test]
@@ -720,20 +911,24 @@ mod tests {
                 .collect()
         };
 
+        let to = Destination {
+            world: &world,
+            scene: &id,
+            folder: None,
+            files: "link-test",
+        };
+        assert_eq!(
+            link.scene_state(&connection, &world, &id).unwrap(),
+            SceneState::Missing
+        );
         let first = link
-            .send(
-                &connection,
-                &world,
-                &scene,
-                &levels,
-                &[],
-                "link-test",
-                None,
-                &mut |_| {},
-            )
+            .send(&connection, &to, &scene, &levels, &[], &mut |_| {})
             .unwrap();
         assert!(first.created);
-        assert!(link.has_scene(&connection, &world, &scene).unwrap());
+        assert_eq!(
+            link.scene_state(&connection, &world, &id).unwrap(),
+            SceneState::Sent
+        );
         let sent = relay.scene(&world, &id).unwrap().unwrap();
         assert_eq!(ids(&sent, "walls").len(), 2);
         let kept_wall = ids(&sent, "walls")[0].clone();
@@ -753,7 +948,7 @@ mod tests {
         let child = link
             .create_folder(&connection, &world, "Nested", Some(&parent))
             .unwrap();
-        let folders = link.folders(&connection, &world).unwrap();
+        let folders = link.structure(&connection, &world).unwrap().folders;
 
         // One wall gone, the light moved.
         scene.walls.truncate(1);
@@ -761,16 +956,65 @@ mod tests {
         let second = link
             .send(
                 &connection,
-                &world,
+                &Destination {
+                    folder: Some(&child.id),
+                    ..to
+                },
                 &scene,
                 &levels,
                 &[],
-                "link-test",
-                Some(&child.id),
                 &mut |_| {},
             )
             .unwrap();
         let updated = relay.scene(&world, &id).unwrap().unwrap();
+        let listed = link.structure(&connection, &world).unwrap().scenes;
+        // Changed in Foundry, then sent again without a folder: both stay.
+        relay
+            .update(
+                &world,
+                &format!("Scene.{id}"),
+                &json!({ "navigation": false }),
+            )
+            .unwrap();
+        link.send(&connection, &to, &scene, &levels, &[], &mut |_| {})
+            .unwrap();
+        let third = relay.scene(&world, &id).unwrap().unwrap();
+
+        // A scene made by hand in Foundry, then updated with the map.
+        let theirs = "MapSlothHand0001";
+        relay
+            .post(
+                "/create",
+                &world,
+                &json!({ "entityType": "Scene", "keepId": true, "data": {
+                    "_id": theirs, "name": "Made by hand",
+                    "walls": [{ "_id": "handWall00000001", "c": [0, 0, 50, 50] }] } }),
+            )
+            .unwrap();
+        let state = link.scene_state(&connection, &world, theirs).unwrap();
+        let adopted = link
+            .send(
+                &connection,
+                &Destination {
+                    scene: theirs,
+                    ..to
+                },
+                &scene,
+                &levels,
+                &[],
+                &mut |_| {},
+            )
+            .unwrap();
+        let replaced = relay.scene(&world, theirs).unwrap().unwrap();
+        let cleanup_theirs = answer(
+            relay
+                .agent
+                .delete(relay.url("/scene"))
+                .header("x-api-key", &connection.key)
+                .query("clientId", &world.id)
+                .query("sceneId", theirs)
+                .call(),
+        );
         let cleanup = answer(
             relay
                 .agent
@@ -795,6 +1039,24 @@ mod tests {
         assert!(folders.contains(&child), "{folders:?}");
         assert_eq!(child.label(), "MapSloth link test / Nested");
         assert_eq!(updated["folder"], child.id.as_str(), "moved into it");
+        assert_eq!(third["folder"], child.id.as_str(), "stays in it");
+        assert_eq!(third["navigation"], false, "kept");
+        assert!(
+            listed
+                .iter()
+                .any(|s| s.id == id && s.folder.as_deref() == Some(child.id.as_str())),
+            "{listed:?}"
+        );
+        cleanup_theirs.unwrap();
+        assert_eq!(state, SceneState::Other);
+        assert!(!adopted.created);
+        assert_eq!(replaced["_id"], theirs, "kept its id");
+        assert_eq!(
+            ids(&replaced, "walls"),
+            vec![kept_wall.clone()],
+            "the hand-made wall replaced by ours"
+        );
+        assert_eq!(replaced["levels"].as_array().unwrap().len(), 1);
         assert!(!second.created);
         assert_eq!(second.removed, 2, "the gone wall and the moved light");
         let walls = ids(&updated, "walls");

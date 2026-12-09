@@ -1,7 +1,7 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord } from "types.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
 import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
@@ -184,6 +184,7 @@ export component MainWindow inherits Window {
         else if name == "save" { root.save-map(); }
         else if name == "save-as" { root.save-map-as(); }
         else if name == "export" { root.open-export(); }
+        else if name == "vtt-update" { root.vtt-quick-send(); }
         else if name == "check" { root.check-opened(); check-popup.show(); }
         else if name == "undo" { root.undo(); }
         else if name == "redo" { root.redo(); }
@@ -450,6 +451,7 @@ export component MainWindow inherits Window {
     function open-export() {
         root.export-opened();
         root.vtt-opened();
+        if root.export-target > 0 { root.vtt-target-changed(); }
         export-popup.show();
     }
     callback export-finished(string);
@@ -471,10 +473,15 @@ export component MainWindow inherits Window {
     callback vtt-refresh();
     callback vtt-send();
     callback vtt-forget-key();
-    // The picked world's scene folders (*No folder* first), the one to
-    // send into, and a new one's name (made inside the picked one).
-    in property <[string]> vtt-folders;
-    in-out property <int> vtt-folder;
+    // The picked world's scene folders and scenes (ADR-0076), the row
+    // picked (a folder takes the map's scene, a scene is updated), what
+    // *Send* does, and a new folder's name (made inside the picked one).
+    in property <[VttRow]> vtt-rows;
+    in-out property <int> vtt-row;
+    in property <string> vtt-plan;
+    callback vtt-row-picked();
+    // *Update in Foundry*: send again where it went last.
+    callback vtt-quick-send();
     in-out property <string> vtt-new-folder;
     in-out property <bool> vtt-adding-folder;
     callback vtt-world-picked();
@@ -489,7 +496,6 @@ export component MainWindow inherits Window {
     open-send(target) => {
         root.export-target = target;
         root.open-export();
-        root.vtt-target-changed();
     }
 
     // New map popup: size in cells. Map size row: the open map's size.
@@ -677,13 +683,38 @@ export component MainWindow inherits Window {
                 }
                 if root.export-target > 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);
-                    Text { text: "Folder"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
-                    ComboBox {
+                    Text { text: "Where"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                    Rectangle {
                         horizontal-stretch: 1;
-                        model: root.vtt-folders;
-                        current-index <=> root.vtt-folder;
+                        height: Tokens.dense(168px);
+                        border-radius: Tokens.radius-md;
+                        border-width: 1px;
+                        border-color: Tokens.line;
+                        ScrollView {
+                            for row[i] in root.vtt-rows: Rectangle {
+                                height: tree-row.height;
+                                tree-row := TreeRow {
+                                    width: parent.width;
+                                    caret: row.folder ? "open" : "";
+                                    text: row.label;
+                                    meta: row.meta;
+                                    depth: row.depth;
+                                    selected: i == root.vtt-row;
+                                    current: row.meta != "";
+                                }
+                                TouchArea { clicked => { root.vtt-row = i; root.vtt-row-picked(); } }
+                            }
+                        }
                     }
-                    Button { text: "New…"; enabled: root.vtt-world >= 0; clicked => { root.vtt-adding-folder = !root.vtt-adding-folder; } }
+                    VerticalLayout {
+                        alignment: start;
+                        Button { text: "New folder…"; enabled: root.vtt-world >= 0; clicked => { root.vtt-adding-folder = !root.vtt-adding-folder; } }
+                    }
+                }
+                if root.export-target > 0 && root.vtt-plan != "": HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Rectangle { width: 76px; }
+                    Text { text: root.vtt-plan; color: Tokens.ink; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
                 }
                 if root.export-target > 0 && root.vtt-adding-folder: HorizontalLayout {
                     spacing: Tokens.dense(8px);
@@ -691,7 +722,7 @@ export component MainWindow inherits Window {
                     LineEdit {
                         horizontal-stretch: 1;
                         text <=> root.vtt-new-folder;
-                        placeholder-text: root.vtt-folder > 0 ? "New folder inside the chosen one" : "New folder at the top level";
+                        placeholder-text: "New folder in the picked one";
                         accepted => { root.vtt-create-folder(); }
                     }
                     Button { text: "Create"; enabled: root.vtt-new-folder != ""; clicked => { root.vtt-create-folder(); } }
@@ -877,6 +908,7 @@ export component MainWindow inherits Window {
                 if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { new-map-popup.show(); return accept; }
+                if (event.text == "U" || (event.text == "u" && event.modifiers.shift)) { root.vtt-quick-send(); return accept; }
                 if (event.text == "k") { root.open-palette(); return accept; }
                 if (event.text == "a") { root.select-all(); return accept; }
                 if (event.text == "c") { root.copy-selection(false); return accept; }
@@ -942,6 +974,7 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
                                 MenuLine { }
                                 MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
+                                MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); root.vtt-quick-send(); } }
                                 for name[i] in root.export-targets: VerticalLayout {
                                     if i > 0: MenuEntry {
                                         text: "Send to " + name + "…";

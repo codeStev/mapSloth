@@ -101,3 +101,7 @@ export struct FilterRow { depth: int, key: string, label: string, count: string,
 
 // One color of the palette; "" = the asset's original colors.
 export struct PaletteColor { hex: string, fill: color }
+
+// A row of the send dialog's *Where* tree (ADR-0076): a folder (or the
+// top level) or a scene; `meta` marks the map's own scene.
+export struct VttRow { label: string, depth: int, folder: bool, meta: string }

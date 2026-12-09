@@ -290,6 +290,7 @@ impl MapSlothMcp {
                 link,
                 connection,
                 world,
+                scene: sent_to,
             } = target.ok_or(
                 "no VTT world picked yet: the user picks one in MapSloth's File › Send to Foundry VTT… and sends once",
             )?;
@@ -321,14 +322,25 @@ impl MapSlothMcp {
                     world.title
                 ));
             }
-            let exists = link
-                .has_scene(&connection, &world, &scene)
+            // The scene the user sent the map to last (maybe another one).
+            let scene_id = sent_to.unwrap_or_else(|| link.scene_id(&scene));
+            let state = link
+                .scene_state(&connection, &world, &scene_id)
                 .map_err(|e| e.to_string())?;
-            if exists && !update {
-                return Err(format!(
-                    "“{}” has this map's scene from an earlier send; ask the user, then pass update: true",
-                    world.title
-                ));
+            match state {
+                SceneState::Sent if !update => {
+                    return Err(format!(
+                        "“{}” has this map's scene from an earlier send; ask the user, then pass update: true",
+                        world.title
+                    ));
+                }
+                SceneState::Other if !update => {
+                    return Err(format!(
+                        "the user sent this map to a scene in “{}” that MapSloth didn't make: updating replaces all its walls, lights, regions and levels; ask the user, then pass update: true",
+                        world.title
+                    ));
+                }
+                _ => {}
             }
             let place = match &p.folder {
                 Some(path) => Some(
@@ -352,12 +364,15 @@ impl MapSlothMcp {
             let sent = link
                 .send(
                     &connection,
-                    &world,
+                    &Destination {
+                        world: &world,
+                        scene: &scene_id,
+                        folder: place.as_ref().map(|f| f.id.as_str()),
+                        files: &title,
+                    },
                     &scene,
                     &levels,
                     &doors,
-                    &title,
-                    place.as_ref().map(|f| f.id.as_str()),
                     &mut |_| {},
                 )
                 .map_err(|e| e.to_string())?;
@@ -469,7 +484,7 @@ fn folder_at(
     if names.is_empty() {
         return Err(LinkError::Remote("give the folder a name".into()));
     }
-    let existing = link.folders(connection, world)?;
+    let existing = link.structure(connection, world)?.folders;
     let mut parent: Option<VttFolder> = None;
     for (depth, name) in names.iter().enumerate() {
         let wanted = &names[..=depth];

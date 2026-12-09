@@ -59,6 +59,52 @@ impl VttFolder {
     }
 }
 
+/// A scene in a world.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VttScene {
+    /// The VTT's id for it.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The folder (id) it is in; `None`: the top level.
+    pub folder: Option<String>,
+}
+
+/// A world's scene folders and scenes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VttStructure {
+    /// The folders, sorted by path.
+    pub folders: Vec<VttFolder>,
+    /// The scenes, sorted by name.
+    pub scenes: Vec<VttScene>,
+}
+
+/// What a world holds under a scene id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneState {
+    /// No scene.
+    Missing,
+    /// A scene MapSloth sent: an update keeps what was added in the VTT.
+    Sent,
+    /// A scene MapSloth didn't send (e.g. imported by hand): an update
+    /// replaces all its walls, lights, regions and levels.
+    Other,
+}
+
+/// Where a send goes.
+#[derive(Debug, Clone, Copy)]
+pub struct Destination<'a> {
+    /// The world.
+    pub world: &'a World,
+    /// The scene (id) created or updated, e.g. [`VttLink::scene_id`].
+    pub scene: &'a str,
+    /// The folder (id) the scene goes into; `None`: a new scene at the top
+    /// level, an existing one stays where it is.
+    pub folder: Option<&'a str>,
+    /// Names where its images go.
+    pub files: &'a str,
+}
+
 /// Where the user sends maps: the link, its connection and the world
 /// last picked in the export dialog (ADR-0074). Services send only there.
 #[derive(Clone)]
@@ -69,6 +115,8 @@ pub struct VttTarget {
     pub connection: Connection,
     /// The picked world's id (the link's, [`World::id`]).
     pub world: String,
+    /// The scene the open map was last sent to there (`None`: its own).
+    pub scene: Option<String>,
 }
 
 // The key never shows in debug output (the connection hides it).
@@ -78,6 +126,7 @@ impl fmt::Debug for VttTarget {
             .field("link", &self.link.id())
             .field("connection", &self.connection)
             .field("world", &self.world)
+            .field("scene", &self.scene)
             .finish()
     }
 }
@@ -134,16 +183,19 @@ pub trait VttLink: Send + Sync {
     /// The worlds `connection` reaches, online or not.
     fn worlds(&self, connection: &Connection) -> Result<Vec<World>, LinkError>;
 
-    /// Whether `world` already has `scene` from an earlier send.
-    fn has_scene(
+    /// The id `scene` gets in the VTT when it is sent as a new scene.
+    fn scene_id(&self, scene: &Scene) -> String;
+
+    /// What `world` holds under scene id `id`.
+    fn scene_state(
         &self,
         connection: &Connection,
         world: &World,
-        scene: &Scene,
-    ) -> Result<bool, LinkError>;
+        id: &str,
+    ) -> Result<SceneState, LinkError>;
 
-    /// The folders for scenes in `world`, sorted by path.
-    fn folders(&self, connection: &Connection, world: &World) -> Result<Vec<VttFolder>, LinkError>;
+    /// The scene folders and scenes of `world`.
+    fn structure(&self, connection: &Connection, world: &World) -> Result<VttStructure, LinkError>;
 
     /// Creates a folder for scenes named `name` in `world`, inside
     /// `parent` (`None`: at the top level).
@@ -156,21 +208,15 @@ pub trait VttLink: Send + Sync {
     ) -> Result<VttFolder, LinkError>;
 
     /// Sends `scene` with its baked levels (bottom first) and the door
-    /// images the VTT draws itself into `world`: creates the scene or
-    /// updates the one sent before, keeping what was added in the VTT.
-    /// `files` names where its images go; `place` is the folder (id) the
-    /// scene goes into (`None`: a new scene at the top level, a sent one
-    /// stays where it is); `progress` hears each step.
-    #[allow(clippy::too_many_arguments)]
+    /// images the VTT draws itself `to` a world: creates the scene or
+    /// updates it (see [`SceneState`]); `progress` hears each step.
     fn send(
         &self,
         connection: &Connection,
-        world: &World,
+        to: &Destination<'_>,
         scene: &Scene,
         levels: &[LevelBake],
         doors: &[DoorImage],
-        files: &str,
-        place: Option<&str>,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError>;
 }

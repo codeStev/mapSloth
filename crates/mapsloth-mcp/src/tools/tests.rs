@@ -19,7 +19,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::light::Light;
 use mapsloth_plugin_api::{
-    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, World,
+    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink,
+    VttStructure, World,
 };
 
 use serde::de::DeserializeOwned;
@@ -2385,8 +2386,29 @@ impl VttLink for FakeVttLink {
             world("dev", "Dev", self.online),
         ])
     }
-    fn folders(&self, _: &Connection, _: &World) -> Result<Vec<VttFolder>, LinkError> {
-        Ok(self.folders.lock().unwrap().clone())
+    fn scene_id(&self, scene: &Scene) -> String {
+        format!("{:?}", scene.id)
+    }
+    fn scene_state(
+        &self,
+        _: &Connection,
+        world: &World,
+        id: &str,
+    ) -> Result<SceneState, LinkError> {
+        let key = format!("{}/{id}", world.id);
+        Ok(if self.scenes.lock().unwrap().contains(&key) {
+            SceneState::Sent
+        } else if id == "theirs" {
+            SceneState::Other
+        } else {
+            SceneState::Missing
+        })
+    }
+    fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
+        Ok(VttStructure {
+            folders: self.folders.lock().unwrap().clone(),
+            scenes: Vec::new(),
+        })
     }
     fn create_folder(
         &self,
@@ -2405,27 +2427,24 @@ impl VttLink for FakeVttLink {
         folders.push(folder.clone());
         Ok(folder)
     }
-    fn has_scene(&self, _: &Connection, world: &World, scene: &Scene) -> Result<bool, LinkError> {
-        let key = format!("{}/{:?}", world.id, scene.id);
-        Ok(self.scenes.lock().unwrap().contains(&key))
-    }
     fn send(
         &self,
         connection: &Connection,
-        world: &World,
-        scene: &Scene,
+        to: &Destination<'_>,
+        _: &Scene,
         levels: &[LevelBake],
         _: &[DoorImage],
-        _: &str,
-        place: Option<&str>,
         _: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
-        self.places.lock().unwrap().push(place.map(str::to_string));
-        let created = !self.has_scene(connection, world, scene)?;
+        self.places
+            .lock()
+            .unwrap()
+            .push(to.folder.map(str::to_string));
+        let created = self.scene_state(connection, to.world, to.scene)? == SceneState::Missing;
         self.scenes
             .lock()
             .unwrap()
-            .push(format!("{}/{:?}", world.id, scene.id));
+            .push(format!("{}/{}", to.world.id, to.scene));
         Ok(Sent {
             created,
             images: levels.len(),
@@ -2435,6 +2454,11 @@ impl VttLink for FakeVttLink {
 }
 
 fn sending_to(link: &Arc<FakeVttLink>) -> MapSlothMcp {
+    sending_to_scene(link, None)
+}
+
+/// As if the user had sent the map to scene `scene` before.
+fn sending_to_scene(link: &Arc<FakeVttLink>, scene: Option<&str>) -> MapSlothMcp {
     let target = VttTarget {
         link: link.clone(),
         connection: Connection {
@@ -2442,6 +2466,7 @@ fn sending_to(link: &Arc<FakeVttLink>) -> MapSlothMcp {
             key: "secret".into(),
         },
         world: "dev".into(),
+        scene: scene.map(Into::into),
     };
     MapSlothMcp::new(fake_host_sending_to(Some(target)), Arc::new(test_ports()))
 }
@@ -2508,4 +2533,22 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
     assert_eq!(places[0], None, "no folder: left where it is");
     let scenes = link.scenes.lock().unwrap();
     assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
+}
+
+#[tokio::test]
+async fn a_scene_mapsloth_did_not_make_is_replaced_only_when_the_user_agreed() {
+    let link = Arc::new(FakeVttLink::new(true));
+    let t = sending_to_scene(&link, Some("theirs"));
+    let send = |update| SendMap {
+        pixels_per_cell: Some(10),
+        update,
+        scene_name: None,
+        folder: None,
+    };
+    let text = error_text(&t.send_map(Parameters(send(None))).await);
+    assert!(text.contains("MapSloth didn't make"), "{text}");
+    assert!(link.scenes.lock().unwrap().is_empty());
+    let sent = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(sent["scene"], "updated");
+    assert_eq!(*link.scenes.lock().unwrap(), ["dev/theirs"]);
 }
