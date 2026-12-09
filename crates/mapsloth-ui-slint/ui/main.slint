@@ -520,6 +520,35 @@ export component MainWindow inherits Window {
     callback vtt-progress(string);
     callback close-export();
     close-export => { export-popup.close(); }
+    // Buttons in the export dialog's `if` rows act through these: closing
+    // the dialog destroys the row, and nothing after the close runs. So
+    // they close last, and what follows waits for a timer.
+    function check-from-export() {
+        root.check-opened();
+        check-later.running = true;
+        export-popup.close();
+    }
+    check-later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            check-popup.show();
+        }
+    }
+    function export-from-dialog() {
+        export-later.running = true;
+        export-popup.close();
+    }
+    export-later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.export-map();
+            keys.focus();
+        }
+    }
     // *File › Send to …* and the palette: the dialog with that target.
     callback open-send(int);
     open-send(target) => {
@@ -847,13 +876,13 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
-                    Button { text: "Ready for the VTT?"; clicked => { export-popup.close(); root.check-opened(); check-popup.show(); } }
+                    Button { text: "Ready for the VTT?"; clicked => { root.check-from-export(); } }
                 }
                 HorizontalLayout {
                     spacing: Tokens.dense(8px);
                     alignment: end;
                     Button { text: "Cancel"; clicked => { export-popup.close(); keys.focus(); } }
-                    if root.export-target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { export-popup.close(); root.export-map(); keys.focus(); } }
+                    if root.export-target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { root.export-from-dialog(); } }
                     if root.export-target > 0: Button {
                         text: "Send";
                         primary: true;

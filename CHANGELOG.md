@@ -49,6 +49,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- In the export dialog, **Ready for the VTT?** (shown when something needs a look) opens the checklist: it did nothing.
 - Foundry export: levels are ordered by their height in Foundry's level list, also when a level's *Floor at* was changed after it was added (the ground could appear above the roofs).
 - Wall art no longer disappears from a whole side of a wall after a sharp corner (e.g. in a narrow triangle); paths with sharp corners were affected too.
 - An asset dropped on a tool's slot is taken again after the panel changed (e.g. after the Door tool's **No image**, a dropped image did nothing; only *Use picked asset* worked).
