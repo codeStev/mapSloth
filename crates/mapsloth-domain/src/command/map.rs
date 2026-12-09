@@ -44,6 +44,24 @@ impl Command for SetDarknessCommand {
     }
 }
 
+/// Renames the map (the scene name VTT exports use).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenameMapCommand {
+    /// The new name.
+    pub name: String,
+}
+
+impl Command for RenameMapCommand {
+    fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        let previous = std::mem::replace(&mut scene.name, self.name.clone());
+        Ok(Box::new(RenameMapCommand { name: previous }))
+    }
+
+    fn label(&self) -> &'static str {
+        "rename the map"
+    }
+}
+
 /// Largest map side, in cells.
 pub const MAX_MAP_CELLS: f64 = 1000.0;
 

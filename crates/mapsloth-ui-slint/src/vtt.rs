@@ -8,6 +8,7 @@ use std::{
 };
 
 use mapsloth_application::bake::{self, BakeOptions, LibraryLookup};
+use mapsloth_domain::command::RenameMapCommand;
 use mapsloth_plugin_api::{Connection, LinkError, Sent, VttLink, VttTarget, World};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -339,6 +340,7 @@ fn send(ui: &MainWindow, s: &mut State) {
         ui.set_vtt_note(format!("“{}” isn't open: open it as GM, then send.", world.title).into());
         return;
     }
+    rename(ui, s);
     ui.invoke_close_export();
     s.exporting = true;
     s.status = format!("Checking “{}”…", world.title);
@@ -354,6 +356,18 @@ fn send(ui: &MainWindow, s: &mut State) {
         };
         answer(&inbox, &weak, Answer::Checked(Box::new(check)));
     });
+}
+
+/// The name typed in the dialog becomes the map's name (one undo step,
+/// saved with the map), so the next send and the file export keep it.
+fn rename(ui: &MainWindow, s: &mut State) {
+    let name = ui.get_vtt_scene_name().trim().to_string();
+    if name.is_empty() || name == s.document.scene().name {
+        return;
+    }
+    if let Err(e) = s.document.editor_mut().execute(&RenameMapCommand { name }) {
+        s.status = format!("Could not rename the map: {e}");
+    }
 }
 
 /// Takes the answers of background requests.
@@ -503,6 +517,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_vtt_refresh(action(ui, state, refresh));
     ui.on_vtt_send(action(ui, state, send));
     ui.on_vtt_forget_key(action(ui, state, forget));
+    ui.on_vtt_opened(action(ui, state, |ui, s| {
+        ui.set_vtt_scene_name(s.document.scene().name.clone().into());
+    }));
     ui.on_vtt_target_changed(action(ui, state, |ui, s| {
         show(ui, s);
         if chosen(ui, s).is_some()

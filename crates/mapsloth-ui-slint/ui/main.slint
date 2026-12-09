@@ -449,6 +449,7 @@ export component MainWindow inherits Window {
     callback export-opened();
     function open-export() {
         root.export-opened();
+        root.vtt-opened();
         export-popup.show();
     }
     callback export-finished(string);
@@ -458,6 +459,8 @@ export component MainWindow inherits Window {
     in property <[string]> export-targets: ["File"];
     in-out property <int> export-target;
     in-out property <string> vtt-url;
+    // The scene's name in the VTT: the map's name (renamed on send).
+    in-out property <string> vtt-scene-name;
     in-out property <string> vtt-key;
     in property <bool> vtt-has-key;
     in property <[string]> vtt-worlds;
@@ -468,6 +471,7 @@ export component MainWindow inherits Window {
     callback vtt-refresh();
     callback vtt-send();
     callback vtt-forget-key();
+    callback vtt-opened();
     callback vtt-answered();
     callback vtt-progress(string);
     callback close-export();
@@ -619,6 +623,15 @@ export component MainWindow inherits Window {
                         model: root.export-formats;
                         current-index <=> root.export-format;
                         selected => { root.export-opened(); }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Scene name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-scene-name;
+                        placeholder-text: "The scene's name in the VTT";
                     }
                 }
                 if root.export-target > 0: HorizontalLayout {

@@ -33,8 +33,8 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
-        Command, CommandError, MAX_MAP_CELLS, ResizeMapCommand, SetDarknessCommand, SetGridCommand,
-        SetLayerCommand,
+        Command, CommandError, MAX_MAP_CELLS, RenameMapCommand, ResizeMapCommand,
+        SetDarknessCommand, SetGridCommand, SetLayerCommand,
     },
     door::{DoorKind, DoorState},
     fill::rectangle,

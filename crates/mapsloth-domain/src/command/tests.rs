@@ -796,3 +796,15 @@ fn content_hash_validation() {
     assert!(ContentHash::parse(&format!("md5-{}", "0".repeat(64))).is_none());
     assert!(ContentHash::parse(&format!("sha256-{}", "A".repeat(64))).is_none());
 }
+
+#[test]
+fn renaming_the_map_is_undone_to_the_old_name() {
+    let mut s = scene();
+    let old = s.name.clone();
+    let undo = RenameMapCommand { name: "New".into() }
+        .apply(&mut s)
+        .unwrap();
+    assert_eq!(s.name, "New");
+    undo.apply(&mut s).unwrap();
+    assert_eq!(s.name, old);
+}

@@ -429,6 +429,9 @@ pub struct ExportMap {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SendMap {
+    /// The scene's name in the VTT; renames the map (one undo step, kept
+    /// for the next send). Default: the map's name.
+    pub scene_name: Option<String>,
     /// Pixels per cell; default 100, at most 256.
     pub pixels_per_cell: Option<u32>,
     /// Update the scene sent there before (its walls, doors, lights and

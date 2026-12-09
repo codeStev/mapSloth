@@ -293,12 +293,23 @@ impl MapSlothMcp {
             } = target.ok_or(
                 "no VTT world picked yet: the user picks one in MapSloth's File › Send to Foundry VTT… and sends once",
             )?;
+            let rename = p
+                .scene_name
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty());
             let (scene, facts) = host
-                .call(|cx| {
+                .call(move |cx| {
+                    if let Some(name) = rename
+                        && name != cx.editor.scene().name
+                    {
+                        cx.editor
+                            .execute(&RenameMapCommand { name })
+                            .map_err(|e| e.to_string())?;
+                    }
                     let scene = cx.editor.scene();
-                    (scene.clone(), AssetFacts::of(scene, cx.assets))
+                    Ok::<_, String>((scene.clone(), AssetFacts::of(scene, cx.assets)))
                 })
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())??;
             let worlds = link.worlds(&connection).map_err(|e| e.to_string())?;
             let world = worlds
                 .into_iter()
@@ -344,6 +355,7 @@ impl MapSlothMcp {
                 "world": world.title,
                 "vtt": link.name(),
                 "scene": if sent.created { "created" } else { "updated" },
+                "scene_name": scene.name,
                 "images": sent.images,
                 "removed": sent.removed,
                 "pixels_per_cell": ppc,

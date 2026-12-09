@@ -2417,6 +2417,7 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
     let send = |update| SendMap {
         pixels_per_cell: Some(10),
         update,
+        scene_name: None,
     };
     // Never picked: nowhere to send.
     let text = error_text(&tools().send_map(Parameters(send(None))).await);
@@ -2445,6 +2446,17 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
     assert!(text.contains("pass update: true"), "{text}");
     let again = json_of(&t.send_map(Parameters(send(Some(true)))).await);
     assert_eq!(again["scene"], "updated");
+    // A scene name renames the map, so the next send keeps it.
+    let named = json_of(
+        &t.send_map(Parameters(SendMap {
+            scene_name: Some(" Raided square ".into()),
+            ..send(Some(true))
+        }))
+        .await,
+    );
+    assert_eq!(named["scene_name"], "Raided square");
+    let kept = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(kept["scene_name"], "Raided square");
     let scenes = link.scenes.lock().unwrap();
     assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
 }
