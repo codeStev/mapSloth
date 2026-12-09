@@ -1,6 +1,6 @@
 # 0075. Scene folders when sending to a VTT
 
-- Status: Accepted
+- Status: Accepted (its dialog part amended by 0076)
 - Date: 2026-12-09
 
 ## Context and problem statement

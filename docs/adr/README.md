@@ -87,3 +87,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0073](0073-direct-foundry-export.md) | Direct export to a running Foundry world | Accepted |
 | [0074](0074-mcp-sends-to-the-picked-world.md) | MCP sends maps only to the world the user picked | Accepted |
 | [0075](0075-scene-folders-when-sending.md) | Scene folders when sending to a VTT | Accepted |
+| [0076](0076-scene-tree-and-updating-any-scene.md) | A scene tree in the send dialog, updating any scene, one-click update | Accepted |
