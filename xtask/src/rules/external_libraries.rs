@@ -1,6 +1,6 @@
-// ADL: docs/architecture/external-libraries.adl sha256=f05d4de9f48d5ccd5658495bd4cc87a0d87ec801cd56615d4b4cfb7ea01f1e4f
+// ADL: docs/architecture/external-libraries.adl sha256=07a93c2213ede743937e49b49a531d1cccbc9e61d379a16c14c72136d70cc822
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014,
-//! ADR-0015, ADR-0022, ADR-0025, ADR-0038).
+//! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -97,5 +97,14 @@ pub fn rules(r: &mut Rules) {
     });
     r.assert("ASSERT(only McpAdapter DEPENDS ON Mcp)", |b, name| {
         only(b, sev, name, &["mapsloth_mcp"], &["rmcp", "tokio", "axum"])
+    });
+    r.assert("ASSERT(only FoundryAdapter DEPENDS ON Http)", |b, name| {
+        only(
+            b,
+            sev,
+            name,
+            &["mapsloth_export_foundry"],
+            &["ureq", "rustls"],
+        )
     });
 }

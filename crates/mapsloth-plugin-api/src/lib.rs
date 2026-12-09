@@ -1,12 +1,14 @@
-//! Published plugin surface of MapSloth: Tool, Service, Exporter, Importer (AssetSource to come).
+//! Published plugin surface of MapSloth: Tool, Service, Exporter, VttLink, Importer (AssetSource to come).
 //!
 //! Built-in features implement these traits too (ADR-0007). Implementors are
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
+mod link;
 mod service;
 mod tool;
 
+pub use link::*;
 pub use service::*;
 pub use tool::*;
 

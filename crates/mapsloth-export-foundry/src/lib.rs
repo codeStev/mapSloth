@@ -1,10 +1,12 @@
-//! Driven adapter: Foundry VTT exporter (ADR-0027).
+//! Driven adapter: Foundry VTT exporter (ADR-0027) and the direct export
+//! into a running world (ADR-0073).
 //!
 //! Writes scene data for Foundry's "Import Data" (`<name>.json`) and the
 //! baked background next to it (`<name>.png`). Walls become wall documents
 //! per segment (door spans become door walls), lights become ambient
 //! lights. Coordinates are pixels; light radii are in the grid's units.
 
+mod link;
 mod regions;
 mod scene;
 mod walls;
@@ -12,8 +14,9 @@ mod walls;
 use std::path::{Path, PathBuf};
 
 use image::{ImageFormat, RgbaImage};
+pub use link::FoundryVttLink;
 use mapsloth_application::{
-    bake::{Baked, DoorImage, LevelBake, animated, export_levels},
+    bake::{DoorImage, LevelBake, animated, export_levels},
     ports::DecodedImage,
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
@@ -65,31 +68,11 @@ impl Exporter for FoundryExporter {
         doors: &[DoorImage],
         path: &Path,
     ) -> Result<(), ExportError> {
-        let mut textures = DoorTextures::new();
-        for door in doors {
-            let file = door_path(path, &door.asset);
-            save_image(&door.image, &file)?;
-            textures.insert(door.asset.clone(), (image_src(&file), door.pixels_per_cell));
+        let package = package(scene, levels, doors, path);
+        for (file, image) in &package.images {
+            save_image(image, file)?;
         }
-        let mut images = Vec::with_capacity(levels.len());
-        for (i, level) in levels.iter().enumerate() {
-            let background = level_path(&path.with_extension("png"), levels, i);
-            let foreground = level
-                .foreground
-                .as_ref()
-                .map(|baked| {
-                    let file = foreground_path(&background);
-                    save_png(baked, &file).map(|()| image_src(&file))
-                })
-                .transpose()?;
-            save_png(&level.baked, &background)?;
-            images.push(LevelImages {
-                background: image_src(&background),
-                foreground,
-            });
-        }
-        let document = foundry(scene, levels, &images, &textures);
-        let text = serde_json::to_string_pretty(&document)
+        let text = serde_json::to_string_pretty(&package.document)
             .map_err(|e| ExportError::Encode(e.to_string()))?;
         std::fs::write(path, text).map_err(|e| ExportError::Io(format!("{}: {e}", path.display())))
     }
@@ -124,6 +107,50 @@ impl Exporter for FoundryExporter {
     }
 }
 
+/// An export in memory: the scene data and every image with the file it
+/// goes to (its `src` in the data is [`image_src`] of that file).
+struct Package<'a> {
+    document: serde_json::Value,
+    images: Vec<(PathBuf, &'a DecodedImage)>,
+}
+
+/// The export of `scene` to the JSON file `path`: level images next to it
+/// (one per level, foregrounds where a level has overhead art) and the
+/// door images Foundry draws itself.
+fn package<'a>(
+    scene: &Scene,
+    levels: &'a [LevelBake],
+    doors: &'a [DoorImage],
+    path: &Path,
+) -> Package<'a> {
+    let mut files = Vec::new();
+    let mut textures = DoorTextures::new();
+    for door in doors {
+        let file = door_path(path, &door.asset);
+        textures.insert(door.asset.clone(), (image_src(&file), door.pixels_per_cell));
+        files.push((file, &door.image));
+    }
+    let mut images = Vec::with_capacity(levels.len());
+    for (i, level) in levels.iter().enumerate() {
+        let background = level_path(&path.with_extension("png"), levels, i);
+        let foreground = level.foreground.as_ref().map(|baked| {
+            let file = foreground_path(&background);
+            let src = image_src(&file);
+            files.push((file, &baked.image));
+            src
+        });
+        images.push(LevelImages {
+            background: image_src(&background),
+            foreground,
+        });
+        files.push((background, &level.baked.image));
+    }
+    Package {
+        document: foundry(scene, levels, &images, &textures),
+        images: files,
+    }
+}
+
 /// A level's image files, as paths in Foundry's user data (see
 /// [`image_src`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,10 +159,6 @@ pub struct LevelImages {
     pub background: String,
     /// Drawn above tokens (roofs, canopies), if the level has such art.
     pub foreground: Option<String>,
-}
-
-fn save_png(baked: &Baked, path: &Path) -> Result<(), ExportError> {
-    save_image(&baked.image, path)
 }
 
 fn save_image(image: &DecodedImage, path: &Path) -> Result<(), ExportError> {

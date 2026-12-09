@@ -10,3 +10,4 @@ slint = { path = "../slint" }
 image = { path = "../image" }
 rfd = { path = "../rfd" }
 rmcp = { path = "../rmcp" }
+ureq = { path = "../ureq" }
