@@ -389,14 +389,22 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
     if ui.get_status().as_str() != state.status {
-        let parts: Vec<generated::StatusPart> = hints::parts(&state.status)
+        let words: Vec<generated::StatusWord> = hints::words(&state.status)
             .into_iter()
-            .map(|p| generated::StatusPart {
-                text: p.text.into(),
-                key: p.key,
+            .map(|word| {
+                let parts: Vec<generated::StatusPart> = word
+                    .into_iter()
+                    .map(|p| generated::StatusPart {
+                        text: p.text.into(),
+                        key: p.key,
+                    })
+                    .collect();
+                generated::StatusWord {
+                    parts: ModelRc::new(slint::VecModel::from(parts)),
+                }
             })
             .collect();
-        ui.set_status_parts(ModelRc::new(slint::VecModel::from(parts)));
+        ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
     }
     ui.set_status(state.status.clone().into());
     let scene = state.document.scene();

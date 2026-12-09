@@ -41,10 +41,11 @@ fn key(text: &str) -> Part {
     }
 }
 
-/// `text` split into words (each with its following space, so the line can
-/// wrap between them) and key caps.
-pub fn parts(text: &str) -> Vec<Part> {
-    let mut out: Vec<Part> = Vec::new();
+/// `text` split into words, each a run of text and key caps ending in its
+/// following space: the line wraps between words, never inside one (so
+/// "(" stays with the key cap after it).
+pub fn words(text: &str) -> Vec<Vec<Part>> {
+    let mut out: Vec<Vec<Part>> = Vec::new();
     let words: Vec<&str> = text.split(' ').collect();
     for (i, word) in words.iter().enumerate() {
         let space = if i + 1 < words.len() { " " } else { "" };
@@ -56,9 +57,11 @@ pub fn parts(text: &str) -> Vec<Part> {
             Some(_) if !space.is_empty() => pieces.push(plain(space)),
             _ => {}
         }
-        out.extend(pieces);
+        pieces.retain(|p| !p.text.is_empty());
+        if !pieces.is_empty() {
+            out.push(pieces);
+        }
     }
-    out.retain(|p| !p.text.is_empty());
     out
 }
 
@@ -109,8 +112,9 @@ mod tests {
     use super::*;
 
     fn shown(text: &str) -> String {
-        parts(text)
+        words(text)
             .iter()
+            .flatten()
             .map(|p| {
                 if p.key {
                     format!("[{}]", p.text)
@@ -142,11 +146,23 @@ mod tests {
 
     #[test]
     fn words_keep_their_spaces_so_the_line_wraps_between_them() {
-        let p = parts("press Enter now");
+        let w = words("press Enter now");
         assert_eq!(
-            p,
-            [plain("press "), key("Enter"), plain(" "), plain("now"),]
+            w,
+            [
+                vec![plain("press ")],
+                vec![key("Enter"), plain(" ")],
+                vec![plain("now")],
+            ]
         );
-        assert!(parts("").is_empty());
+        assert!(words("").is_empty());
+    }
+
+    #[test]
+    fn brackets_stay_with_their_key_cap() {
+        assert_eq!(
+            words("nudge (Shift: finer)")[1],
+            [plain("("), key("Shift"), plain(": ")]
+        );
     }
 }

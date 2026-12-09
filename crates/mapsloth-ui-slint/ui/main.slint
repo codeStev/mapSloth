@@ -1,7 +1,7 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart } from "types.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord } from "types.slint";
 import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
@@ -369,7 +369,7 @@ export component MainWindow inherits Window {
     // folded to a button; changes are saved with the layout.
     in property <[LegendRow]> legend-rows;
     // The status text as words and key caps (`hints.rs`).
-    in property <[StatusPart]> status-parts;
+    in property <[StatusWord]> status-words;
     // The current level and the layer new objects go on, shown at the
     // map's top left.
     in property <string> map-level;
@@ -1943,6 +1943,32 @@ export component MainWindow inherits Window {
                 height: Tokens.dense(40px);
                 background: root.islands ? Tokens.ground : Tokens.panel;
                 if !root.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
+                // The whole hint, above the status bar, while a cut-off hint is hovered.
+                if hint.overflows && hint-touch.has-hover: Rectangle {
+                    x: Tokens.dense(10px) - 8px;
+                    y: -self.height - 4px;
+                    width: hint.width + 16px;
+                    height: full-hint.preferred-height + 20px;
+                    background: Tokens.panel;
+                    border-width: 1px;
+                    border-color: Tokens.edge;
+                    border-radius: Tokens.radius-md;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: Tokens.shadow;
+                    full-hint := FlexboxLayout {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        spacing: 0px;
+                        for w in root.status-words: HorizontalLayout {
+                            height: 18px;
+                            for p in w.parts: HorizontalLayout {
+                                if p.key: KeyCap { text: p.text; }
+                                if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
                 HorizontalLayout {
                     padding-left: Tokens.dense(10px);
                     padding-right: Tokens.dense(10px);
@@ -1950,20 +1976,34 @@ export component MainWindow inherits Window {
                     spacing: Tokens.dense(14px);
                     // Long texts show their start; the end is elided.
                     // Words and key caps, wrapping onto the second line.
-                    Rectangle {
+                    // A hint that doesn't fit ends in "…"; hovering shows all of it.
+                    hint := Rectangle {
                         horizontal-stretch: 1;
                         clip: true;
-                        FlexboxLayout {
+                        out property <bool> overflows: hint-flow.preferred-height > self.height + 1px;
+                        hint-flow := FlexboxLayout {
                             x: 0;
                             y: 0;
                             width: parent.width;
                             spacing: 0px;
-                            for p in root.status-parts: HorizontalLayout {
+                            for w in root.status-words: HorizontalLayout {
                                 height: 18px;
-                                if p.key: KeyCap { text: p.text; }
-                                if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                                for p in w.parts: HorizontalLayout {
+                                    if p.key: KeyCap { text: p.text; }
+                                    if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                                }
                             }
                         }
+                        if hint.overflows: Rectangle {
+                            x: parent.width - self.width;
+                            // On the last line that fits whole.
+                            y: Math.max(0, Math.floor(parent.height / 18px) - 1) * 18px;
+                            width: 22px;
+                            height: 18px;
+                            background: root.islands ? Tokens.ground : Tokens.panel;
+                            Text { text: "…"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+                        }
+                        hint-touch := TouchArea { }
                     }
                     if root.wall-check && root.wall-issues: StatusItem {
                         text: root.overlap-summary + "  ▶";
