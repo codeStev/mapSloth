@@ -144,6 +144,33 @@ fn write_key(file: &Path, key: &str) -> std::io::Result<()> {
     std::io::Write::write_all(&mut f, key.as_bytes())
 }
 
+/// Removes the key kept in `file`; none kept is fine.
+fn forget_key(file: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// *Forget*: removes the chosen link's kept key and the worlds it listed.
+fn forget(ui: &MainWindow, s: &mut State) {
+    let Some(link) = chosen(ui, s) else {
+        return;
+    };
+    let Some(file) = s.vtt.key_file(link.as_ref()) else {
+        return;
+    };
+    let note = match forget_key(&file) {
+        Ok(()) => {
+            s.vtt.worlds.clear();
+            "The API key was removed. Enter one to send again.".to_string()
+        }
+        Err(e) => format!("Could not remove the API key: {e}"),
+    };
+    show(ui, s);
+    ui.set_vtt_note(note.into());
+}
+
 /// `world` as the dialog lists it.
 fn label(world: &World) -> String {
     let state = if world.online { "" } else { " – offline" };
@@ -460,6 +487,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.set_export_targets(ModelRc::new(VecModel::from(targets(&state.borrow()))));
     ui.on_vtt_refresh(action(ui, state, refresh));
     ui.on_vtt_send(action(ui, state, send));
+    ui.on_vtt_forget_key(action(ui, state, forget));
     ui.on_vtt_target_changed(action(ui, state, |ui, s| {
         show(ui, s);
         if chosen(ui, s).is_some()
@@ -531,5 +559,8 @@ mod tests {
             let mode = std::fs::metadata(&file).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+        forget_key(&file).unwrap();
+        assert_eq!(read_key(&file), None);
+        forget_key(&file).unwrap();
     }
 }

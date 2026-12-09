@@ -467,6 +467,7 @@ export component MainWindow inherits Window {
     callback vtt-target-changed();
     callback vtt-refresh();
     callback vtt-send();
+    callback vtt-forget-key();
     callback vtt-answered();
     callback vtt-progress(string);
     callback close-export();
@@ -640,6 +641,7 @@ export component MainWindow inherits Window {
                         placeholder-text: root.vtt-has-key ? "Kept – type a new one to replace it" : "The relay's API key";
                         accepted => { root.vtt-refresh(); }
                     }
+                    if root.vtt-has-key: Button { text: "Forget"; enabled: !root.vtt-busy; clicked => { root.vtt-forget-key(); } }
                 }
                 if root.export-target > 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);
