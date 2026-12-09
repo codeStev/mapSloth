@@ -176,7 +176,7 @@ fn show_summary(ui: &MainWindow, s: &State) {
     ui.set_export_targets(ModelRc::new(VecModel::from(vtt::targets(s))));
     let link = vtt::chosen(ui, s);
     let exporter: &dyn Exporter = match (&link, exporters.get(index)) {
-        (Some(link), _) => link.exporter(),
+        (Some(conn), _) => conn.link.exporter(),
         (None, Some(e)) => e.as_ref(),
         (None, None) => return,
     };

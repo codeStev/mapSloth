@@ -1,5 +1,6 @@
 //! Sending the map straight into a running VTT (ADR-0073): the export
-//! dialog's *Send to* targets beside *File*, their relay, key and world.
+//! dialog's *Send to* targets beside *File* are the connections set up in
+//! *VTT connections* (ADR-0077), each a link with its relay and key.
 
 use std::{
     collections::BTreeMap,
@@ -20,23 +21,33 @@ use crate::{
     MainWindow, Shared, State, action, export, files::error_dialog, generated::VttRow, with_state,
 };
 
+mod connections;
 mod places;
 
 use places::{Place, Row};
 
-/// Setting keys of a link (ADR-0073); its key lives in a file of its own.
+/// Setting keys of a connection (ADR-0077); its key lives in a file of
+/// its own. A connection's settings are kept under its id; `link` names
+/// its kind (default: the id, as settings from before ADR-0077 have it).
+const NAME: &str = "name";
+const LINK: &str = "link";
 const URL: &str = "url";
+/// Set on the connection sent with last (where services send, ADR-0074).
+const LAST: &str = "last";
 const WORLD: &str = "world";
 const FOLDER: &str = "folder";
 
-/// The links, their settings and the worlds last listed.
+/// The links, the connections set up for them and the worlds last listed.
 pub struct Vtt {
     links: Vec<Arc<dyn VttLink>>,
     keys_dir: Option<PathBuf>,
-    /// Options by link id (relay URL, last world's id).
+    /// Settings by connection id (name, link, relay URL, last world, …).
     options: BTreeMap<String, BTreeMap<String, String>>,
-    /// The worlds of the chosen link, as listed last.
+    /// The worlds of a connection (its id), as listed last.
     worlds: Vec<World>,
+    worlds_of: Option<String>,
+    /// The connection shown in *VTT connections*.
+    editing: Option<String>,
     /// The scene folders and scenes of the picked world, as listed last,
     /// and the dialog's tree of them.
     structure: VttStructure,
@@ -57,11 +68,20 @@ enum Answer {
     Structure(String, Result<VttStructure, LinkError>),
     /// A folder was created.
     Created(Result<VttFolder, LinkError>),
+    /// *Check connection* of a connection (its id).
+    Probed(String, Result<Vec<World>, LinkError>),
+}
+
+/// A connection: its id (settings, key file) and its link.
+#[derive(Clone)]
+pub struct Conn {
+    pub id: String,
+    pub link: Arc<dyn VttLink>,
 }
 
 /// The send after the scene check.
 struct Check {
-    link: Arc<dyn VttLink>,
+    conn: Conn,
     connection: Connection,
     world: World,
     /// The scene (id) created or updated.
@@ -88,6 +108,8 @@ impl Vtt {
             keys_dir,
             options: BTreeMap::new(),
             worlds: Vec::new(),
+            worlds_of: None,
+            editing: None,
             structure: VttStructure::default(),
             rows: Vec::new(),
             busy: false,
@@ -95,30 +117,88 @@ impl Vtt {
         }
     }
 
-    fn key_file(&self, link: &dyn VttLink) -> Option<PathBuf> {
-        Some(self.keys_dir.as_ref()?.join(format!("{}-key", link.id())))
+    /// The connections set up, in settings order.
+    fn connections(&self) -> Vec<Conn> {
+        self.options
+            .iter()
+            .filter_map(|(id, options)| {
+                let kind = options.get(LINK).unwrap_or(id);
+                let link = self.links.iter().find(|l| l.id() == kind)?;
+                Some(Conn {
+                    id: id.clone(),
+                    link: Arc::clone(link),
+                })
+            })
+            .collect()
     }
 
-    fn option(&self, link: &dyn VttLink, key: &str) -> String {
+    fn conn(&self, id: &str) -> Option<Conn> {
+        self.connections().into_iter().find(|c| c.id == id)
+    }
+
+    /// A connection's name as listed (default: its link's).
+    fn name(&self, conn: &Conn) -> String {
+        let name = self.option(&conn.id, NAME);
+        if name.trim().is_empty() {
+            conn.link.name().to_string()
+        } else {
+            name
+        }
+    }
+
+    /// Where a connection's API key is kept (`<config dir>/<id>-key`).
+    fn key_file(&self, id: &str) -> Option<PathBuf> {
+        Some(self.keys_dir.as_ref()?.join(format!("{id}-key")))
+    }
+
+    fn has_key(&self, id: &str) -> bool {
+        self.key_file(id).and_then(|f| read_key(&f)).is_some()
+    }
+
+    /// A connection's relay and key, or what is missing.
+    fn connection(&self, id: &str) -> Result<Connection, String> {
+        let url = self.option(id, URL);
+        if url.is_empty() {
+            return Err("this connection has no relay address: set it in VTT connections".into());
+        }
+        let key = self
+            .key_file(id)
+            .and_then(|f| read_key(&f))
+            .ok_or("this connection has no API key: set it in VTT connections")?;
+        Ok(Connection { url, key })
+    }
+
+    fn option(&self, id: &str, key: &str) -> String {
         self.options
-            .get(link.id())
+            .get(id)
             .and_then(|o| o.get(key))
             .cloned()
             .unwrap_or_default()
     }
 
     /// The scene `scene` was last sent to in `world` (else its own id).
-    fn own_scene(&self, link: &dyn VttLink, world: &str, scene: &Scene) -> String {
-        let id = link.scene_id(scene);
-        let sent = self.option(link, &sent_key(world, &id));
+    fn own_scene(&self, conn: &Conn, world: &str, scene: &Scene) -> String {
+        let id = conn.link.scene_id(scene);
+        let sent = self.option(&conn.id, &sent_key(world, &id));
         if sent.is_empty() { id } else { sent }
     }
 
-    fn set_option(&mut self, link: &dyn VttLink, key: &str, value: String) {
+    fn set_option(&mut self, id: &str, key: &str, value: String) {
         self.options
-            .entry(link.id().to_string())
+            .entry(id.to_string())
             .or_default()
             .insert(key.to_string(), value);
+    }
+
+    /// Marks `id` as the connection sent with last.
+    fn sent_with(&mut self, id: &str) {
+        for (conn, options) in &mut self.options {
+            if conn == id {
+                options.insert(LAST.into(), "1".into());
+            } else {
+                options.remove(LAST);
+            }
+        }
     }
 }
 
@@ -128,37 +208,45 @@ fn sent_key(world: &str, own: &str) -> String {
     format!("scene.{world}.{own}")
 }
 
-/// The export dialog's *Send to* entries: the file, then each link.
+/// The export dialog's *Send to* entries: the file, then each connection.
 pub fn targets(s: &State) -> Vec<SharedString> {
     std::iter::once("File".into())
-        .chain(s.vtt.links.iter().map(|l| l.name().into()))
+        .chain(s.vtt.connections().iter().map(|c| s.vtt.name(c).into()))
         .collect()
 }
 
-/// The link chosen as the export target, if one is (not *File*); its
-/// format decides the export summary.
-pub fn chosen(ui: &MainWindow, s: &State) -> Option<Arc<dyn VttLink>> {
+/// The connection chosen as the export target, if one is (not *File*);
+/// its link's format decides the export summary.
+pub fn chosen(ui: &MainWindow, s: &State) -> Option<Conn> {
     let i = usize::try_from(ui.get_export_target())
         .ok()?
         .checked_sub(1)?;
-    s.vtt.links.get(i).cloned()
+    s.vtt.connections().into_iter().nth(i)
 }
 
-/// Where services send maps (ADR-0074): the first link with a world
-/// picked in the dialog, a relay and a kept key.
+/// Where services send maps (ADR-0074): the connection sent with last
+/// (else the first with a world picked), its world and the scene the open
+/// map went to there.
 pub fn target(s: &State) -> Option<VttTarget> {
-    s.vtt.links.iter().find_map(|link| {
-        let world = s.vtt.option(link.as_ref(), WORLD);
-        let url = s.vtt.option(link.as_ref(), URL);
-        let key = read_key(&s.vtt.key_file(link.as_ref())?)?;
-        let own = link.scene_id(s.document.scene());
-        let sent = s.vtt.option(link.as_ref(), &sent_key(&world, &own));
-        (!world.is_empty() && !url.is_empty()).then(|| VttTarget {
-            link: Arc::clone(link),
-            connection: Connection { url, key },
+    last_target(s).map(|(_, t)| t)
+}
+
+/// [`target`] with its connection.
+fn last_target(s: &State) -> Option<(Conn, VttTarget)> {
+    let mut all = s.vtt.connections();
+    all.sort_by_key(|c| s.vtt.option(&c.id, LAST) != "1");
+    all.into_iter().find_map(|conn| {
+        let world = s.vtt.option(&conn.id, WORLD);
+        let connection = s.vtt.connection(&conn.id).ok()?;
+        let own = conn.link.scene_id(s.document.scene());
+        let sent = s.vtt.option(&conn.id, &sent_key(&world, &own));
+        let target = VttTarget {
+            link: Arc::clone(&conn.link),
+            connection,
             world,
             scene: (!sent.is_empty()).then_some(sent),
-        })
+        };
+        (!target.world.is_empty()).then_some((conn, target))
     })
 }
 
@@ -168,6 +256,7 @@ pub fn restore(
     options: &BTreeMap<String, BTreeMap<String, String>>,
 ) {
     s.vtt.options = options.clone();
+    ui.set_export_targets(ModelRc::new(VecModel::from(targets(s))));
     show(ui, s);
 }
 
@@ -210,52 +299,29 @@ fn forget_key(file: &Path) -> std::io::Result<()> {
     }
 }
 
-/// *Forget*: removes the chosen link's kept key and the worlds it listed.
-fn forget(ui: &MainWindow, s: &mut State) {
-    let Some(link) = chosen(ui, s) else {
-        return;
-    };
-    let Some(file) = s.vtt.key_file(link.as_ref()) else {
-        return;
-    };
-    let note = match forget_key(&file) {
-        Ok(()) => {
-            s.vtt.worlds.clear();
-            "The API key was removed. Enter one to send again.".to_string()
-        }
-        Err(e) => format!("Could not remove the API key: {e}"),
-    };
-    show(ui, s);
-    ui.set_vtt_note(note.into());
-}
-
 /// `world` as the dialog lists it.
 fn label(world: &World) -> String {
     let state = if world.online { "" } else { " – offline" };
     format!("{} (Foundry {}){state}", world.title, world.version)
 }
 
-/// The dialog's link fields from the state.
+/// The export dialog's connection part from the state.
 fn show(ui: &MainWindow, s: &mut State) {
-    let link = chosen(ui, s).or_else(|| s.vtt.links.first().cloned());
-    let Some(link) = link else {
+    ui.set_vtt_busy(s.vtt.busy);
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
-    ui.set_vtt_url(s.vtt.option(link.as_ref(), URL).into());
-    ui.set_vtt_has_key(
-        s.vtt
-            .key_file(link.as_ref())
-            .and_then(|f| read_key(&f))
-            .is_some(),
-    );
-    show_worlds(ui, s, link.as_ref());
-    ui.set_vtt_busy(s.vtt.busy);
+    if s.vtt.worlds_of.as_deref() != Some(conn.id.as_str()) {
+        s.vtt.worlds.clear();
+        s.vtt.structure = VttStructure::default();
+    }
+    show_worlds(ui, s, &conn);
 }
 
-fn show_worlds(ui: &MainWindow, s: &mut State, link: &dyn VttLink) {
+fn show_worlds(ui: &MainWindow, s: &mut State, conn: &Conn) {
     let labels: Vec<SharedString> = s.vtt.worlds.iter().map(|w| label(w).into()).collect();
     ui.set_vtt_worlds(ModelRc::new(VecModel::from(labels)));
-    let last = s.vtt.option(link, WORLD);
+    let last = s.vtt.option(&conn.id, WORLD);
     let index = s
         .vtt
         .worlds
@@ -263,15 +329,15 @@ fn show_worlds(ui: &MainWindow, s: &mut State, link: &dyn VttLink) {
         .position(|w| w.id == last)
         .map_or(-1, |i| i32::try_from(i).unwrap_or(-1));
     ui.set_vtt_world(index);
-    show_folders(ui, s, link);
+    show_folders(ui, s, conn);
 }
 
 /// The *Where* tree of the picked world; the map's scene, else the folder
 /// used last, is preselected.
-fn show_folders(ui: &MainWindow, s: &mut State, link: &dyn VttLink) {
+fn show_folders(ui: &MainWindow, s: &mut State, conn: &Conn) {
     s.vtt.rows = places::rows(&s.vtt.structure);
     let own = selected_world(ui, s)
-        .map(|w| s.vtt.own_scene(link, &w.id, s.document.scene()))
+        .map(|w| s.vtt.own_scene(conn, &w.id, s.document.scene()))
         .unwrap_or_default();
     let rows: Vec<VttRow> = s
         .vtt
@@ -288,20 +354,18 @@ fn show_folders(ui: &MainWindow, s: &mut State, link: &dyn VttLink) {
         })
         .collect();
     ui.set_vtt_rows(ModelRc::new(VecModel::from(rows)));
-    let index = places::preselect(&s.vtt.rows, &own, &s.vtt.option(link, FOLDER));
+    let index = places::preselect(&s.vtt.rows, &own, &s.vtt.option(&conn.id, FOLDER));
     ui.set_vtt_row(i32::try_from(index).unwrap_or(0));
     show_plan(ui, s);
 }
 
 /// The line under the tree: what *Send* does with the picked row.
 fn show_plan(ui: &MainWindow, s: &State) {
-    let (Some(link), Some(world)) = (chosen(ui, s), selected_world(ui, s)) else {
+    let (Some(conn), Some(world)) = (chosen(ui, s), selected_world(ui, s)) else {
         ui.set_vtt_plan(SharedString::new());
         return;
     };
-    let own = s
-        .vtt
-        .own_scene(link.as_ref(), &world.id, s.document.scene());
+    let own = s.vtt.own_scene(&conn, &world.id, s.document.scene());
     let place = selected_place(ui, s);
     let name = ui.get_vtt_scene_name();
     ui.set_vtt_plan(places::plan(&s.vtt.structure, &place, &own, name.trim()).into());
@@ -338,20 +402,20 @@ fn parent_folder(ui: &MainWindow, s: &State) -> Option<VttFolder> {
 
 /// Lists the picked world's scene folders in the background.
 fn load_folders(ui: &MainWindow, s: &mut State) {
-    let Some(link) = chosen(ui, s) else {
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
     s.vtt.structure = VttStructure::default();
-    show_folders(ui, s, link.as_ref());
+    show_folders(ui, s, &conn);
     let Some(world) = selected_world(ui, s).filter(|w| w.online) else {
         return;
     };
-    let Ok(connection) = take_fields(ui, s, link.as_ref()) else {
+    let Ok(connection) = s.vtt.connection(&conn.id) else {
         return;
     };
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
     std::thread::spawn(move || {
-        let result = link.structure(&connection, &world);
+        let result = conn.link.structure(&connection, &world);
         answer(&inbox, &weak, Answer::Structure(world.id, result));
     });
 }
@@ -370,14 +434,14 @@ fn folders_listed(
         Ok(structure) => s.vtt.structure = structure,
         Err(e) => ui.set_vtt_note(format!("Could not list the folders: {e}").into()),
     }
-    if let Some(link) = chosen(ui, s) {
-        show_folders(ui, s, link.as_ref());
+    if let Some(conn) = chosen(ui, s) {
+        show_folders(ui, s, &conn);
     }
 }
 
 /// *Create*: a folder named as typed, inside the picked one (or at the top).
 fn create_folder(ui: &MainWindow, s: &mut State) {
-    let Some(link) = chosen(ui, s) else {
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
     let name = ui.get_vtt_new_folder().trim().to_string();
@@ -388,7 +452,7 @@ fn create_folder(ui: &MainWindow, s: &mut State) {
         ui.set_vtt_note("Pick an open world first.".into());
         return;
     };
-    let connection = match take_fields(ui, s, link.as_ref()) {
+    let connection = match s.vtt.connection(&conn.id) {
         Ok(c) => c,
         Err(e) => {
             ui.set_vtt_note(e.into());
@@ -399,13 +463,15 @@ fn create_folder(ui: &MainWindow, s: &mut State) {
     ui.set_vtt_note(format!("Creating “{name}”…").into());
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
     std::thread::spawn(move || {
-        let result = link.create_folder(&connection, &world, &name, parent.as_ref());
+        let result = conn
+            .link
+            .create_folder(&connection, &world, &name, parent.as_ref());
         answer(&inbox, &weak, Answer::Created(result));
     });
 }
 
 fn folder_created(ui: &MainWindow, s: &mut State, result: Result<VttFolder, LinkError>) {
-    let Some(link) = chosen(ui, s) else {
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
     match result {
@@ -414,11 +480,11 @@ fn folder_created(ui: &MainWindow, s: &mut State, result: Result<VttFolder, Link
             ui.set_vtt_new_folder(SharedString::new());
             ui.set_vtt_adding_folder(false);
             // Picked next: the map's scene goes into it.
-            s.vtt.set_option(link.as_ref(), FOLDER, folder.id.clone());
+            s.vtt.set_option(&conn.id, FOLDER, folder.id.clone());
             s.vtt.structure.folders.push(folder.clone());
             s.vtt.structure.folders.sort();
             s.vtt.rows = places::rows(&s.vtt.structure);
-            show_folders(ui, s, link.as_ref());
+            show_folders(ui, s, &conn);
             if let Some(i) = s
                 .vtt
                 .rows
@@ -433,37 +499,15 @@ fn folder_created(ui: &MainWindow, s: &mut State, result: Result<VttFolder, Link
     }
 }
 
-/// Takes the URL and a newly entered key from the dialog: the URL into
-/// the settings, the key into its file (the field is cleared).
-fn take_fields(ui: &MainWindow, s: &mut State, link: &dyn VttLink) -> Result<Connection, String> {
-    let url = ui.get_vtt_url().trim().trim_end_matches('/').to_string();
-    s.vtt.set_option(link, URL, url.clone());
-    let typed = ui.get_vtt_key().trim().to_string();
-    let file = s
-        .vtt
-        .key_file(link)
-        .ok_or("there is no folder for the API key")?;
-    if !typed.is_empty() {
-        write_key(&file, &typed).map_err(|e| format!("could not keep the API key: {e}"))?;
-        ui.set_vtt_key(SharedString::new());
-        ui.set_vtt_has_key(true);
-    }
-    if url.is_empty() {
-        return Err("enter the relay's address".into());
-    }
-    let key = read_key(&file).ok_or("enter the relay's API key")?;
-    Ok(Connection { url, key })
-}
-
 /// Lists the worlds the relay reaches, in the background.
 fn refresh(ui: &MainWindow, s: &mut State) {
-    let Some(link) = chosen(ui, s) else {
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
     if s.vtt.busy {
         return;
     }
-    let connection = match take_fields(ui, s, link.as_ref()) {
+    let connection = match s.vtt.connection(&conn.id) {
         Ok(c) => c,
         Err(e) => {
             ui.set_vtt_note(e.into());
@@ -473,9 +517,10 @@ fn refresh(ui: &MainWindow, s: &mut State) {
     s.vtt.busy = true;
     ui.set_vtt_busy(true);
     ui.set_vtt_note("Asking the relay for its worlds…".into());
+    s.vtt.worlds_of = Some(conn.id.clone());
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
     std::thread::spawn(move || {
-        let result = link.worlds(&connection);
+        let result = conn.link.worlds(&connection);
         answer(&inbox, &weak, Answer::Listed(result));
     });
 }
@@ -510,40 +555,40 @@ fn listed(ui: &MainWindow, s: &mut State, result: &Result<Vec<World>, LinkError>
             ui.set_vtt_note(e.to_string().into());
         }
     }
-    if let Some(link) = chosen(ui, s) {
-        show_worlds(ui, s, link.as_ref());
+    if let Some(conn) = chosen(ui, s) {
+        show_worlds(ui, s, &conn);
     }
     load_folders(ui, s);
 }
 
 /// The world picked in the dialog, remembered for next time.
-fn picked_world(ui: &MainWindow, s: &mut State, link: &dyn VttLink) -> Option<World> {
+fn picked_world(ui: &MainWindow, s: &mut State, conn: &Conn) -> Option<World> {
     let world = usize::try_from(ui.get_vtt_world())
         .ok()
         .and_then(|i| s.vtt.worlds.get(i))
         .cloned()?;
-    s.vtt.set_option(link, WORLD, world.id.clone());
+    s.vtt.set_option(&conn.id, WORLD, world.id.clone());
     Some(world)
 }
 
 /// Sends the map: checks whether the world has its scene already (in the
 /// background), asks before updating it, then bakes and sends.
 fn send(ui: &MainWindow, s: &mut State) {
-    let Some(link) = chosen(ui, s) else {
+    let Some(conn) = chosen(ui, s) else {
         return;
     };
     if s.exporting || s.vtt.busy {
         s.status = "An export is still running".into();
         return;
     }
-    let connection = match take_fields(ui, s, link.as_ref()) {
+    let connection = match s.vtt.connection(&conn.id) {
         Ok(c) => c,
         Err(e) => {
             ui.set_vtt_note(e.into());
             return;
         }
     };
-    let Some(world) = picked_world(ui, s, link.as_ref()) else {
+    let Some(world) = picked_world(ui, s, &conn) else {
         ui.set_vtt_note("Pick a world first (↻ lists them).".into());
         return;
     };
@@ -552,12 +597,10 @@ fn send(ui: &MainWindow, s: &mut State) {
         return;
     }
     rename(ui, s);
-    let own = s
-        .vtt
-        .own_scene(link.as_ref(), &world.id, s.document.scene());
+    let own = s.vtt.own_scene(&conn, &world.id, s.document.scene());
     let target = selected_place(ui, s);
     if let Place::Folder(f) = &target {
-        s.vtt.set_option(link.as_ref(), FOLDER, f.id.clone());
+        s.vtt.set_option(&conn.id, FOLDER, f.id.clone());
     }
     let (scene_id, place) = places::aim(&target, &own);
     ui.invoke_close_export();
@@ -565,9 +608,9 @@ fn send(ui: &MainWindow, s: &mut State) {
     s.status = format!("Checking “{}”…", world.title);
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
     std::thread::spawn(move || {
-        let state = link.scene_state(&connection, &world, &scene_id);
+        let state = conn.link.scene_state(&connection, &world, &scene_id);
         let check = Check {
-            link,
+            conn,
             connection,
             world,
             scene: scene_id,
@@ -584,14 +627,23 @@ fn send(ui: &MainWindow, s: &mut State) {
 /// before replacing a scene MapSloth didn't send. Without a world picked
 /// yet, it opens the dialog.
 fn quick_send(ui: &MainWindow, s: &mut State) {
-    let Some(VttTarget {
-        link,
-        connection,
-        world,
-        scene,
-    }) = target(s)
+    // The connection sent with last, like services (ADR-0074).
+    let found = last_target(s);
+    let Some((
+        conn,
+        VttTarget {
+            link,
+            connection,
+            world,
+            scene,
+        },
+    )) = found
     else {
-        ui.invoke_open_send(1);
+        if s.vtt.connections().is_empty() {
+            ui.invoke_ui_command("vtt-connections".into());
+        } else {
+            ui.invoke_open_send(1);
+        }
         return;
     };
     if s.exporting || s.vtt.busy {
@@ -630,7 +682,7 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
             ),
         };
         let check = Check {
-            link,
+            conn,
             connection,
             world,
             scene,
@@ -668,13 +720,14 @@ fn answered(ui: &MainWindow, s: &mut State) {
             Answer::Checked(check) => checked(ui, s, *check),
             Answer::Structure(world, result) => folders_listed(ui, s, &world, result),
             Answer::Created(result) => folder_created(ui, s, result),
+            Answer::Probed(id, result) => connections::probed(ui, s, &id, &result),
         }
     }
 }
 
 fn checked(ui: &MainWindow, s: &mut State, check: Check) {
     let Check {
-        link,
+        conn,
         connection,
         world,
         scene: scene_id,
@@ -698,10 +751,12 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
         return;
     }
     // The map is updated there from now on (also by *Update in Foundry*).
+    let link = conn.link;
     let own = link.scene_id(s.document.scene());
     s.vtt
-        .set_option(link.as_ref(), &sent_key(&world.id, &own), scene_id.clone());
-    s.vtt.set_option(link.as_ref(), WORLD, world.id.clone());
+        .set_option(&conn.id, &sent_key(&world.id, &own), scene_id.clone());
+    s.vtt.set_option(&conn.id, WORLD, world.id.clone());
+    s.vtt.sent_with(&conn.id);
     let ppc = export::resolution(ui);
     let folder = s.document.title().trim_end_matches(" *").to_string();
     let scene = s.document.scene().clone();
@@ -834,7 +889,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.set_export_targets(ModelRc::new(VecModel::from(targets(&state.borrow()))));
     ui.on_vtt_refresh(action(ui, state, refresh));
     ui.on_vtt_send(action(ui, state, send));
-    ui.on_vtt_forget_key(action(ui, state, forget));
+    connections::connect(ui, state);
     ui.on_vtt_world_picked(action(ui, state, load_folders));
     ui.on_vtt_row_picked(action(ui, state, |ui, s| show_plan(ui, s)));
     ui.on_vtt_quick_send(action(ui, state, quick_send));
@@ -848,9 +903,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             return;
         }
         if s.vtt.worlds.is_empty() {
-            if ui.get_vtt_has_key() && !ui.get_vtt_url().is_empty() {
-                refresh(ui, s);
-            }
+            refresh(ui, s);
         } else {
             // The world changes while the dialog is closed: listed afresh.
             ui.set_vtt_note(SharedString::new());
@@ -865,6 +918,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
 #[cfg(test)]
 mod tests {
+    use mapsloth_application::bake::{DoorImage, LevelBake};
+
     use super::*;
 
     fn world(online: bool) -> World {
@@ -904,6 +959,85 @@ mod tests {
             message(&world(true), &again, 1),
             "Sent to “Dev”: scene updated, 3 changed or removed, 1 image (1 missing asset left out). Changed images may need a reload in Foundry."
         );
+    }
+
+    struct FakeVttLink;
+
+    impl VttLink for FakeVttLink {
+        fn id(&self) -> &str {
+            "foundry"
+        }
+        fn name(&self) -> &str {
+            "Foundry VTT"
+        }
+        fn exporter(&self) -> &dyn mapsloth_plugin_api::Exporter {
+            unimplemented!()
+        }
+        fn worlds(&self, _: &Connection) -> Result<Vec<World>, LinkError> {
+            Ok(Vec::new())
+        }
+        fn scene_id(&self, _: &Scene) -> String {
+            String::new()
+        }
+        fn scene_state(&self, _: &Connection, _: &World, _: &str) -> Result<SceneState, LinkError> {
+            Ok(SceneState::Missing)
+        }
+        fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
+            Ok(VttStructure::default())
+        }
+        fn create_folder(
+            &self,
+            _: &Connection,
+            _: &World,
+            _: &str,
+            _: Option<&VttFolder>,
+        ) -> Result<VttFolder, LinkError> {
+            unimplemented!()
+        }
+        fn send(
+            &self,
+            _: &Connection,
+            _: &Destination<'_>,
+            _: &Scene,
+            _: &[LevelBake],
+            _: &[DoorImage],
+            _: &mut dyn FnMut(&str),
+        ) -> Result<Sent, LinkError> {
+            unimplemented!()
+        }
+    }
+
+    #[test]
+    fn settings_from_before_named_connections_become_the_first_one() {
+        let dir = tempfile::tempdir().unwrap();
+        write_key(&dir.path().join("foundry-key"), "secret").unwrap();
+        let mut vtt = Vtt::new(vec![Arc::new(FakeVttLink)], Some(dir.path().into()));
+        // As ADR-0073 kept them: under the link's id, no name or kind.
+        vtt.set_option("foundry", URL, "http://relay:3010".into());
+        vtt.set_option("foundry", WORLD, "fvtt_1".into());
+        let all = vtt.connections();
+        assert_eq!(all.len(), 1);
+        assert_eq!(vtt.name(&all[0]), "Foundry VTT");
+        let connection = vtt.connection("foundry").unwrap();
+        assert_eq!(connection.url, "http://relay:3010");
+        assert_eq!(connection.key, "secret", "the same key file");
+        // A second one: its own key file, named apart.
+        vtt.set_option("foundry-2", LINK, "foundry".into());
+        vtt.set_option("foundry-2", NAME, "Friend's server".into());
+        let all = vtt.connections();
+        assert_eq!(vtt.name(&all[1]), "Friend's server");
+        assert!(
+            vtt.connection("foundry-2")
+                .unwrap_err()
+                .contains("relay address")
+        );
+        vtt.set_option("foundry-2", URL, "http://friend:3010".into());
+        assert!(vtt.connection("foundry-2").unwrap_err().contains("API key"));
+        // Sent with last: where services send.
+        vtt.sent_with("foundry-2");
+        assert_eq!(vtt.option("foundry-2", LAST), "1");
+        vtt.sent_with("foundry");
+        assert_eq!(vtt.option("foundry-2", LAST), "");
     }
 
     #[test]

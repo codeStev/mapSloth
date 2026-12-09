@@ -145,6 +145,7 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
         ("Save as…", "Ctrl+Shift+S", "save-as"),
         ("Export…", "", "export"),
         ("Update in Foundry VTT", "Ctrl+Shift+U", "vtt-update"),
+        ("VTT connections…", "relay and API key", "vtt-connections"),
         ("Ready for the VTT?", "checklist", "check"),
         ("Undo", "Ctrl+Z", "undo"),
         ("Redo", "Ctrl+Y", "redo"),

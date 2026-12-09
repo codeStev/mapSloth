@@ -185,6 +185,7 @@ export component MainWindow inherits Window {
         else if name == "save-as" { root.save-map-as(); }
         else if name == "export" { root.open-export(); }
         else if name == "vtt-update" { root.vtt-quick-send(); }
+        else if name == "vtt-connections" { root.open-connections(false); }
         else if name == "check" { root.check-opened(); check-popup.show(); }
         else if name == "undo" { root.undo(); }
         else if name == "redo" { root.redo(); }
@@ -460,11 +461,8 @@ export component MainWindow inherits Window {
     // world to send to, and a line of what is going on.
     in property <[string]> export-targets: ["File"];
     in-out property <int> export-target;
-    in-out property <string> vtt-url;
     // The scene's name in the VTT: the map's name (renamed on send).
     in-out property <string> vtt-scene-name;
-    in-out property <string> vtt-key;
-    in property <bool> vtt-has-key;
     in property <[string]> vtt-worlds;
     in-out property <int> vtt-world: -1;
     in property <string> vtt-note;
@@ -472,7 +470,36 @@ export component MainWindow inherits Window {
     callback vtt-target-changed();
     callback vtt-refresh();
     callback vtt-send();
-    callback vtt-forget-key();
+    // *VTT connections* (ADR-0077): the connections, the one shown, its
+    // fields (a kept key is never shown) and what *Check* found.
+    in property <[string]> conn-names;
+    in-out property <int> conn-index: -1;
+    in-out property <string> conn-name;
+    in property <string> conn-kind;
+    in-out property <string> conn-url;
+    in-out property <string> conn-key;
+    in property <bool> conn-has-key;
+    in property <string> conn-note;
+    in property <bool> conn-busy;
+    // Opened from the export dialog: it is shown again on closing.
+    in-out property <bool> conn-from-export;
+    callback conn-opened();
+    callback conn-picked();
+    callback conn-add();
+    callback conn-remove();
+    callback conn-forget-key();
+    callback conn-check();
+    callback conn-apply();
+    function open-connections(from-export: bool) {
+        root.conn-from-export = from-export;
+        root.conn-opened();
+        connections-popup.show();
+    }
+    function close-connections() {
+        root.conn-apply();
+        connections-popup.close();
+        if root.conn-from-export { root.open-export(); }
+    }
     // The picked world's scene folders and scenes (ADR-0076), the row
     // picked (a folder takes the map's scene, a scene is updated), what
     // *Send* does, and a new folder's name (made inside the picked one).
@@ -609,6 +636,83 @@ export component MainWindow inherits Window {
 
     // Export: format, resolution and a summary of what is written and what
     // reaches the VTT; then the file dialog.
+    connections-popup := PopupWindow {
+        x: (root.width - 480px) / 2;
+        y: 90px;
+        width: 480px;
+        close-policy: no-auto-close;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(12px);
+                spacing: Tokens.dense(10px);
+                Heading { text: "VTT connections"; }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Connection"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        enabled: root.conn-names.length > 0;
+                        model: root.conn-names;
+                        current-index <=> root.conn-index;
+                        selected => { root.conn-picked(); }
+                    }
+                    Button { text: "Add"; clicked => { root.conn-add(); } }
+                    Button { text: "Remove"; enabled: root.conn-index >= 0; clicked => { root.conn-remove(); } }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-name;
+                        placeholder-text: "e.g. Home server";
+                        edited => { root.conn-apply(); }
+                    }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Type"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    Text { text: root.conn-kind + " (REST API relay)"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Relay"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-url;
+                        placeholder-text: "http://host:3010";
+                        edited => { root.conn-apply(); }
+                        accepted => { root.conn-check(); }
+                    }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "API key"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-key;
+                        input-type: password;
+                        placeholder-text: root.conn-has-key ? "Kept – type a new one to replace it" : "The relay's API key";
+                        accepted => { root.conn-check(); }
+                    }
+                    if root.conn-has-key: Button { text: "Forget"; clicked => { root.conn-forget-key(); } }
+                }
+                if root.conn-note != "": Text {
+                    text: root.conn-note;
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    alignment: end;
+                    Button { text: "Check connection"; enabled: root.conn-index >= 0 && !root.conn-busy; clicked => { root.conn-check(); } }
+                    Button { text: "Close"; primary: true; clicked => { root.close-connections(); keys.focus(); } }
+                }
+            }
+        }
+    }
+
     export-popup := PopupWindow {
         x: (root.width - 440px) / 2;
         y: 90px;
@@ -619,7 +723,7 @@ export component MainWindow inherits Window {
                 padding: Tokens.dense(12px);
                 spacing: Tokens.dense(10px);
                 Heading { text: "Export map"; }
-                if root.export-targets.length > 1: HorizontalLayout {
+                HorizontalLayout {
                     spacing: Tokens.dense(8px);
                     Text { text: "Send to"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
                     ComboBox {
@@ -628,6 +732,7 @@ export component MainWindow inherits Window {
                         current-index <=> root.export-target;
                         selected => { root.vtt-target-changed(); root.export-opened(); }
                     }
+                    Button { text: "Connections…"; clicked => { export-popup.close(); root.open-connections(true); } }
                 }
                 if root.export-target == 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);
@@ -647,28 +752,6 @@ export component MainWindow inherits Window {
                         text <=> root.vtt-scene-name;
                         placeholder-text: "The scene's name in the VTT";
                     }
-                }
-                if root.export-target > 0: HorizontalLayout {
-                    spacing: Tokens.dense(8px);
-                    Text { text: "Relay"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
-                    LineEdit {
-                        horizontal-stretch: 1;
-                        text <=> root.vtt-url;
-                        placeholder-text: "http://host:3010";
-                        accepted => { root.vtt-refresh(); }
-                    }
-                }
-                if root.export-target > 0: HorizontalLayout {
-                    spacing: Tokens.dense(8px);
-                    Text { text: "API key"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
-                    LineEdit {
-                        horizontal-stretch: 1;
-                        text <=> root.vtt-key;
-                        input-type: password;
-                        placeholder-text: root.vtt-has-key ? "Kept – type a new one to replace it" : "The relay's API key";
-                        accepted => { root.vtt-refresh(); }
-                    }
-                    if root.vtt-has-key: Button { text: "Forget"; enabled: !root.vtt-busy; clicked => { root.vtt-forget-key(); } }
                 }
                 if root.export-target > 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);
@@ -975,6 +1058,7 @@ export component MainWindow inherits Window {
                                 MenuLine { }
                                 MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
                                 MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); root.vtt-quick-send(); } }
+                                MenuEntry { text: "VTT connections…"; activated => { file-menu.close(); root.open-connections(false); } }
                                 for name[i] in root.export-targets: VerticalLayout {
                                     if i > 0: MenuEntry {
                                         text: "Send to " + name + "…";
