@@ -11,6 +11,10 @@ name = "image"
 version = "0.0.0"
 
 [[package]]
+name = "keyring"
+version = "0.0.0"
+
+[[package]]
 name = "mapsloth_adapter_assets"
 version = "0.0.0"
 dependencies = [
@@ -102,6 +106,7 @@ name = "mapsloth_tools"
 version = "0.0.0"
 dependencies = [
  "image",
+ "keyring",
  "mapsloth_app",
  "rfd",
  "rmcp",

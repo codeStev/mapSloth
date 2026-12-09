@@ -81,6 +81,7 @@ image = { version = "0.25", default-features = false, features = ["png", "webp",
 # toolchain needed, unlike aws-lc-rs) and the system's root certificates.
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+keyring = "4.2"
 sha2 = "0.11.3"
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"

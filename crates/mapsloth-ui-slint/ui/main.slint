@@ -479,6 +479,8 @@ export component MainWindow inherits Window {
     in-out property <string> conn-url;
     in-out property <string> conn-key;
     in property <bool> conn-has-key;
+    // Where the kept key is ("Kept in the password store" or in a file).
+    in property <string> conn-kept;
     in property <string> conn-note;
     in property <bool> conn-busy;
     // Opened from the export dialog: it is shown again on closing.
@@ -692,7 +694,7 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         text <=> root.conn-key;
                         input-type: password;
-                        placeholder-text: root.conn-has-key ? "Kept – type a new one to replace it" : "The relay's API key";
+                        placeholder-text: root.conn-has-key ? root.conn-kept + " · type to replace" : "The relay's API key";
                         accepted => { root.conn-check(); }
                     }
                     if root.conn-has-key: Button { text: "Forget"; clicked => { root.conn-forget-key(); } }

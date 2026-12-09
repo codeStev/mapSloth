@@ -15,7 +15,7 @@ use std::{
 
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::{
-    FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
+    FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore, SystemSecretStore,
 };
 use mapsloth_application::{
     ports::{AssetImages, AssetLibrary, IdGenerator},
@@ -130,7 +130,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         settings: Box::new(settings_store()),
         exporters,
         links: vec![Arc::new(FoundryVttLink)],
-        keys_dir: Some(config_dir()),
+        secrets: Some(Arc::new(SystemSecretStore::new(config_dir()))),
     })
 }
 

@@ -167,6 +167,19 @@
             ],
         )),
         Module((
+            name: "external-libraries::assert_9",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_file(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^keyring(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
             name: "hexagonal::assert_1",
             matches: Module("^mapsloth_domain(::|$)"),
             rules: [

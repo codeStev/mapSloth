@@ -7,7 +7,9 @@ use std::sync::Arc;
 use mapsloth_plugin_api::{LinkError, World};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use super::{Answer, LINK, NAME, URL, answer, forget_key, label, targets, write_key};
+use mapsloth_application::secrets::Kept;
+
+use super::{Answer, LINK, NAME, URL, Vtt, answer, label, targets};
 use crate::{MainWindow, Shared, State, action};
 
 /// The dialog from the state: the connections, the one shown and its
@@ -35,7 +37,16 @@ fn show(ui: &MainWindow, s: &State) {
             .into(),
     );
     ui.set_conn_key(SharedString::new());
-    ui.set_conn_has_key(conn.is_some_and(|c| s.vtt.has_key(&c.id)));
+    let kept = conn.and_then(|c| s.vtt.kept(&c.id));
+    ui.set_conn_has_key(kept.is_some());
+    ui.set_conn_kept(
+        match kept {
+            Some(Kept::PasswordStore) => "In the password store",
+            Some(Kept::File) => "In a file (no password store)",
+            None => "",
+        }
+        .into(),
+    );
     ui.set_export_targets(ModelRc::new(VecModel::from(targets(s))));
 }
 
@@ -60,15 +71,17 @@ fn apply(ui: &MainWindow, s: &mut State) {
     }
     let typed = ui.get_conn_key().trim().to_string();
     if !typed.is_empty() {
-        let written = s
-            .vtt
-            .key_file(&id)
-            .ok_or_else(|| "there is no folder for the API key".to_string())
-            .and_then(|f| write_key(&f, &typed).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => {
+        match s.vtt.set_key(&id, &typed) {
+            Ok(kept) => {
                 ui.set_conn_key(SharedString::new());
                 ui.set_conn_has_key(true);
+                ui.set_conn_kept(
+                    match kept {
+                        Kept::PasswordStore => "In the password store",
+                        Kept::File => "In a file (no password store)",
+                    }
+                    .into(),
+                );
                 if s.vtt.worlds_of.as_deref() == Some(id.as_str()) {
                     s.vtt.worlds_of = None;
                 }
@@ -148,7 +161,19 @@ fn add(ui: &MainWindow, s: &mut State) {
     show(ui, s);
 }
 
-/// *Remove*: the connection, its settings and its kept key.
+/// Removes connection `id`: its settings and its key, wherever it is kept
+/// (password store and file). The settings go even if the key can't.
+pub(super) fn remove_connection(vtt: &mut Vtt, id: &str) -> Result<(), String> {
+    let removed = vtt.delete_key(id);
+    vtt.options.remove(id);
+    if vtt.worlds_of.as_deref() == Some(id) {
+        vtt.worlds_of = None;
+        vtt.worlds.clear();
+    }
+    removed
+}
+
+/// *Remove*: the connection shown, with its key.
 fn remove(ui: &MainWindow, s: &mut State) {
     let Some(id) = s.vtt.editing.take() else {
         return;
@@ -157,19 +182,14 @@ fn remove(ui: &MainWindow, s: &mut State) {
         return;
     };
     let name = s.vtt.name(&conn);
-    let removed = s.vtt.key_file(&id).map_or(Ok(()), |f| forget_key(&f));
-    s.vtt.options.remove(&id);
-    if s.vtt.worlds_of.as_deref() == Some(id.as_str()) {
-        s.vtt.worlds_of = None;
-        s.vtt.worlds.clear();
-    }
+    let removed = remove_connection(&mut s.vtt, &id);
     s.vtt.editing = s.vtt.connections().first().map(|c| c.id.clone());
     // The export dialog's target may have moved.
     ui.set_export_target(0);
     ui.set_conn_note(
         match removed {
             Ok(()) => format!("“{name}” removed, with its API key."),
-            Err(e) => format!("“{name}” removed; its API key file could not be deleted: {e}"),
+            Err(e) => format!("“{name}” removed; its API key could not be deleted: {e}"),
         }
         .into(),
     );
@@ -181,10 +201,7 @@ fn forget(ui: &MainWindow, s: &mut State) {
     let Some(id) = s.vtt.editing.clone() else {
         return;
     };
-    let Some(file) = s.vtt.key_file(&id) else {
-        return;
-    };
-    let note = match forget_key(&file) {
+    let note = match s.vtt.delete_key(&id) {
         Ok(()) => {
             if s.vtt.worlds_of.as_deref() == Some(id.as_str()) {
                 s.vtt.worlds_of = None;

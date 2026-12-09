@@ -4,11 +4,13 @@
 
 use std::{
     collections::BTreeMap,
-    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
-use mapsloth_application::bake::{self, BakeOptions, LibraryLookup};
+use mapsloth_application::{
+    bake::{self, BakeOptions, LibraryLookup},
+    secrets::{Kept, MemorySecretStore, Secret, SecretStore},
+};
 use mapsloth_domain::{command::RenameMapCommand, scene::Scene};
 use mapsloth_plugin_api::{
     Connection, Destination, LinkError, SceneState, Sent, VttFolder, VttLink, VttStructure,
@@ -40,7 +42,8 @@ const FOLDER: &str = "folder";
 /// The links, the connections set up for them and the worlds last listed.
 pub struct Vtt {
     links: Vec<Arc<dyn VttLink>>,
-    keys_dir: Option<PathBuf>,
+    /// The connections' API keys, by connection id (ADR-0078).
+    secrets: Arc<dyn SecretStore>,
     /// Settings by connection id (name, link, relay URL, last world, …).
     options: BTreeMap<String, BTreeMap<String, String>>,
     /// The worlds of a connection (its id), as listed last.
@@ -102,10 +105,10 @@ fn answer(inbox: &Arc<Mutex<Vec<Answer>>>, weak: &slint::Weak<MainWindow>, answe
 }
 
 impl Vtt {
-    pub fn new(links: Vec<Arc<dyn VttLink>>, keys_dir: Option<PathBuf>) -> Self {
+    pub fn new(links: Vec<Arc<dyn VttLink>>, secrets: Option<Arc<dyn SecretStore>>) -> Self {
         Self {
             links,
-            keys_dir,
+            secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
             options: BTreeMap::new(),
             worlds: Vec::new(),
             worlds_of: None,
@@ -146,13 +149,23 @@ impl Vtt {
         }
     }
 
-    /// Where a connection's API key is kept (`<config dir>/<id>-key`).
-    fn key_file(&self, id: &str) -> Option<PathBuf> {
-        Some(self.keys_dir.as_ref()?.join(format!("{id}-key")))
+    /// A connection's API key (kept under the connection's id).
+    fn key(&self, id: &str) -> Option<Secret> {
+        self.secrets.get(id).ok().flatten()
     }
 
-    fn has_key(&self, id: &str) -> bool {
-        self.key_file(id).and_then(|f| read_key(&f)).is_some()
+    /// Where a connection's key is kept, if one is.
+    fn kept(&self, id: &str) -> Option<Kept> {
+        self.key(id).map(|k| k.kept)
+    }
+
+    fn set_key(&self, id: &str, key: &str) -> Result<Kept, String> {
+        self.secrets.set(id, key).map_err(|e| e.to_string())
+    }
+
+    /// Removes a connection's key wherever it is kept.
+    fn delete_key(&self, id: &str) -> Result<(), String> {
+        self.secrets.delete(id).map_err(|e| e.to_string())
     }
 
     /// A connection's relay and key, or what is missing.
@@ -162,10 +175,12 @@ impl Vtt {
             return Err("this connection has no relay address: set it in VTT connections".into());
         }
         let key = self
-            .key_file(id)
-            .and_then(|f| read_key(&f))
+            .key(id)
             .ok_or("this connection has no API key: set it in VTT connections")?;
-        Ok(Connection { url, key })
+        Ok(Connection {
+            url,
+            key: key.value,
+        })
     }
 
     fn option(&self, id: &str, key: &str) -> String {
@@ -262,41 +277,6 @@ pub fn restore(
 
 pub fn settings(s: &State) -> BTreeMap<String, BTreeMap<String, String>> {
     s.vtt.options.clone()
-}
-
-/// The key kept for `link`, if any (trimmed; never shown).
-fn read_key(file: &Path) -> Option<String> {
-    let key = std::fs::read_to_string(file).ok()?.trim().to_string();
-    (!key.is_empty()).then_some(key)
-}
-
-/// Keeps `key` in `file`, readable by its owner only.
-fn write_key(file: &Path, key: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut f = options.open(file)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-    }
-    std::io::Write::write_all(&mut f, key.as_bytes())
-}
-
-/// Removes the key kept in `file`; none kept is fine.
-fn forget_key(file: &Path) -> std::io::Result<()> {
-    match std::fs::remove_file(file) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
 }
 
 /// `world` as the dialog lists it.
@@ -1009,9 +989,9 @@ mod tests {
 
     #[test]
     fn settings_from_before_named_connections_become_the_first_one() {
-        let dir = tempfile::tempdir().unwrap();
-        write_key(&dir.path().join("foundry-key"), "secret").unwrap();
-        let mut vtt = Vtt::new(vec![Arc::new(FakeVttLink)], Some(dir.path().into()));
+        let secrets = Arc::new(MemorySecretStore::default());
+        secrets.set("foundry", "secret").unwrap();
+        let mut vtt = Vtt::new(vec![Arc::new(FakeVttLink)], Some(secrets.clone()));
         // As ADR-0073 kept them: under the link's id, no name or kind.
         vtt.set_option("foundry", URL, "http://relay:3010".into());
         vtt.set_option("foundry", WORLD, "fvtt_1".into());
@@ -1020,7 +1000,7 @@ mod tests {
         assert_eq!(vtt.name(&all[0]), "Foundry VTT");
         let connection = vtt.connection("foundry").unwrap();
         assert_eq!(connection.url, "http://relay:3010");
-        assert_eq!(connection.key, "secret", "the same key file");
+        assert_eq!(connection.key, "secret", "the same key");
         // A second one: its own key file, named apart.
         vtt.set_option("foundry-2", LINK, "foundry".into());
         vtt.set_option("foundry-2", NAME, "Friend's server".into());
@@ -1041,19 +1021,14 @@ mod tests {
     }
 
     #[test]
-    fn keys_are_kept_for_their_owner_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("cfg/foundry-key");
-        write_key(&file, "secret").unwrap();
-        assert_eq!(read_key(&file).as_deref(), Some("secret"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-            assert_eq!(mode & 0o777, 0o600);
-        }
-        forget_key(&file).unwrap();
-        assert_eq!(read_key(&file), None);
-        forget_key(&file).unwrap();
+    fn removing_a_connection_removes_its_key() {
+        let secrets = Arc::new(MemorySecretStore::default());
+        let mut vtt = Vtt::new(vec![Arc::new(FakeVttLink)], Some(secrets.clone()));
+        vtt.set_option("foundry", URL, "http://relay".into());
+        vtt.set_key("foundry", "secret").unwrap();
+        assert_eq!(vtt.kept("foundry"), Some(Kept::PasswordStore));
+        connections::remove_connection(&mut vtt, "foundry").unwrap();
+        assert!(vtt.connections().is_empty());
+        assert_eq!(secrets.get("foundry").unwrap(), None, "the key went too");
     }
 }

@@ -54,6 +54,7 @@ use mapsloth_application::{
         AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
         SceneRepository, Viewport,
     },
+    secrets::SecretStore,
     selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
@@ -116,8 +117,9 @@ pub struct Services {
     pub themes_dir: Option<PathBuf>,
     /// Running VTTs a map can be sent to (ADR-0073).
     pub links: Vec<Arc<dyn VttLink>>,
-    /// Where the links' API keys are kept (`<config dir>/<link>-key`).
-    pub keys_dir: Option<PathBuf>,
+    /// Where the connections' API keys are kept (ADR-0078; `None`: in
+    /// memory only).
+    pub secrets: Option<Arc<dyn SecretStore>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -270,7 +272,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         services: service_plugins,
         themes_dir,
         links,
-        keys_dir,
+        secrets,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -349,7 +351,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
-        vtt: vtt::Vtt::new(links, keys_dir),
+        vtt: vtt::Vtt::new(links, secrets),
     }));
 
     if library_is_empty {
