@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
-use crate::{MainWindow, State, hosted, services, stamps, theme};
+use crate::{MainWindow, State, hosted, services, stamps, theme, vtt};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -37,6 +37,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     theme::choose(ui, s, &settings.theme);
     hosted::restore(s, &settings.tools);
     services::restore(ui, s, &settings.services);
+    vtt::restore(ui, s, &settings.links);
 }
 
 /// The current settings from the window and the state.
@@ -57,6 +58,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         density: s.themes.density().to_string(),
         tools: hosted::settings(s),
         services: services::settings(s),
+        links: vtt::settings(s),
         layout: {
             let mut layout = layout(ui);
             let recent = s.grid.recent();

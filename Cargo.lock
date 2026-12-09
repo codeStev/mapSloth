@@ -3189,6 +3189,7 @@ dependencies = [
  "slint",
  "slint-build",
  "sloth-ui",
+ "tempfile",
 ]
 
 [[package]]

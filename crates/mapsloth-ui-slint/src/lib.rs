@@ -31,6 +31,7 @@ mod settings;
 mod stamps;
 mod theme;
 mod vsync;
+mod vtt;
 mod wall;
 
 use std::{
@@ -63,7 +64,7 @@ use mapsloth_domain::{
     id::{DoorId, LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
-use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
+use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool, VttLink};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -113,6 +114,10 @@ pub struct Services {
     pub services: Vec<Box<dyn Service>>,
     /// Where the user's own themes are (`<config dir>/themes`, ADR-0063).
     pub themes_dir: Option<PathBuf>,
+    /// Running VTTs a map can be sent to (ADR-0073).
+    pub links: Vec<Arc<dyn VttLink>>,
+    /// Where the links' API keys are kept (`<config dir>/<link>-key`).
+    pub keys_dir: Option<PathBuf>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -190,6 +195,8 @@ struct State {
     palette: commands::Palette,
     /// The UI themes and which is chosen (ADR-0063).
     themes: theme::Themes,
+    /// Sending the map to a running VTT (ADR-0073).
+    vtt: vtt::Vtt,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -262,6 +269,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         prefabs,
         services: service_plugins,
         themes_dir,
+        links,
+        keys_dir,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -340,6 +349,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
+        vtt: vtt::Vtt::new(links, keys_dir),
     }));
 
     if library_is_empty {
@@ -355,6 +365,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     theme::connect(&ui, &state);
     theme::start(&ui, &mut state.borrow_mut(), themes_dir.as_deref());
     export::connect(&ui, &state);
+    vtt::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);

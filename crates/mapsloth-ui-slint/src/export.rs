@@ -14,7 +14,7 @@ use mapsloth_plugin_api::{Exporter, VttData, existing_export_files, export_path}
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, files::error_dialog};
+use crate::{MainWindow, Shared, State, action, files::error_dialog, vtt};
 
 /// Resolutions offered for exports, in pixels per grid cell (menu order).
 pub const RESOLUTIONS: [u32; 6] = [50, 70, 100, 140, 200, 256];
@@ -131,7 +131,7 @@ fn summary_lines(f: &Facts) -> Vec<String> {
 
 /// The export summary for `exporter` at `ppc` pixels per cell, and how
 /// many things the checklist says need a look.
-fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize) {
+pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize) {
     let scene = s.document.scene();
     let levels: Vec<(String, bool)> = export_levels(scene)
         .into_iter()
@@ -173,18 +173,22 @@ fn show_summary(ui: &MainWindow, s: &State) {
         .ok()
         .filter(|i| *i < exporters.len())
         .unwrap_or(0);
-    let Some(exporter) = exporters.get(index) else {
-        return;
+    ui.set_export_targets(ModelRc::new(VecModel::from(vtt::targets(s))));
+    let link = vtt::chosen(ui, s);
+    let exporter: &dyn Exporter = match (&link, exporters.get(index)) {
+        (Some(link), _) => link.exporter(),
+        (None, Some(e)) => e.as_ref(),
+        (None, None) => return,
     };
     let ppc = resolution(ui);
-    let (lines, issues) = summary(s, exporter.as_ref(), ppc);
+    let (lines, issues) = summary(s, exporter, ppc);
     let lines: Vec<SharedString> = lines.into_iter().map(Into::into).collect();
     ui.set_export_summary(ModelRc::new(VecModel::from(lines)));
     ui.set_export_issues(i32::try_from(issues).unwrap_or(i32::MAX));
 }
 
 /// The export resolution set in the dialog or the Map menu.
-fn resolution(ui: &MainWindow) -> u32 {
+pub(crate) fn resolution(ui: &MainWindow) -> u32 {
     usize::try_from(ui.get_export_resolution())
         .ok()
         .and_then(|i| RESOLUTIONS.get(i).copied())

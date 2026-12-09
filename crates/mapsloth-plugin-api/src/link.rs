@@ -83,6 +83,9 @@ impl std::error::Error for LinkError {}
 /// A running VTT a map is sent to directly, through a relay (ADR-0073).
 /// Named `*VttLink`.
 pub trait VttLink: Send + Sync {
+    /// Stable id, e.g. `foundry`: names its settings and its key file.
+    fn id(&self) -> &str;
+
     /// Display name, e.g. `Foundry VTT`.
     fn name(&self) -> &str;
 

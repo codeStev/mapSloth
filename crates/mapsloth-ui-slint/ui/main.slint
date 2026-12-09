@@ -452,6 +452,25 @@ export component MainWindow inherits Window {
         export-popup.show();
     }
     callback export-finished(string);
+    // Send to (ADR-0073): File, or a running VTT through its relay: the
+    // relay's address, a key to keep (the kept one is never shown), the
+    // world to send to, and a line of what is going on.
+    in property <[string]> export-targets: ["File"];
+    in-out property <int> export-target;
+    in-out property <string> vtt-url;
+    in-out property <string> vtt-key;
+    in property <bool> vtt-has-key;
+    in property <[string]> vtt-worlds;
+    in-out property <int> vtt-world: -1;
+    in property <string> vtt-note;
+    in property <bool> vtt-busy;
+    callback vtt-target-changed();
+    callback vtt-refresh();
+    callback vtt-send();
+    callback vtt-answered();
+    callback vtt-progress(string);
+    callback close-export();
+    close-export => { export-popup.close(); }
 
     // New map popup: size in cells. Map size row: the open map's size.
     callback new-map(int, int);
@@ -574,7 +593,17 @@ export component MainWindow inherits Window {
                 padding: Tokens.dense(12px);
                 spacing: Tokens.dense(10px);
                 Heading { text: "Export map"; }
-                HorizontalLayout {
+                if root.export-targets.length > 1: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Send to"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.export-targets;
+                        current-index <=> root.export-target;
+                        selected => { root.vtt-target-changed(); root.export-opened(); }
+                    }
+                }
+                if root.export-target == 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);
                     Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
                     ComboBox {
@@ -583,6 +612,43 @@ export component MainWindow inherits Window {
                         current-index <=> root.export-format;
                         selected => { root.export-opened(); }
                     }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Relay"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-url;
+                        placeholder-text: "http://host:3010";
+                        accepted => { root.vtt-refresh(); }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "API key"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-key;
+                        input-type: password;
+                        placeholder-text: root.vtt-has-key ? "Kept – type a new one to replace it" : "The relay's API key";
+                        accepted => { root.vtt-refresh(); }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "World"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.vtt-worlds;
+                        current-index <=> root.vtt-world;
+                    }
+                    Button { text: "↻"; enabled: !root.vtt-busy; clicked => { root.vtt-refresh(); } }
+                }
+                if root.export-target > 0 && root.vtt-note != "": Text {
+                    text: root.vtt-note;
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
                 }
                 HorizontalLayout {
                     spacing: Tokens.dense(8px);
@@ -619,7 +685,13 @@ export component MainWindow inherits Window {
                     spacing: Tokens.dense(8px);
                     alignment: end;
                     Button { text: "Cancel"; clicked => { export-popup.close(); keys.focus(); } }
-                    Button { text: "Choose file and export…"; primary: true; clicked => { export-popup.close(); root.export-map(); keys.focus(); } }
+                    if root.export-target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { export-popup.close(); root.export-map(); keys.focus(); } }
+                    if root.export-target > 0: Button {
+                        text: "Send";
+                        primary: true;
+                        enabled: !root.vtt-busy && root.vtt-world >= 0;
+                        clicked => { root.vtt-send(); keys.focus(); }
+                    }
                 }
             }
         }

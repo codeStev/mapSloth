@@ -38,6 +38,9 @@ pub struct Settings {
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
     /// Options of service plugins (incl. whether they run), by id.
     pub services: BTreeMap<String, BTreeMap<String, String>>,
+    /// Options of VTT links (ADR-0073: relay URL, last world), by link id;
+    /// never their keys.
+    pub links: BTreeMap<String, BTreeMap<String, String>>,
     /// Window layout the UI keeps for itself (e.g. dock sizes, folded docks;
     /// ADR-0059): not interpreted here.
     pub layout: BTreeMap<String, String>,
@@ -61,6 +64,7 @@ impl Default for Settings {
             density: "comfortable".into(),
             tools: BTreeMap::new(),
             services: BTreeMap::new(),
+            links: BTreeMap::new(),
             layout: BTreeMap::new(),
         }
     }

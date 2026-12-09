@@ -106,6 +106,7 @@ dependencies = [
  "rfd",
  "rmcp",
  "slint",
+ "ureq",
 ]
 
 [[package]]
@@ -153,6 +154,10 @@ dependencies = [
  "mapsloth_domain",
  "sloth_format",
 ]
+
+[[package]]
+name = "ureq"
+version = "0.0.0"
 
 [[package]]
 name = "zip"

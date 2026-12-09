@@ -556,6 +556,10 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
         [("kind".to_string(), "2".to_string())].into(),
     );
     changed.layout.insert("leftDock".into(), "280".into());
+    changed.links.insert(
+        "foundry".into(),
+        [("url".to_string(), "http://relay:3010".to_string())].into(),
+    );
     store.save(&changed).unwrap();
     assert_eq!(store.load().unwrap(), changed);
     let raw = file_json_plain(&path);

@@ -43,6 +43,10 @@ const COLLECTIONS: [(&str, &str); 4] = [
 pub struct FoundryVttLink;
 
 impl VttLink for FoundryVttLink {
+    fn id(&self) -> &str {
+        "foundry"
+    }
+
     fn name(&self) -> &str {
         "Foundry VTT"
     }
@@ -80,6 +84,12 @@ impl VttLink for FoundryVttLink {
         folder: &str,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
+        if !supported(&world.version) {
+            return Err(LinkError::Remote(format!(
+                "“{}” runs Foundry {}; MapSloth sends scenes to Foundry v14 and later",
+                world.title, world.version
+            )));
+        }
         let relay = Relay::new(connection);
         let folder = folder_name(folder);
         let package = package(
@@ -163,6 +173,16 @@ fn world(client: &Value) -> Option<World> {
         system: text("systemTitle"),
         online: client["isOnline"].as_bool().unwrap_or(false),
     })
+}
+
+/// Whether MapSloth's scene data fits Foundry `version` (v14 and later:
+/// Scene Levels, ADR-0044).
+fn supported(version: &str) -> bool {
+    version
+        .split('.')
+        .next()
+        .and_then(|major| major.parse::<u32>().ok())
+        .is_some_and(|major| major >= 14)
 }
 
 /// A folder name safe in Foundry's user data: letters, digits, `-`, `_`;
@@ -413,6 +433,14 @@ mod tests {
         assert_eq!(base64(b"foo"), "Zm9v");
         assert_eq!(base64(b"foobar"), "Zm9vYmFy");
         assert_eq!(base64(&[0xff, 0xfe, 0x00]), "//4A");
+    }
+
+    #[test]
+    fn only_foundry_14_and_later_is_sent_to() {
+        assert!(supported("14.367"));
+        assert!(supported("15"));
+        assert!(!supported("13.351"));
+        assert!(!supported(""));
     }
 
     #[test]
