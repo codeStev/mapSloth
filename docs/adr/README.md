@@ -85,3 +85,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0071](0071-widgets-side-by-side.md) | Widgets side by side | Accepted |
 | [0072](0072-canvas-tokens-mark-colours-and-legend.md) | Canvas tokens, mark colours and a legend | Accepted |
 | [0073](0073-direct-foundry-export.md) | Direct export to a running Foundry world | Accepted |
+| [0074](0074-mcp-sends-to-the-picked-world.md) | MCP sends maps only to the world the user picked | Accepted |
