@@ -12,11 +12,13 @@ use std::{
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::{
     DocumentError, DocumentState, Documents, Host, HostContext, HostJob, MapJob, Service,
-    ToolSettings,
+    ToolSettings, VttTarget,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, VecModel};
 
-use crate::{MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, with_state};
+use crate::{
+    MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, vtt, with_state,
+};
 
 /// Settings key under which a service's on/off state is kept.
 const ENABLED: &str = "enabled";
@@ -104,6 +106,10 @@ impl Documents for AppDocuments<'_> {
 
     fn new_map(&mut self, size: Point) {
         files::new_document(self.0, size);
+    }
+
+    fn vtt_target(&self) -> Option<VttTarget> {
+        vtt::target(self.0)
     }
 }
 

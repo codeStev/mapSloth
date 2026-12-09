@@ -275,6 +275,87 @@ impl MapSlothMcp {
         .await
     }
 
+    #[tool(
+        description = "Send the map straight into the running VTT world the user last sent to from MapSloth's export dialog (File › Send to Foundry VTT…); never any other world. Fails if they never picked one or it isn't open. If that world has this map's scene from an earlier send, it refuses unless update is true (MapSloth's walls, doors, lights and images there are replaced; tokens, notes and what was added in the VTT stay); ask the user first."
+    )]
+    pub(super) async fn send_map(&self, Parameters(p): Parameters<SendMap>) -> CallToolResult {
+        let ppc = p.pixels_per_cell.unwrap_or(100).clamp(10, 256);
+        let update = p.update.unwrap_or(false);
+        let (host, ports) = (self.host.clone(), self.ports.clone());
+        task::spawn_blocking(move || {
+            let (target, title) = host
+                .call_documents(|d| (d.vtt_target(), d.state().title))
+                .map_err(|e| e.to_string())?;
+            let VttTarget {
+                link,
+                connection,
+                world,
+            } = target.ok_or(
+                "no VTT world picked yet: the user picks one in MapSloth's File › Send to Foundry VTT… and sends once",
+            )?;
+            let (scene, facts) = host
+                .call(|cx| {
+                    let scene = cx.editor.scene();
+                    (scene.clone(), AssetFacts::of(scene, cx.assets))
+                })
+                .map_err(|e| e.to_string())?;
+            let worlds = link.worlds(&connection).map_err(|e| e.to_string())?;
+            let world = worlds
+                .into_iter()
+                .find(|w| w.id == world)
+                .ok_or("the world last sent to isn't known to the relay any more: the user picks it again in the export dialog")?;
+            if !world.online {
+                return Err(format!(
+                    "“{}” isn't open: a GM has to open it in the browser first",
+                    world.title
+                ));
+            }
+            let exists = link
+                .has_scene(&connection, &world, &scene)
+                .map_err(|e| e.to_string())?;
+            if exists && !update {
+                return Err(format!(
+                    "“{}” has this map's scene from an earlier send; ask the user, then pass update: true",
+                    world.title
+                ));
+            }
+            let exporter = link.exporter();
+            let (levels, doors) = for_export(
+                &scene,
+                &facts,
+                ports.images.as_ref(),
+                BakeOptions {
+                    pixels_per_cell: ppc,
+                },
+                exporter.split_overhead(),
+                exporter.animates_doors(),
+            )
+            .map_err(|e| e.to_string())?;
+            let sent = link
+                .send(&connection, &world, &scene, &levels, &doors, &title, &mut |_| {})
+                .map_err(|e| e.to_string())?;
+            let mut missing: Vec<&str> = levels
+                .iter()
+                .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
+                .collect();
+            missing.sort_unstable();
+            missing.dedup();
+            Ok(json!({
+                "world": world.title,
+                "vtt": link.name(),
+                "scene": if sent.created { "created" } else { "updated" },
+                "images": sent.images,
+                "removed": sent.removed,
+                "pixels_per_cell": ppc,
+                "missing_assets": missing,
+            }))
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map_or_else(fail, ok)
+    }
+
     #[tool(description = "Delete a saved prefab (by name or key). Can't be undone.")]
     pub(super) async fn delete_prefab(
         &self,

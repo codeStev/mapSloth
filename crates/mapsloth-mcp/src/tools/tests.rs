@@ -8,7 +8,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::LevelBake,
+    bake::{DoorImage, LevelBake},
     document::{Document, new_scene, new_scene_of},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary, IdGenerator,
@@ -18,7 +18,9 @@ use mapsloth_application::{
     testing::MemoryPrefabStore,
 };
 use mapsloth_domain::light::Light;
-use mapsloth_plugin_api::{DocumentError, ExportError, Exporter, HostJob};
+use mapsloth_plugin_api::{
+    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, World,
+};
 
 use serde::de::DeserializeOwned;
 
@@ -194,6 +196,7 @@ struct Files<'a> {
     document: &'a mut Document,
     repository: &'a MemorySceneRepository,
     ids: &'a mut SequentialIdGenerator,
+    target: Option<VttTarget>,
 }
 
 impl Documents for Files<'_> {
@@ -232,10 +235,18 @@ impl Documents for Files<'_> {
     fn new_map(&mut self, size: Point) {
         *self.document = Document::new(new_scene_of(self.ids, size));
     }
+    fn vtt_target(&self) -> Option<VttTarget> {
+        self.target.clone()
+    }
 }
 
 /// A host for a new map owned by a stand-in for the app's main thread.
 pub(crate) fn fake_host() -> Host {
+    fake_host_sending_to(None)
+}
+
+/// A fake host whose user picked `target` to send maps to.
+fn fake_host_sending_to(target: Option<VttTarget>) -> Host {
     let (tx, rx) = mpsc::channel::<HostJob>();
     thread::spawn(move || {
         let mut ids = SequentialIdGenerator::default();
@@ -264,6 +275,7 @@ pub(crate) fn fake_host() -> Host {
                     document: &mut document,
                     repository: &repository,
                     ids: &mut ids,
+                    target: target.clone(),
                 }),
             }
         }
@@ -342,6 +354,7 @@ fn every_tool_is_registered() {
             "search_assets",
             "select_element",
             "select_objects",
+            "send_map",
             "set_layer",
             "set_map",
             "set_terrain_slot",
@@ -2323,4 +2336,115 @@ async fn a_close_up_bakes_no_more_than_its_cells_allow() {
         .and_then(|s| s.parse().ok())
         .unwrap();
     assert!(ppc * 2.0 <= 4096.0, "{text}");
+}
+
+/// A VTT world that keeps what was sent to it.
+struct FakeVttLink {
+    online: bool,
+    scenes: Mutex<Vec<String>>,
+}
+
+impl VttLink for FakeVttLink {
+    fn id(&self) -> &str {
+        "fake"
+    }
+    fn name(&self) -> &str {
+        "Fake VTT"
+    }
+    fn exporter(&self) -> &dyn Exporter {
+        &TextExporter
+    }
+    fn worlds(&self, _: &Connection) -> Result<Vec<World>, LinkError> {
+        let world = |id: &str, title: &str, online| World {
+            id: id.into(),
+            world: id.into(),
+            title: title.into(),
+            version: "14.367".into(),
+            system: "dnd5e".into(),
+            online,
+        };
+        Ok(vec![
+            world("campaign", "Campaign", true),
+            world("dev", "Dev", self.online),
+        ])
+    }
+    fn has_scene(&self, _: &Connection, world: &World, scene: &Scene) -> Result<bool, LinkError> {
+        let key = format!("{}/{:?}", world.id, scene.id);
+        Ok(self.scenes.lock().unwrap().contains(&key))
+    }
+    fn send(
+        &self,
+        connection: &Connection,
+        world: &World,
+        scene: &Scene,
+        levels: &[LevelBake],
+        _: &[DoorImage],
+        _: &str,
+        _: &mut dyn FnMut(&str),
+    ) -> Result<Sent, LinkError> {
+        let created = !self.has_scene(connection, world, scene)?;
+        self.scenes
+            .lock()
+            .unwrap()
+            .push(format!("{}/{:?}", world.id, scene.id));
+        Ok(Sent {
+            created,
+            images: levels.len(),
+            removed: 0,
+        })
+    }
+}
+
+fn sending_to(link: &Arc<FakeVttLink>) -> MapSlothMcp {
+    let target = VttTarget {
+        link: link.clone(),
+        connection: Connection {
+            url: "http://relay".into(),
+            key: "secret".into(),
+        },
+        world: "dev".into(),
+    };
+    MapSlothMcp::new(fake_host_sending_to(Some(target)), Arc::new(test_ports()))
+}
+
+fn error_text(result: &CallToolResult) -> String {
+    assert_eq!(result.is_error, Some(true), "{result:?}");
+    result.content[0].as_text().expect("text").text.clone()
+}
+
+#[tokio::test]
+async fn maps_are_sent_only_to_the_world_the_user_picked() {
+    let send = |update| SendMap {
+        pixels_per_cell: Some(10),
+        update,
+    };
+    // Never picked: nowhere to send.
+    let text = error_text(&tools().send_map(Parameters(send(None))).await);
+    assert!(text.contains("no VTT world picked"), "{text}");
+
+    let closed = Arc::new(FakeVttLink {
+        online: false,
+        scenes: Mutex::default(),
+    });
+    let text = error_text(&sending_to(&closed).send_map(Parameters(send(None))).await);
+    assert!(text.contains("“Dev” isn't open"), "{text}");
+    assert!(closed.scenes.lock().unwrap().is_empty(), "not the campaign");
+
+    let link = Arc::new(FakeVttLink {
+        online: true,
+        scenes: Mutex::default(),
+    });
+    let t = sending_to(&link);
+    let sent = json_of(&t.send_map(Parameters(send(None))).await);
+    assert_eq!(sent["world"], "Dev");
+    assert_eq!(sent["scene"], "created");
+    assert_eq!(sent["images"], 1);
+    assert!(!sent.to_string().contains("secret"), "the key stays hidden");
+    // Again: only when the user agreed to update it.
+    let text = error_text(&t.send_map(Parameters(send(None))).await);
+    assert!(text.contains("pass update: true"), "{text}");
+    let again = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(again["scene"], "updated");
+    let scenes = link.scenes.lock().unwrap();
+    assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
 }

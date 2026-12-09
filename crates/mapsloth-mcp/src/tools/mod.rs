@@ -58,7 +58,8 @@ use std::{
 };
 
 use mapsloth_plugin_api::{
-    DocumentState, Documents, Host, HostContext, HostGone, existing_export_files, export_path,
+    DocumentState, Documents, Host, HostContext, HostGone, VttTarget, existing_export_files,
+    export_path,
 };
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,

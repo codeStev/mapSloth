@@ -428,6 +428,15 @@ pub struct ExportMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SendMap {
+    /// Pixels per cell; default 100, at most 256.
+    pub pixels_per_cell: Option<u32>,
+    /// Update the scene sent there before (its walls, doors, lights and
+    /// images are replaced; tokens and notes stay); ask the user first.
+    pub update: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct AddLayer {
     /// The new layer's name.
     pub name: String,

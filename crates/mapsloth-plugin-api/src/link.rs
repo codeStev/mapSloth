@@ -1,6 +1,6 @@
 //! Sending a map straight into a running VTT (ADR-0073).
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use mapsloth_application::bake::{DoorImage, LevelBake};
 use mapsloth_domain::scene::Scene;
@@ -41,6 +41,29 @@ pub struct World {
     pub system: String,
     /// Whether it can be reached now (a GM has it open).
     pub online: bool,
+}
+
+/// Where the user sends maps: the link, its connection and the world
+/// last picked in the export dialog (ADR-0074). Services send only there.
+#[derive(Clone)]
+pub struct VttTarget {
+    /// The VTT.
+    pub link: Arc<dyn VttLink>,
+    /// Its relay and key.
+    pub connection: Connection,
+    /// The picked world's id (the link's, [`World::id`]).
+    pub world: String,
+}
+
+// The key never shows in debug output (the connection hides it).
+impl fmt::Debug for VttTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VttTarget")
+            .field("link", &self.link.id())
+            .field("connection", &self.connection)
+            .field("world", &self.world)
+            .finish()
+    }
 }
 
 /// What a send did.

@@ -8,7 +8,7 @@ use std::{
 };
 
 use mapsloth_application::bake::{self, BakeOptions, LibraryLookup};
-use mapsloth_plugin_api::{Connection, LinkError, Sent, VttLink, World};
+use mapsloth_plugin_api::{Connection, LinkError, Sent, VttLink, VttTarget, World};
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -102,6 +102,21 @@ pub fn chosen(ui: &MainWindow, s: &State) -> Option<Arc<dyn VttLink>> {
         .ok()?
         .checked_sub(1)?;
     s.vtt.links.get(i).cloned()
+}
+
+/// Where services send maps (ADR-0074): the first link with a world
+/// picked in the dialog, a relay and a kept key.
+pub fn target(s: &State) -> Option<VttTarget> {
+    s.vtt.links.iter().find_map(|link| {
+        let world = s.vtt.option(link.as_ref(), WORLD);
+        let url = s.vtt.option(link.as_ref(), URL);
+        let key = read_key(&s.vtt.key_file(link.as_ref())?)?;
+        (!world.is_empty() && !url.is_empty()).then(|| VttTarget {
+            link: Arc::clone(link),
+            connection: Connection { url, key },
+            world,
+        })
+    })
 }
 
 pub fn restore(
