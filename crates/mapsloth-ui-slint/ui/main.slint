@@ -450,8 +450,12 @@ export component MainWindow inherits Window {
     in property <int> export-issues;
     callback export-opened();
     function open-export() {
-        root.export-opened();
         root.vtt-opened();
+        root.show-export();
+    }
+    // The dialog again, keeping what was typed (back from *Connections…*).
+    function show-export() {
+        root.export-opened();
         if root.export-target > 0 { root.vtt-target-changed(); }
         export-popup.show();
     }
@@ -502,7 +506,7 @@ export component MainWindow inherits Window {
     function close-connections() {
         root.conn-apply();
         connections-popup.close();
-        if root.conn-from-export { root.open-export(); }
+        if root.conn-from-export { root.show-export(); }
     }
     // The picked world's scene folders and scenes (ADR-0076), the row
     // picked (a folder takes the map's scene, a scene is updated), what
