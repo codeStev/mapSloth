@@ -389,12 +389,24 @@ impl MapSlothMcp {
                 .collect();
             missing.sort_unstable();
             missing.dedup();
+            // No folder asked for: an update keeps the scene where it is.
+            let folder = match place {
+                Some(f) => Some(f.label()),
+                None => link
+                    .structure(&connection, &world)
+                    .ok()
+                    .and_then(|st| {
+                        let id = st.scenes.into_iter().find(|s| s.id == scene_id)?.folder?;
+                        st.folders.into_iter().find(|f| f.id == id)
+                    })
+                    .map(|f| f.label()),
+            };
             Ok(json!({
                 "world": world.title,
                 "vtt": link.name(),
                 "scene": if sent.created { "created" } else { "updated" },
                 "scene_name": scene.name,
-                "folder": place.map(|f| f.label()),
+                "folder": folder,
                 "images": sent.images,
                 "images_unchanged": sent.unchanged,
                 "removed": sent.removed,

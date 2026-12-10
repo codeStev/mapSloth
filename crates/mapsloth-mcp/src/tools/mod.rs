@@ -536,6 +536,7 @@ fn map_info(cx: &HostContext) -> Value {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListObjects {
     /// Skip this many objects (paging); default 0.
     pub offset: Option<usize>,
@@ -544,6 +545,7 @@ pub struct ListObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListElements {
     /// What to list (current level): "walls", "doors", "lights", "notes",
     /// "fills", "paths" or "portals".
@@ -551,6 +553,7 @@ pub struct ListElements {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SearchAssets {
     /// Search words (name, tag, folder); empty = everything.
     pub query: String,
@@ -568,6 +571,7 @@ pub struct SearchAssets {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PlaceObject {
     /// The asset's hash, as search_assets returns it.
     pub asset: String,
@@ -589,12 +593,14 @@ pub struct PlaceObject {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PlaceObjects {
     /// The objects to place, bottom to top; each like place_object's arguments.
     pub objects: Vec<PlaceObject>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TransformObjects {
     /// The objects' ids.
     pub ids: Vec<String>,
@@ -609,6 +615,7 @@ pub struct TransformObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RecolorObjects {
     /// The objects' ids.
     pub ids: Vec<String>,
@@ -617,12 +624,14 @@ pub struct RecolorObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ObjectIds {
     /// The objects' ids.
     pub ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DrawWall {
     /// Corner points in cells, [[x, y], …], at least two. Points on or near
     /// existing walls join them.
@@ -640,6 +649,7 @@ pub struct DrawWall {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddDoor {
     /// A point on a wall (cells); the door is centred there.
     pub x: f64,
@@ -655,6 +665,7 @@ pub struct AddDoor {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddLight {
     /// Position in cells.
     pub x: f64,
@@ -681,12 +692,14 @@ pub struct AddLight {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Steps {
     /// How many steps; default 1.
     pub steps: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Screenshot {
     /// Pixels per cell; default 32 (lowered so the longest side stays ≤ 2048,
     /// and the map's longest side ≤ 4096).

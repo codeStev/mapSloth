@@ -19,7 +19,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::light::Light;
 use mapsloth_plugin_api::{
-    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink,
+    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, VttScene,
     VttStructure, World,
 };
 
@@ -2382,6 +2382,8 @@ struct FakeVttLink {
     folders: Mutex<Vec<VttFolder>>,
     /// The folder each send put its scene in.
     places: Mutex<Vec<Option<String>>>,
+    /// The folder (id) a scene is in, by scene id.
+    filed: Mutex<Vec<(String, String)>>,
 }
 
 impl FakeVttLink {
@@ -2394,6 +2396,7 @@ impl FakeVttLink {
                 id: "f1".into(),
             }]),
             places: Mutex::default(),
+            filed: Mutex::default(),
         }
     }
 }
@@ -2443,7 +2446,17 @@ impl VttLink for FakeVttLink {
     fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
         Ok(VttStructure {
             folders: self.folders.lock().unwrap().clone(),
-            scenes: Vec::new(),
+            scenes: self
+                .filed
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(id, folder)| VttScene {
+                    id: id.clone(),
+                    name: String::new(),
+                    folder: Some(folder.clone()),
+                })
+                .collect(),
         })
     }
     fn create_folder(
@@ -2476,6 +2489,11 @@ impl VttLink for FakeVttLink {
             .lock()
             .unwrap()
             .push(to.folder.map(str::to_string));
+        if let Some(folder) = to.folder {
+            let mut filed = self.filed.lock().unwrap();
+            filed.retain(|(id, _)| id != to.scene);
+            filed.push((to.scene.into(), folder.into()));
+        }
         let created = self.scene_state(connection, to.world, to.scene)? == SceneState::Missing;
         self.scenes
             .lock()
@@ -2571,6 +2589,8 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
     let places = link.places.lock().unwrap().clone();
     assert_eq!(places.last().unwrap().as_deref(), Some("f2"));
     assert_eq!(places[0], None, "no folder: left where it is");
+    let again = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(again["folder"], "Campaign / Act 1", "where it stays");
     let scenes = link.scenes.lock().unwrap();
     assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
 }
@@ -2592,4 +2612,17 @@ async fn a_scene_mapsloth_did_not_make_is_replaced_only_when_the_user_agreed() {
     let sent = json_of(&t.send_map(Parameters(send(Some(true)))).await);
     assert_eq!(sent["scene"], "updated");
     assert_eq!(*link.scenes.lock().unwrap(), ["dev/theirs"]);
+}
+
+#[test]
+fn parameters_a_tool_does_not_know_are_refused_not_ignored() {
+    // `x`/`y` instead of `position` once moved nothing and said "changed".
+    let wrong = serde_json::from_value::<EditLight>(json!({ "id": "1", "x": 2.0, "y": 2.0 }));
+    let e = wrong.expect_err("unknown fields refused").to_string();
+    assert!(e.contains("unknown field `x`"), "{e}");
+    let right = serde_json::from_value::<EditLight>(json!({ "id": "1", "position": [2.0, 2.0] }));
+    assert!(right.is_ok());
+    // Clients see it in the schema too.
+    let schema = serde_json::to_value(schemars::schema_for!(EditLight)).unwrap();
+    assert_eq!(schema["additionalProperties"], false, "{schema}");
 }

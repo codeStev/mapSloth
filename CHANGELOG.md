@@ -5,6 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Changed
+- The MCP server refuses parameters a tool doesn't know (e.g. `x`/`y` where it takes `position`) instead of ignoring them and reporting a change that didn't happen.
 - Every wall type and door kind has a colour of its own on the map (windows no longer look like invisible walls, secret doors like ethereal walls, gates like portcullises), and walls and doors have a dark edge, so they stay visible on light floors. The map's other marks keep their colours whatever the theme.
 - The Terrain brush's Edge and Strength sliders sit side by side, so the panel is shorter.
 - The Terrain tool's panel is reworked: Paint | Erase on top, then the brush, then the textures as named tiles with the background in a row of its own; where it paints (ground or a sheet) stays at the bottom. A library click adds a texture instead of replacing the chosen one (drop on a texture to replace it). Removing a level's terrain moved to **Map › Remove this level's terrain…**.
