@@ -3,13 +3,15 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    io::Cursor,
     path::PathBuf,
     sync::Arc,
     time::Duration,
 };
 
-use image::{ImageFormat, RgbaImage};
+use image::{
+    ExtendedColorType, ImageEncoder,
+    codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
+};
 use mapsloth_application::{
     bake::{DoorImage, LevelBake},
     ports::DecodedImage,
@@ -27,7 +29,7 @@ use ureq::{
     tls::{RootCerts, TlsConfig, TlsProvider},
 };
 
-use crate::{DATA_FOLDER, FoundryExporter, package, scene::doc_id};
+use crate::{FoundryExporter, image_src, package, scene::doc_id};
 
 /// The flag scope marking what MapSloth wrote into a scene.
 const SCOPE: &str = "mapsloth";
@@ -136,37 +138,60 @@ impl VttLink for FoundryVttLink {
             )));
         }
         let relay = Relay::new(connection);
-        let folder = folder_name(to.files);
+        // Named after the scene (else the map's file).
+        let folder = folder_name(if scene.name.trim().is_empty() {
+            to.files
+        } else {
+            &scene.name
+        });
         let package = package(
             scene,
             levels,
             doors,
             &PathBuf::from(&folder).join(format!("{folder}.json")),
         );
+        let id = to.scene.to_string();
+        progress("Checking the scene in Foundry…");
+        let existing = relay.scene(world, &id)?;
+        // Images go as WebP (lossless) or, opaque ones if asked, as JPEG;
+        // their file names stay, the scene names them with their content
+        // hash (`?v=`), so a changed one shows at once and an unchanged
+        // one (the scene names it already) isn't uploaded again (ADR-0079).
+        let mut document = package.document;
+        // Images live in the world they are sent to (ADR-0079), so they
+        // leave with it: `worlds/<world>/scenes/<scene>/`.
+        let home = format!("worlds/{}/scenes/{folder}", folder_name(&world.world));
+        let known = existing.as_ref().map(sources).unwrap_or_default();
         let total = package.images.len();
+        let mut unchanged = 0;
         for (i, (file, image)) in package.images.iter().enumerate() {
-            progress(&format!("Uploading image {} of {total}…", i + 1));
+            let encoded = encode(image, to.smaller_images)?;
+            let file = file.with_extension(encoded.extension);
             let name = file
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            let src = format!("{home}/{name}?v={:016x}", fnv(&encoded.bytes));
+            rename_source(&mut document, &image_src(&file.with_extension("png")), &src);
+            if known.contains(&src) {
+                unchanged += 1;
+                continue;
+            }
+            progress(&format!("Uploading image {} of {total}…", i + 1));
             relay.post(
                 "/upload",
                 world,
                 &json!({
-                    "path": format!("{DATA_FOLDER}/{folder}"),
+                    "path": home,
                     "filename": name,
                     "source": "data",
-                    "mimeType": "image/png",
+                    "mimeType": encoded.mime,
                     "overwrite": true,
-                    "fileData": format!("data:image/png;base64,{}", base64(&png(image)?)),
+                    "fileData": format!("data:{};base64,{}", encoded.mime, base64(&encoded.bytes)),
                 }),
             )?;
         }
-        let id = to.scene.to_string();
-        let document = retarget(marked(package.document), &doc_id(scene.id.0), &id);
-        progress("Checking the scene in Foundry…");
-        let existing = relay.scene(world, &id)?;
+        let document = retarget(marked(document), &doc_id(scene.id.0), &id);
         // `override` resets what the data leaves out (folder, permissions,
         // navigation, other modules' flags): the scene's own are kept.
         let document = match &existing {
@@ -220,7 +245,8 @@ impl VttLink for FoundryVttLink {
         }
         Ok(Sent {
             created: existing.is_none(),
-            images: total,
+            images: total - unchanged,
+            unchanged,
             removed,
         })
     }
@@ -459,14 +485,83 @@ fn stale(old: &Value, new: &Value, adopt: bool) -> (Vec<String>, Vec<String>) {
     (before, after)
 }
 
-/// `image` as PNG bytes.
-fn png(image: &DecodedImage) -> Result<Vec<u8>, LinkError> {
-    let rgba = RgbaImage::from_raw(image.width, image.height, image.rgba.clone())
-        .ok_or_else(|| LinkError::Encode("image size doesn't match its pixels".into()))?;
-    let mut bytes = Cursor::new(Vec::new());
-    rgba.write_to(&mut bytes, ImageFormat::Png)
-        .map_err(|e| LinkError::Encode(e.to_string()))?;
-    Ok(bytes.into_inner())
+/// An image encoded for sending.
+struct Encoded {
+    bytes: Vec<u8>,
+    extension: &'static str,
+    mime: &'static str,
+}
+
+/// `image` as lossless WebP, or as JPEG if `smaller` and it is opaque
+/// (ADR-0079: about a fifth of the size; transparent ones keep their
+/// alpha in WebP).
+fn encode(image: &DecodedImage, smaller: bool) -> Result<Encoded, LinkError> {
+    let failed = |e: image::ImageError| LinkError::Encode(e.to_string());
+    let opaque = image.rgba.chunks_exact(4).all(|p| p[3] == u8::MAX);
+    let mut bytes = Vec::new();
+    if smaller && opaque {
+        let rgb: Vec<u8> = image
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
+            .write_image(&rgb, image.width, image.height, ExtendedColorType::Rgb8)
+            .map_err(failed)?;
+        return Ok(Encoded {
+            bytes,
+            extension: "jpg",
+            mime: "image/jpeg",
+        });
+    }
+    if image.rgba.len() != image.width as usize * image.height as usize * 4 {
+        return Err(LinkError::Encode(
+            "image size doesn't match its pixels".into(),
+        ));
+    }
+    WebPEncoder::new_lossless(&mut bytes)
+        .write_image(
+            &image.rgba,
+            image.width,
+            image.height,
+            ExtendedColorType::Rgba8,
+        )
+        .map_err(failed)?;
+    Ok(Encoded {
+        bytes,
+        extension: "webp",
+        mime: "image/webp",
+    })
+}
+
+/// JPEG quality of *Smaller images*: artefacts hardly show on a map.
+const JPEG_QUALITY: u8 = 88;
+
+/// Every string in `scene` (its image sources among them).
+fn sources(scene: &Value) -> HashSet<String> {
+    fn walk(value: &Value, out: &mut HashSet<String>) {
+        match value {
+            Value::String(s) => {
+                out.insert(s.clone());
+            }
+            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            Value::Object(map) => map.values().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = HashSet::new();
+    walk(scene, &mut out);
+    out
+}
+
+/// Replaces image source `from` by `to` wherever `document` names it.
+fn rename_source(document: &mut Value, from: &str, to: &str) {
+    match document {
+        Value::String(s) if s == from => *s = to.to_string(),
+        Value::Array(items) => items.iter_mut().for_each(|v| rename_source(v, from, to)),
+        Value::Object(map) => map.values_mut().for_each(|v| rename_source(v, from, to)),
+        _ => {}
+    }
 }
 
 /// Standard base64 with padding.
@@ -770,6 +865,44 @@ mod tests {
     }
 
     #[test]
+    fn images_go_as_lossless_webp_and_opaque_ones_smaller_as_jpeg() {
+        let image = |alpha| DecodedImage {
+            width: 4,
+            height: 4,
+            rgba: [90, 120, 60, alpha].repeat(16),
+        };
+        let webp = encode(&image(255), false).unwrap();
+        assert_eq!((webp.extension, webp.mime), ("webp", "image/webp"));
+        assert_eq!(&webp.bytes[8..12], b"WEBP");
+        let jpeg = encode(&image(255), true).unwrap();
+        assert_eq!(
+            (jpeg.extension, &jpeg.bytes[..2]),
+            ("jpg", &[0xff, 0xd8][..])
+        );
+        // Transparent: keeps its alpha.
+        assert_eq!(encode(&image(128), true).unwrap().extension, "webp");
+        // The same pixels, the same bytes: the hash names an image.
+        assert_eq!(encode(&image(255), false).unwrap().bytes, webp.bytes);
+    }
+
+    #[test]
+    fn image_sources_are_renamed_wherever_the_scene_names_them() {
+        let mut doc = json!({ "levels": [{ "background": { "src": "mapsloth/m/m.png" } }],
+            "walls": [{ "animation": { "texture": "mapsloth/m/m.png" } }], "name": "mapsloth/m/m.png x" });
+        rename_source(&mut doc, "mapsloth/m/m.png", "mapsloth/m/m.webp?v=1");
+        assert_eq!(
+            doc["levels"][0]["background"]["src"],
+            "mapsloth/m/m.webp?v=1"
+        );
+        assert_eq!(
+            doc["walls"][0]["animation"]["texture"],
+            "mapsloth/m/m.webp?v=1"
+        );
+        assert_eq!(doc["name"], "mapsloth/m/m.png x", "only whole sources");
+        assert!(sources(&doc).contains("mapsloth/m/m.webp?v=1"));
+    }
+
+    #[test]
     fn another_scene_is_updated_under_its_own_id() {
         let doc = json!({
             "_id": "aaaa000000000001",
@@ -916,6 +1049,7 @@ mod tests {
             scene: &id,
             folder: None,
             files: "link-test",
+            smaller_images: false,
         };
         assert_eq!(
             link.scene_state(&connection, &world, &id).unwrap(),
@@ -997,6 +1131,7 @@ mod tests {
                 &connection,
                 &Destination {
                     scene: theirs,
+                    smaller_images: true,
                     ..to
                 },
                 &scene,
@@ -1057,7 +1192,22 @@ mod tests {
             "the hand-made wall replaced by ours"
         );
         assert_eq!(replaced["levels"].as_array().unwrap().len(), 1);
+        let src = replaced["levels"][0]["background"]["src"].as_str().unwrap();
+        assert!(src.contains(".jpg?v="), "opaque, smaller: JPEG ({src})");
         assert!(!second.created);
+        assert_eq!(
+            (first.images, second.images, second.unchanged),
+            (1, 0, 1),
+            "the level image didn't change: not uploaded again"
+        );
+        let src = updated["levels"][0]["background"]["src"].as_str().unwrap();
+        assert!(
+            src.starts_with(&format!(
+                "worlds/{}/scenes/MapSloth-link-test/MapSloth-link-test.webp?v=",
+                world.world
+            )),
+            "{src}"
+        );
         assert_eq!(second.removed, 2, "the gone wall and the moved light");
         let walls = ids(&updated, "walls");
         assert_eq!(walls.len(), 2, "our wall and the one drawn in Foundry");

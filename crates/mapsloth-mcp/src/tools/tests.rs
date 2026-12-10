@@ -2448,6 +2448,7 @@ impl VttLink for FakeVttLink {
         Ok(Sent {
             created,
             images: levels.len(),
+            unchanged: 0,
             removed: 0,
         })
     }
@@ -2467,6 +2468,7 @@ fn sending_to_scene(link: &Arc<FakeVttLink>, scene: Option<&str>) -> MapSlothMcp
         },
         world: "dev".into(),
         scene: scene.map(Into::into),
+        smaller_images: false,
     };
     MapSlothMcp::new(fake_host_sending_to(Some(target)), Arc::new(test_ports()))
 }

@@ -101,8 +101,11 @@ pub struct Destination<'a> {
     /// The folder (id) the scene goes into; `None`: a new scene at the top
     /// level, an existing one stays where it is.
     pub folder: Option<&'a str>,
-    /// Names where its images go.
+    /// The map's file name: names the images' folder if the scene has no
+    /// name (ADR-0079: `worlds/<world>/scenes/<scene>/`).
     pub files: &'a str,
+    /// Opaque images in a smaller, lossy format (ADR-0079); else lossless.
+    pub smaller_images: bool,
 }
 
 /// Where the user sends maps: the link, its connection and the world
@@ -117,6 +120,8 @@ pub struct VttTarget {
     pub world: String,
     /// The scene the open map was last sent to there (`None`: its own).
     pub scene: Option<String>,
+    /// The connection sends opaque images smaller (ADR-0079).
+    pub smaller_images: bool,
 }
 
 // The key never shows in debug output (the connection hides it).
@@ -138,6 +143,8 @@ pub struct Sent {
     pub created: bool,
     /// Images uploaded.
     pub images: usize,
+    /// Images not uploaded because the VTT has them already (unchanged).
+    pub unchanged: usize,
     /// Documents of an earlier send removed (gone or changed).
     pub removed: usize,
 }

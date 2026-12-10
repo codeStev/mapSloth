@@ -36,6 +36,8 @@ const LINK: &str = "link";
 const URL: &str = "url";
 /// Set on the connection sent with last (where services send, ADR-0074).
 const LAST: &str = "last";
+/// `1`: opaque images go smaller, as JPEG (ADR-0079).
+const SMALLER: &str = "smallerImages";
 const WORLD: &str = "world";
 const FOLDER: &str = "folder";
 
@@ -260,6 +262,7 @@ fn last_target(s: &State) -> Option<(Conn, VttTarget)> {
             connection,
             world,
             scene: (!sent.is_empty()).then_some(sent),
+            smaller_images: s.vtt.option(&conn.id, SMALLER) == "1",
         };
         (!target.world.is_empty()).then_some((conn, target))
     })
@@ -616,6 +619,7 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
             connection,
             world,
             scene,
+            smaller_images: _,
         },
     )) = found
     else {
@@ -731,6 +735,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
         return;
     }
     // The map is updated there from now on (also by *Update in Foundry*).
+    let smaller_images = s.vtt.option(&conn.id, SMALLER) == "1";
     let link = conn.link;
     let own = link.scene_id(s.document.scene());
     s.vtt
@@ -783,6 +788,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
                         scene: &scene_id,
                         folder: place.as_deref(),
                         files: &folder,
+                        smaller_images,
                     },
                     &scene,
                     &levels,
@@ -816,17 +822,13 @@ fn message(world: &World, sent: &Sent, missing: usize) -> String {
         1 => " (1 missing asset left out)".into(),
         n => format!(" ({n} missing assets left out)"),
     };
-    let refresh = if sent.created {
-        ""
-    } else {
-        " Changed images may need a reload in Foundry."
+    let plural = |n: usize| if n == 1 { "" } else { "s" };
+    let images = match (sent.images, sent.unchanged) {
+        (n, 0) => format!("{n} image{}", plural(n)),
+        (0, _) => "images unchanged".to_string(),
+        (n, u) => format!("{n} image{} uploaded, {u} unchanged", plural(n)),
     };
-    format!(
-        "Sent to “{}”: {what}, {} image{}{missing}.{refresh}",
-        world.title,
-        sent.images,
-        if sent.images == 1 { "" } else { "s" }
-    )
+    format!("Sent to “{}”: {what}, {images}{missing}.", world.title)
 }
 
 fn failed(s: &mut State, e: &str) {
@@ -924,6 +926,7 @@ mod tests {
         let new = Sent {
             created: true,
             images: 2,
+            unchanged: 0,
             removed: 0,
         };
         assert_eq!(
@@ -933,11 +936,22 @@ mod tests {
         let again = Sent {
             created: false,
             images: 1,
+            unchanged: 3,
             removed: 3,
         };
         assert_eq!(
             message(&world(true), &again, 1),
-            "Sent to “Dev”: scene updated, 3 changed or removed, 1 image (1 missing asset left out). Changed images may need a reload in Foundry."
+            "Sent to “Dev”: scene updated, 3 changed or removed, 1 image uploaded, 3 unchanged (1 missing asset left out)."
+        );
+        let same = Sent {
+            created: false,
+            images: 0,
+            unchanged: 4,
+            removed: 0,
+        };
+        assert_eq!(
+            message(&world(true), &same, 0),
+            "Sent to “Dev”: scene updated, images unchanged."
         );
     }
 

@@ -9,7 +9,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use mapsloth_application::secrets::Kept;
 
-use super::{Answer, LINK, NAME, URL, Vtt, answer, label, targets};
+use super::{Answer, LINK, NAME, SMALLER, URL, Vtt, answer, label, targets};
 use crate::{MainWindow, Shared, State, action};
 
 /// The dialog from the state: the connections, the one shown and its
@@ -36,6 +36,7 @@ fn show(ui: &MainWindow, s: &State) {
             .unwrap_or_default()
             .into(),
     );
+    ui.set_conn_smaller(conn.is_some_and(|c| s.vtt.option(&c.id, SMALLER) == "1"));
     ui.set_conn_key(SharedString::new());
     let kept = conn.and_then(|c| s.vtt.kept(&c.id));
     ui.set_conn_has_key(kept.is_some());
@@ -61,6 +62,8 @@ fn apply(ui: &MainWindow, s: &mut State) {
     }
     let name = ui.get_conn_name().trim().to_string();
     s.vtt.set_option(&id, NAME, name);
+    let smaller = if ui.get_conn_smaller() { "1" } else { "" };
+    s.vtt.set_option(&id, SMALLER, smaller.into());
     let url = ui.get_conn_url().trim().trim_end_matches('/').to_string();
     if s.vtt.option(&id, URL) != url {
         // Another relay: its worlds are listed again.

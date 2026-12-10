@@ -481,6 +481,8 @@ export component MainWindow inherits Window {
     in property <bool> conn-has-key;
     // Where the kept key is ("Kept in the password store" or in a file).
     in property <string> conn-kept;
+    // Opaque images as JPEG, about a fifth of the size (ADR-0079).
+    in-out property <bool> conn-smaller;
     in property <string> conn-note;
     in property <bool> conn-busy;
     // Opened from the export dialog: it is shown again on closing.
@@ -728,6 +730,23 @@ export component MainWindow inherits Window {
                     }
                     if root.conn-has-key: Button { text: "Forget"; clicked => { root.conn-forget-key(); } }
                 }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Images"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    CheckBox {
+                        text: "Smaller images";
+                        checked <=> root.conn-smaller;
+                        toggled => { root.conn-apply(); }
+                    }
+                    Text {
+                        text: "opaque levels as JPEG, about ⅕ the size; else lossless WebP";
+                        color: Tokens.ink-muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                }
                 if root.conn-note != "": Text {
                     text: root.conn-note;
                     color: Tokens.ink-muted;
@@ -782,6 +801,7 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         text <=> root.vtt-scene-name;
                         placeholder-text: "The scene's name in the VTT";
+                        edited => { root.vtt-row-picked(); }
                     }
                 }
                 if root.export-target > 0: HorizontalLayout {
