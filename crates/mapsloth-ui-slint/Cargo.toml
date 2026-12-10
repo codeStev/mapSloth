@@ -25,6 +25,8 @@ lewton.workspace = true
 [dev-dependencies]
 mapsloth-application = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
+# Window tests without a display (ADR-0087).
+i-slint-backend-testing.workspace = true
 
 [build-dependencies]
 slint-build.workspace = true

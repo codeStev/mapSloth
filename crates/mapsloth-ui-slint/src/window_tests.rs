@@ -1,0 +1,342 @@
+//! Window tests (ADR-0087): the real window and its callbacks on Slint's
+//! testing backend, with in-memory ports and a fake VTT. No display, no
+//! OpenGL: the map isn't drawn.
+//!
+//! Slint's context is per thread, but the event loop it hands work to
+//! (`upgrade_in_event_loop`) can be set up only once per process. So every
+//! window test runs on one thread that owns the testing backend
+//! ([`on_ui_thread`]); the tests themselves stay separate.
+
+use std::{
+    path::Path,
+    sync::{
+        Arc, Mutex, OnceLock,
+        mpsc::{self, Sender},
+    },
+    thread,
+};
+
+use i_slint_backend_testing::ElementHandle;
+use mapsloth_application::{
+    bake::{DoorImage, LevelBake},
+    ports::{
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
+        ImportReport, PackInfo, SequentialIdGenerator, Viewport, ViewportError, ViewportFrame,
+    },
+    secrets::MemorySecretStore,
+    settings::{Settings, SettingsError, SettingsStore},
+    testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+};
+use mapsloth_domain::scene::{ContentHash, Scene};
+use mapsloth_plugin_api::{
+    Connection, Destination, ExportError, Exporter, LinkError, SceneState, Sent, VttFolder,
+    VttLink, VttStructure, World,
+};
+
+use super::*;
+
+type Job = Box<dyn FnOnce() + Send>;
+/// A test's body and where its outcome goes.
+type Queued = (Job, Sender<thread::Result<()>>);
+
+/// Runs `test` on the window test thread and waits for it; its panic
+/// (a failed assertion) fails the calling test.
+fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
+    static JOBS: OnceLock<Mutex<Sender<Queued>>> = OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (send, receive) = mpsc::channel::<Queued>();
+        thread::Builder::new()
+            .name("window-tests".into())
+            .spawn(move || {
+                // With an event loop: deferred work runs in `settle`.
+                i_slint_backend_testing::init_integration_test_with_mock_time();
+                for (job, done) in receive {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                    let _ = done.send(result);
+                }
+            })
+            .expect("the window test thread starts");
+        Mutex::new(send)
+    });
+    let (done, result) = mpsc::channel();
+    jobs.lock()
+        .expect("no window test broke the queue")
+        .send((Box::new(test), done))
+        .expect("the window test thread runs");
+    if let Err(panic) = result.recv().expect("the window test thread answers") {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// Runs what was handed to the event loop (e.g. a dialog opened later).
+fn settle() {
+    slint::quit_event_loop().expect("the testing backend has an event loop");
+    slint::run_event_loop().expect("the queued work runs");
+}
+
+/// The window with in-memory ports, one fake VTT and no map file.
+fn window() -> App {
+    build(services(), None).expect("the window builds")
+}
+
+fn services() -> Services {
+    Services {
+        repository: Box::new(MemorySceneRepository::default()),
+        ids: Box::new(SequentialIdGenerator::default()),
+        viewport: Box::new(NoViewport),
+        library: Box::new(EmptyLibrary),
+        images: Arc::new(NoImages),
+        open_library: Arc::new(|| Ok(Box::new(EmptyLibrary) as Box<dyn AssetLibrary + Send>)),
+        exporters: vec![Arc::new(NoExporter)],
+        recovery: Box::new(MemoryRecoveryStore::default()),
+        settings: Box::new(NoSettings),
+        importers: Vec::new(),
+        tools: Vec::new(),
+        prefabs: Box::new(MemoryPrefabStore::default()),
+        services: Vec::new(),
+        themes_dir: None,
+        links: vec![Arc::new(FakeVtt)],
+        secrets: Some(Arc::new(MemorySecretStore::default())),
+    }
+}
+
+/// Whether the window shows an element labelled `label` (dialogs
+/// included).
+fn shows(app: &App, label: &str) -> bool {
+    ElementHandle::find_by_accessible_label(&app.ui, label)
+        .next()
+        .is_some()
+}
+
+#[test]
+fn update_in_the_vtt_without_a_connection_opens_vtt_connections() {
+    on_ui_thread(|| {
+        let app = window();
+        assert!(!shows(&app, "VTT connections"));
+        // Once a crash: the dialog's handler borrowed the state this one held.
+        app.ui.invoke_vtt_quick_send();
+        settle();
+        assert!(shows(&app, "VTT connections"), "the dialog is open");
+        assert_eq!(app.ui.get_conn_note(), "No connection yet: add one.");
+    });
+}
+
+#[test]
+fn update_in_the_vtt_without_a_world_picked_opens_the_export_dialog() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_conn_add();
+        app.ui.set_export_target(0);
+        app.ui.invoke_vtt_quick_send();
+        settle();
+        assert_eq!(app.ui.get_export_target(), 1, "sending to the connection");
+        assert!(shows(&app, "Export map"), "the export dialog is open");
+    });
+}
+
+#[test]
+fn a_renamed_connection_shows_its_new_name_in_the_menu() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_conn_add();
+        assert_eq!(names(&app), ["Fake VTT"]);
+        app.ui.set_conn_name("Home server".into());
+        app.ui.invoke_conn_apply();
+        assert_eq!(names(&app), ["Home server"], "right away, not on reopening");
+    });
+}
+
+#[test]
+fn check_connection_says_what_to_enter_first() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_conn_add();
+        app.ui.invoke_conn_check();
+        assert!(
+            app.ui
+                .get_conn_note()
+                .starts_with("Enter the relay's address first"),
+            "{}",
+            app.ui.get_conn_note()
+        );
+        app.ui.set_conn_url("http://relay:3010".into());
+        app.ui.invoke_conn_check();
+        assert_eq!(app.ui.get_conn_note(), "Enter the relay's API key first");
+        app.ui.set_conn_key("secret".into());
+        app.ui.invoke_conn_check();
+        settle_until(|| !app.ui.get_conn_busy());
+        assert!(
+            app.ui.get_conn_note().starts_with("Connected. 1 world"),
+            "{}",
+            app.ui.get_conn_note()
+        );
+    });
+}
+
+fn names(app: &App) -> Vec<String> {
+    use slint::Model;
+    app.ui
+        .get_conn_names()
+        .iter()
+        .map(|n| n.to_string())
+        .collect()
+}
+
+/// Runs the event loop's work until `done` (work from other threads, such
+/// as a connection check, arrives a moment later).
+fn settle_until(done: impl Fn() -> bool) {
+    for _ in 0..200 {
+        settle();
+        if done() {
+            return;
+        }
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("the background work didn't finish");
+}
+
+struct NoViewport;
+
+impl Viewport for NoViewport {
+    fn init(
+        &mut self,
+        _: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    ) -> Result<(), ViewportError> {
+        Ok(())
+    }
+    fn render(&mut self, _: &ViewportFrame) -> bool {
+        false
+    }
+    fn release(&mut self) {}
+}
+
+struct EmptyLibrary;
+
+impl AssetLibrary for EmptyLibrary {
+    fn import(
+        &mut self,
+        _: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        Err(AssetError::Io("no imports in window tests".into()))
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
+        Ok(None)
+    }
+    fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
+        Ok(0)
+    }
+    fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        Ok(AssetFacets::default())
+    }
+    fn asset(&self, _: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        Ok(None)
+    }
+    fn find(&self, _: &str, _: &str) -> Result<Option<ContentHash>, AssetError> {
+        Ok(None)
+    }
+    fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        Err(AssetError::Io("no assets in window tests".into()))
+    }
+}
+
+struct NoImages;
+
+impl AssetImages for NoImages {
+    fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+        Err(AssetError::Io("no assets in window tests".into()))
+    }
+}
+
+struct NoSettings;
+
+impl SettingsStore for NoSettings {
+    fn load(&self) -> Result<Settings, SettingsError> {
+        Ok(Settings::default())
+    }
+    fn save(&self, _: &Settings) -> Result<(), SettingsError> {
+        Ok(())
+    }
+}
+
+struct NoExporter;
+
+impl Exporter for NoExporter {
+    fn name(&self) -> &str {
+        "Nothing"
+    }
+    fn extension(&self) -> &str {
+        "txt"
+    }
+    fn export(&self, _: &Scene, _: &[LevelBake], _: &Path) -> Result<(), ExportError> {
+        Ok(())
+    }
+}
+
+/// One open world, no folders, no scenes; sending succeeds.
+struct FakeVtt;
+
+impl VttLink for FakeVtt {
+    fn id(&self) -> &str {
+        "fake"
+    }
+    fn name(&self) -> &str {
+        "Fake VTT"
+    }
+    fn exporter(&self) -> &dyn Exporter {
+        &NoExporter
+    }
+    fn worlds(&self, _: &Connection) -> Result<Vec<World>, LinkError> {
+        Ok(vec![World {
+            id: "dev".into(),
+            world: "dev".into(),
+            title: "Dev".into(),
+            version: "14.367".into(),
+            system: "dnd5e".into(),
+            online: true,
+        }])
+    }
+    fn scene_id(&self, scene: &Scene) -> String {
+        format!("{:016x}", scene.id.0 as u64)
+    }
+    fn scene_state(&self, _: &Connection, _: &World, _: &str) -> Result<SceneState, LinkError> {
+        Ok(SceneState::Missing)
+    }
+    fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
+        Ok(VttStructure::default())
+    }
+    fn create_folder(
+        &self,
+        _: &Connection,
+        _: &World,
+        name: &str,
+        _: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError> {
+        Ok(VttFolder {
+            path: vec![name.into()],
+            id: "folder".into(),
+        })
+    }
+    fn send(
+        &self,
+        _: &Connection,
+        _: &Destination<'_>,
+        _: &Scene,
+        levels: &[LevelBake],
+        _: &[DoorImage],
+        _: &mut dyn FnMut(&str),
+    ) -> Result<Sent, LinkError> {
+        Ok(Sent {
+            created: true,
+            images: levels.len(),
+            unchanged: 0,
+            removed: 0,
+        })
+    }
+}

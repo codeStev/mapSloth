@@ -34,6 +34,8 @@ mod theme;
 mod vsync;
 mod vtt;
 mod wall;
+#[cfg(test)]
+mod window_tests;
 
 use std::{
     cell::{Cell, RefCell},
@@ -257,7 +259,24 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         .require_opengl()
         .select()
         .map_err(|e| format!("no OpenGL-capable display backend: {e}"))?;
+    let app = build(services, open)?;
+    render::connect(&app.ui, &app.state)?;
+    let result = app.ui.run().map_err(|e| e.to_string());
+    services::stop_all(&mut app.state.borrow_mut());
+    result
+}
 
+/// The window, wired to its state, before it runs.
+struct App {
+    ui: MainWindow,
+    state: Shared,
+    _autosave: slint::Timer,
+    _checklist: slint::Timer,
+}
+
+/// Makes the window and connects its callbacks: everything but drawing
+/// the map (window tests build it on Slint's testing backend, ADR-0087).
+fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
     let Services {
         repository,
@@ -380,7 +399,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     hosted::connect(&ui, &state);
     services::connect(&ui, &state);
     input::connect(&ui, &state);
-    render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
     {
         let mut s = state.borrow_mut();
@@ -392,11 +410,14 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());
-    let _autosave = autosave::start(&ui, &state);
-    let _checklist = checklist::connect(&ui, &state);
-    let result = ui.run().map_err(|e| e.to_string());
-    services::stop_all(&mut state.borrow_mut());
-    result
+    let autosave = autosave::start(&ui, &state);
+    let checklist = checklist::connect(&ui, &state);
+    Ok(App {
+        ui,
+        state,
+        _autosave: autosave,
+        _checklist: checklist,
+    })
 }
 
 /// Pushes document state into the UI and requests a redraw.
