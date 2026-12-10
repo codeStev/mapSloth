@@ -62,6 +62,8 @@ fn wall(id: u128) -> Wall {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Default::default(),
     }
 }

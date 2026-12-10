@@ -2,7 +2,7 @@
 //! fan with its radii. Like a VTT, the map is darkened and each light
 //! restores it: fully inside the bright radius, half up to the dim radius.
 
-use mapsloth_application::lights::{Sense, blockers, light_blockers, lit_area, visibility};
+use mapsloth_application::lights::{Sense, blockers_from, lit_area, visibility};
 use mapsloth_domain::{
     geometry::Point,
     light::{Light, LightAnimationKind},
@@ -46,11 +46,11 @@ pub fn light_vertices(scene: &Scene) -> Vec<f32> {
     if lights.is_empty() {
         return Vec::new();
     }
-    let blockers = light_blockers(scene);
     let mut out = Vec::new();
     for light in lights {
         let o = light.position;
-        let outline = lit_area(light, &blockers);
+        // One-way and proximity walls depend on where the light is.
+        let outline = lit_area(light, &blockers_from(scene, Sense::Light, o));
         let c = light.color;
         let rgba = [
             c.r as f32 / 255.0,
@@ -98,7 +98,11 @@ const VISION_RANGE: f64 = 500.0;
 /// Triangles (light vertex layout, no color) covering what can be seen
 /// from `origin`.
 pub fn vision_vertices(scene: &Scene, origin: Point) -> Vec<f32> {
-    let outline = visibility(origin, VISION_RANGE, &blockers(scene, Sense::Sight));
+    let outline = visibility(
+        origin,
+        VISION_RANGE,
+        &blockers_from(scene, Sense::Sight, origin),
+    );
     let n = outline.len();
     let mut out = Vec::with_capacity(n * 3 * FLOATS_PER_LIGHT_VERTEX);
     for k in 0..n {

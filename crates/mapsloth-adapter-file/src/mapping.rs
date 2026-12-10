@@ -20,7 +20,7 @@ use mapsloth_domain::{
     portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     terrain::{MAX_SLOTS, Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
@@ -411,6 +411,8 @@ fn fill(f: &FillDto) -> Result<Fill> {
 }
 
 fn wall(w: &WallDto) -> Result<Wall> {
+    let mut rest = wall_extra(w);
+    let (one_way, proximity) = wall_senses(&mut rest);
     Ok(Wall {
         id: WallId(id(&w.id, "wall")?),
         points: points_of(&w.points),
@@ -423,8 +425,39 @@ fn wall(w: &WallDto) -> Result<Wall> {
         levels: level_set(&w.levels)?,
         style: w.style.as_deref().and_then(ContentHash::parse),
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
-        opaque: opaque(wall_extra(w)),
+        one_way,
+        proximity,
+        opaque: opaque(rest),
     })
+}
+
+/// A wall's one-way side (`oneWay`: `left`/`right`, absent or `null`:
+/// both) and proximity (`proximity`: `mode` `near`/`far`, `distance` in
+/// grid units), taken out of its extra fields (ADR-0083). Values not
+/// understood stay where they are, unmodelled.
+fn wall_senses(extra: &mut Map<String, Value>) -> (Option<OneWay>, Option<Proximity>) {
+    let one_way = match extra.get("oneWay") {
+        Some(Value::String(s)) if s == "left" => Some(OneWay::Left),
+        Some(Value::String(s)) if s == "right" => Some(OneWay::Right),
+        _ => None,
+    };
+    // `null` is both sides, like leaving it out.
+    if one_way.is_some() || extra.get("oneWay") == Some(&Value::Null) {
+        extra.shift_remove("oneWay");
+    }
+    let proximity = extra.get("proximity").and_then(|p| {
+        let mode = match p.get("mode").and_then(Value::as_str)? {
+            "near" => ProximityMode::Near,
+            "far" => ProximityMode::Far,
+            _ => return None,
+        };
+        let distance = p.get("distance").and_then(Value::as_f64)?;
+        (distance.is_finite() && distance > 0.0).then_some(Proximity { mode, distance })
+    });
+    if proximity.is_some() {
+        extra.shift_remove("proximity");
+    }
+    (one_way, proximity)
 }
 
 /// The door's image (`assets.closed`) and animation (`animation`), taken
@@ -707,7 +740,24 @@ fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
 }
 
 fn wall_dto(w: &Wall) -> Result<WallDto> {
-    let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    let (mut extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    if let Some(side) = w.one_way {
+        let side = match side {
+            OneWay::Left => "left",
+            OneWay::Right => "right",
+        };
+        extra.insert("oneWay".into(), Value::String(side.into()));
+    }
+    if let Some(p) = w.proximity {
+        let mode = match p.mode {
+            ProximityMode::Near => "near",
+            ProximityMode::Far => "far",
+        };
+        extra.insert(
+            "proximity".into(),
+            json!({ "mode": mode, "distance": p.distance }),
+        );
+    }
     Ok(WallDto {
         id: uuid(w.id.0),
         points: w.points.iter().map(|p| [p.x, p.y]).collect(),

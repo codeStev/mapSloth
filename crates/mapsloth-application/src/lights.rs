@@ -150,8 +150,21 @@ pub fn light_blockers(scene: &Scene) -> Vec<(Point, Point)> {
 }
 
 /// Segments that stop `sense`: walls blocking it (fully or partially),
-/// without the spans of open doors and of windows.
+/// without the spans of open doors and of windows. One-way and proximity
+/// walls count as blocking from everywhere; see [`blockers_from`].
 pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
+    collect_blockers(scene, sense, None)
+}
+
+/// Segments that stop `sense` coming from `origin` (a light, a viewer):
+/// [`blockers`] without one-way walls seen from the side they let through
+/// and proximity walls `origin` passes at its distance (ADR-0083, as
+/// Foundry decides it).
+pub fn blockers_from(scene: &Scene, sense: Sense, origin: Point) -> Vec<(Point, Point)> {
+    collect_blockers(scene, sense, Some(origin))
+}
+
+fn collect_blockers(scene: &Scene, sense: Sense, origin: Option<Point>) -> Vec<(Point, Point)> {
     let mut out = Vec::new();
     for wall in scene.level_walls() {
         let level = match sense {
@@ -162,6 +175,16 @@ pub fn blockers(scene: &Scene, sense: Sense) -> Vec<(Point, Point)> {
             continue;
         }
         for (i, (a, b)) in wall.segments().enumerate() {
+            if let (Some(o), Some(side)) = (origin, wall.one_way)
+                && !side.blocks_from(a, b, o)
+            {
+                continue;
+            }
+            if let (Some(o), Some(p)) = (origin, wall.proximity)
+                && p.passes(closest_on_segment(o, a, b).1)
+            {
+                continue;
+            }
             // Gaps in this segment (also from doors of walls lying on it),
             // sorted fraction ranges.
             let gaps: Vec<(f64, f64)> = doors::gaps(scene, wall, i)
@@ -431,6 +454,64 @@ mod tests {
         assert!(
             poly.iter().any(|p| (p.x + 5.0).abs() < 1e-6),
             "free to the left"
+        );
+    }
+
+    #[test]
+    fn one_way_and_proximity_walls_block_depending_on_the_source() {
+        use mapsloth_domain::{
+            command::SetWallCommand,
+            wall::{OneWay, Proximity, ProximityMode, Wall},
+        };
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        // A wall drawn left to right along y = 5.
+        let points = [(0.0, 5.0), (8.0, 5.0)].map(|(x, y)| WallSnap::Grid(Point::new(x, y)));
+        let wall = walls::add_wall(doc.editor_mut(), &mut ids, &points, Blocking::WALL).unwrap();
+        let (above, below) = (Point::new(4.0, 2.0), Point::new(4.0, 9.0));
+        let count =
+            |doc: &Document, from: Point| blockers_from(doc.scene(), Sense::Light, from).len();
+        assert_eq!((count(&doc, above), count(&doc, below)), (1, 1));
+        // Walking right, above (y down) is the left side.
+        let set = |doc: &mut Document, f: &dyn Fn(&mut Wall)| {
+            let mut w = doc.scene().wall(wall).unwrap().clone();
+            f(&mut w);
+            doc.editor_mut()
+                .execute(&SetWallCommand { wall: w })
+                .unwrap();
+        };
+        set(&mut doc, &|w| w.one_way = Some(OneWay::Left));
+        assert_eq!(
+            (count(&doc, above), count(&doc, below)),
+            (1, 0),
+            "blocks from the left"
+        );
+        set(&mut doc, &|w| w.one_way = Some(OneWay::Right));
+        assert_eq!((count(&doc, above), count(&doc, below)), (0, 1));
+        // Seen through up close (within 4 cells): above is 3 away, below 4.
+        set(&mut doc, &|w| {
+            w.one_way = None;
+            w.proximity = Some(Proximity {
+                mode: ProximityMode::Near,
+                distance: 3.5,
+            });
+        });
+        assert_eq!((count(&doc, above), count(&doc, below)), (0, 1));
+        set(&mut doc, &|w| {
+            w.proximity = Some(Proximity {
+                mode: ProximityMode::Far,
+                distance: 3.5,
+            });
+        });
+        assert_eq!(
+            (count(&doc, above), count(&doc, below)),
+            (1, 0),
+            "blocks only up close"
+        );
+        assert_eq!(
+            light_blockers(doc.scene()).len(),
+            1,
+            "without a source: blocks"
         );
     }
 

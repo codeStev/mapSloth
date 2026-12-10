@@ -319,6 +319,16 @@ pub struct EditWall {
     pub texture: Option<String>,
     /// How thick it is drawn, in cells; 0 = as thick as its texture is high.
     pub thickness: Option<f64>,
+    /// Block only what comes from one side: "left" or "right" as seen on
+    /// the map walking from its first point to its last, "both" (default).
+    pub one_way: Option<String>,
+    /// Let sight and light pass depending on the source's distance: "near"
+    /// (pass when closer than proximity_distance, e.g. a window you look
+    /// through up close), "far" (pass from farther away: blocks only up
+    /// close) or "none".
+    pub proximity: Option<String>,
+    /// The proximity distance in cells (default 2).
+    pub proximity_distance: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

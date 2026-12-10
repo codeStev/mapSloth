@@ -75,6 +75,8 @@ fn scene() -> Scene {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     for (id, span, kind, state) in [
@@ -140,6 +142,39 @@ fn walls_are_split_into_door_and_window_pieces() {
 }
 
 #[test]
+fn one_way_and_proximity_walls_keep_their_senses_in_foundry() {
+    use mapsloth_domain::wall::{OneWay, Proximity, ProximityMode};
+    let mut s = scene();
+    // The first wall piece runs from (0, 0) to (100, 0) px: left to right.
+    s.walls[0].one_way = Some(OneWay::Left);
+    s.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Near,
+        distance: 2.0,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let w = &doc["walls"][0];
+    assert_eq!(w["c"], json!([0.0, 0.0, 100.0, 0.0]));
+    // Left on the map (north, y down) is Foundry's right (2): it measures
+    // sides with orient2d, the other way round.
+    assert_eq!(w["dir"], 2);
+    assert_eq!(w["sight"], 30, "passed up close");
+    assert_eq!(w["threshold"]["sight"], 10.0, "2 cells of 5 ft");
+    assert_eq!(
+        (w["light"].clone(), w["threshold"]["light"].clone()),
+        (json!(30), json!(10.0))
+    );
+    assert_eq!(w["move"], 20, "movement isn't a sense with a threshold");
+    s.walls[0].one_way = Some(OneWay::Right);
+    s.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Far,
+        distance: 2.0,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert_eq!(doc["walls"][0]["dir"], 1);
+    assert_eq!(doc["walls"][0]["sight"], 40, "passed from afar");
+}
+
+#[test]
 fn a_doors_sound_goes_to_its_foundry_door() {
     use mapsloth_domain::door::DoorSound;
     let mut s = scene();
@@ -164,6 +199,8 @@ fn a_doubled_wall_gets_the_gap_but_not_a_second_door() {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());

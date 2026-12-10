@@ -13,7 +13,7 @@ use mapsloth_domain::{
     opaque::Opaque,
     path::Path,
     scene::{ContentHash, Scene},
-    wall::{Blocking, Wall, closest_on_segment},
+    wall::{Blocking, OneWay, Proximity, Wall, closest_on_segment},
 };
 
 use crate::{
@@ -184,6 +184,8 @@ pub fn add_styled_wall(
             levels: vec![level],
             style,
             thickness,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         },
         at: None,
@@ -346,6 +348,37 @@ pub fn set_thickness(
         return Ok(());
     }
     wall.thickness = thickness;
+    editor.execute(&SetWallCommand { wall })
+}
+
+/// Makes wall `id` block from one side (`one_way`; `None`: both) and pass
+/// sight and light depending on the source's distance (`proximity`;
+/// `None`: never), ADR-0083. One undo step; a distance below 0.1 cells
+/// becomes 0.1.
+pub fn set_senses(
+    editor: &mut SceneEditor,
+    id: WallId,
+    one_way: Option<OneWay>,
+    proximity: Option<Proximity>,
+) -> Result<(), CommandError> {
+    let mut wall = editor
+        .scene()
+        .wall(id)
+        .cloned()
+        .ok_or(CommandError::UnknownWall(id))?;
+    let proximity = proximity.map(|p| Proximity {
+        distance: if p.distance.is_finite() {
+            p.distance.max(0.1)
+        } else {
+            1.0
+        },
+        ..p
+    });
+    if wall.one_way == one_way && wall.proximity == proximity {
+        return Ok(());
+    }
+    wall.one_way = one_way;
+    wall.proximity = proximity;
     editor.execute(&SetWallCommand { wall })
 }
 

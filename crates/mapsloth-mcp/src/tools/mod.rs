@@ -49,7 +49,7 @@ use mapsloth_domain::{
     portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, LayerKind, Scene},
     terrain::{MAX_SLOTS, Surface},
-    wall::Blocking,
+    wall::{Blocking, OneWay, Proximity, ProximityMode},
 };
 use std::{
     cmp::Reverse,

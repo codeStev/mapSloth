@@ -280,6 +280,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         s.walls.push(Wall {
@@ -289,6 +291,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         s.doors.push(Door {
@@ -376,6 +380,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         let doc = uvtt(&s, 100, "");

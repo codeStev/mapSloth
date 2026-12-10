@@ -213,6 +213,8 @@ mod tests {
                 style: None,
                 thickness: None,
                 levels: Vec::new(),
+                one_way: None,
+                proximity: None,
                 opaque: Opaque::default(),
             });
         }

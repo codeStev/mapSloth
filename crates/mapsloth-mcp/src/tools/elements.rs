@@ -23,6 +23,17 @@ impl MapSlothMcp {
                             "blocks": blocking_name(w.blocks),
                             "texture": w.style.as_ref().map(ContentHash::as_str),
                             "thickness": walls::drawn_thickness(cx.assets, w),
+                            "one_way": w.one_way.map(|s| match s {
+                                OneWay::Left => "left",
+                                OneWay::Right => "right",
+                            }),
+                            "proximity": w.proximity.map(|q| json!({
+                                "mode": match q.mode {
+                                    ProximityMode::Near => "near",
+                                    ProximityMode::Far => "far",
+                                },
+                                "distance": q.distance,
+                            })),
                         })
                     })
                     .collect(),
@@ -220,6 +231,40 @@ impl MapSlothMcp {
             if let (Some(t), true) = (p.thickness, result.is_ok()) {
                 // 0 (or less): back to the texture's thickness.
                 result = walls::set_thickness(cx.editor, id, Some(t).filter(|t| *t > 0.0));
+            }
+            let changes_senses =
+                p.one_way.is_some() || p.proximity.is_some() || p.proximity_distance.is_some();
+            if let (true, true, Some(wall)) = (
+                changes_senses,
+                result.is_ok(),
+                cx.editor.scene().wall(id).cloned(),
+            ) {
+                let one_way = match p.one_way.as_deref() {
+                    None => wall.one_way,
+                    Some("both") => None,
+                    Some("left") => Some(OneWay::Left),
+                    Some("right") => Some(OneWay::Right),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("one_way is left, right or both, not {other}"));
+                    }
+                };
+                let distance = p
+                    .proximity_distance
+                    .or(wall.proximity.map(|q| q.distance))
+                    .unwrap_or(2.0);
+                let mode = match p.proximity.as_deref() {
+                    None => wall.proximity.map(|q| q.mode),
+                    Some("none") => None,
+                    Some("near") => Some(ProximityMode::Near),
+                    Some("far") => Some(ProximityMode::Far),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("proximity is near, far or none, not {other}"));
+                    }
+                };
+                let proximity = mode.map(|mode| Proximity { mode, distance });
+                result = walls::set_senses(cx.editor, id, one_way, proximity);
             }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })

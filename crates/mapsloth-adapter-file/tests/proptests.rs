@@ -88,6 +88,8 @@ fn wall() -> impl Strategy<Value = Wall> {
         levels: Vec::new(),
         style,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     })
 }

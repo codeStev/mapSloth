@@ -19,7 +19,7 @@ use mapsloth_domain::{
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::Value;
 use sloth_format::{
@@ -101,6 +101,8 @@ fn scene_created_in_mapsloth_round_trips() {
         levels: Vec::new(),
         style: Some(ContentHash::parse(&format!("sha256-{}", "ef".repeat(32))).unwrap()),
         thickness: Some(0.3),
+        one_way: None,
+        proximity: None,
         opaque: Default::default(),
     });
 
@@ -289,8 +291,28 @@ fn walls_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["walls"][0]["points"][3][1], 12.0);
     assert_eq!(saved["walls"][0]["height"][1], 10.0, "unknown fields kept");
-    assert!(saved["walls"][0]["oneWay"].is_null());
+    assert_eq!(saved["walls"][0]["oneWay"], "left");
     assert_eq!(saved["walls"][0]["blocks"]["sound"], "limited");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn one_way_and_proximity_walls_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    assert_eq!(scene.walls[0].one_way, Some(OneWay::Left), "from the file");
+    scene.walls[0].one_way = Some(OneWay::Right);
+    scene.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Near,
+        distance: 2.5,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "near");
+    assert_eq!(saved["walls"][0]["proximity"]["distance"], 2.5);
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 

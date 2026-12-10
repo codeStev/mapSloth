@@ -25,7 +25,7 @@
   "walls": [
     { "id": "aa000000-0000-4000-8000-000000000001", "points": [[3, 4], [3, 9], [8, 9]],
       "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
-      "oneWay": null, "height": [0, 10] }
+      "oneWay": "left", "height": [0, 10] }
   ],
   "doors": [
     { "id": "dd000000-0000-4000-8000-000000000001", "wall": "aa000000-0000-4000-8000-000000000001", "segment": 0, "span": [0.3, 0.7],

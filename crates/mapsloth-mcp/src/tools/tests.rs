@@ -1367,12 +1367,20 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: Some("terrain".into()),
             texture: None,
             thickness: None,
+            one_way: Some("left".into()),
+            proximity: Some("near".into()),
+            proximity_distance: Some(3.0),
         }))
         .await,
     );
     let walls = listed(&t, "walls").await;
     assert_eq!(walls[0]["points"].as_array().unwrap().len(), 3);
     assert_eq!(walls[0]["blocks"], "terrain");
+    assert_eq!(walls[0]["one_way"], "left");
+    assert_eq!(
+        walls[0]["proximity"],
+        json!({ "mode": "near", "distance": 3.0 })
+    );
     let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
     assert_eq!(undone["undone"], json!(["edit wall"]), "one step");
     let texture = hash().as_str().to_string();
@@ -1383,6 +1391,9 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: Some(texture.clone()),
             thickness: Some(0.4),
+            one_way: None,
+            proximity: None,
+            proximity_distance: None,
         }))
         .await,
     );
@@ -1394,6 +1405,9 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: None,
             thickness: Some(0.0),
+            one_way: None,
+            proximity: None,
+            proximity_distance: None,
         }))
         .await,
     );
