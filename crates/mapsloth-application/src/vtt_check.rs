@@ -198,6 +198,8 @@ mod tests {
             style: None,
             thickness: None,
             levels: Vec::new(),
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         }
     }
@@ -235,6 +237,7 @@ mod tests {
             state: DoorState::Closed,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
         let layer: LayerId = scene.layers[0].id;
@@ -281,6 +284,7 @@ mod tests {
             angle: 360.0,
             rotation: 0.0,
             levels: Vec::new(),
+            animation: None,
             opaque: Opaque::default(),
         });
         // Checked from the ground floor: the cellar's findings still show.

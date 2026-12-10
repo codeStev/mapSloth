@@ -8,7 +8,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::LevelBake,
+    bake::{DoorImage, LevelBake},
     document::{Document, new_scene, new_scene_of},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary, IdGenerator,
@@ -18,7 +18,10 @@ use mapsloth_application::{
     testing::MemoryPrefabStore,
 };
 use mapsloth_domain::light::Light;
-use mapsloth_plugin_api::{DocumentError, ExportError, Exporter, HostJob};
+use mapsloth_plugin_api::{
+    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, VttScene,
+    VttStructure, World,
+};
 
 use serde::de::DeserializeOwned;
 
@@ -194,6 +197,7 @@ struct Files<'a> {
     document: &'a mut Document,
     repository: &'a MemorySceneRepository,
     ids: &'a mut SequentialIdGenerator,
+    target: Option<VttTarget>,
 }
 
 impl Documents for Files<'_> {
@@ -232,10 +236,18 @@ impl Documents for Files<'_> {
     fn new_map(&mut self, size: Point) {
         *self.document = Document::new(new_scene_of(self.ids, size));
     }
+    fn vtt_target(&self) -> Option<VttTarget> {
+        self.target.clone()
+    }
 }
 
 /// A host for a new map owned by a stand-in for the app's main thread.
 pub(crate) fn fake_host() -> Host {
+    fake_host_sending_to(None)
+}
+
+/// A fake host whose user picked `target` to send maps to.
+fn fake_host_sending_to(target: Option<VttTarget>) -> Host {
     let (tx, rx) = mpsc::channel::<HostJob>();
     thread::spawn(move || {
         let mut ids = SequentialIdGenerator::default();
@@ -264,6 +276,7 @@ pub(crate) fn fake_host() -> Host {
                     document: &mut document,
                     repository: &repository,
                     ids: &mut ids,
+                    target: target.clone(),
                 }),
             }
         }
@@ -342,6 +355,7 @@ fn every_tool_is_registered() {
             "search_assets",
             "select_element",
             "select_objects",
+            "send_map",
             "set_layer",
             "set_map",
             "set_terrain_slot",
@@ -469,6 +483,7 @@ async fn a_room_gets_a_door_and_a_light() {
             y: 2.0,
             kind: Some("window".into()),
             width: None,
+            sound: None,
         }))
         .await,
     );
@@ -481,6 +496,9 @@ async fn a_room_gets_a_door_and_a_light() {
             color: Some("#ffaa00".into()),
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
@@ -508,6 +526,7 @@ async fn a_room_gets_a_door_and_a_light() {
             y: 15.0,
             kind: None,
             width: None,
+            sound: None,
         }))
         .await;
     assert_eq!(missed.is_error, Some(true), "no wall there");
@@ -952,6 +971,7 @@ async fn notes_lights_and_doors_are_edited() {
             y: 2.0,
             kind: None,
             width: None,
+            sound: Some("woodCreaky".into()),
         }))
         .await,
     );
@@ -962,11 +982,13 @@ async fn notes_lights_and_doors_are_edited() {
             open: Some(true),
             broken: None,
             width: Some(2.0),
+            sound: Some("metal".into()),
         }))
         .await,
     );
     let doors = listed(&t, "doors").await;
     assert_eq!(doors[0]["kind"], "secret");
+    assert_eq!(doors[0]["sound"], "metal");
     let ends = &doors[0]["ends"];
     let width = ends[1][0].as_f64().unwrap() - ends[0][0].as_f64().unwrap();
     assert_eq!(width.abs(), 2.0);
@@ -978,6 +1000,7 @@ async fn notes_lights_and_doors_are_edited() {
             open: None,
             broken: Some(true),
             width: None,
+            sound: None,
         }))
         .await,
     );
@@ -991,6 +1014,9 @@ async fn notes_lights_and_doors_are_edited() {
             color: None,
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
@@ -1004,6 +1030,9 @@ async fn notes_lights_and_doors_are_edited() {
             on: Some(false),
             angle: Some(90.0),
             rotation: Some(270.0),
+            animation: Some("fairy".into()),
+            animation_speed: Some(2.0),
+            animation_intensity: None,
         }))
         .await,
     );
@@ -1014,6 +1043,10 @@ async fn notes_lights_and_doors_are_edited() {
         "a beam pointing right"
     );
     assert_eq!(lights[0]["dim"], 6.0);
+    assert_eq!(
+        lights[0]["animation"],
+        json!({ "type": "fairy", "speed": 2, "intensity": 5 })
+    );
     assert_eq!(lights[0]["bright"], 6.0, "bright never exceeds dim");
     assert_eq!(lights[0]["color"], "#ff8800");
     assert_eq!(lights[0]["on"], false);
@@ -1334,12 +1367,20 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: Some("terrain".into()),
             texture: None,
             thickness: None,
+            one_way: Some("left".into()),
+            proximity: Some("near".into()),
+            proximity_distance: Some(3.0),
         }))
         .await,
     );
     let walls = listed(&t, "walls").await;
     assert_eq!(walls[0]["points"].as_array().unwrap().len(), 3);
     assert_eq!(walls[0]["blocks"], "terrain");
+    assert_eq!(walls[0]["one_way"], "left");
+    assert_eq!(
+        walls[0]["proximity"],
+        json!({ "mode": "near", "distance": 3.0 })
+    );
     let undone = json_of(&t.undo(Parameters(Steps { steps: None })).await);
     assert_eq!(undone["undone"], json!(["edit wall"]), "one step");
     let texture = hash().as_str().to_string();
@@ -1350,6 +1391,9 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: Some(texture.clone()),
             thickness: Some(0.4),
+            one_way: None,
+            proximity: None,
+            proximity_distance: None,
         }))
         .await,
     );
@@ -1361,6 +1405,9 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: None,
             thickness: Some(0.0),
+            one_way: None,
+            proximity: None,
+            proximity_distance: None,
         }))
         .await,
     );
@@ -2141,6 +2188,9 @@ async fn every_light_on_the_level_is_scaled() {
             color: None,
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
@@ -2323,4 +2373,256 @@ async fn a_close_up_bakes_no_more_than_its_cells_allow() {
         .and_then(|s| s.parse().ok())
         .unwrap();
     assert!(ppc * 2.0 <= 4096.0, "{text}");
+}
+
+/// A VTT world that keeps what was sent to it.
+struct FakeVttLink {
+    online: bool,
+    scenes: Mutex<Vec<String>>,
+    folders: Mutex<Vec<VttFolder>>,
+    /// The folder each send put its scene in.
+    places: Mutex<Vec<Option<String>>>,
+    /// The folder (id) a scene is in, by scene id.
+    filed: Mutex<Vec<(String, String)>>,
+}
+
+impl FakeVttLink {
+    fn new(online: bool) -> Self {
+        Self {
+            online,
+            scenes: Mutex::default(),
+            folders: Mutex::new(vec![VttFolder {
+                path: vec!["Campaign".into()],
+                id: "f1".into(),
+            }]),
+            places: Mutex::default(),
+            filed: Mutex::default(),
+        }
+    }
+}
+
+impl VttLink for FakeVttLink {
+    fn id(&self) -> &str {
+        "fake"
+    }
+    fn name(&self) -> &str {
+        "Fake VTT"
+    }
+    fn exporter(&self) -> &dyn Exporter {
+        &TextExporter
+    }
+    fn worlds(&self, _: &Connection) -> Result<Vec<World>, LinkError> {
+        let world = |id: &str, title: &str, online| World {
+            id: id.into(),
+            world: id.into(),
+            title: title.into(),
+            version: "14.367".into(),
+            system: "dnd5e".into(),
+            online,
+        };
+        Ok(vec![
+            world("campaign", "Campaign", true),
+            world("dev", "Dev", self.online),
+        ])
+    }
+    fn scene_id(&self, scene: &Scene) -> String {
+        format!("{:?}", scene.id)
+    }
+    fn scene_state(
+        &self,
+        _: &Connection,
+        world: &World,
+        id: &str,
+    ) -> Result<SceneState, LinkError> {
+        let key = format!("{}/{id}", world.id);
+        Ok(if self.scenes.lock().unwrap().contains(&key) {
+            SceneState::Sent
+        } else if id == "theirs" {
+            SceneState::Other
+        } else {
+            SceneState::Missing
+        })
+    }
+    fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
+        Ok(VttStructure {
+            folders: self.folders.lock().unwrap().clone(),
+            scenes: self
+                .filed
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(id, folder)| VttScene {
+                    id: id.clone(),
+                    name: String::new(),
+                    folder: Some(folder.clone()),
+                })
+                .collect(),
+        })
+    }
+    fn create_folder(
+        &self,
+        _: &Connection,
+        _: &World,
+        name: &str,
+        parent: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError> {
+        let mut folders = self.folders.lock().unwrap();
+        let mut path = parent.map(|p| p.path.clone()).unwrap_or_default();
+        path.push(name.into());
+        let folder = VttFolder {
+            path,
+            id: format!("f{}", folders.len() + 1),
+        };
+        folders.push(folder.clone());
+        Ok(folder)
+    }
+    fn send(
+        &self,
+        connection: &Connection,
+        to: &Destination<'_>,
+        _: &Scene,
+        levels: &[LevelBake],
+        _: &[DoorImage],
+        _: &mut dyn FnMut(&str),
+    ) -> Result<Sent, LinkError> {
+        self.places
+            .lock()
+            .unwrap()
+            .push(to.folder.map(str::to_string));
+        if let Some(folder) = to.folder {
+            let mut filed = self.filed.lock().unwrap();
+            filed.retain(|(id, _)| id != to.scene);
+            filed.push((to.scene.into(), folder.into()));
+        }
+        let created = self.scene_state(connection, to.world, to.scene)? == SceneState::Missing;
+        self.scenes
+            .lock()
+            .unwrap()
+            .push(format!("{}/{}", to.world.id, to.scene));
+        Ok(Sent {
+            created,
+            images: levels.len(),
+            unchanged: 0,
+            removed: 0,
+        })
+    }
+}
+
+fn sending_to(link: &Arc<FakeVttLink>) -> MapSlothMcp {
+    sending_to_scene(link, None)
+}
+
+/// As if the user had sent the map to scene `scene` before.
+fn sending_to_scene(link: &Arc<FakeVttLink>, scene: Option<&str>) -> MapSlothMcp {
+    let target = VttTarget {
+        link: link.clone(),
+        connection: Connection {
+            url: "http://relay".into(),
+            key: "secret".into(),
+        },
+        world: "dev".into(),
+        scene: scene.map(Into::into),
+        smaller_images: false,
+        options: SceneOptions::default(),
+    };
+    MapSlothMcp::new(fake_host_sending_to(Some(target)), Arc::new(test_ports()))
+}
+
+fn error_text(result: &CallToolResult) -> String {
+    assert_eq!(result.is_error, Some(true), "{result:?}");
+    result.content[0].as_text().expect("text").text.clone()
+}
+
+#[tokio::test]
+async fn maps_are_sent_only_to_the_world_the_user_picked() {
+    let send = |update| SendMap {
+        pixels_per_cell: Some(10),
+        update,
+        scene_name: None,
+        folder: None,
+        activate: None,
+    };
+    // Never picked: nowhere to send.
+    let text = error_text(&tools().send_map(Parameters(send(None))).await);
+    assert!(text.contains("no VTT world picked"), "{text}");
+
+    let closed = Arc::new(FakeVttLink::new(false));
+    let text = error_text(&sending_to(&closed).send_map(Parameters(send(None))).await);
+    assert!(text.contains("“Dev” isn't open"), "{text}");
+    assert!(closed.scenes.lock().unwrap().is_empty(), "not the campaign");
+
+    let link = Arc::new(FakeVttLink::new(true));
+    let t = sending_to(&link);
+    let sent = json_of(&t.send_map(Parameters(send(None))).await);
+    assert_eq!(sent["world"], "Dev");
+    assert_eq!(sent["scene"], "created");
+    assert_eq!(sent["images"], 1);
+    assert!(!sent.to_string().contains("secret"), "the key stays hidden");
+    // Again: only when the user agreed to update it.
+    let text = error_text(&t.send_map(Parameters(send(None))).await);
+    assert!(text.contains("pass update: true"), "{text}");
+    let again = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(again["scene"], "updated");
+    // A scene name renames the map, so the next send keeps it.
+    let named = json_of(
+        &t.send_map(Parameters(SendMap {
+            scene_name: Some(" Raided square ".into()),
+            ..send(Some(true))
+        }))
+        .await,
+    );
+    assert_eq!(named["scene_name"], "Raided square");
+    let kept = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(kept["scene_name"], "Raided square");
+    // Into a nested folder: the missing part is made inside the one there.
+    let filed = json_of(
+        &t.send_map(Parameters(SendMap {
+            folder: Some(" Campaign / Act 1 ".into()),
+            ..send(Some(true))
+        }))
+        .await,
+    );
+    assert_eq!(filed["folder"], "Campaign / Act 1");
+    let folders = link.folders.lock().unwrap().clone();
+    assert_eq!(folders.len(), 2, "only Act 1 was missing: {folders:?}");
+    assert_eq!(folders[1].path, ["Campaign", "Act 1"]);
+    let places = link.places.lock().unwrap().clone();
+    assert_eq!(places.last().unwrap().as_deref(), Some("f2"));
+    assert_eq!(places[0], None, "no folder: left where it is");
+    let again = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(again["folder"], "Campaign / Act 1", "where it stays");
+    let scenes = link.scenes.lock().unwrap();
+    assert!(scenes.iter().all(|s| s.starts_with("dev/")), "{scenes:?}");
+}
+
+#[tokio::test]
+async fn a_scene_mapsloth_did_not_make_is_replaced_only_when_the_user_agreed() {
+    let link = Arc::new(FakeVttLink::new(true));
+    let t = sending_to_scene(&link, Some("theirs"));
+    let send = |update| SendMap {
+        pixels_per_cell: Some(10),
+        update,
+        scene_name: None,
+        folder: None,
+        activate: None,
+    };
+    let text = error_text(&t.send_map(Parameters(send(None))).await);
+    assert!(text.contains("MapSloth didn't make"), "{text}");
+    assert!(link.scenes.lock().unwrap().is_empty());
+    let sent = json_of(&t.send_map(Parameters(send(Some(true)))).await);
+    assert_eq!(sent["scene"], "updated");
+    assert_eq!(*link.scenes.lock().unwrap(), ["dev/theirs"]);
+}
+
+#[test]
+fn parameters_a_tool_does_not_know_are_refused_not_ignored() {
+    // `x`/`y` instead of `position` once moved nothing and said "changed".
+    let wrong = serde_json::from_value::<EditLight>(json!({ "id": "1", "x": 2.0, "y": 2.0 }));
+    let e = wrong.expect_err("unknown fields refused").to_string();
+    assert!(e.contains("unknown field `x`"), "{e}");
+    let right = serde_json::from_value::<EditLight>(json!({ "id": "1", "position": [2.0, 2.0] }));
+    assert!(right.is_ok());
+    // Clients see it in the schema too.
+    let schema = serde_json::to_value(schemars::schema_for!(EditLight)).unwrap();
+    assert_eq!(schema["additionalProperties"], false, "{schema}");
 }

@@ -520,6 +520,8 @@ mod tests {
             style: None,
             thickness: None,
             levels: Vec::new(),
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         let mut door = Door {
@@ -531,6 +533,7 @@ mod tests {
             state: DoorState::Closed,
             art: Some(hash(3)),
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         };
         scene.doors.push(door.clone());
@@ -561,6 +564,8 @@ mod tests {
             style: None,
             thickness: None,
             levels: Vec::new(),
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         scene.doors.push(Door {
@@ -576,6 +581,7 @@ mod tests {
                 double,
                 ..DoorAnimation::default()
             },
+            sound: None,
             opaque: Opaque::default(),
         });
         scene

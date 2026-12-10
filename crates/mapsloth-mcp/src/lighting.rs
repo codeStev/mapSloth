@@ -16,8 +16,8 @@ pub fn light(scene: &Scene, image: &mut DecodedImage, ppc: u32) {
     // Light reaching each pixel, per colour channel.
     let mut reach = vec![[ambient; 3]; width * height];
     let ppc = f64::from(ppc);
-    let blockers = lights::light_blockers(scene);
     for light in scene.level_lights().filter(|l| l.on && l.dim > 0.0) {
+        let blockers = lights::blockers_from(scene, lights::Sense::Light, light.position);
         let area = lights::lit_area(light, &blockers);
         let color = [light.color.r, light.color.g, light.color.b].map(|c| f64::from(c) / 255.0);
         let strength = light.intensity.clamp(0.0, 1.0);

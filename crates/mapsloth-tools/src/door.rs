@@ -10,7 +10,7 @@ use mapsloth_application::{
     walls::{self},
 };
 use mapsloth_domain::{
-    door::{DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
+    door::{DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::Point,
     id::DoorId,
     scene::{ContentHash, GridKind, Scene},
@@ -95,6 +95,38 @@ fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
         ]);
     }
     out
+}
+
+/// The sound menu (`id`): the VTT's default first, then every sound
+/// (ADR-0081); and a button playing it (`<id>-play`, ADR-0085).
+fn sound_widgets(id: &str, sound: Option<DoorSound>) -> [Widget; 2] {
+    [
+        Widget::Menu {
+            id: id.into(),
+            options: std::iter::once("Sound: the VTT's default".to_string())
+                .chain(
+                    DoorSound::ALL
+                        .iter()
+                        .map(|s| format!("Sound: {}", s.label())),
+                )
+                .collect(),
+            selected: sound
+                .and_then(|s| DoorSound::ALL.iter().position(|a| *a == s))
+                .map_or(0, |i| i + 1),
+        },
+        Widget::Button {
+            id: format!("{id}-play"),
+            label: "▶ Play the sound".into(),
+            enabled: sound.is_some(),
+        },
+    ]
+}
+
+/// The sound at menu entry `index` (0: none).
+fn sound_at(index: usize) -> Option<DoorSound> {
+    index
+        .checked_sub(1)
+        .and_then(|i| DoorSound::ALL.get(i).copied())
 }
 
 /// Buttons turning a door's opening round (ADR-0069): a single swinging
@@ -248,10 +280,12 @@ impl DoorTool {
             let mut look = DoorLook {
                 art: d.art.clone(),
                 animation: d.animation,
+                sound: d.sound,
             };
             f(&mut look);
             d.art = look.art;
             d.animation = look.animation;
+            d.sound = look.sound;
         });
         cx.say(match result {
             Ok(()) => "Door changed".to_string(),
@@ -401,6 +435,7 @@ impl Tool for DoorTool {
             },
         ];
         widgets.extend(image_widgets("", &self.look, picked));
+        widgets.extend(sound_widgets("sound", self.look.sound));
         widgets.push(Widget::Hint(
             "Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed."
                 .into(),
@@ -439,8 +474,12 @@ impl Tool for DoorTool {
             let look = DoorLook {
                 art: door.art.clone(),
                 animation: door.animation,
+                sound: door.sound,
             };
             panel.widgets.extend(image_widgets("sel-", &look, picked));
+            if door.kind != DoorKind::Window {
+                panel.widgets.extend(sound_widgets("sel-sound", door.sound));
+            }
             if look.art.is_some() {
                 if door.kind != DoorKind::Window {
                     panel.widgets.extend(direction_buttons(&door.animation));
@@ -488,6 +527,24 @@ impl Tool for DoorTool {
             }
             PanelEvent::Menu { id, index } if id == "leaves" => {
                 self.look.animation.double = *index == 1;
+            }
+            PanelEvent::Menu { id, index } if id == "sound" => {
+                self.look.sound = sound_at(*index);
+            }
+            PanelEvent::Button { id } if id == "sound-play" => {
+                *cx.preview_sound = self.look.sound;
+            }
+            PanelEvent::Button { id } if id == "sel-sound-play" => {
+                let sound = cx
+                    .selection
+                    .door()
+                    .and_then(|d| cx.scene().door(d))
+                    .and_then(|d| d.sound);
+                *cx.preview_sound = sound;
+            }
+            PanelEvent::Menu { id, index } if id == "sel-sound" => {
+                let sound = sound_at(*index);
+                Self::edit_selected(cx, |l| l.sound = sound);
             }
             // The selected door's look.
             PanelEvent::Drop { id, asset, .. } if id == "sel-image" => {
@@ -563,6 +620,9 @@ impl Tool for DoorTool {
         if let Some(art) = &self.look.art {
             s.insert("image".into(), art.as_str().into());
         }
+        if let Some(sound) = self.look.sound {
+            s.insert("sound".into(), sound.key().into());
+        }
         s
     }
 
@@ -585,6 +645,7 @@ impl Tool for DoorTool {
                 double: settings.get("double").is_some_and(|d| d == "true"),
                 ..DoorAnimation::default()
             },
+            sound: settings.get("sound").and_then(|s| DoorSound::from_key(s)),
         };
     }
 }
@@ -626,6 +687,54 @@ mod tests {
             "one cell edge"
         );
         assert_eq!(h.selection.door(), Some(id));
+    }
+
+    #[test]
+    fn new_doors_get_the_chosen_sound_and_the_selected_one_its_own() {
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        let index = |s: DoorSound| DoorSound::ALL.iter().position(|a| *a == s).unwrap() + 1;
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sound".into(),
+                index: index(DoorSound::WoodCreaky),
+            },
+        );
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        assert_eq!(
+            h.scene().door(id).unwrap().sound,
+            Some(DoorSound::WoodCreaky)
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-sound".into(),
+                index: index(DoorSound::Metal),
+            },
+        );
+        assert_eq!(h.scene().door(id).unwrap().sound, Some(DoorSound::Metal));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-sound-play".into(),
+            },
+        );
+        assert_eq!(h.preview_sound, Some(DoorSound::Metal), "the host plays it");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-sound".into(),
+                index: 0,
+            },
+        );
+        assert_eq!(h.scene().door(id).unwrap().sound, None, "the VTT's default");
+        // Kept for next time.
+        let mut again = DoorTool::default();
+        again.restore(&tool.settings());
+        assert_eq!(again.look.sound, Some(DoorSound::WoodCreaky));
     }
 
     #[test]

@@ -84,8 +84,75 @@ pub struct Wall {
     /// How thick it is drawn, in grid units (ADR-0048); `None`: as thick as
     /// its texture is high.
     pub thickness: Option<f64>,
-    /// File content not modeled by the domain (e.g. `oneWay`, `height`).
+    /// Blocks only what comes from one side (ADR-0083); `None`: both.
+    pub one_way: Option<OneWay>,
+    /// Sight and light pass it depending on how close they come from
+    /// (ADR-0083); `None`: never.
+    pub proximity: Option<Proximity>,
+    /// File content not modeled by the domain (e.g. `height`).
     pub opaque: Opaque,
+}
+
+/// The side a one-way wall blocks (ADR-0083): left or right as seen on
+/// the map, walking along the wall from its first point to its last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OneWay {
+    /// Blocks what comes from its left.
+    Left,
+    /// Blocks what comes from its right.
+    Right,
+}
+
+impl OneWay {
+    /// The other side.
+    pub fn flipped(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    /// Whether `p` is on the side the wall blocks from, for segment `a`–`b`
+    /// (`false` on the line itself).
+    pub fn blocks_from(self, a: Point, b: Point, p: Point) -> bool {
+        // y points down: negative = left as seen on the map.
+        let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        match self {
+            Self::Left => cross < 0.0,
+            Self::Right => cross > 0.0,
+        }
+    }
+}
+
+/// When sight and light pass a wall (ADR-0083), as Foundry's proximity
+/// walls.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Proximity {
+    /// Up close or from afar.
+    pub mode: ProximityMode,
+    /// The distance, in grid units.
+    pub distance: f64,
+}
+
+/// Which sources pass a proximity wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProximityMode {
+    /// Sources closer than the distance see through it (a window, an
+    /// arrow slit).
+    Near,
+    /// Sources farther than the distance see through it: it blocks only
+    /// up close.
+    Far,
+}
+
+impl Proximity {
+    /// Whether a source at `distance` from the wall passes it.
+    pub fn passes(self, distance: f64) -> bool {
+        match self.mode {
+            ProximityMode::Near => distance < self.distance,
+            ProximityMode::Far => distance > self.distance,
+        }
+    }
 }
 
 impl Wall {
@@ -135,6 +202,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         };
         assert_eq!(wall.segments().count(), 2);

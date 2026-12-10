@@ -88,6 +88,8 @@ fn wall() -> impl Strategy<Value = Wall> {
         levels: Vec::new(),
         style,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     })
 }
@@ -154,6 +156,7 @@ fn door() -> impl Strategy<Value = Door> {
                     ..DoorAnimation::default()
                 })
             },
+            sound: None,
             opaque: Opaque::default(),
         })
 }
@@ -181,6 +184,7 @@ fn light() -> impl Strategy<Value = Light> {
                 angle,
                 rotation,
                 levels: Vec::new(),
+                animation: None,
                 opaque: Opaque::default(),
             },
         )

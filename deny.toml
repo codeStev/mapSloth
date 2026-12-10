@@ -40,6 +40,12 @@ private = { ignore = false }
 # The public GPL builds use it under GPL-3.0 (ADR-0057). Only the
 # royalty-free license is allowed here on purpose: the check then fails if
 # Slint ever stops offering it, the license a closed build would need.
+# Mozilla's root certificates as data (via ureq's platform verifier, for
+# the direct Foundry export over HTTPS, ADR-0073): a permissive data license.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [[licenses.exceptions]]
 crate = "slint"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]

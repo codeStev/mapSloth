@@ -113,12 +113,27 @@ pub fn foundry(
 }
 
 /// One Foundry level per baked level, with its images and what it sees.
+/// Foundry orders levels by `sort` (its level list, stepping up and down),
+/// so they are numbered by elevation, not by the map's list order: a
+/// level's *Floor at* may have been changed after it was added.
 fn level_docs(levels: &[LevelBake], images: &[LevelImages]) -> Vec<Value> {
+    let mut order: Vec<usize> = (0..levels.len()).collect();
+    order.sort_by(|a, b| {
+        levels[*a]
+            .info
+            .elevation
+            .total_cmp(&levels[*b].info.elevation)
+            .then(a.cmp(b))
+    });
+    let mut sort = vec![0; levels.len()];
+    for (rank, i) in order.into_iter().enumerate() {
+        sort[i] = rank;
+    }
     levels
         .iter()
         .zip(images)
-        .enumerate()
-        .map(|(i, (l, image))| {
+        .zip(sort)
+        .map(|((l, image), i)| {
             json!({
                 "_id": level_doc_id(l.info.id),
                 "name": l.info.name,
@@ -160,6 +175,11 @@ fn lights(scene: &Scene, px: Pixels, on: &Placement) -> Vec<Value> {
         .iter()
         .map(|l| {
             let p = px.at(l.position);
+            // How it moves (ADR-0082); none: Foundry's steady light.
+            let animation = l.animation.map_or_else(
+                || json!({ "type": null }),
+                |a| json!({ "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity }),
+            );
             json!({
                 "levels": on.levels(&l.levels),
                 "x": p.x.round(),
@@ -173,6 +193,7 @@ fn lights(scene: &Scene, px: Pixels, on: &Placement) -> Vec<Value> {
                     "dim": l.dim * distance,
                     "color": format!("#{:02x}{:02x}{:02x}", l.color.r, l.color.g, l.color.b),
                     "alpha": (l.intensity * 0.5).clamp(0.0, 1.0),
+                    "animation": animation,
                 },
             })
         })
@@ -192,7 +213,7 @@ fn visible_from(levels: &[LevelBake], level: &LevelBake) -> Vec<String> {
 
 /// The level a scene opens on: the ground (elevation 0), else the lowest
 /// one above it, else the first.
-fn initial_level(levels: &[LevelBake]) -> Option<&LevelBake> {
+pub(crate) fn initial_level(levels: &[LevelBake]) -> Option<&LevelBake> {
     levels
         .iter()
         .filter(|l| l.info.elevation >= 0.0)

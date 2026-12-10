@@ -28,10 +28,14 @@ mod portal;
 mod render;
 mod services;
 mod settings;
+mod sound;
 mod stamps;
 mod theme;
 mod vsync;
+mod vtt;
 mod wall;
+#[cfg(test)]
+mod window_tests;
 
 use std::{
     cell::{Cell, RefCell},
@@ -53,6 +57,7 @@ use mapsloth_application::{
         AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
         SceneRepository, Viewport,
     },
+    secrets::SecretStore,
     selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
@@ -63,7 +68,7 @@ use mapsloth_domain::{
     id::{DoorId, LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
-use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
+use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool, VttLink};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -113,6 +118,11 @@ pub struct Services {
     pub services: Vec<Box<dyn Service>>,
     /// Where the user's own themes are (`<config dir>/themes`, ADR-0063).
     pub themes_dir: Option<PathBuf>,
+    /// Running VTTs a map can be sent to (ADR-0073).
+    pub links: Vec<Arc<dyn VttLink>>,
+    /// Where the connections' API keys are kept (ADR-0078; `None`: in
+    /// memory only).
+    pub secrets: Option<Arc<dyn SecretStore>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -190,6 +200,10 @@ struct State {
     palette: commands::Palette,
     /// The UI themes and which is chosen (ADR-0063).
     themes: theme::Themes,
+    /// Sending the map to a running VTT (ADR-0073).
+    vtt: vtt::Vtt,
+    /// Door sound previews (ADR-0085).
+    sounds: sound::Sounds,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -245,7 +259,24 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         .require_opengl()
         .select()
         .map_err(|e| format!("no OpenGL-capable display backend: {e}"))?;
+    let app = build(services, open)?;
+    render::connect(&app.ui, &app.state)?;
+    let result = app.ui.run().map_err(|e| e.to_string());
+    services::stop_all(&mut app.state.borrow_mut());
+    result
+}
 
+/// The window, wired to its state, before it runs.
+struct App {
+    ui: MainWindow,
+    state: Shared,
+    _autosave: slint::Timer,
+    _checklist: slint::Timer,
+}
+
+/// Makes the window and connects its callbacks: everything but drawing
+/// the map (window tests build it on Slint's testing backend, ADR-0087).
+fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
     let Services {
         repository,
@@ -262,6 +293,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         prefabs,
         services: service_plugins,
         themes_dir,
+        links,
+        secrets,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -340,6 +373,8 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
+        vtt: vtt::Vtt::new(links, secrets),
+        sounds: sound::Sounds::default(),
     }));
 
     if library_is_empty {
@@ -355,6 +390,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     theme::connect(&ui, &state);
     theme::start(&ui, &mut state.borrow_mut(), themes_dir.as_deref());
     export::connect(&ui, &state);
+    vtt::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
@@ -363,7 +399,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     hosted::connect(&ui, &state);
     services::connect(&ui, &state);
     input::connect(&ui, &state);
-    render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
     {
         let mut s = state.borrow_mut();
@@ -375,11 +410,14 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());
-    let _autosave = autosave::start(&ui, &state);
-    let _checklist = checklist::connect(&ui, &state);
-    let result = ui.run().map_err(|e| e.to_string());
-    services::stop_all(&mut state.borrow_mut());
-    result
+    let autosave = autosave::start(&ui, &state);
+    let checklist = checklist::connect(&ui, &state);
+    Ok(App {
+        ui,
+        state,
+        _autosave: autosave,
+        _checklist: checklist,
+    })
 }
 
 /// Pushes document state into the UI and requests a redraw.

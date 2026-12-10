@@ -11,6 +11,10 @@ name = "image"
 version = "0.0.0"
 
 [[package]]
+name = "keyring"
+version = "0.0.0"
+
+[[package]]
 name = "mapsloth_adapter_assets"
 version = "0.0.0"
 dependencies = [
@@ -102,10 +106,13 @@ name = "mapsloth_tools"
 version = "0.0.0"
 dependencies = [
  "image",
+ "keyring",
  "mapsloth_app",
  "rfd",
  "rmcp",
+ "rodio",
  "slint",
+ "ureq",
 ]
 
 [[package]]
@@ -121,6 +128,10 @@ version = "0.0.0"
 
 [[package]]
 name = "rmcp"
+version = "0.0.0"
+
+[[package]]
+name = "rodio"
 version = "0.0.0"
 
 [[package]]
@@ -153,6 +164,10 @@ dependencies = [
  "mapsloth_domain",
  "sloth_format",
 ]
+
+[[package]]
+name = "ureq"
+version = "0.0.0"
 
 [[package]]
 name = "zip"

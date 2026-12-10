@@ -7,7 +7,11 @@ use std::{collections::HashMap, env, path::PathBuf};
 fn main() {
     let sloth_ui =
         PathBuf::from(env::var("DEP_SLOTH_UI_UI").expect("sloth-ui sets DEP_SLOTH_UI_UI"));
+    // Window tests find elements by their labels (ADR-0087): that needs
+    // the compiler's debug info, kept out of release builds.
+    let debug = env::var("PROFILE").is_ok_and(|p| p == "debug");
     let config = slint_build::CompilerConfiguration::new()
-        .with_library_paths(HashMap::from([("sloth-ui".to_string(), sloth_ui)]));
+        .with_library_paths(HashMap::from([("sloth-ui".to_string(), sloth_ui)]))
+        .with_debug_info(debug);
     slint_build::compile_with_config("ui/main.slint", config).expect("compiling ui/main.slint");
 }

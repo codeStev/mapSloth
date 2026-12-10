@@ -25,7 +25,7 @@ use crate::{
     generated::{
         PanelAsset, PanelCell, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow,
     },
-    stamps, with_state,
+    sound, stamps, with_state,
 };
 
 /// How close (logical pixels) other objects' edges attract.
@@ -144,6 +144,7 @@ fn with_context<R>(
     } = s;
     let target_layer = document.object_layer().ok();
     let mut preview = None;
+    let mut sound = None;
     let mut cx = ToolContext {
         editor: document.editor_mut(),
         selection,
@@ -157,6 +158,7 @@ fn with_context<R>(
         target_layer,
         status,
         preview_door: &mut preview,
+        preview_sound: &mut sound,
     };
     let result = f(hosted.tools[index].as_mut(), &mut cx);
     if let Some(door) = preview {
@@ -164,6 +166,9 @@ fn with_context<R>(
     }
     if fitted || view_camera != Camera::default() {
         *camera = Some(view_camera);
+    }
+    if let Some(sound) = sound {
+        sound::preview(ui, s, sound);
     }
     result
 }

@@ -92,6 +92,7 @@ impl SettingsStore for FileSettingsStore {
                 .map_or(d.density.clone(), str::to_string),
             tools: tools(v.get("tools")),
             services: tools(v.get("services")),
+            links: tools(v.get("links")),
             layout: strings(v.get("layout")),
         }
         .sanitized())
@@ -119,6 +120,7 @@ impl SettingsStore for FileSettingsStore {
             "density": s.density,
             "tools": s.tools,
             "services": s.services,
+            "links": s.links,
             "layout": s.layout,
         });
         if let Value::Object(map) = ours {

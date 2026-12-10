@@ -1,6 +1,6 @@
 //! Scene → GPU instance data. Pure, so it's testable without a GPU.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, f64::consts::PI};
 
 use mapsloth_application::{marks, ports::AssetLookup};
 use mapsloth_domain::{
@@ -8,6 +8,7 @@ use mapsloth_domain::{
     door::DoorState,
     id::ObjectId,
     scene::{ContentHash, Layer, PlacedObject, Scene},
+    wall::OneWay,
 };
 
 /// Floats per object instance: center (2), half size (2), rotation (1),
@@ -146,6 +147,9 @@ const VERTEX_SIZE: f64 = 0.22;
 /// How much wider than a mark its dark casing is, in grid units.
 const CASING: f64 = 0.06;
 
+/// Length of a one-way wall's arrow, in grid units (ADR-0083).
+const ARROW: f64 = 0.7;
+
 /// `color` (straight) with alpha `alpha`, premultiplied for the GPU.
 fn premultiplied(color: Color, alpha: f64) -> [f32; 4] {
     let a = (f64::from(color.a) / 255.0 * alpha) as f32;
@@ -189,6 +193,40 @@ pub fn wall_instances(scene: &Scene) -> Vec<f32> {
                 turn,
                 premultiplied(color, alpha),
             );
+            // A one-way wall (ADR-0083): an arrow from its middle to the
+            // side it blocks from.
+            if let Some(side) = wall.one_way {
+                let n = match side {
+                    OneWay::Left => (dy / len, -dx / len),
+                    OneWay::Right => (-dy / len, dx / len),
+                };
+                let tip = [center[0] + n.0 * ARROW, center[1] + n.1 * ARROW];
+                let heading = n.1.atan2(n.0);
+                let mut arrow = |from: [f64; 2], angle: f64, length: f64| {
+                    let mid = [
+                        from[0] + angle.cos() * length / 2.0,
+                        from[1] + angle.sin() * length / 2.0,
+                    ];
+                    push_quad(
+                        &mut casing,
+                        mid,
+                        [(length + CASING) / 2.0, (WALL_WIDTH + CASING) / 2.0],
+                        angle,
+                        premultiplied(marks::CASING, 1.0),
+                    );
+                    push_quad(
+                        &mut drawn,
+                        mid,
+                        [length / 2.0, WALL_WIDTH / 2.0],
+                        angle,
+                        premultiplied(color, 1.0),
+                    );
+                };
+                arrow(center, heading, ARROW);
+                let back = heading + PI;
+                arrow(tip, back + 0.6, ARROW * 0.45);
+                arrow(tip, back - 0.6, ARROW * 0.45);
+            }
         }
         let corner = Color {
             r: (f64::from(color.r) * 0.6) as u8,
@@ -610,6 +648,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Default::default(),
         });
         let data = wall_instances(&s);
@@ -643,6 +683,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Default::default(),
         });
         let door = |id, state| Door {
@@ -654,6 +696,7 @@ mod tests {
             state,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Default::default(),
         };
         s.doors.push(door(1, DoorState::Closed));

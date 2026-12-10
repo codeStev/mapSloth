@@ -23,6 +23,17 @@ impl MapSlothMcp {
                             "blocks": blocking_name(w.blocks),
                             "texture": w.style.as_ref().map(ContentHash::as_str),
                             "thickness": walls::drawn_thickness(cx.assets, w),
+                            "one_way": w.one_way.map(|s| match s {
+                                OneWay::Left => "left",
+                                OneWay::Right => "right",
+                            }),
+                            "proximity": w.proximity.map(|q| json!({
+                                "mode": match q.mode {
+                                    ProximityMode::Near => "near",
+                                    ProximityMode::Far => "far",
+                                },
+                                "distance": q.distance,
+                            })),
                         })
                     })
                     .collect(),
@@ -35,6 +46,7 @@ impl MapSlothMcp {
                             "kind": format!("{:?}", d.kind).to_lowercase(),
                             "state": format!("{:?}", d.state).to_lowercase(),
                             "ends": ends.map(|(a, b)| [[a.x, a.y], [b.x, b.y]]),
+                            "sound": d.sound.map(DoorSound::key),
                         })
                     })
                     .collect(),
@@ -51,6 +63,9 @@ impl MapSlothMcp {
                             "on": l.on,
                             "angle": l.angle,
                             "rotation": l.rotation,
+                            "animation": l.animation.map(|a| json!({
+                                "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity
+                            })),
                         })
                     })
                     .collect(),
@@ -217,6 +232,40 @@ impl MapSlothMcp {
                 // 0 (or less): back to the texture's thickness.
                 result = walls::set_thickness(cx.editor, id, Some(t).filter(|t| *t > 0.0));
             }
+            let changes_senses =
+                p.one_way.is_some() || p.proximity.is_some() || p.proximity_distance.is_some();
+            if let (true, true, Some(wall)) = (
+                changes_senses,
+                result.is_ok(),
+                cx.editor.scene().wall(id).cloned(),
+            ) {
+                let one_way = match p.one_way.as_deref() {
+                    None => wall.one_way,
+                    Some("both") => None,
+                    Some("left") => Some(OneWay::Left),
+                    Some("right") => Some(OneWay::Right),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("one_way is left, right or both, not {other}"));
+                    }
+                };
+                let distance = p
+                    .proximity_distance
+                    .or(wall.proximity.map(|q| q.distance))
+                    .unwrap_or(2.0);
+                let mode = match p.proximity.as_deref() {
+                    None => wall.proximity.map(|q| q.mode),
+                    Some("none") => None,
+                    Some("near") => Some(ProximityMode::Near),
+                    Some("far") => Some(ProximityMode::Far),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("proximity is near, far or none, not {other}"));
+                    }
+                };
+                let proximity = mode.map(|mode| Proximity { mode, distance });
+                result = walls::set_senses(cx.editor, id, one_way, proximity);
+            }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
         .await
@@ -239,6 +288,10 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let width = p.width.unwrap_or(doors::DOOR_WIDTH);
+            let sound = match door_sound(p.sound.as_deref().unwrap_or_default()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             match doors::place_door(
                 cx.editor,
                 cx.ids,
@@ -246,7 +299,10 @@ impl MapSlothMcp {
                 0.5,
                 width,
                 kind,
-                doors::DoorLook::default(),
+                doors::DoorLook {
+                    sound,
+                    ..doors::DoorLook::default()
+                },
             ) {
                 Ok(Some(id)) => ok(json!({ "id": id_text(id.0) })),
                 Ok(None) => fail("no wall within half a cell of that point"),
@@ -256,7 +312,7 @@ impl MapSlothMcp {
         .await
     }
 
-    #[tool(description = "Change a door's kind or width, or open/close it. One undo step.")]
+    #[tool(description = "Change a door's kind, width or sound, or open/close it. One undo step.")]
     pub(super) async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
         check!(checked(p.width, |w| limits::within(
             "a door width",
@@ -273,10 +329,17 @@ impl MapSlothMcp {
                 Ok(k) => k,
                 Err(e) => return fail(e),
             };
+            let sound = match p.sound.as_deref().map(door_sound).transpose() {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("edit door");
             let mut result = doors::edit_door(cx.editor, id, |d| {
                 if let Some(k) = kind {
                     d.kind = k;
+                }
+                if let Some(sound) = sound {
+                    d.sound = sound;
                 }
                 if let Some(open) = p.open {
                     d.state = if open {
@@ -313,6 +376,15 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let at = Point::new(p.x, p.y);
+            let animation = match light_animation(
+                None,
+                p.animation.as_deref(),
+                p.animation_speed,
+                p.animation_intensity,
+            ) {
+                Ok(a) => a,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("add light");
             let result = lights::place_light(cx.editor, cx.ids, at, color).and_then(|id| {
                 let (bright, dim) = (p.bright, p.dim);
@@ -326,6 +398,7 @@ impl MapSlothMcp {
                     l.bright = l.bright.min(l.dim);
                     l.angle = p.angle.unwrap_or(l.angle);
                     l.rotation = p.rotation.unwrap_or(l.rotation);
+                    l.animation = animation;
                 })
                 .map(|()| id)
             });
@@ -344,7 +417,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation). One undo step."
+        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation), animation. One undo step."
     )]
     pub(super) async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
         check!(checked(p.position, |[x, y]| checked_xy(x, y)));
@@ -360,7 +433,20 @@ impl MapSlothMcp {
                 Ok(c) => c,
                 Err(e) => return fail(e),
             };
+            let animation = match cx.editor.scene().light(id).map(|l| {
+                light_animation(
+                    l.animation,
+                    p.animation.as_deref(),
+                    p.animation_speed,
+                    p.animation_intensity,
+                )
+            }) {
+                Some(Ok(a)) => a,
+                Some(Err(e)) => return fail(e),
+                None => return fail(format!("no light {}", p.id)),
+            };
             let result = lights::edit_light(cx.editor, id, |l| {
+                l.animation = animation;
                 if let Some([x, y]) = p.position {
                     l.position = Point::new(x, y);
                 }

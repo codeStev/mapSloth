@@ -189,6 +189,8 @@ fn upper_levels_see_the_levels_below_but_not_the_cellar() {
         levels: vec![LevelId(7)],
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     assert_eq!(below_key(&s), key);
@@ -405,6 +407,8 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         levels: Vec::new(),
         style: Some(hash(1)),
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     s.doors.push(Door {
@@ -416,6 +420,7 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         state: DoorState::Closed,
         art: None,
         animation: Default::default(),
+        sound: None,
         opaque: Opaque::default(),
     });
     let b = bake(

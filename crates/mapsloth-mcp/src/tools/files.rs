@@ -275,6 +275,151 @@ impl MapSlothMcp {
         .await
     }
 
+    #[tool(
+        description = "Send the map straight into the running VTT world the user last sent to from MapSloth's export dialog (File › Send to Foundry VTT…); never any other world. Fails if they never picked one or it isn't open. If that world has this map's scene from an earlier send, it refuses unless update is true (MapSloth's walls, doors, lights and images there are replaced; tokens, notes and what was added in the VTT stay); ask the user first."
+    )]
+    pub(super) async fn send_map(&self, Parameters(p): Parameters<SendMap>) -> CallToolResult {
+        let ppc = p.pixels_per_cell.unwrap_or(100).clamp(10, 256);
+        let update = p.update.unwrap_or(false);
+        let (host, ports) = (self.host.clone(), self.ports.clone());
+        task::spawn_blocking(move || {
+            let (target, title) = host
+                .call_documents(|d| (d.vtt_target(), d.state().title))
+                .map_err(|e| e.to_string())?;
+            let VttTarget {
+                link,
+                connection,
+                world,
+                scene: sent_to,
+                smaller_images,
+                options,
+            } = target.ok_or(
+                "no VTT world picked yet: the user picks one in MapSloth's File › Send to Foundry VTT… and sends once",
+            )?;
+            let rename = p
+                .scene_name
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty());
+            let (scene, facts) = host
+                .call(move |cx| {
+                    if let Some(name) = rename
+                        && name != cx.editor.scene().name
+                    {
+                        cx.editor
+                            .execute(&RenameMapCommand { name })
+                            .map_err(|e| e.to_string())?;
+                    }
+                    let scene = cx.editor.scene();
+                    Ok::<_, String>((scene.clone(), AssetFacts::of(scene, cx.assets)))
+                })
+                .map_err(|e| e.to_string())??;
+            let worlds = link.worlds(&connection).map_err(|e| e.to_string())?;
+            let world = worlds
+                .into_iter()
+                .find(|w| w.id == world)
+                .ok_or("the world last sent to isn't known to the relay any more: the user picks it again in the export dialog")?;
+            if !world.online {
+                return Err(format!(
+                    "“{}” isn't open: a GM has to open it in the browser first",
+                    world.title
+                ));
+            }
+            // The scene the user sent the map to last (maybe another one).
+            let scene_id = sent_to.unwrap_or_else(|| link.scene_id(&scene));
+            let state = link
+                .scene_state(&connection, &world, &scene_id)
+                .map_err(|e| e.to_string())?;
+            match state {
+                SceneState::Sent if !update => {
+                    return Err(format!(
+                        "“{}” has this map's scene from an earlier send; ask the user, then pass update: true",
+                        world.title
+                    ));
+                }
+                SceneState::Other if !update => {
+                    return Err(format!(
+                        "the user sent this map to a scene in “{}” that MapSloth didn't make: updating replaces all its walls, lights, regions and levels; ask the user, then pass update: true",
+                        world.title
+                    ));
+                }
+                _ => {}
+            }
+            let place = match &p.folder {
+                Some(path) => Some(
+                    folder_at(link.as_ref(), &connection, &world, path)
+                        .map_err(|e| e.to_string())?,
+                ),
+                None => None,
+            };
+            let exporter = link.exporter();
+            let (levels, doors) = for_export(
+                &scene,
+                &facts,
+                ports.images.as_ref(),
+                BakeOptions {
+                    pixels_per_cell: ppc,
+                },
+                exporter.split_overhead(),
+                exporter.animates_doors(),
+            )
+            .map_err(|e| e.to_string())?;
+            let sent = link
+                .send(
+                    &connection,
+                    &Destination {
+                        world: &world,
+                        scene: &scene_id,
+                        folder: place.as_ref().map(|f| f.id.as_str()),
+                        files: &title,
+                        smaller_images,
+                        options: SceneOptions {
+                            activate: p.activate.unwrap_or(false),
+                            ..options
+                        },
+                    },
+                    &scene,
+                    &levels,
+                    &doors,
+                    &mut |_| {},
+                )
+                .map_err(|e| e.to_string())?;
+            let mut missing: Vec<&str> = levels
+                .iter()
+                .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
+                .collect();
+            missing.sort_unstable();
+            missing.dedup();
+            // No folder asked for: an update keeps the scene where it is.
+            let folder = match place {
+                Some(f) => Some(f.label()),
+                None => link
+                    .structure(&connection, &world)
+                    .ok()
+                    .and_then(|st| {
+                        let id = st.scenes.into_iter().find(|s| s.id == scene_id)?.folder?;
+                        st.folders.into_iter().find(|f| f.id == id)
+                    })
+                    .map(|f| f.label()),
+            };
+            Ok(json!({
+                "world": world.title,
+                "vtt": link.name(),
+                "scene": if sent.created { "created" } else { "updated" },
+                "scene_name": scene.name,
+                "folder": folder,
+                "images": sent.images,
+                "images_unchanged": sent.unchanged,
+                "removed": sent.removed,
+                "pixels_per_cell": ppc,
+                "missing_assets": missing,
+            }))
+        })
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map_or_else(fail, ok)
+    }
+
     #[tool(description = "Delete a saved prefab (by name or key). Can't be undone.")]
     pub(super) async fn delete_prefab(
         &self,
@@ -341,4 +486,36 @@ fn prefab_key(ports: &Ports, wanted: &str) -> Result<String, String> {
         })
         .map(|i| i.key.clone())
         .ok_or_else(|| format!("no prefab named {wanted}"))
+}
+
+/// The scene folder at `path` ("Campaign/Act 1") in `world`, creating the
+/// parts that are missing.
+fn folder_at(
+    link: &dyn VttLink,
+    connection: &Connection,
+    world: &World,
+    path: &str,
+) -> Result<VttFolder, LinkError> {
+    let names: Vec<&str> = path
+        .split('/')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Err(LinkError::Remote("give the folder a name".into()));
+    }
+    let existing = link.structure(connection, world)?.folders;
+    let mut parent: Option<VttFolder> = None;
+    for (depth, name) in names.iter().enumerate() {
+        let wanted = &names[..=depth];
+        let found = existing
+            .iter()
+            .find(|f| f.path.iter().map(String::as_str).eq(wanted.iter().copied()))
+            .cloned();
+        parent = Some(match found {
+            Some(f) => f,
+            None => link.create_folder(connection, world, name, parent.as_ref())?,
+        });
+    }
+    parent.ok_or_else(|| LinkError::Remote("no folder".into()))
 }

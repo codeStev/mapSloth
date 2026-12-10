@@ -12,13 +12,14 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
-    door::{DoorState, Hinge, SwingSide},
+    door::{DoorSound, DoorState, Hinge, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, PaintId, SceneId, WallId},
+    light::{LightAnimation, LightAnimationKind},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::Value;
 use sloth_format::{
@@ -100,6 +101,8 @@ fn scene_created_in_mapsloth_round_trips() {
         levels: Vec::new(),
         style: Some(ContentHash::parse(&format!("sha256-{}", "ef".repeat(32))).unwrap()),
         thickness: Some(0.3),
+        one_way: None,
+        proximity: None,
         opaque: Default::default(),
     });
 
@@ -288,8 +291,28 @@ fn walls_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["walls"][0]["points"][3][1], 12.0);
     assert_eq!(saved["walls"][0]["height"][1], 10.0, "unknown fields kept");
-    assert!(saved["walls"][0]["oneWay"].is_null());
+    assert_eq!(saved["walls"][0]["oneWay"], "left");
     assert_eq!(saved["walls"][0]["blocks"]["sound"], "limited");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn one_way_and_proximity_walls_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    assert_eq!(scene.walls[0].one_way, Some(OneWay::Left), "from the file");
+    scene.walls[0].one_way = Some(OneWay::Right);
+    scene.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Near,
+        distance: 2.5,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "near");
+    assert_eq!(saved["walls"][0]["proximity"]["distance"], 2.5);
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
@@ -328,6 +351,7 @@ fn doors_are_typed_and_keep_unknown_fields() {
         (Hinge::Start, SwingSide::Left)
     );
     door.animation.hinge = Hinge::End;
+    door.sound = Some(DoorSound::WoodCreaky);
     scene.doors[0].state = DoorState::Open;
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
@@ -339,6 +363,7 @@ fn doors_are_typed_and_keep_unknown_fields() {
     );
     assert_eq!(saved["doors"][0]["swing"]["hinge"], "end");
     assert_eq!(saved["doors"][0]["swing"]["side"], "left");
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "woodCreaky");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
@@ -357,11 +382,87 @@ fn lights_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["lights"][0]["state"], "off");
     assert_eq!(saved["lights"][0]["dim"], 10.0);
+    assert_eq!(saved["lights"][0]["animation"]["type"], "torch");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    // The animation is modelled: speed and intensity, Foundry's scale.
+    let mut scene = repo.load(&path).unwrap();
     assert_eq!(
-        saved["lights"][0]["animation"]["type"], "torch",
-        "unknown fields kept"
+        scene.lights[0].animation,
+        Some(LightAnimation {
+            kind: LightAnimationKind::Torch,
+            speed: 5,
+            intensity: 5
+        })
+    );
+    scene.lights[0].animation = Some(LightAnimation {
+        kind: LightAnimationKind::Pulse,
+        speed: 3,
+        intensity: 8,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let a = &saved["lights"][0]["animation"];
+    assert_eq!(
+        (
+            a["type"].as_str(),
+            a["speed"].as_f64(),
+            a["intensity"].as_f64()
+        ),
+        (Some("pulse"), Some(3.0), Some(8.0))
     );
     assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("later.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    // What a later version or a Foundry module might write.
+    doc.doors[0].extra.insert(
+        "sounds".into(),
+        serde_json::json!({ "preset": "dragonGate" }),
+    );
+    doc.lights[0].extra.insert(
+        "animation".into(),
+        serde_json::json!({ "type": "aurora", "speed": 4 }),
+    );
+    doc.walls[0]
+        .extra
+        .insert("oneWay".into(), serde_json::json!("both-but-odd"));
+    doc.walls[0].extra.insert(
+        "proximity".into(),
+        serde_json::json!({ "mode": "sometimes", "distance": 2 }),
+    );
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.doors[0].sound, None, "unknown: the VTT's default");
+    assert_eq!(scene.lights[0].animation, None);
+    assert_eq!(
+        (scene.walls[0].one_way, scene.walls[0].proximity),
+        (None, None)
+    );
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "dragonGate");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "aurora");
+    assert_eq!(saved["walls"][0]["oneWay"], "both-but-odd");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "sometimes");
+    // Picking one in MapSloth replaces what it didn't know.
+    let mut scene = repo.load(&path).unwrap();
+    scene.doors[0].sound = Some(DoorSound::Metal);
+    scene.lights[0].animation = Some(LightAnimation::new(LightAnimationKind::Pulse));
+    scene.walls[0].one_way = Some(OneWay::Right);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "metal");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "pulse");
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    let again = repo.load(&path).unwrap();
+    assert_eq!(again.doors[0].sound, Some(DoorSound::Metal));
+    assert_eq!(again.lights[0].animation, scene.lights[0].animation);
+    assert_eq!(again.walls[0].one_way, Some(OneWay::Right));
 }
 
 #[test]
@@ -556,6 +657,10 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
         [("kind".to_string(), "2".to_string())].into(),
     );
     changed.layout.insert("leftDock".into(), "280".into());
+    changed.links.insert(
+        "foundry".into(),
+        [("url".to_string(), "http://relay:3010".to_string())].into(),
+    );
     store.save(&changed).unwrap();
     assert_eq!(store.load().unwrap(), changed);
     let raw = file_json_plain(&path);

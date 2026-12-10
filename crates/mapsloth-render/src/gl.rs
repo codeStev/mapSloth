@@ -316,25 +316,43 @@ layout(location = 0) in vec2 world;
 layout(location = 1) in vec2 center;
 layout(location = 2) in vec2 radii;
 layout(location = 3) in vec4 color;
+layout(location = 4) in vec4 anim;
 out vec2 v_world;
 flat out vec2 v_center;
 flat out vec2 v_radii;
 flat out vec4 v_color;
+flat out vec4 v_anim;
 void main() {
     gl_Position = to_clip(world);
     v_world = world;
     v_center = center;
     v_radii = radii;
     v_color = color;
+    v_anim = anim;
 }
 "#;
+// Animated lights (ADR-0082) are MapSloth's own approximations of what
+// each Foundry animation does (flicker, pulse, waves, colour, rotation,
+// sparkles), not Foundry's shaders.
 const LIGHT_FS: &str = r#"
 uniform float u_darkness;
+uniform float u_time;
 in vec2 v_world;
 flat in vec2 v_center;
 flat in vec2 v_radii;
 flat in vec4 v_color;
+flat in vec4 v_anim;
 out vec4 o;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+vec3 hue(float h) {
+    return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
 void main() {
     float d = distance(v_world, v_center);
     // Like a VTT: full light inside the bright radius, half up to the dim
@@ -343,9 +361,55 @@ void main() {
     float bright = 1.0 - smoothstep(v_radii.x - edge, v_radii.x, d);
     float dim = 1.0 - smoothstep(v_radii.y - edge, v_radii.y, d);
     float level = max(bright, 0.5 * dim);
+    vec3 tint = mix(vec3(1.0), v_color.rgb, 0.35 * v_color.a);
+    int kind = int(v_anim.x + 0.5);
+    if (kind > 0) {
+        float speed = 0.3 + v_anim.y * 0.35;
+        // Clearly visible from the middle (5) on, full from 6.
+        float k = min(1.0, v_anim.z / 6.0);
+        float t = u_time * speed + v_anim.w;
+        vec2 rel = v_world - v_center;
+        float r = d / max(v_radii.y, 0.01);
+        float a = atan(rel.y, rel.x);
+        float m = 1.0;
+        if (kind == 1) m = 1.0 - k * 0.45 * noise(vec2(t * 2.0, 0.5));
+        else if (kind == 2) m = 1.0 - k * 0.7 * noise(vec2(t * 6.0, 1.5));
+        else if (kind == 3 || kind == 23) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(t * 2.0));
+        else if (kind == 4) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(r * 12.0 - t * 4.0));
+        else if (kind == 5) tint = mix(tint, hue(fract(t * 0.1)), 0.6 * k);
+        else if (kind == 6 || kind == 20)
+            m = 1.0 - k * 0.7 * noise(rel * 0.8 + vec2(t * 0.4, t * 0.3));
+        else if (kind == 7) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 12.0 + t * 1.5));
+        else if (kind == 8)
+            m = 1.0 + k * 1.2 * smoothstep(0.7, 0.95, r) * (0.6 + 0.4 * sin(t * 2.0));
+        else if (kind == 9) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 6.0 + r * 8.0 - t * 2.0));
+        else if (kind == 10) {
+            vec2 g = rel * 2.0;
+            float hx = abs(sin(g.x * 3.0 + t)) * abs(sin((g.x * 0.5 + g.y * 0.866) * 3.0 - t));
+            m = 1.0 - k * 0.6 * hx;
+        }
+        else if (kind == 11) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(t * 1.3)) * noise(rel * 1.5 + t * 0.5);
+        else if (kind == 12) m = 1.0 - k * 0.7 * step(0.6, noise(rel * 3.0 + vec2(t * 3.0, -t * 2.0)));
+        else if (kind == 13) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 4.0 + r * 10.0 - t * 3.0));
+        else if (kind == 14) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(r * 10.0 - t * 3.0 + sin(a * 3.0 + t)));
+        else if (kind == 15) tint = mix(tint, hue(fract(a / 6.2832 + t * 0.1)), 0.7 * k);
+        else if (kind == 16) tint = mix(tint, hue(fract(r - t * 0.15)), 0.7 * k);
+        else if (kind == 17 || kind == 19) {
+            float s = noise(rel * 6.0 + vec2(0.0, t));
+            m = 1.0 + k * 1.5 * smoothstep(0.75, 0.9, s) * (0.5 + 0.5 * sin(t * 5.0 + s * 20.0));
+            if (kind == 17) m *= 1.0 - 0.2 * k;
+        }
+        else if (kind == 18) {
+            vec2 g = fract(rel * 1.5 + t * 0.2);
+            float line = 1.0 - smoothstep(0.0, 0.08, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
+            m = 1.0 - k * 0.5 + k * line;
+        }
+        else if (kind == 21) m = mix(1.0, pow(0.5 + 0.5 * cos(a - t * 1.5), 4.0), k);
+        else if (kind == 22) m = mix(1.0, pow(abs(cos(a - t * 2.0)), 6.0), k);
+        level *= max(m, 0.0);
+    }
     // Blended as dst * (1 + src): undoes the darkening (dst * (1 - D)).
     float restore = u_darkness / max(1.0 - u_darkness, 0.05);
-    vec3 tint = mix(vec3(1.0), v_color.rgb, 0.35 * v_color.a);
     o = vec4(tint * restore * level, 0.0);
 }
 "#;
@@ -565,6 +629,7 @@ pub struct Gpu {
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
     light_darkness: Option<glow::UniformLocation>,
+    light_time: Option<glow::UniformLocation>,
     vision_vao: glow::VertexArray,
     vision_vbo: glow::Buffer,
     vision_count: i32,
@@ -1003,6 +1068,7 @@ impl Gpu {
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
             let light_darkness = gl.get_uniform_location(lights.id, "u_darkness");
+            let light_time = gl.get_uniform_location(lights.id, "u_time");
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
             let path_pages = gl.get_uniform_location(paths.id, "u_pages");
@@ -1070,7 +1136,7 @@ impl Gpu {
             let (light_vao, light_vbo) = attribute_buffer(
                 &gl,
                 FLOATS_PER_LIGHT_VERTEX,
-                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24)],
+                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24), (4, 4, 40)],
             )?;
             let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
 
@@ -1123,6 +1189,7 @@ impl Gpu {
                 shade,
                 shade_color,
                 light_darkness,
+                light_time,
                 vision_vao,
                 vision_vbo,
                 vision_count: 0,
@@ -1746,6 +1813,7 @@ impl Gpu {
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 self.set_camera(&self.lights, frame);
                 gl.uniform_1_f32(self.light_darkness.as_ref(), darkness);
+                gl.uniform_1_f32(self.light_time.as_ref(), self.time);
                 gl.blend_func(glow::DST_COLOR, glow::ONE);
                 gl.bind_vertex_array(Some(self.light_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.light_count);

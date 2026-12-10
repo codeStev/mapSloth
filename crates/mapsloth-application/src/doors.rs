@@ -2,7 +2,7 @@
 
 use mapsloth_domain::{
     command::{AddDoorCommand, CommandError, RemoveDoorCommand, SetDoorCommand},
-    door::{Door, DoorAnimation, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState},
     geometry::Point,
     id::{DoorId, LevelId},
     opaque::Opaque,
@@ -128,6 +128,8 @@ pub struct DoorLook {
     pub art: Option<ContentHash>,
     /// How the image opens in VTTs that animate doors.
     pub animation: DoorAnimation,
+    /// The sound it makes in VTTs that play one (ADR-0081).
+    pub sound: Option<DoorSound>,
 }
 
 /// Places a door of `kind`, `width` wide, centered at `p` on the nearest
@@ -155,6 +157,7 @@ pub fn place_door(
         state: DoorState::Closed,
         art: look.art,
         animation: look.animation,
+        sound: look.sound,
         opaque: Opaque::default(),
     };
     editor.execute(&AddDoorCommand { door, at: None })?;
@@ -202,6 +205,7 @@ pub fn breach(
         state: DoorState::Broken,
         art: None,
         animation: DoorAnimation::default(),
+        sound: None,
         opaque: Opaque::default(),
     };
     editor.execute(&AddDoorCommand { door, at: None })?;
@@ -686,6 +690,8 @@ mod tests {
             levels: doc.scene().walls[0].levels.clone(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         };
         doc.editor_mut()

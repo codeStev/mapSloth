@@ -84,3 +84,18 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0070](0070-broken-doors-and-breaches.md) | Broken doors and breaches | Accepted |
 | [0071](0071-widgets-side-by-side.md) | Widgets side by side | Accepted |
 | [0072](0072-canvas-tokens-mark-colours-and-legend.md) | Canvas tokens, mark colours and a legend | Accepted |
+| [0073](0073-direct-foundry-export.md) | Direct export to a running Foundry world | Accepted |
+| [0074](0074-mcp-sends-to-the-picked-world.md) | MCP sends maps only to the world the user picked | Accepted |
+| [0075](0075-scene-folders-when-sending.md) | Scene folders when sending to a VTT | Accepted |
+| [0076](0076-scene-tree-and-updating-any-scene.md) | A scene tree in the send dialog, updating any scene, one-click update | Accepted |
+| [0077](0077-named-vtt-connections.md) | Named VTT connections with a connection check | Accepted |
+| [0078](0078-api-keys-in-the-system-password-store.md) | API keys in the system's password store | Accepted |
+| [0079](0079-images-when-sending.md) | Images when sending: in the world, WebP, only changed ones | Accepted |
+| [0080](0080-scene-thumbnail-and-send-options.md) | Scene thumbnail and send options | Accepted |
+| [0081](0081-door-sounds.md) | Door sounds | Accepted |
+| [0082](0082-light-animations.md) | Light animations | Accepted |
+| [0083](0083-one-way-and-proximity-walls.md) | One-way and proximity walls | Accepted |
+| [0084](0084-objects-as-foundry-tiles.md) | Objects as Foundry tiles | Proposed |
+| [0085](0085-door-sound-preview.md) | Door sound preview | Accepted (in part superseded by 0086) |
+| [0086](0086-door-sounds-through-the-relay.md) | Door sounds through the relay | Accepted |
+| [0087](0087-window-tests-on-slints-testing-backend.md) | Window tests on Slint's testing backend | Accepted |

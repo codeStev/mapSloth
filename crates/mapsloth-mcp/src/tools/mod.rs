@@ -33,10 +33,10 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
-        Command, CommandError, MAX_MAP_CELLS, ResizeMapCommand, SetDarknessCommand, SetGridCommand,
-        SetLayerCommand,
+        Command, CommandError, MAX_MAP_CELLS, RenameMapCommand, ResizeMapCommand,
+        SetDarknessCommand, SetGridCommand, SetLayerCommand,
     },
-    door::{DoorKind, DoorState},
+    door::{DoorKind, DoorSound, DoorState},
     fill::rectangle,
     fluid::FluidKind,
     geometry::{Point, Rect, Transform},
@@ -44,11 +44,12 @@ use mapsloth_domain::{
         AnchorId, DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId,
         WallId,
     },
+    light::{LightAnimation, LightAnimationKind},
     note::Note,
     portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, LayerKind, Scene},
     terrain::{MAX_SLOTS, Surface},
-    wall::Blocking,
+    wall::{Blocking, OneWay, Proximity, ProximityMode},
 };
 use std::{
     cmp::Reverse,
@@ -58,7 +59,9 @@ use std::{
 };
 
 use mapsloth_plugin_api::{
-    DocumentState, Documents, Host, HostContext, HostGone, existing_export_files, export_path,
+    Connection, Destination, DocumentState, Documents, Host, HostContext, HostGone, LinkError,
+    SceneOptions, SceneState, VttFolder, VttLink, VttTarget, World, existing_export_files,
+    export_path,
 };
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
@@ -246,6 +249,55 @@ fn blocking_name(b: Blocking) -> &'static str {
         b if b == Blocking::ETHEREAL => "ethereal",
         _ => "custom",
     }
+}
+
+/// `animation` changed by an MCP call's `kind` ("none": steady), `speed`
+/// and `intensity` (ADR-0082).
+fn light_animation(
+    animation: Option<LightAnimation>,
+    kind: Option<&str>,
+    speed: Option<f64>,
+    intensity: Option<f64>,
+) -> Result<Option<LightAnimation>, String> {
+    let mut animation = match kind {
+        Some("none") => return Ok(None),
+        Some(key) => {
+            let kind = LightAnimationKind::from_key(key).ok_or_else(|| {
+                let names: Vec<&str> = LightAnimationKind::ALL.iter().map(|k| k.key()).collect();
+                format!(
+                    "unknown light animation {key}; use none or one of {}",
+                    names.join(", ")
+                )
+            })?;
+            Some(animation.map_or_else(
+                || LightAnimation::new(kind),
+                |a| LightAnimation { kind, ..a },
+            ))
+        }
+        None => animation,
+    };
+    if let Some(a) = animation.as_mut() {
+        let level = |v: f64| v.round().clamp(0.0, 10.0) as u8;
+        if let Some(s) = speed {
+            a.speed = level(s);
+        }
+        if let Some(i) = intensity {
+            a.intensity = level(i);
+        }
+        *a = a.clamped();
+    }
+    Ok(animation)
+}
+
+/// A door sound by its name (ADR-0081); "" or "default": the VTT's.
+fn door_sound(name: &str) -> Result<Option<DoorSound>, String> {
+    if name.is_empty() || name == "default" {
+        return Ok(None);
+    }
+    DoorSound::from_key(name).map(Some).ok_or_else(|| {
+        let names: Vec<&str> = DoorSound::ALL.iter().map(|s| s.key()).collect();
+        format!("unknown door sound {name}; use one of {}", names.join(", "))
+    })
 }
 
 fn door_kind(name: Option<&str>) -> Result<DoorKind, String> {
@@ -484,6 +536,7 @@ fn map_info(cx: &HostContext) -> Value {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListObjects {
     /// Skip this many objects (paging); default 0.
     pub offset: Option<usize>,
@@ -492,6 +545,7 @@ pub struct ListObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ListElements {
     /// What to list (current level): "walls", "doors", "lights", "notes",
     /// "fills", "paths" or "portals".
@@ -499,6 +553,7 @@ pub struct ListElements {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SearchAssets {
     /// Search words (name, tag, folder); empty = everything.
     pub query: String,
@@ -516,6 +571,7 @@ pub struct SearchAssets {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PlaceObject {
     /// The asset's hash, as search_assets returns it.
     pub asset: String,
@@ -537,12 +593,14 @@ pub struct PlaceObject {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PlaceObjects {
     /// The objects to place, bottom to top; each like place_object's arguments.
     pub objects: Vec<PlaceObject>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TransformObjects {
     /// The objects' ids.
     pub ids: Vec<String>,
@@ -557,6 +615,7 @@ pub struct TransformObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RecolorObjects {
     /// The objects' ids.
     pub ids: Vec<String>,
@@ -565,12 +624,14 @@ pub struct RecolorObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ObjectIds {
     /// The objects' ids.
     pub ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DrawWall {
     /// Corner points in cells, [[x, y], …], at least two. Points on or near
     /// existing walls join them.
@@ -588,6 +649,7 @@ pub struct DrawWall {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddDoor {
     /// A point on a wall (cells); the door is centred there.
     pub x: f64,
@@ -596,9 +658,14 @@ pub struct AddDoor {
     pub kind: Option<String>,
     /// Width in cells; default 1.
     pub width: Option<f64>,
+    /// The sound it makes in VTTs that play one, e.g. "woodBasic",
+    /// "woodCreaky", "stoneBasic", "metal", "jail", "magicDoor" (Foundry's
+    /// names); default: the VTT's.
+    pub sound: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddLight {
     /// Position in cells.
     pub x: f64,
@@ -614,15 +681,25 @@ pub struct AddLight {
     /// Where the beam points, degrees clockwise from straight down
     /// (90 = left, 180 = up, 270 = right); default 0.
     pub rotation: Option<f64>,
+    /// How it moves in VTTs that animate lights (Foundry's names), e.g.
+    /// "flame" (a torch), "torch" (flickering), "pulse", "fog", "fairy",
+    /// "ghost", "starlight"; "none": steady.
+    pub animation: Option<String>,
+    /// Animation speed 0–10 (default 5).
+    pub animation_speed: Option<f64>,
+    /// Animation intensity 1–10 (default 5).
+    pub animation_intensity: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Steps {
     /// How many steps; default 1.
     pub steps: Option<usize>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Screenshot {
     /// Pixels per cell; default 32 (lowered so the longest side stays ≤ 2048,
     /// and the map's longest side ≤ 4096).

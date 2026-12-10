@@ -126,7 +126,10 @@
         "bright": 20.0,
         "dim": 40.0,
         "color": "#ffb060",
-        "alpha": 0.4
+        "alpha": 0.4,
+        "animation": {
+          "type": null
+        }
       }
     }
   ],

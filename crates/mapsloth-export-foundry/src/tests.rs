@@ -75,6 +75,8 @@ fn scene() -> Scene {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     for (id, span, kind, state) in [
@@ -90,6 +92,7 @@ fn scene() -> Scene {
             state,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
     }
@@ -138,6 +141,74 @@ fn walls_are_split_into_door_and_window_pieces() {
     assert_eq!(walls[3]["door"], 0);
 }
 
+/// Whether Foundry's vision sweep keeps the one-way wall `w` for a source
+/// at `origin` (px): `ClockwiseSweepPolygon` drops it when
+/// `Edge#orientPoint(origin)` (`orient2dFast` < 0: 1, else 2) is its `dir`.
+fn foundry_blocks(w: &serde_json::Value, origin: (f64, f64)) -> bool {
+    let c: Vec<f64> = (0..4).map(|i| w["c"][i].as_f64().unwrap()).collect();
+    let (x, y) = origin;
+    let orient = (c[1] - y) * (c[2] - x) - (c[0] - x) * (c[3] - y);
+    assert_ne!(orient, 0.0, "on the wall's line");
+    let side = if orient < 0.0 { 1 } else { 2 };
+    w["dir"].as_u64().is_some_and(|d| d == 0 || d != side)
+}
+
+#[test]
+fn one_way_and_proximity_walls_keep_their_senses_in_foundry() {
+    use mapsloth_domain::wall::{OneWay, Proximity, ProximityMode};
+    let mut s = scene();
+    // The first wall piece runs from (0, 0) to (100, 0) px: left to right.
+    s.walls[0].one_way = Some(OneWay::Left);
+    s.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Near,
+        distance: 2.0,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let w = &doc["walls"][0];
+    assert_eq!(w["c"], json!([0.0, 0.0, 100.0, 0.0]));
+    // Left on the map is north (y down): blocked from there, seen through
+    // from the south, as Foundry decides it.
+    assert!(foundry_blocks(w, (50.0, -50.0)), "from the north");
+    assert!(!foundry_blocks(w, (50.0, 50.0)), "from the south");
+    assert_eq!(w["sight"], 30, "passed up close");
+    assert_eq!(w["threshold"]["sight"], 10.0, "2 cells of 5 ft");
+    assert_eq!(
+        (w["light"].clone(), w["threshold"]["light"].clone()),
+        (json!(30), json!(10.0))
+    );
+    assert_eq!(w["move"], 20, "movement isn't a sense with a threshold");
+    s.walls[0].one_way = Some(OneWay::Right);
+    s.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Far,
+        distance: 2.0,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert!(
+        foundry_blocks(&doc["walls"][0], (50.0, 50.0)),
+        "from the south"
+    );
+    assert!(
+        !foundry_blocks(&doc["walls"][0], (50.0, -50.0)),
+        "from the north"
+    );
+    assert_eq!(doc["walls"][0]["sight"], 40, "passed from afar");
+}
+
+#[test]
+fn a_doors_sound_goes_to_its_foundry_door() {
+    use mapsloth_domain::door::DoorSound;
+    let mut s = scene();
+    s.doors[0].sound = Some(DoorSound::WoodCreaky);
+    s.doors[1].sound = Some(DoorSound::Metal);
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let walls = doc["walls"].as_array().unwrap();
+    assert_eq!(walls[1]["doorSound"], "woodCreaky");
+    assert!(
+        walls[3].get("doorSound").is_none(),
+        "a window is a wall in Foundry: no door sound"
+    );
+}
+
 #[test]
 fn a_doubled_wall_gets_the_gap_but_not_a_second_door() {
     let mut s = scene();
@@ -148,6 +219,8 @@ fn a_doubled_wall_gets_the_gap_but_not_a_second_door() {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
@@ -321,6 +394,27 @@ fn scene_settings_and_lights_use_foundry_units() {
 }
 
 #[test]
+fn a_lights_animation_goes_to_foundry() {
+    use mapsloth_domain::light::{LightAnimation, LightAnimationKind};
+    let mut s = scene();
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert!(
+        doc["lights"][0]["config"]["animation"]["type"].is_null(),
+        "steady"
+    );
+    s.lights[0].animation = Some(LightAnimation {
+        kind: LightAnimationKind::Flame,
+        speed: 3,
+        intensity: 7,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert_eq!(
+        doc["lights"][0]["config"]["animation"],
+        json!({ "type": "flame", "speed": 3, "intensity": 7 })
+    );
+}
+
+#[test]
 fn a_directional_light_keeps_its_beam_in_foundry() {
     let mut s = scene();
     s.lights[0].angle = 60.0;
@@ -422,6 +516,48 @@ fn levels_become_foundry_levels_with_walls_and_lights_on_them() {
         doc["lights"][0]["levels"],
         json!(["0000000000000000", "00000000000000ab"]),
         "no level set: every level"
+    );
+}
+
+#[test]
+fn foundry_orders_levels_by_elevation_whatever_the_list_order() {
+    // Listed cellar, roof, ground: the ground's floor was moved after the
+    // roof was added.
+    let level = |id, name: &str, elevation| LevelBake {
+        info: LevelInfo {
+            id: LevelId(id),
+            name: name.into(),
+            elevation,
+            height: 10.0,
+        },
+        baked: baked(),
+        foreground: None,
+    };
+    let levels = vec![
+        level(1, "Cellar", -10.0),
+        level(2, "Roof", 10.0),
+        level(3, "Ground", 0.0),
+    ];
+    let images = named(&["a.png", "b.png", "c.png"]);
+    let doc = foundry(&scene(), &levels, &images, &DoorTextures::new());
+    let sorts: Vec<(String, u64)> = doc["levels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["name"].as_str().unwrap().to_string(),
+                l["sort"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        sorts,
+        [
+            ("Cellar".to_string(), 0),
+            ("Roof".to_string(), 2),
+            ("Ground".to_string(), 1)
+        ]
     );
 }
 
@@ -702,4 +838,57 @@ fn the_files_it_lists_are_the_files_it_writes() {
     assert_eq!(listed, written);
     assert_eq!(listed.len(), 3, "the JSON and one image per level");
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn every_piece_of_a_one_way_wall_blocks_from_its_side_even_a_reversed_door() {
+    use mapsloth_domain::{door::Hinge, wall::OneWay};
+    let mut s = scene();
+    // Runs east, left is north; the door Foundry draws hinges at its far
+    // end, so Foundry gets that piece's ends the other way round (ADR-0069).
+    s.walls[0].one_way = Some(OneWay::Left);
+    let art = ContentHash::parse(&format!("sha256-{}", "0a".repeat(32))).unwrap();
+    s.doors[0].kind = DoorKind::Door;
+    s.doors[0].art = Some(art.clone());
+    s.doors[0].animation.hinge = Hinge::End;
+    let textures = DoorTextures::from([(art, ("door.webp".to_string(), 50.0))]);
+    let doc = foundry(&s, &one(baked()), &images(), &textures);
+    let walls = doc["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 4, "wall, door, wall, window");
+    assert_eq!(
+        walls[1]["c"],
+        json!([200.0, 0.0, 100.0, 0.0]),
+        "the door's ends swapped"
+    );
+    for w in walls {
+        let x = (w["c"][0].as_f64().unwrap() + w["c"][2].as_f64().unwrap()) / 2.0;
+        assert!(foundry_blocks(w, (x, -50.0)), "from the north: {w}");
+        assert!(!foundry_blocks(w, (x, 50.0)), "not from the south: {w}");
+    }
+}
+
+#[test]
+fn a_bent_one_way_wall_blocks_from_the_same_side_on_every_segment() {
+    use mapsloth_domain::wall::OneWay;
+    let mut s = scene();
+    s.doors.clear();
+    // East, then south: its left is north, then east (y down).
+    s.walls[0].points = vec![
+        Point::new(0.0, 0.0),
+        Point::new(4.0, 0.0),
+        Point::new(4.0, 4.0),
+    ];
+    s.walls[0].one_way = Some(OneWay::Left);
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let walls = doc["walls"].as_array().unwrap();
+    assert!(foundry_blocks(&walls[0], (200.0, -50.0)));
+    assert!(
+        !foundry_blocks(&walls[0], (200.0, 50.0)),
+        "the inside corner"
+    );
+    assert!(foundry_blocks(&walls[1], (450.0, 200.0)));
+    assert!(
+        !foundry_blocks(&walls[1], (350.0, 200.0)),
+        "the inside corner"
+    );
 }

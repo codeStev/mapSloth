@@ -213,6 +213,8 @@ mod tests {
                 style: None,
                 thickness: None,
                 levels: Vec::new(),
+                one_way: None,
+                proximity: None,
                 opaque: Opaque::default(),
             });
         }
@@ -225,6 +227,7 @@ mod tests {
             state: DoorState::Broken,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
         let sections = legend(&scene);

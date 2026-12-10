@@ -5,6 +5,7 @@ use rmcp::schemars;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddLevel {
     /// The new level's name.
     pub name: String,
@@ -15,12 +16,14 @@ pub struct AddLevel {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SwitchLevel {
     /// The level's name (as get_map lists it).
     pub name: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddFill {
     /// A floor texture's hash (search_assets, e.g. category "tilesets" or "terrain").
     pub texture: String,
@@ -38,6 +41,7 @@ pub struct AddFill {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DrawPath {
     /// The path texture's hash (search_assets, e.g. category "paths").
     pub texture: String,
@@ -48,6 +52,7 @@ pub struct DrawPath {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetTerrainSlot {
     /// Slot number from 1 (the base that covers the map); one past the
     /// last adds a slot (up to 32).
@@ -71,6 +76,7 @@ pub struct SetTerrainSlot {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PaintTerrain {
     /// Slot to paint towards, from 1 (get_map lists the slots).
     pub slot: usize,
@@ -96,6 +102,7 @@ pub struct PaintTerrain {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RemovePaint {
     /// The layer (by name) of the sheet.
     pub layer: Option<String>,
@@ -105,6 +112,7 @@ pub struct RemovePaint {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PaintLiquid {
     /// "water" (default), "lava", "swamp" or "acid". Erasing without a
     /// kind removes every liquid.
@@ -118,6 +126,7 @@ pub struct PaintLiquid {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddNote {
     /// Position in cells.
     pub x: f64,
@@ -132,6 +141,7 @@ pub struct AddNote {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditNote {
     /// The note's id.
     pub id: String,
@@ -144,6 +154,7 @@ pub struct EditNote {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddPortal {
     /// The entrance on the current level, [x, y, width, height] in cells.
     pub entrance: [f64; 4],
@@ -158,6 +169,7 @@ pub struct AddPortal {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditLight {
     /// The light's id.
     pub id: String,
@@ -176,9 +188,18 @@ pub struct EditLight {
     /// Where the beam points, degrees clockwise from straight down
     /// (90 = left, 180 = up, 270 = right).
     pub rotation: Option<f64>,
+    /// How it moves in VTTs that animate lights (Foundry's names), e.g.
+    /// "flame" (a torch), "torch" (flickering), "pulse", "fog", "fairy",
+    /// "ghost", "starlight"; "none": steady.
+    pub animation: Option<String>,
+    /// Animation speed 0–10 (default 5).
+    pub animation_speed: Option<f64>,
+    /// Animation intensity 1–10 (default 5).
+    pub animation_intensity: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditDoor {
     /// The door's id.
     pub id: String,
@@ -191,9 +212,13 @@ pub struct EditDoor {
     pub broken: Option<bool>,
     /// Width in cells, around its middle.
     pub width: Option<f64>,
+    /// The sound it makes in VTTs that play one (as in add_door);
+    /// "default": the VTT's.
+    pub sound: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeleteElements {
     /// "walls", "doors", "lights", "notes", "paths", "fills" or "portals".
     pub kind: String,
@@ -202,12 +227,14 @@ pub struct DeleteElements {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SelectObjects {
     /// The objects to select in the app (empty: select nothing).
     pub ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetMap {
     /// New width in cells (keeps the top-left corner).
     pub width: Option<f64>,
@@ -222,6 +249,7 @@ pub struct SetMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScatterObjects {
     /// Asset hashes to mix (one picked at random per copy).
     pub assets: Vec<String>,
@@ -252,6 +280,7 @@ pub struct ScatterObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditLevel {
     /// The level's current name.
     pub name: String,
@@ -271,6 +300,7 @@ pub struct EditLevel {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SetLayer {
     /// The layer's name (as get_map lists it).
     pub name: String,
@@ -279,6 +309,7 @@ pub struct SetLayer {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PreviewAssets {
     /// Asset hashes from search_assets, at most 12.
     pub assets: Vec<String>,
@@ -287,6 +318,7 @@ pub struct PreviewAssets {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AssetOverview {
     /// Only count assets matching these search words; empty = the whole library.
     pub query: Option<String>,
@@ -297,6 +329,7 @@ pub struct AssetOverview {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditWall {
     /// The wall's id.
     pub id: String,
@@ -308,9 +341,20 @@ pub struct EditWall {
     pub texture: Option<String>,
     /// How thick it is drawn, in cells; 0 = as thick as its texture is high.
     pub thickness: Option<f64>,
+    /// Block only what comes from one side: "left" or "right" as seen on
+    /// the map walking from its first point to its last, "both" (default).
+    pub one_way: Option<String>,
+    /// Let sight and light pass depending on the source's distance: "near"
+    /// (pass when closer than proximity_distance, e.g. a window you look
+    /// through up close), "far" (pass from farther away: blocks only up
+    /// close) or "none".
+    pub proximity: Option<String>,
+    /// The proximity distance in cells (default 2).
+    pub proximity_distance: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditPath {
     /// The path's id.
     pub id: String,
@@ -329,6 +373,7 @@ pub struct EditPath {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditFill {
     /// The fill's id.
     pub id: String,
@@ -345,6 +390,7 @@ pub struct EditFill {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditPortal {
     /// The portal's id.
     pub id: String,
@@ -366,6 +412,7 @@ pub struct EditPortal {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StampPrefab {
     /// The prefab's name or key (list_prefabs lists them).
     pub prefab: String,
@@ -379,6 +426,7 @@ pub struct StampPrefab {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SavePrefab {
     /// The prefab's name.
     pub name: String,
@@ -389,6 +437,7 @@ pub struct SavePrefab {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SaveMap {
     /// Save to this file (".slothmap"); default the map's own file.
     pub path: Option<String>,
@@ -397,6 +446,7 @@ pub struct SaveMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct OpenMap {
     /// The map file (".slothmap", or another tool's map the app imports,
     /// e.g. ".dungeondraft_map").
@@ -406,6 +456,7 @@ pub struct OpenMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct NewMap {
     /// Width in cells.
     pub width: f64,
@@ -416,6 +467,7 @@ pub struct NewMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ExportMap {
     /// The file to write; its extension picks the format (list in the
     /// error when it fits none), e.g. ".dd2vtt" or ".png".
@@ -428,6 +480,27 @@ pub struct ExportMap {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SendMap {
+    /// The scene's name in the VTT; renames the map (one undo step, kept
+    /// for the next send). Default: the map's name.
+    pub scene_name: Option<String>,
+    /// The VTT folder to put the scene in, nested with "/", e.g.
+    /// "Campaign/Act 1"; missing folders are created. Default: a new scene
+    /// at the top level, a sent one stays where it is.
+    pub folder: Option<String>,
+    /// Make it the scene the players see (it changes their screens); ask
+    /// the user first. Default false.
+    pub activate: Option<bool>,
+    /// Pixels per cell; default 100, at most 256.
+    pub pixels_per_cell: Option<u32>,
+    /// Update the scene sent there before (its walls, doors, lights and
+    /// images are replaced; tokens and notes stay); ask the user first.
+    pub update: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AddLayer {
     /// The new layer's name.
     pub name: String,
@@ -438,6 +511,7 @@ pub struct AddLayer {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditLayer {
     /// The layer's name.
     pub name: String,
@@ -456,6 +530,7 @@ pub struct EditLayer {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MoveToLevel {
     /// The level to move them to (its name, as get_map lists it).
     pub level: String,
@@ -472,6 +547,7 @@ pub struct MoveToLevel {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MoveToLayer {
     /// The layer's name.
     pub layer: String,
@@ -482,6 +558,7 @@ pub struct MoveToLayer {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct BreakObject {
     /// The object to break (its id).
     pub id: String,
@@ -500,6 +577,7 @@ pub struct BreakObject {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ArrangeObjects {
     /// The objects' ids (list_objects).
     pub ids: Vec<String>,
@@ -510,6 +588,7 @@ pub struct ArrangeObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DuplicateObjects {
     /// The objects' ids (list_objects).
     pub ids: Vec<String>,
@@ -520,6 +599,7 @@ pub struct DuplicateObjects {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct MovePaint {
     /// The sheet's layer (by name).
     pub layer: Option<String>,
@@ -532,6 +612,7 @@ pub struct MovePaint {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CheckWalls {
     /// Cut the redundant pieces of overlapping walls (overlaps where both
     /// walls have a door are left alone). One undo step.
@@ -539,6 +620,7 @@ pub struct CheckWalls {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct LinkPortal {
     /// The portal's id (list_elements kind "portals").
     pub id: String,
@@ -550,6 +632,7 @@ pub struct LinkPortal {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct ScaleLights {
     /// Factor for every light's bright and dim radius on the current
     /// level, e.g. 0.5 or 2 (0.25 to 4).
@@ -557,12 +640,14 @@ pub struct ScaleLights {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DeletePrefab {
     /// The prefab's name or key (list_prefabs).
     pub prefab: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct EditPrefab {
     /// The prefab's name or key (list_prefabs).
     pub prefab: String,
@@ -573,6 +658,7 @@ pub struct EditPrefab {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SelectElement {
     /// "wall", "door", "light", "note", "path", "fill" or "portal".
     pub kind: String,

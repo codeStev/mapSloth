@@ -8,7 +8,11 @@ use mapsloth_application::{
     selection::Element,
     walls::{self, WallLook, WallSnap},
 };
-use mapsloth_domain::{geometry::Point, scene::ContentHash, wall::Blocking};
+use mapsloth_domain::{
+    geometry::Point,
+    scene::ContentHash,
+    wall::{Blocking, OneWay, Proximity, ProximityMode, Wall},
+};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
     PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
@@ -204,6 +208,74 @@ fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
     }
 }
 
+/// Proximity distance a wall starts with, in cells (ADR-0083).
+const PROXIMITY_DISTANCE: f64 = 2.0;
+
+/// The selected wall's one-way and proximity controls (ADR-0083).
+fn sense_widgets(view: &ToolView, wall: &Wall) -> Vec<Widget> {
+    let mut out = vec![Widget::Choice {
+        id: "sel-oneway".into(),
+        label: "BLOCKS".into(),
+        options: vec!["From both sides".into(), "From one side".into()],
+        selected: usize::from(wall.one_way.is_some()),
+    }];
+    if wall.one_way.is_some() {
+        out.push(Widget::Button {
+            id: "sel-flip".into(),
+            label: "Block from the other side".into(),
+            enabled: true,
+        });
+        out.push(Widget::Hint(
+            "The arrow on the map points to the side it blocks from.".into(),
+        ));
+    }
+    out.push(Widget::Menu {
+        id: "sel-proximity".into(),
+        options: vec![
+            "Sight and light: always blocked".into(),
+            "Sight and light: pass up close".into(),
+            "Sight and light: pass from afar".into(),
+        ],
+        selected: match wall.proximity.map(|p| p.mode) {
+            None => 0,
+            Some(ProximityMode::Near) => 1,
+            Some(ProximityMode::Far) => 2,
+        },
+    });
+    if let Some(p) = wall.proximity {
+        out.push(Widget::Number {
+            id: "sel-proximity-distance".into(),
+            label: "Distance".into(),
+            min: 0.5,
+            max: 20.0,
+            limit: 200.0,
+            value: p.distance,
+            scale: view.scene.grid.cell_size,
+            unit: format!("{} · {:.1} cells", unit(view.scene), p.distance),
+        });
+    }
+    out
+}
+
+impl WallTool {
+    /// Changes the selected wall's one-way side and proximity (one undo
+    /// step each).
+    fn edit_senses(cx: &mut ToolContext, f: impl FnOnce(&mut Wall)) {
+        let Some(id) = cx.selection.wall() else {
+            return;
+        };
+        let Some(mut wall) = cx.scene().wall(id).cloned() else {
+            return;
+        };
+        f(&mut wall);
+        let result = walls::set_senses(cx.editor, id, wall.one_way, wall.proximity);
+        cx.say(match result {
+            Ok(()) => "Wall changed".to_string(),
+            Err(e) => format!("Could not change the wall: {e}"),
+        });
+    }
+}
+
 impl Tool for WallTool {
     fn id(&self) -> &str {
         "mapsloth.wall"
@@ -377,6 +449,7 @@ impl Tool for WallTool {
                     enabled: wall.thickness.is_some(),
                 },
             ]);
+            panel.widgets.extend(sense_widgets(view, wall));
         }
         panel
     }
@@ -419,6 +492,35 @@ impl Tool for WallTool {
                 self.set_selected_thickness(cx, *value);
             }
             PanelEvent::SliderDone { id } if id == "sel-thickness" => self.finish_thickness(cx),
+            PanelEvent::Menu { id, index } if id == "sel-oneway" => {
+                Self::edit_senses(cx, |w| {
+                    w.one_way = (*index == 1).then_some(w.one_way.unwrap_or(OneWay::Left));
+                });
+            }
+            PanelEvent::Button { id } if id == "sel-flip" => {
+                Self::edit_senses(cx, |w| w.one_way = w.one_way.map(OneWay::flipped));
+            }
+            PanelEvent::Menu { id, index } if id == "sel-proximity" => {
+                let mode = match index {
+                    1 => Some(ProximityMode::Near),
+                    2 => Some(ProximityMode::Far),
+                    _ => None,
+                };
+                Self::edit_senses(cx, |w| {
+                    w.proximity = mode.map(|mode| Proximity {
+                        mode,
+                        distance: w.proximity.map_or(PROXIMITY_DISTANCE, |p| p.distance),
+                    });
+                });
+            }
+            PanelEvent::Slider { id, value } if id == "sel-proximity-distance" => {
+                let distance = *value;
+                Self::edit_senses(cx, |w| {
+                    if let Some(p) = w.proximity.as_mut() {
+                        p.distance = distance;
+                    }
+                });
+            }
             PanelEvent::Button { id } if id == "texture-thickness" => self.thickness = None,
             PanelEvent::Button { id } if id == "sel-texture-thickness" => {
                 if let Some(wall) = cx.selection.wall()
@@ -623,5 +725,54 @@ mod tests {
         h.panel_event(&mut tool, menu("sel-blocks", 3));
         assert_eq!(h.scene().wall(id).unwrap().blocks, Blocking::ETHEREAL);
         assert_eq!(tool.preset, 2, "new walls");
+    }
+
+    #[test]
+    fn a_selected_wall_becomes_one_way_and_lets_sight_pass_up_close() {
+        let mut h = Harness::new();
+        let id = h.wall(&[(2.0, 2.0), (6.0, 2.0)]);
+        h.selection.set_wall(Some(id));
+        let mut tool = WallTool::default();
+        let menu = |id: &str, index: usize| PanelEvent::Menu {
+            id: id.into(),
+            index,
+        };
+        let wall = |h: &Harness| h.scene().wall(id).unwrap().clone();
+        h.panel_event(&mut tool, menu("sel-oneway", 1));
+        assert_eq!(wall(&h).one_way, Some(OneWay::Left));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-flip".into(),
+            },
+        );
+        assert_eq!(wall(&h).one_way, Some(OneWay::Right));
+        h.panel_event(&mut tool, menu("sel-proximity", 1));
+        assert_eq!(
+            wall(&h).proximity,
+            Some(Proximity {
+                mode: ProximityMode::Near,
+                distance: PROXIMITY_DISTANCE
+            })
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "sel-proximity-distance".into(),
+                value: 3.5,
+            },
+        );
+        h.panel_event(&mut tool, menu("sel-proximity", 2));
+        assert_eq!(
+            wall(&h).proximity,
+            Some(Proximity {
+                mode: ProximityMode::Far,
+                distance: 3.5
+            }),
+            "the distance stays"
+        );
+        h.panel_event(&mut tool, menu("sel-oneway", 0));
+        h.panel_event(&mut tool, menu("sel-proximity", 0));
+        assert_eq!((wall(&h).one_way, wall(&h).proximity), (None, None));
     }
 }

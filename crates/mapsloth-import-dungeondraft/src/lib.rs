@@ -636,6 +636,8 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
             levels: Vec::new(),
             style,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
     }
@@ -693,6 +695,7 @@ fn door(
         // the door's image (ADR-0066).
         art: assets.find(texture),
         animation: Default::default(),
+        sound: None,
         opaque: Opaque::default(),
     })
 }

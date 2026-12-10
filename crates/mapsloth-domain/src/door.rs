@@ -130,8 +130,144 @@ pub struct Door {
     pub art: Option<ContentHash>,
     /// How the image opens in VTTs that animate doors.
     pub animation: DoorAnimation,
-    /// File content not modeled by the domain (lock, sounds, …).
+    /// The sound it makes opening and closing in VTTs that play one
+    /// (ADR-0081); `None`: the VTT's default.
+    pub sound: Option<DoorSound>,
+    /// File content not modeled by the domain (lock, other sounds, …).
     pub opaque: Opaque,
+}
+
+/// A door's sound (ADR-0081): named presets, as Foundry VTT has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DoorSound {
+    /// Futuristic, fast.
+    FuturisticFast,
+    /// Futuristic, hydraulic.
+    FuturisticHydraulic,
+    /// Futuristic, forcefield.
+    FuturisticForcefield,
+    /// Industrial.
+    Industrial,
+    /// Industrial, creaky.
+    IndustrialCreaky,
+    /// Jail.
+    Jail,
+    /// Jail, creaky.
+    JailCreaky,
+    /// Jail, heavy.
+    JailHeavy,
+    /// Magical door.
+    MagicDoor,
+    /// Magical wall.
+    MagicWall,
+    /// Metal.
+    Metal,
+    /// Sliding, metal (light).
+    SlidingMetal,
+    /// Sliding, metal (heavy).
+    SlidingMetalHeavy,
+    /// Sliding, modern.
+    SlidingModern,
+    /// Sliding, wood.
+    SlidingWood,
+    /// Stone.
+    StoneBasic,
+    /// Stone, rocky.
+    StoneRocky,
+    /// Stone, sandy.
+    StoneSandy,
+    /// Wood.
+    WoodBasic,
+    /// Wood, creaky.
+    WoodCreaky,
+    /// Wood, heavy.
+    WoodHeavy,
+}
+
+impl DoorSound {
+    /// Every sound, as listed for picking.
+    pub const ALL: [Self; 21] = [
+        Self::WoodBasic,
+        Self::WoodCreaky,
+        Self::WoodHeavy,
+        Self::StoneBasic,
+        Self::StoneRocky,
+        Self::StoneSandy,
+        Self::Metal,
+        Self::Industrial,
+        Self::IndustrialCreaky,
+        Self::Jail,
+        Self::JailCreaky,
+        Self::JailHeavy,
+        Self::SlidingWood,
+        Self::SlidingMetal,
+        Self::SlidingMetalHeavy,
+        Self::SlidingModern,
+        Self::MagicDoor,
+        Self::MagicWall,
+        Self::FuturisticFast,
+        Self::FuturisticHydraulic,
+        Self::FuturisticForcefield,
+    ];
+
+    /// Its name in the map format (Foundry's key).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::FuturisticFast => "futuristicFast",
+            Self::FuturisticHydraulic => "futuristicHydraulic",
+            Self::FuturisticForcefield => "futuristicForcefield",
+            Self::Industrial => "industrial",
+            Self::IndustrialCreaky => "industrialCreaky",
+            Self::Jail => "jail",
+            Self::JailCreaky => "jailCreaky",
+            Self::JailHeavy => "jailHeavy",
+            Self::MagicDoor => "magicDoor",
+            Self::MagicWall => "magicWall",
+            Self::Metal => "metal",
+            Self::SlidingMetal => "slidingMetal",
+            Self::SlidingMetalHeavy => "slidingMetalHeavy",
+            Self::SlidingModern => "slidingModern",
+            Self::SlidingWood => "slidingWood",
+            Self::StoneBasic => "stoneBasic",
+            Self::StoneRocky => "stoneRocky",
+            Self::StoneSandy => "stoneSandy",
+            Self::WoodBasic => "woodBasic",
+            Self::WoodCreaky => "woodCreaky",
+            Self::WoodHeavy => "woodHeavy",
+        }
+    }
+
+    /// Its name as shown.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::FuturisticFast => "Futuristic, fast",
+            Self::FuturisticHydraulic => "Futuristic, hydraulic",
+            Self::FuturisticForcefield => "Futuristic, forcefield",
+            Self::Industrial => "Industrial",
+            Self::IndustrialCreaky => "Industrial, creaky",
+            Self::Jail => "Jail",
+            Self::JailCreaky => "Jail, creaky",
+            Self::JailHeavy => "Jail, heavy",
+            Self::MagicDoor => "Magical door",
+            Self::MagicWall => "Magical wall",
+            Self::Metal => "Metal",
+            Self::SlidingMetal => "Sliding, metal (light)",
+            Self::SlidingMetalHeavy => "Sliding, metal (heavy)",
+            Self::SlidingModern => "Sliding, modern",
+            Self::SlidingWood => "Sliding, wood",
+            Self::StoneBasic => "Stone",
+            Self::StoneRocky => "Stone, rocky",
+            Self::StoneSandy => "Stone, sandy",
+            Self::WoodBasic => "Wood",
+            Self::WoodCreaky => "Wood, creaky",
+            Self::WoodHeavy => "Wood, heavy",
+        }
+    }
+
+    /// The sound named `key` in the map format.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.key() == key)
+    }
 }
 
 impl Door {
@@ -162,6 +298,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         };
         let door = Door {
@@ -173,6 +311,7 @@ mod tests {
             state: DoorState::Closed,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         };
         assert_eq!(

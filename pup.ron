@@ -153,6 +153,47 @@
             ],
         )),
         Module((
+            name: "external-libraries::assert_8",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_export_foundry(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^ureq(::|$)",
+                        "^rustls(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_9",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_file(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^keyring(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "external-libraries::assert_10",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_ui_slint(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^rodio(::|$)",
+                        "^lewton(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
             name: "hexagonal::assert_1",
             matches: Module("^mapsloth_domain(::|$)"),
             rules: [
@@ -541,6 +582,13 @@
             matches: ImplementsTrait("^mapsloth_application::settings::SettingsStore$"),
             rules: [
                 MustBeNamed("^.*SettingsStore$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_11",
+            matches: ImplementsTrait("^mapsloth_plugin_api::VttLink$"),
+            rules: [
+                MustBeNamed("^.*VttLink$", Error),
             ],
         )),
         Module((

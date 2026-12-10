@@ -68,6 +68,9 @@ glow = "0.18"
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "accessibility", "backend-winit", "renderer-femtovg", "raw-window-handle-06"] }
 raw-window-handle = "0.6"
 slint-build = "1.18"
+# Slint's testing backend: the exact Slint version (it uses Slint's
+# internals), only for tests (ADR-0087).
+i-slint-backend-testing = { version = "=1.18.1", default-features = false }
 rfd = "0.18"
 # MCP server plugin (ADR-0038, ADR-0039).
 rmcp = { version = "3.12", features = ["server", "macros", "transport-streamable-http-server", "client", "transport-io", "transport-streamable-http-client-reqwest"] }
@@ -77,6 +80,13 @@ schemars = "1"
 # Asset store (ADR-0023, ADR-0024, ADR-0025, ADR-0019).
 rusqlite = { version = "0.43", features = ["bundled"] }
 image = { version = "0.25", default-features = false, features = ["png", "webp", "jpeg"] }
+# HTTP for the direct Foundry export (ADR-0073): rustls with ring (no C
+# toolchain needed, unlike aws-lc-rs) and the system's root certificates.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+keyring = "4.2"
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+lewton = "0.10"
 sha2 = "0.11.3"
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"

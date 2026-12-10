@@ -267,7 +267,8 @@ should be.
 6. screenshot with lighting=true on each level to check what tokens will see.
 
 Tell the user what you fixed. Export with export_map only when they confirm, to the path they \
-choose (.json for Foundry, .dd2vtt for Universal VTT and Roll20).",
+choose (.json for Foundry, .dd2vtt for Universal VTT and Roll20), or, if they want it in their \
+running Foundry world, send_map (it goes to the world they last sent to from MapSloth).",
     },
 ];
 

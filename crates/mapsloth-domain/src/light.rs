@@ -35,8 +35,184 @@ pub struct Light {
     pub rotation: f64,
     /// Levels it is on (empty = every level).
     pub levels: Vec<LevelId>,
-    /// File content not modeled by the domain (animation, elevation, …).
+    /// How it moves in VTTs that animate lights (ADR-0082); `None`: steady.
+    pub animation: Option<LightAnimation>,
+    /// File content not modeled by the domain (elevation, …).
     pub opaque: Opaque,
+}
+
+/// A light's animation (ADR-0082), as Foundry VTT has them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LightAnimation {
+    /// What it does.
+    pub kind: LightAnimationKind,
+    /// How fast, 0 to 10.
+    pub speed: u8,
+    /// How strong, 1 to 10.
+    pub intensity: u8,
+}
+
+impl LightAnimation {
+    /// `kind` at middle speed and intensity (5, 5).
+    pub fn new(kind: LightAnimationKind) -> Self {
+        Self {
+            kind,
+            speed: 5,
+            intensity: 5,
+        }
+    }
+
+    /// Speed and intensity in their ranges (0–10, 1–10).
+    pub fn clamped(self) -> Self {
+        Self {
+            speed: self.speed.min(10),
+            intensity: self.intensity.clamp(1, 10),
+            ..self
+        }
+    }
+}
+
+/// What an animated light does (ADR-0082); Foundry VTT's light animations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightAnimationKind {
+    /// Torch.
+    Flame,
+    /// Flickering light.
+    Torch,
+    /// Pulse.
+    Pulse,
+    /// Pulsing wave.
+    Wave,
+    /// Chroma.
+    Chroma,
+    /// Swirling fog.
+    Fog,
+    /// Sunburst.
+    Sunburst,
+    /// Light dome.
+    Dome,
+    /// Mysterious emanation.
+    Emanation,
+    /// Hexa dome.
+    Hexa,
+    /// Ghostly light.
+    Ghost,
+    /// Energy field.
+    Energy,
+    /// Vortex.
+    Vortex,
+    /// Bewitching wave.
+    Witchwave,
+    /// Swirling rainbow.
+    RainbowSwirl,
+    /// Radial rainbow.
+    RadialRainbow,
+    /// Fairy light.
+    Fairy,
+    /// Force grid.
+    Grid,
+    /// Star light.
+    Starlight,
+    /// Smoke patch.
+    SmokePatch,
+    /// Revolving light.
+    Revolving,
+    /// Siren light.
+    Siren,
+    /// Sound-reactive pulse.
+    ReactivePulse,
+}
+
+impl LightAnimationKind {
+    /// Every kind, as listed for picking.
+    pub const ALL: [Self; 23] = [
+        Self::Flame,
+        Self::Torch,
+        Self::Pulse,
+        Self::Wave,
+        Self::Chroma,
+        Self::Fog,
+        Self::Sunburst,
+        Self::Dome,
+        Self::Emanation,
+        Self::Hexa,
+        Self::Ghost,
+        Self::Energy,
+        Self::Vortex,
+        Self::Witchwave,
+        Self::RainbowSwirl,
+        Self::RadialRainbow,
+        Self::Fairy,
+        Self::Grid,
+        Self::Starlight,
+        Self::SmokePatch,
+        Self::Revolving,
+        Self::Siren,
+        Self::ReactivePulse,
+    ];
+
+    /// Its name in the map format (Foundry's key).
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Flame => "flame",
+            Self::Torch => "torch",
+            Self::Pulse => "pulse",
+            Self::Wave => "wave",
+            Self::Chroma => "chroma",
+            Self::Fog => "fog",
+            Self::Sunburst => "sunburst",
+            Self::Dome => "dome",
+            Self::Emanation => "emanation",
+            Self::Hexa => "hexa",
+            Self::Ghost => "ghost",
+            Self::Energy => "energy",
+            Self::Vortex => "vortex",
+            Self::Witchwave => "witchwave",
+            Self::RainbowSwirl => "rainbowswirl",
+            Self::RadialRainbow => "radialrainbow",
+            Self::Fairy => "fairy",
+            Self::Grid => "grid",
+            Self::Starlight => "starlight",
+            Self::SmokePatch => "smokepatch",
+            Self::Revolving => "revolving",
+            Self::Siren => "siren",
+            Self::ReactivePulse => "reactivepulse",
+        }
+    }
+
+    /// Its name as shown (Foundry's).
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Flame => "Torch",
+            Self::Torch => "Flickering light",
+            Self::Pulse => "Pulse",
+            Self::Wave => "Pulsing wave",
+            Self::Chroma => "Chroma",
+            Self::Fog => "Swirling fog",
+            Self::Sunburst => "Sunburst",
+            Self::Dome => "Light dome",
+            Self::Emanation => "Mysterious emanation",
+            Self::Hexa => "Hexa dome",
+            Self::Ghost => "Ghostly light",
+            Self::Energy => "Energy field",
+            Self::Vortex => "Vortex",
+            Self::Witchwave => "Bewitching wave",
+            Self::RainbowSwirl => "Swirling rainbow",
+            Self::RadialRainbow => "Radial rainbow",
+            Self::Fairy => "Fairy light",
+            Self::Grid => "Force grid",
+            Self::Starlight => "Star light",
+            Self::SmokePatch => "Smoke patch",
+            Self::Revolving => "Revolving light",
+            Self::Siren => "Siren light",
+            Self::ReactivePulse => "Sound-reactive pulse",
+        }
+    }
+
+    /// The kind named `key` in the map format.
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.key() == key)
+    }
 }
 
 impl Light {
@@ -64,6 +240,7 @@ impl Light {
             angle: FULL_CIRCLE,
             rotation: 0.0,
             levels: Vec::new(),
+            animation: None,
             opaque: Opaque::default(),
         }
     }

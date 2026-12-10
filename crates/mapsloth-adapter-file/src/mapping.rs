@@ -4,7 +4,7 @@
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::MAX_MAP_CELLS,
-    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
@@ -13,14 +13,14 @@ use mapsloth_domain::{
         PathId, PortalId, SceneId, WallId,
     },
     level::LevelInfo,
-    light::{FULL_CIRCLE, Light},
+    light::{FULL_CIRCLE, Light, LightAnimation, LightAnimationKind},
     note::Note,
     opaque::Opaque,
     path::Path,
     portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     terrain::{MAX_SLOTS, Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
@@ -411,6 +411,8 @@ fn fill(f: &FillDto) -> Result<Fill> {
 }
 
 fn wall(w: &WallDto) -> Result<Wall> {
+    let mut rest = wall_extra(w);
+    let (one_way, proximity) = wall_senses(&mut rest);
     Ok(Wall {
         id: WallId(id(&w.id, "wall")?),
         points: points_of(&w.points),
@@ -423,8 +425,39 @@ fn wall(w: &WallDto) -> Result<Wall> {
         levels: level_set(&w.levels)?,
         style: w.style.as_deref().and_then(ContentHash::parse),
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
-        opaque: opaque(wall_extra(w)),
+        one_way,
+        proximity,
+        opaque: opaque(rest),
     })
+}
+
+/// A wall's one-way side (`oneWay`: `left`/`right`, absent or `null`:
+/// both) and proximity (`proximity`: `mode` `near`/`far`, `distance` in
+/// grid units), taken out of its extra fields (ADR-0083). Values not
+/// understood stay where they are, unmodelled.
+fn wall_senses(extra: &mut Map<String, Value>) -> (Option<OneWay>, Option<Proximity>) {
+    let one_way = match extra.get("oneWay") {
+        Some(Value::String(s)) if s == "left" => Some(OneWay::Left),
+        Some(Value::String(s)) if s == "right" => Some(OneWay::Right),
+        _ => None,
+    };
+    // `null` is both sides, like leaving it out.
+    if one_way.is_some() || extra.get("oneWay") == Some(&Value::Null) {
+        extra.shift_remove("oneWay");
+    }
+    let proximity = extra.get("proximity").and_then(|p| {
+        let mode = match p.get("mode").and_then(Value::as_str)? {
+            "near" => ProximityMode::Near,
+            "far" => ProximityMode::Far,
+            _ => return None,
+        };
+        let distance = p.get("distance").and_then(Value::as_f64)?;
+        (distance.is_finite() && distance > 0.0).then_some(Proximity { mode, distance })
+    });
+    if proximity.is_some() {
+        extra.shift_remove("proximity");
+    }
+    (one_way, proximity)
 }
 
 /// The door's image (`assets.closed`) and animation (`animation`), taken
@@ -514,6 +547,7 @@ fn door_swing_dto(extra: &mut Map<String, Value>, a: &DoorAnimation) {
 fn door(d: &DoorDto) -> Result<Door> {
     let mut rest = d.extra.clone();
     let (art, animation) = door_art(&mut rest);
+    let sound = door_sound(&mut rest);
     Ok(Door {
         id: DoorId(id(&d.id, "door")?),
         wall: WallId(id(&d.wall, "wall")?),
@@ -537,11 +571,30 @@ fn door(d: &DoorDto) -> Result<Door> {
         },
         art,
         animation,
+        sound,
         opaque: opaque(rest),
     })
 }
 
+/// The door's sound preset (`sounds.preset`, ADR-0081), taken out of
+/// `sounds` (its other keys, such as `open`/`close` audio, stay); an
+/// unknown name is kept as it is, unmodelled.
+fn door_sound(extra: &mut Map<String, Value>) -> Option<DoorSound> {
+    let sounds = extra.get_mut("sounds").and_then(Value::as_object_mut)?;
+    let sound = sounds
+        .get("preset")
+        .and_then(Value::as_str)
+        .and_then(DoorSound::from_key)?;
+    sounds.shift_remove("preset");
+    if sounds.is_empty() {
+        extra.shift_remove("sounds");
+    }
+    Some(sound)
+}
+
 fn light(l: &LightDto) -> Result<Light> {
+    let mut rest = l.extra.clone();
+    let animation = light_animation(&mut rest);
     Ok(Light {
         id: LightId(id(&l.id, "light")?),
         position: Point::new(l.pos[0], l.pos[1]),
@@ -558,8 +611,37 @@ fn light(l: &LightDto) -> Result<Light> {
             other => return Err(format!("unknown light state {other:?}")),
         },
         levels: level_set(&l.levels)?,
-        opaque: opaque(l.extra.clone()),
+        animation,
+        opaque: opaque(rest),
     })
+}
+
+/// A light's animation (`animation`: `type`, `speed` 0–10, `intensity`
+/// 1–10; ADR-0082), taken out of the extra fields. `none` is no
+/// animation, `flicker` (an early name) is Foundry's flickering light; an
+/// unknown type stays as it is, unmodelled.
+fn light_animation(extra: &mut Map<String, Value>) -> Option<LightAnimation> {
+    let a = extra.get("animation")?;
+    let kind = match a.get("type").and_then(Value::as_str)? {
+        "none" => {
+            extra.shift_remove("animation");
+            return None;
+        }
+        "flicker" => LightAnimationKind::Torch,
+        key => LightAnimationKind::from_key(key)?,
+    };
+    let level = |key: &str, default: f64| {
+        let v = a.get(key).and_then(Value::as_f64).unwrap_or(default);
+        v.round().clamp(0.0, 10.0) as u8
+    };
+    let animation = LightAnimation {
+        kind,
+        speed: level("speed", 5.0),
+        intensity: level("intensity", 5.0),
+    }
+    .clamped();
+    extra.shift_remove("animation");
+    Some(animation)
 }
 
 fn note(n: &NoteDto) -> Result<Note> {
@@ -658,7 +740,24 @@ fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
 }
 
 fn wall_dto(w: &Wall) -> Result<WallDto> {
-    let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    let (mut extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    if let Some(side) = w.one_way {
+        let side = match side {
+            OneWay::Left => "left",
+            OneWay::Right => "right",
+        };
+        extra.insert("oneWay".into(), Value::String(side.into()));
+    }
+    if let Some(p) = w.proximity {
+        let mode = match p.mode {
+            ProximityMode::Near => "near",
+            ProximityMode::Far => "far",
+        };
+        extra.insert(
+            "proximity".into(),
+            json!({ "mode": mode, "distance": p.distance }),
+        );
+    }
     Ok(WallDto {
         id: uuid(w.id.0),
         points: w.points.iter().map(|p| [p.x, p.y]).collect(),
@@ -720,6 +819,14 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
                 );
             }
             door_swing_dto(&mut extra, &d.animation);
+            if let Some(sound) = d.sound {
+                let sounds = extra
+                    .entry("sounds")
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(s) = sounds.as_object_mut() {
+                    s.insert("preset".into(), Value::String(sound.key().into()));
+                }
+            }
             extra
         },
     })
@@ -737,7 +844,16 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         rotation: l.rotation,
         state: if l.on { "on" } else { "off" }.into(),
         levels: level_texts(&l.levels),
-        extra: extra(&l.opaque)?,
+        extra: {
+            let mut extra = extra(&l.opaque)?;
+            if let Some(a) = l.animation {
+                extra.insert(
+                    "animation".into(),
+                    json!({ "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity }),
+                );
+            }
+            extra
+        },
     })
 }
 
