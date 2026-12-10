@@ -1241,6 +1241,174 @@ mod tests {
     /// removes it. Runs only when asked (`cargo test -- --ignored`) with
     /// `MAPSLOTH_RELAY_URL`, `MAPSLOTH_RELAY_KEY_FILE` and
     /// `MAPSLOTH_RELAY_CLIENT` (a test world's client id) set.
+    /// Tiles against a real world (ADR-0084): a revealed tile stays revealed
+    /// on a re-send until its object changes; a tile drawn in Foundry stays.
+    /// Needs the variables of
+    /// [`a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry`].
+    #[test]
+    #[ignore = "needs a Foundry world behind a REST API relay"]
+    fn tiles_keep_what_the_gm_did_in_a_real_world() {
+        use mapsloth_application::{
+            bake::Baked,
+            tiles::{Tile, TileImage},
+        };
+        use mapsloth_domain::{
+            geometry::Point,
+            id::{ObjectId, SceneId},
+            level::LevelInfo,
+            scene::Grid,
+        };
+        use mapsloth_plugin_api::SceneOptions;
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        let connection = Connection {
+            url: env("MAPSLOTH_RELAY_URL"),
+            key: std::fs::read_to_string(env("MAPSLOTH_RELAY_KEY_FILE"))
+                .unwrap()
+                .trim()
+                .to_string(),
+        };
+        let link = FoundryVttLink;
+        let world = link
+            .worlds(&connection)
+            .unwrap()
+            .into_iter()
+            .find(|w| w.id == env("MAPSLOTH_RELAY_CLIENT"))
+            .expect("the test world is connected");
+        assert!(world.online, "open the test world as GM");
+        let scene = Scene::new(
+            SceneId(0x5eed_0000_7e57_0002),
+            "MapSloth tile test",
+            Grid::default(),
+            Point::new(6.0, 4.0),
+            vec![],
+        );
+        let levels = vec![LevelBake {
+            info: LevelInfo::ground(),
+            baked: Baked {
+                image: DecodedImage {
+                    width: 600,
+                    height: 400,
+                    rgba: [60, 70, 60, 255].repeat(600 * 400),
+                },
+                pixels_per_cell: 100,
+                missing: Vec::new(),
+            },
+            foreground: None,
+        }];
+        let art = |x: f64| SeparateArt {
+            tiles: vec![Tile {
+                object: ObjectId(1),
+                level: LevelInfo::ground().id,
+                key: "chest".into(),
+                center: Point::new(x, 2.0),
+                size: Point::new(1.0, 1.0),
+                rotation: 0.0,
+                mirror: false,
+                alpha: 1.0,
+                hidden: true,
+                sort: 0,
+            }],
+            tile_images: vec![TileImage {
+                key: "chest".into(),
+                image: DecodedImage {
+                    width: 4,
+                    height: 4,
+                    rgba: [200, 150, 50, 255].repeat(16),
+                },
+            }],
+            ..SeparateArt::default()
+        };
+        let id = doc_id(scene.id.0);
+        let to = Destination {
+            world: &world,
+            scene: &id,
+            folder: None,
+            files: "tile-test",
+            smaller_images: false,
+            options: SceneOptions::default(),
+        };
+        let relay = Relay::new(&connection);
+        let tiles = || relay.scene(&world, &id).unwrap().unwrap()["tiles"].clone();
+        let send = |art: &SeparateArt| {
+            link.send(&connection, &to, &scene, &levels, art, &mut |_| {})
+                .unwrap()
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            send(&art(2.0));
+            let sent = tiles();
+            assert_eq!(sent.as_array().unwrap().len(), 1);
+            assert_eq!(sent[0]["hidden"], true);
+            assert_eq!(
+                (sent[0]["x"].as_f64(), sent[0]["width"].as_f64()),
+                (Some(150.0), Some(100.0))
+            );
+            assert!(
+                sent[0]["texture"]["src"]
+                    .as_str()
+                    .unwrap()
+                    .contains("-tile-chest.webp?v=")
+            );
+            let ours = sent[0]["_id"].as_str().unwrap().to_string();
+            // The GM reveals it and draws a tile of their own.
+            relay
+                .update(
+                    &world,
+                    &format!("Scene.{id}.Tile.{ours}"),
+                    &json!({ "hidden": false }),
+                )
+                .unwrap();
+            relay
+                .post(
+                    "/canvas/tiles",
+                    &world,
+                    &json!({ "sceneId": id, "data": {
+                        "texture": { "src": "icons/svg/chest.svg" },
+                        "x": 400, "y": 100, "width": 100, "height": 100 } }),
+                )
+                .unwrap();
+            // Sent again, unchanged: still revealed, theirs still there.
+            send(&art(2.0));
+            let again = tiles();
+            assert_eq!(again.as_array().unwrap().len(), 2, "{again}");
+            let mine = again
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["_id"] == ours.as_str())
+                .unwrap();
+            assert_eq!(mine["hidden"], false, "the reveal stays");
+            // Moved in MapSloth: replaced, hidden again; theirs stays.
+            send(&art(3.0));
+            let moved = tiles();
+            let moved = moved.as_array().unwrap();
+            assert_eq!(moved.len(), 2, "{moved:?}");
+            let new = moved.iter().find(|t| !t["flags"][SCOPE].is_null()).unwrap();
+            assert_ne!(new["_id"], ours.as_str());
+            assert_eq!(
+                (new["hidden"].clone(), new["x"].as_f64()),
+                (json!(true), Some(250.0))
+            );
+            assert!(
+                moved
+                    .iter()
+                    .any(|t| t["texture"]["src"] == "icons/svg/chest.svg")
+            );
+        }));
+        let cleanup = answer(
+            relay
+                .agent
+                .delete(relay.url("/scene"))
+                .header("x-api-key", &connection.key)
+                .query("clientId", &world.id)
+                .query("sceneId", &id)
+                .call(),
+        );
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+        cleanup.unwrap();
+    }
+
     #[test]
     #[ignore = "needs a Foundry world behind a REST API relay"]
     fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
