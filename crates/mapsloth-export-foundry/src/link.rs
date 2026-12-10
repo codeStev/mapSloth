@@ -17,10 +17,10 @@ use mapsloth_application::{
     bake::{DoorImage, LevelBake},
     ports::DecodedImage,
 };
-use mapsloth_domain::scene::Scene;
+use mapsloth_domain::{door::DoorSound, scene::Scene};
 use mapsloth_plugin_api::{
-    Connection, Destination, Exporter, LinkError, SceneState, Sent, VttFolder, VttLink, VttScene,
-    VttStructure, World,
+    Connection, Destination, DoorSoundFiles, Exporter, LinkError, SceneState, Sent, VttFolder,
+    VttLink, VttScene, VttStructure, World,
 };
 use rustls::crypto::ring;
 use serde_json::{Map, Value, json};
@@ -122,6 +122,36 @@ impl VttLink for FoundryVttLink {
         Ok(VttFolder {
             path,
             id: id.to_string(),
+        })
+    }
+
+    fn door_sound(
+        &self,
+        connection: &Connection,
+        sound: DoorSound,
+    ) -> Result<DoorSoundFiles, LinkError> {
+        let relay = Relay::new(connection);
+        let base = match connection.vtt_url.as_deref().map(str::trim) {
+            Some(url) if !url.is_empty() => url.trim_end_matches('/').to_string(),
+            // The open world's own address, as its GM's browser reaches it.
+            _ => relay.get("/clients", &[])?["clients"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|c| c["isOnline"] == json!(true))
+                .find_map(|c| c["publicUrl"].as_str().map(str::to_string))
+                .ok_or_else(|| {
+                    LinkError::Remote(
+                        "no Foundry address: set it in VTT connections (e.g. http://host:30000)"
+                            .into(),
+                    )
+                })?,
+        };
+        let (open, close) = door_sound_files(sound);
+        let fetch = |file: &str| relay.fetch(&format!("{base}/sounds/doors/{file}.ogg"));
+        Ok(DoorSoundFiles {
+            open: fetch(open)?,
+            close: fetch(close)?,
         })
     }
 
@@ -288,6 +318,38 @@ fn scene_folders(folders: &Value, parent: &[String], out: &mut Vec<VttFolder>) {
             path,
             id: id.to_string(),
         });
+    }
+}
+
+/// Foundry's files of door sound `sound` (`CONFIG.Wall.doorSounds`,
+/// v14), opening and closing, below `sounds/doors/` without `.ogg`.
+fn door_sound_files(sound: DoorSound) -> (&'static str, &'static str) {
+    match sound {
+        DoorSound::FuturisticFast => ("futuristic/open-fast", "futuristic/close-fast"),
+        DoorSound::FuturisticHydraulic => {
+            ("futuristic/open-hydraulic", "futuristic/close-hydraulic")
+        }
+        DoorSound::FuturisticForcefield => {
+            ("futuristic/open-forcefield", "futuristic/close-forcefield")
+        }
+        DoorSound::Industrial => ("industrial/open", "industrial/close"),
+        DoorSound::IndustrialCreaky => ("industrial/open-creaky", "industrial/close-creaky"),
+        DoorSound::Jail => ("jail/open", "jail/close"),
+        DoorSound::JailCreaky => ("jail/open-creaky", "jail/close-creaky"),
+        DoorSound::JailHeavy => ("jail/open-heavy", "jail/close-heavy"),
+        DoorSound::MagicDoor => ("magic/door-open", "magic/door-close"),
+        DoorSound::MagicWall => ("magic/wall-open", "magic/wall-close"),
+        DoorSound::Metal => ("metal/open", "metal/close"),
+        DoorSound::SlidingMetal => ("shutter/open", "shutter/close"),
+        DoorSound::SlidingMetalHeavy => ("metal/heavy-sliding-open", "metal/heavy-sliding-close"),
+        DoorSound::SlidingModern => ("sliding/open", "sliding/close"),
+        DoorSound::SlidingWood => ("sliding/open-wood", "sliding/close-wood"),
+        DoorSound::StoneBasic => ("stone/open", "stone/close"),
+        DoorSound::StoneRocky => ("stone/open-rocky", "stone/close-rocky"),
+        DoorSound::StoneSandy => ("stone/open-sandy", "stone/close-sandy"),
+        DoorSound::WoodBasic => ("wood/open", "wood/close"),
+        DoorSound::WoodCreaky => ("wood/open-creaky", "wood/close-creaky"),
+        DoorSound::WoodHeavy => ("wood/open-heavy", "wood/close-heavy"),
     }
 }
 
@@ -715,6 +777,28 @@ impl<'a> Relay<'a> {
         )
     }
 
+    /// The file at `url` (a VTT's own address, not the relay's): fetched
+    /// without the relay's key.
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, LinkError> {
+        let mut response = self
+            .agent
+            .get(url)
+            .call()
+            .map_err(|e| LinkError::Connect(format!("{url}: {e}")))?;
+        if !response.status().is_success() {
+            return Err(LinkError::Remote(format!(
+                "{url}: HTTP {}",
+                response.status()
+            )));
+        }
+        response
+            .body_mut()
+            .with_config()
+            .limit(ANSWER_LIMIT)
+            .read_to_vec()
+            .map_err(|e| LinkError::Connect(e.to_string()))
+    }
+
     /// Changes fields of document `uuid` (`PUT /update`).
     fn update(&self, world: &World, uuid: &str, data: &Value) -> Result<Value, LinkError> {
         answer(
@@ -808,6 +892,41 @@ mod tests {
                 ("Campaign / Act 1 / Town".to_string(), "c"),
             ]
         );
+    }
+
+    #[test]
+    fn every_door_sound_has_its_foundry_files() {
+        let mut seen = HashSet::new();
+        for sound in DoorSound::ALL {
+            let (open, close) = door_sound_files(sound);
+            assert_ne!(open, close, "{sound:?}");
+            assert!(seen.insert(open), "{sound:?} opens like another");
+        }
+        assert_eq!(
+            door_sound_files(DoorSound::WoodBasic),
+            ("wood/open", "wood/close")
+        );
+    }
+
+    /// Fetches a door sound from a running Foundry: set
+    /// `MAPSLOTH_FOUNDRY_URL` (e.g. `http://host:30000`) and run with
+    /// `--ignored`.
+    #[test]
+    #[ignore = "needs a running Foundry"]
+    fn a_door_sound_comes_from_foundry() {
+        let Ok(url) = std::env::var("MAPSLOTH_FOUNDRY_URL") else {
+            return;
+        };
+        let connection = Connection {
+            url: "http://unused".into(),
+            key: String::new(),
+            vtt_url: Some(url),
+        };
+        let files = FoundryVttLink
+            .door_sound(&connection, DoorSound::WoodCreaky)
+            .unwrap();
+        assert_eq!(&files.open[..4], b"OggS");
+        assert_eq!(&files.close[..4], b"OggS");
     }
 
     #[test]
@@ -1059,6 +1178,7 @@ mod tests {
                 .unwrap()
                 .trim()
                 .to_string(),
+            vtt_url: None,
         };
         let link = FoundryVttLink;
         let world = link

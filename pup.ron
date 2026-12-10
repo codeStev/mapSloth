@@ -180,6 +180,20 @@
             ],
         )),
         Module((
+            name: "external-libraries::assert_10",
+            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_ui_slint(::|$)"))),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^rodio(::|$)",
+                        "^lewton(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
             name: "hexagonal::assert_1",
             matches: Module("^mapsloth_domain(::|$)"),
             rules: [

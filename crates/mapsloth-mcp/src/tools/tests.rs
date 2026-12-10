@@ -2501,6 +2501,7 @@ fn sending_to_scene(link: &Arc<FakeVttLink>, scene: Option<&str>) -> MapSlothMcp
         connection: Connection {
             url: "http://relay".into(),
             key: "secret".into(),
+            vtt_url: None,
         },
         world: "dev".into(),
         scene: scene.map(Into::into),

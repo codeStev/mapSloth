@@ -14,6 +14,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
+    door::DoorSound,
     geometry::{Point, Rect},
     id::{DoorId, LayerId},
     scene::{ContentHash, Scene},
@@ -241,6 +242,8 @@ pub struct ToolContext<'a> {
     /// Set to play a door's opening and closing in the map view (a
     /// preview, the door's state stays; ADR-0069).
     pub preview_door: &'a mut Option<DoorId>,
+    /// Set to hear a door sound (ADR-0085), as the VTT plays it.
+    pub preview_sound: &'a mut Option<DoorSound>,
 }
 
 impl ToolContext<'_> {

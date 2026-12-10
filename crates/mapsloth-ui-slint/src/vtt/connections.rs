@@ -9,7 +9,9 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use mapsloth_application::secrets::Kept;
 
-use super::{Answer, LINK, NAME, SMALLER, URL, Vtt, answer, label, targets};
+use mapsloth_domain::door::DoorSound;
+
+use super::{Answer, LINK, NAME, SMALLER, URL, VTT_URL, Vtt, answer, label, targets};
 use crate::{MainWindow, Shared, State, action};
 
 /// The dialog from the state: the connections, the one shown and its
@@ -33,6 +35,11 @@ fn show(ui: &MainWindow, s: &State) {
     );
     ui.set_conn_url(
         conn.map(|c| s.vtt.option(&c.id, URL))
+            .unwrap_or_default()
+            .into(),
+    );
+    ui.set_conn_vtt_url(
+        conn.map(|c| s.vtt.option(&c.id, VTT_URL))
             .unwrap_or_default()
             .into(),
     );
@@ -62,6 +69,12 @@ fn apply(ui: &MainWindow, s: &mut State) {
     }
     let name = ui.get_conn_name().trim().to_string();
     s.vtt.set_option(&id, NAME, name);
+    let vtt_url = ui
+        .get_conn_vtt_url()
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    s.vtt.set_option(&id, VTT_URL, vtt_url);
     let smaller = if ui.get_conn_smaller() { "1" } else { "" };
     s.vtt.set_option(&id, SMALLER, smaller.into());
     let url = ui.get_conn_url().trim().trim_end_matches('/').to_string();
@@ -236,7 +249,16 @@ fn check(ui: &MainWindow, s: &mut State) {
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
     std::thread::spawn(move || {
         let result = conn.link.worlds(&connection);
-        answer(&inbox, &weak, Answer::Probed(conn.id, result));
+        // Door sound previews come from the VTT itself (ADR-0085).
+        let sounds = match &result {
+            Ok(worlds) if worlds.iter().any(|w| w.online) || connection.vtt_url.is_some() => conn
+                .link
+                .door_sound(&connection, DoorSound::WoodBasic)
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
+            _ => Err("open a world as GM, or set the Foundry address".into()),
+        };
+        answer(&inbox, &weak, Answer::Probed(conn.id, result, sounds));
     });
 }
 
@@ -247,6 +269,7 @@ pub(super) fn probed(
     s: &mut State,
     id: &str,
     result: &Result<Vec<World>, LinkError>,
+    sounds: &Result<(), String>,
 ) {
     ui.set_conn_busy(false);
     if let Ok(worlds) = result {
@@ -254,7 +277,14 @@ pub(super) fn probed(
         s.vtt.worlds_of = Some(id.to_string());
     }
     if s.vtt.editing.as_deref() == Some(id) {
-        ui.set_conn_note(probe_note(result).into());
+        let mut note = probe_note(result);
+        if result.is_ok() {
+            note.push_str(&match sounds {
+                Ok(()) => " Door sound previews: available.".to_string(),
+                Err(e) => format!(" Door sound previews: not available ({e})."),
+            });
+        }
+        ui.set_conn_note(note.into());
     }
 }
 

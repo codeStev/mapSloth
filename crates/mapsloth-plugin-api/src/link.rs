@@ -3,7 +3,7 @@
 use std::{fmt, sync::Arc};
 
 use mapsloth_application::bake::{DoorImage, LevelBake};
-use mapsloth_domain::{geometry::Point, scene::Scene};
+use mapsloth_domain::{door::DoorSound, geometry::Point, scene::Scene};
 
 use crate::Exporter;
 
@@ -14,6 +14,9 @@ pub struct Connection {
     pub url: String,
     /// The API key (a secret: never shown or logged).
     pub key: String,
+    /// The VTT's own address, for files it serves (door sounds, ADR-0085);
+    /// `None`: as the VTT reports it.
+    pub vtt_url: Option<String>,
 }
 
 // The key never shows in debug output.
@@ -22,6 +25,7 @@ impl fmt::Debug for Connection {
         f.debug_struct("Connection")
             .field("url", &self.url)
             .field("key", &"…")
+            .field("vtt_url", &self.vtt_url)
             .finish()
     }
 }
@@ -132,6 +136,16 @@ pub struct Destination<'a> {
     pub options: SceneOptions,
 }
 
+/// A door sound's audio as the VTT plays it (ADR-0085): opening and
+/// closing, as encoded files (Ogg Vorbis for Foundry).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoorSoundFiles {
+    /// Played when the door opens.
+    pub open: Vec<u8>,
+    /// Played when it closes.
+    pub close: Vec<u8>,
+}
+
 /// Where the user sends maps: the link, its connection and the world
 /// last picked in the export dialog (ADR-0074). Services send only there.
 #[derive(Clone)]
@@ -240,6 +254,20 @@ pub trait VttLink: Send + Sync {
         name: &str,
         parent: Option<&VttFolder>,
     ) -> Result<VttFolder, LinkError>;
+
+    /// The audio of door sound `sound` as the VTT plays it, for a preview
+    /// (ADR-0085). Links that can't fetch it return an error.
+    fn door_sound(
+        &self,
+        connection: &Connection,
+        sound: DoorSound,
+    ) -> Result<DoorSoundFiles, LinkError> {
+        let _ = (connection, sound);
+        Err(LinkError::Remote(format!(
+            "{} plays no door sounds",
+            self.name()
+        )))
+    }
 
     /// Sends `scene` with its baked levels (bottom first) and the door
     /// images the VTT draws itself `to` a world: creates the scene or

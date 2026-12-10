@@ -28,6 +28,7 @@ mod portal;
 mod render;
 mod services;
 mod settings;
+mod sound;
 mod stamps;
 mod theme;
 mod vsync;
@@ -199,6 +200,8 @@ struct State {
     themes: theme::Themes,
     /// Sending the map to a running VTT (ADR-0073).
     vtt: vtt::Vtt,
+    /// Door sound previews (ADR-0085).
+    sounds: sound::Sounds,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -352,6 +355,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
         vtt: vtt::Vtt::new(links, secrets),
+        sounds: sound::Sounds::default(),
     }));
 
     if library_is_empty {

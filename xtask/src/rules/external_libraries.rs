@@ -1,6 +1,6 @@
-// ADL: docs/architecture/external-libraries.adl sha256=3f565ae9d8f7923be7194ad82d6efc2faa1b9b7b0e9784e8f2f4c79560683180
+// ADL: docs/architecture/external-libraries.adl sha256=a65f1d75d68fa08971e1d050210dc1b8d4b38b6c2ee0bc881db642b20f99ed1b
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014,
-//! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078).
+//! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -111,4 +111,7 @@ pub fn rules(r: &mut Rules) {
         "ASSERT(only SecretsAdapter DEPENDS ON Keyring)",
         |b, name| only(b, sev, name, &["mapsloth_adapter_file"], &["keyring"]),
     );
+    r.assert("ASSERT(only UiAdapter DEPENDS ON Audio)", |b, name| {
+        only(b, sev, name, &["mapsloth_ui_slint"], &["rodio", "lewton"])
+    });
 }

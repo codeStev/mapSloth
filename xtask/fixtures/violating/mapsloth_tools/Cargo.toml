@@ -12,3 +12,4 @@ rfd = { path = "../rfd" }
 rmcp = { path = "../rmcp" }
 ureq = { path = "../ureq" }
 keyring = { path = "../keyring" }
+rodio = { path = "../rodio" }

@@ -138,7 +138,7 @@ pub struct Door {
 }
 
 /// A door's sound (ADR-0081): named presets, as Foundry VTT has them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DoorSound {
     /// Futuristic, fast.
     FuturisticFast,

@@ -12,6 +12,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::Color,
+    door::DoorSound,
     geometry::Point,
     id::{DoorId, LayerId, SceneId, WallId},
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
@@ -33,6 +34,8 @@ pub struct Harness {
     pub status: String,
     /// The door the tool asked to preview opening.
     pub preview_door: Option<DoorId>,
+    /// The door sound the tool asked to hear.
+    pub preview_sound: Option<DoorSound>,
     pub modifiers: Modifiers,
     pub picked_asset: Option<ContentHash>,
     pub color: Option<Color>,
@@ -136,6 +139,7 @@ impl Harness {
             },
             status: String::new(),
             preview_door: None,
+            preview_sound: None,
             modifiers: Modifiers::default(),
             picked_asset: None,
             color: None,
@@ -191,6 +195,7 @@ impl Harness {
             target_layer: Some(LayerId(1)),
             status: &mut self.status,
             preview_door: &mut self.preview_door,
+            preview_sound: &mut self.preview_sound,
         }
     }
 

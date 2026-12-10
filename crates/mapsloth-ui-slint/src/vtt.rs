@@ -34,6 +34,8 @@ use places::{Place, Row};
 const NAME: &str = "name";
 const LINK: &str = "link";
 const URL: &str = "url";
+/// The VTT's own address (door sounds, ADR-0085); empty: as it reports it.
+const VTT_URL: &str = "vttUrl";
 /// Set on the connection sent with last (where services send, ADR-0074).
 const LAST: &str = "last";
 /// `1`: opaque images go smaller, as JPEG (ADR-0079).
@@ -81,8 +83,9 @@ enum Answer {
     Structure(String, Result<VttStructure, LinkError>),
     /// A folder was created.
     Created(Result<VttFolder, LinkError>),
-    /// *Check connection* of a connection (its id).
-    Probed(String, Result<Vec<World>, LinkError>),
+    /// *Check connection* of a connection (its id): its worlds, and
+    /// whether door sounds can be fetched (ADR-0085).
+    Probed(String, Result<Vec<World>, LinkError>, Result<(), String>),
 }
 
 /// A connection: its id (settings, key file) and its link.
@@ -188,9 +191,11 @@ impl Vtt {
         let key = self
             .key(id)
             .ok_or("this connection has no API key: set it in VTT connections")?;
+        let vtt_url = self.option(id, VTT_URL);
         Ok(Connection {
             url,
             key: key.value,
+            vtt_url: (!vtt_url.trim().is_empty()).then_some(vtt_url),
         })
     }
 
@@ -285,6 +290,15 @@ pub fn chosen(ui: &MainWindow, s: &State) -> Option<Conn> {
 /// map went to there.
 pub fn target(s: &State) -> Option<VttTarget> {
     last_target(s).map(|(_, t)| t)
+}
+
+/// Where door sounds come from (ADR-0085): the connection sent with last,
+/// else the first one set up with a relay and key.
+pub fn sound_source(s: &State) -> Option<(Arc<dyn VttLink>, Connection)> {
+    let mut all = s.vtt.connections();
+    all.sort_by_key(|c| s.vtt.option(&c.id, LAST) != "1");
+    all.into_iter()
+        .find_map(|c| Some((Arc::clone(&c.link), s.vtt.connection(&c.id).ok()?)))
 }
 
 /// [`target`] with its connection.
@@ -758,7 +772,9 @@ fn answered(ui: &MainWindow, s: &mut State) {
             Answer::Checked(check) => checked(ui, s, *check),
             Answer::Structure(world, result) => folders_listed(ui, s, &world, result),
             Answer::Created(result) => folder_created(ui, s, result),
-            Answer::Probed(id, result) => connections::probed(ui, s, &id, &result),
+            Answer::Probed(id, result, sounds) => {
+                connections::probed(ui, s, &id, &result, &sounds);
+            }
         }
     }
 }

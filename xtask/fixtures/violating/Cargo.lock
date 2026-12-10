@@ -110,6 +110,7 @@ dependencies = [
  "mapsloth_app",
  "rfd",
  "rmcp",
+ "rodio",
  "slint",
  "ureq",
 ]
@@ -127,6 +128,10 @@ version = "0.0.0"
 
 [[package]]
 name = "rmcp"
+version = "0.0.0"
+
+[[package]]
+name = "rodio"
 version = "0.0.0"
 
 [[package]]
