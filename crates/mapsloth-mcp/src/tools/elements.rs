@@ -35,6 +35,7 @@ impl MapSlothMcp {
                             "kind": format!("{:?}", d.kind).to_lowercase(),
                             "state": format!("{:?}", d.state).to_lowercase(),
                             "ends": ends.map(|(a, b)| [[a.x, a.y], [b.x, b.y]]),
+                            "sound": d.sound.map(DoorSound::key),
                         })
                     })
                     .collect(),
@@ -239,6 +240,10 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let width = p.width.unwrap_or(doors::DOOR_WIDTH);
+            let sound = match door_sound(p.sound.as_deref().unwrap_or_default()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             match doors::place_door(
                 cx.editor,
                 cx.ids,
@@ -246,7 +251,10 @@ impl MapSlothMcp {
                 0.5,
                 width,
                 kind,
-                doors::DoorLook::default(),
+                doors::DoorLook {
+                    sound,
+                    ..doors::DoorLook::default()
+                },
             ) {
                 Ok(Some(id)) => ok(json!({ "id": id_text(id.0) })),
                 Ok(None) => fail("no wall within half a cell of that point"),
@@ -256,7 +264,7 @@ impl MapSlothMcp {
         .await
     }
 
-    #[tool(description = "Change a door's kind or width, or open/close it. One undo step.")]
+    #[tool(description = "Change a door's kind, width or sound, or open/close it. One undo step.")]
     pub(super) async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
         check!(checked(p.width, |w| limits::within(
             "a door width",
@@ -273,10 +281,17 @@ impl MapSlothMcp {
                 Ok(k) => k,
                 Err(e) => return fail(e),
             };
+            let sound = match p.sound.as_deref().map(door_sound).transpose() {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("edit door");
             let mut result = doors::edit_door(cx.editor, id, |d| {
                 if let Some(k) = kind {
                     d.kind = k;
+                }
+                if let Some(sound) = sound {
+                    d.sound = sound;
                 }
                 if let Some(open) = p.open {
                     d.state = if open {

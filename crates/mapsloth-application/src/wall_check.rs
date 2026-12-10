@@ -337,6 +337,7 @@ mod tests {
             state: DoorState::Open,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         }
     }

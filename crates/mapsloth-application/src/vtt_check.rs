@@ -235,6 +235,7 @@ mod tests {
             state: DoorState::Closed,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
         let layer: LayerId = scene.layers[0].id;

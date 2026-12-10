@@ -154,6 +154,7 @@ fn door() -> impl Strategy<Value = Door> {
                     ..DoorAnimation::default()
                 })
             },
+            sound: None,
             opaque: Opaque::default(),
         })
 }

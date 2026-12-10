@@ -654,6 +654,7 @@ mod tests {
             state,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Default::default(),
         };
         s.doors.push(door(1, DoorState::Closed));

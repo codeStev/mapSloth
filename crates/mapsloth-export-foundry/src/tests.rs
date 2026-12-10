@@ -90,6 +90,7 @@ fn scene() -> Scene {
             state,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
     }
@@ -136,6 +137,21 @@ fn walls_are_split_into_door_and_window_pieces() {
     assert_eq!(walls[3]["sight"], 0, "windows let sight through");
     assert_eq!(walls[3]["move"], 20);
     assert_eq!(walls[3]["door"], 0);
+}
+
+#[test]
+fn a_doors_sound_goes_to_its_foundry_door() {
+    use mapsloth_domain::door::DoorSound;
+    let mut s = scene();
+    s.doors[0].sound = Some(DoorSound::WoodCreaky);
+    s.doors[1].sound = Some(DoorSound::Metal);
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let walls = doc["walls"].as_array().unwrap();
+    assert_eq!(walls[1]["doorSound"], "woodCreaky");
+    assert!(
+        walls[3].get("doorSound").is_none(),
+        "a window is a wall in Foundry: no door sound"
+    );
 }
 
 #[test]

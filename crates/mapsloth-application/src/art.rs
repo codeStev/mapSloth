@@ -531,6 +531,7 @@ mod tests {
             state: DoorState::Closed,
             art: Some(hash(3)),
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         };
         scene.doors.push(door.clone());
@@ -576,6 +577,7 @@ mod tests {
                 double,
                 ..DoorAnimation::default()
             },
+            sound: None,
             opaque: Opaque::default(),
         });
         scene

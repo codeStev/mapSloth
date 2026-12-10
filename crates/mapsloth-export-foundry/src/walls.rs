@@ -61,7 +61,7 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
             };
         }
     }
-    json!({
+    let mut doc = json!({
         "c": [a.x.round(), a.y.round(), b.x.round(), b.y.round()],
         "move": movement(blocks.movement),
         "sight": sense(blocks.sight),
@@ -70,7 +70,12 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
         "door": door_type,
         "ds": door_state,
         "dir": 0,
-    })
+    });
+    // The sound Foundry plays opening and closing it (ADR-0081).
+    if let Some(sound) = door.filter(|_| door_type != 0).and_then(|d| d.sound) {
+        doc["doorSound"] = json!(sound.key());
+    }
+    doc
 }
 
 /// Door images Foundry draws itself: the image's path in Foundry's user

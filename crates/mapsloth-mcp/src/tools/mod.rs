@@ -36,7 +36,7 @@ use mapsloth_domain::{
         Command, CommandError, MAX_MAP_CELLS, RenameMapCommand, ResizeMapCommand,
         SetDarknessCommand, SetGridCommand, SetLayerCommand,
     },
-    door::{DoorKind, DoorState},
+    door::{DoorKind, DoorSound, DoorState},
     fill::rectangle,
     fluid::FluidKind,
     geometry::{Point, Rect, Transform},
@@ -248,6 +248,17 @@ fn blocking_name(b: Blocking) -> &'static str {
         b if b == Blocking::ETHEREAL => "ethereal",
         _ => "custom",
     }
+}
+
+/// A door sound by its name (ADR-0081); "" or "default": the VTT's.
+fn door_sound(name: &str) -> Result<Option<DoorSound>, String> {
+    if name.is_empty() || name == "default" {
+        return Ok(None);
+    }
+    DoorSound::from_key(name).map(Some).ok_or_else(|| {
+        let names: Vec<&str> = DoorSound::ALL.iter().map(|s| s.key()).collect();
+        format!("unknown door sound {name}; use one of {}", names.join(", "))
+    })
 }
 
 fn door_kind(name: Option<&str>) -> Result<DoorKind, String> {
@@ -598,6 +609,10 @@ pub struct AddDoor {
     pub kind: Option<String>,
     /// Width in cells; default 1.
     pub width: Option<f64>,
+    /// The sound it makes in VTTs that play one, e.g. "woodBasic",
+    /// "woodCreaky", "stoneBasic", "metal", "jail", "magicDoor" (Foundry's
+    /// names); default: the VTT's.
+    pub sound: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

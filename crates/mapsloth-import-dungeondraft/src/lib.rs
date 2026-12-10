@@ -693,6 +693,7 @@ fn door(
         // the door's image (ADR-0066).
         art: assets.find(texture),
         animation: Default::default(),
+        sound: None,
         opaque: Opaque::default(),
     })
 }

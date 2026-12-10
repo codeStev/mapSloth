@@ -225,6 +225,7 @@ mod tests {
             state: DoorState::Broken,
             art: None,
             animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
         let sections = legend(&scene);

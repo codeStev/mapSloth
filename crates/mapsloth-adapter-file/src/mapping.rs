@@ -4,7 +4,7 @@
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::MAX_MAP_CELLS,
-    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
@@ -514,6 +514,7 @@ fn door_swing_dto(extra: &mut Map<String, Value>, a: &DoorAnimation) {
 fn door(d: &DoorDto) -> Result<Door> {
     let mut rest = d.extra.clone();
     let (art, animation) = door_art(&mut rest);
+    let sound = door_sound(&mut rest);
     Ok(Door {
         id: DoorId(id(&d.id, "door")?),
         wall: WallId(id(&d.wall, "wall")?),
@@ -537,8 +538,25 @@ fn door(d: &DoorDto) -> Result<Door> {
         },
         art,
         animation,
+        sound,
         opaque: opaque(rest),
     })
+}
+
+/// The door's sound preset (`sounds.preset`, ADR-0081), taken out of
+/// `sounds` (its other keys, such as `open`/`close` audio, stay); an
+/// unknown name is kept as it is, unmodelled.
+fn door_sound(extra: &mut Map<String, Value>) -> Option<DoorSound> {
+    let sounds = extra.get_mut("sounds").and_then(Value::as_object_mut)?;
+    let sound = sounds
+        .get("preset")
+        .and_then(Value::as_str)
+        .and_then(DoorSound::from_key)?;
+    sounds.shift_remove("preset");
+    if sounds.is_empty() {
+        extra.shift_remove("sounds");
+    }
+    Some(sound)
 }
 
 fn light(l: &LightDto) -> Result<Light> {
@@ -720,6 +738,14 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
                 );
             }
             door_swing_dto(&mut extra, &d.animation);
+            if let Some(sound) = d.sound {
+                let sounds = extra
+                    .entry("sounds")
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(s) = sounds.as_object_mut() {
+                    s.insert("preset".into(), Value::String(sound.key().into()));
+                }
+            }
             extra
         },
     })

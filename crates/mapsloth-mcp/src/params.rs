@@ -191,6 +191,9 @@ pub struct EditDoor {
     pub broken: Option<bool>,
     /// Width in cells, around its middle.
     pub width: Option<f64>,
+    /// The sound it makes in VTTs that play one (as in add_door);
+    /// "default": the VTT's.
+    pub sound: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

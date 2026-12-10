@@ -483,6 +483,7 @@ async fn a_room_gets_a_door_and_a_light() {
             y: 2.0,
             kind: Some("window".into()),
             width: None,
+            sound: None,
         }))
         .await,
     );
@@ -522,6 +523,7 @@ async fn a_room_gets_a_door_and_a_light() {
             y: 15.0,
             kind: None,
             width: None,
+            sound: None,
         }))
         .await;
     assert_eq!(missed.is_error, Some(true), "no wall there");
@@ -966,6 +968,7 @@ async fn notes_lights_and_doors_are_edited() {
             y: 2.0,
             kind: None,
             width: None,
+            sound: Some("woodCreaky".into()),
         }))
         .await,
     );
@@ -976,11 +979,13 @@ async fn notes_lights_and_doors_are_edited() {
             open: Some(true),
             broken: None,
             width: Some(2.0),
+            sound: Some("metal".into()),
         }))
         .await,
     );
     let doors = listed(&t, "doors").await;
     assert_eq!(doors[0]["kind"], "secret");
+    assert_eq!(doors[0]["sound"], "metal");
     let ends = &doors[0]["ends"];
     let width = ends[1][0].as_f64().unwrap() - ends[0][0].as_f64().unwrap();
     assert_eq!(width.abs(), 2.0);
@@ -992,6 +997,7 @@ async fn notes_lights_and_doors_are_edited() {
             open: None,
             broken: Some(true),
             width: None,
+            sound: None,
         }))
         .await,
     );
