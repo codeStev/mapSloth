@@ -67,9 +67,10 @@ Optional `"clip": [[u, v], …]` shows only part of the asset (a broken piece, A
 { "id": "uuid", "points": [[3,4],[3,9],[8,9]],
   "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
   "oneWay": null | "left" | "right",
+  "proximity": { "mode": "near" | "far", "distance": 2 },
   "height": [0, 10], "style": "sha256-…", "thickness": 0.3 }
 ```
-Blocking values: `none | limited | full`. `height` = elevation range in units. `style` is the wall texture it is drawn with (ADR-0042); `thickness` how thick it is drawn, in grid units (absent: as thick as the texture is high; ADR-0048).
+Blocking values: `none | limited | full`. `height` = elevation range in units. `style` is the wall texture it is drawn with (ADR-0042); `thickness` how thick it is drawn, in grid units (absent: as thick as the texture is high; ADR-0048). `oneWay` makes the wall block only what comes from one side: `left` or `right` as seen on the map walking along it from its first point to its last (absent or `null`: both sides). `proximity` lets sight and light pass depending on how far the source is from the wall: `near` passes sources closer than `distance` (grid units; a window to look through up close), `far` passes sources farther away (it blocks only up close); ADR-0083.
 
 ### Doors
 Separate objects that sit in a wall segment:

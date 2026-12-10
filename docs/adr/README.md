@@ -94,3 +94,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0080](0080-scene-thumbnail-and-send-options.md) | Scene thumbnail and send options | Accepted |
 | [0081](0081-door-sounds.md) | Door sounds | Accepted |
 | [0082](0082-light-animations.md) | Light animations | Accepted |
+| [0083](0083-one-way-and-proximity-walls.md) | One-way and proximity walls | Accepted |
