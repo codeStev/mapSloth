@@ -131,4 +131,17 @@ mod tests {
         let samples = decode(&file).unwrap();
         assert!(rodio::Source::total_duration(&samples).is_some_and(|d| d.as_millis() > 100));
     }
+
+    /// Plays `MAPSLOTH_DOOR_SOUND` twice (opening, closing) on the default
+    /// output, with `--ignored`. It sounds: point it at a silent output
+    /// (e.g. `PIPEWIRE_NODE=<null sink>`).
+    #[test]
+    #[ignore = "plays a sound"]
+    fn a_vtt_door_sound_plays() {
+        let Ok(path) = std::env::var("MAPSLOTH_DOOR_SOUND") else {
+            return;
+        };
+        let file = std::fs::read(path).unwrap();
+        play(&[&file, &file]).unwrap();
+    }
 }
