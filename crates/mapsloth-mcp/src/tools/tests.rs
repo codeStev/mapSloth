@@ -8,7 +8,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake},
+    bake::{LevelBake, SeparateArt},
     document::{Document, new_scene, new_scene_of},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary, IdGenerator,
@@ -2482,7 +2482,7 @@ impl VttLink for FakeVttLink {
         to: &Destination<'_>,
         _: &Scene,
         levels: &[LevelBake],
-        _: &[DoorImage],
+        _: &SeparateArt,
         _: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
         self.places

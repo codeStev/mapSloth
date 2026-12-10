@@ -267,17 +267,17 @@ fn export(ui: &MainWindow, s: &mut State) {
             let options = BakeOptions {
                 pixels_per_cell: ppc,
             };
-            let (levels, doors) = bake::for_export(
+            let (levels, art) = bake::for_export(
                 &scene,
                 &lookup,
                 images.as_ref(),
                 options,
                 exporter.split_overhead(),
-                exporter.animates_doors(),
+                exporter.drawn_by_vtt(),
             )
             .map_err(|e| e.to_string())?;
             exporter
-                .export_doors(&scene, &levels, &doors, &path)
+                .export_separate(&scene, &levels, &art, &path)
                 .map_err(|e| e.to_string())?;
             let mut missing: Vec<_> = levels
                 .iter()
@@ -376,6 +376,7 @@ mod tests {
             lights: true,
             light_directions: true,
             stairs: true,
+            tiles: false,
         };
         assert_eq!(
             summary_lines(&facts(&levels, true, foundry)),
@@ -388,6 +389,7 @@ mod tests {
         );
         let uvtt = VttData {
             stairs: false,
+            tiles: false,
             ..foundry
         };
         let lines = summary_lines(&facts(&levels[..1], false, uvtt));
@@ -418,6 +420,7 @@ mod tests {
             lights: true,
             light_directions: false,
             stairs: false,
+            tiles: false,
         };
         assert!(
             summary_lines(&f).contains(

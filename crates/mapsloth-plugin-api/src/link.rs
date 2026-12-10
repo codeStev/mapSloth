@@ -2,7 +2,7 @@
 
 use std::{fmt, sync::Arc};
 
-use mapsloth_application::bake::{DoorImage, LevelBake};
+use mapsloth_application::bake::{LevelBake, SeparateArt};
 use mapsloth_domain::{door::DoorSound, geometry::Point, scene::Scene};
 
 use crate::Exporter;
@@ -267,8 +267,8 @@ pub trait VttLink: Send + Sync {
         )))
     }
 
-    /// Sends `scene` with its baked levels (bottom first) and the door
-    /// images the VTT draws itself `to` a world: creates the scene or
+    /// Sends `scene` with its baked levels (bottom first) and what the VTT
+    /// draws itself (door images, tiles) `to` a world: creates the scene or
     /// updates it (see [`SceneState`]); `progress` hears each step.
     fn send(
         &self,
@@ -276,7 +276,7 @@ pub trait VttLink: Send + Sync {
         to: &Destination<'_>,
         scene: &Scene,
         levels: &[LevelBake],
-        doors: &[DoorImage],
+        art: &SeparateArt,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError>;
 }

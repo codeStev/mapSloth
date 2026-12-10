@@ -18,7 +18,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake},
+    bake::{DrawnByVtt, LevelBake, SeparateArt},
     ports::{AssetLibrary, IdGenerator},
 };
 use mapsloth_domain::scene::Scene;
@@ -57,6 +57,9 @@ pub struct VttData {
     pub light_directions: bool,
     /// Stairs and other portals between levels move tokens.
     pub stairs: bool,
+    /// Objects on tile layers become tiles of their own (else they are
+    /// baked into the image, ADR-0084).
+    pub tiles: bool,
 }
 
 /// Writes a scene to a target format (image, UVTT, Foundry, …), together
@@ -95,18 +98,35 @@ pub trait Exporter: Send + Sync {
     /// Whether the VTT draws and animates door images itself (ADR-0066):
     /// then the levels are baked without the doors it draws
     /// ([`animated`](mapsloth_application::bake::animated)) and their
-    /// images come to [`export_doors`](Self::export_doors).
+    /// images come to [`export_separate`](Self::export_separate).
     fn animates_doors(&self) -> bool {
         false
     }
 
-    /// [`export`](Self::export) with the images of the doors the VTT draws
-    /// itself (empty unless [`animates_doors`](Self::animates_doors)).
-    fn export_doors(
+    /// Whether the VTT has tiles (ADR-0084): then objects on tile layers
+    /// ([`sends_tiles`](mapsloth_application::tiles::sends_tiles)) are
+    /// left out of the levels and come to
+    /// [`export_separate`](Self::export_separate) as tiles.
+    fn takes_tiles(&self) -> bool {
+        false
+    }
+
+    /// What the VTT draws itself, for [`for_export`](mapsloth_application::bake::for_export).
+    fn drawn_by_vtt(&self) -> DrawnByVtt {
+        DrawnByVtt {
+            doors: self.animates_doors(),
+            tiles: self.takes_tiles(),
+        }
+    }
+
+    /// [`export`](Self::export) with what the VTT draws itself: door
+    /// images and tiles (empty unless [`drawn_by_vtt`](Self::drawn_by_vtt)
+    /// asks for them).
+    fn export_separate(
         &self,
         scene: &Scene,
         levels: &[LevelBake],
-        _doors: &[DoorImage],
+        _art: &SeparateArt,
         path: &Path,
     ) -> Result<(), ExportError> {
         self.export(scene, levels, path)

@@ -242,9 +242,9 @@ impl MapSlothMcp {
                     ports.images.as_ref(),
                     options,
                     exporter.split_overhead(),
-                    exporter.animates_doors(),
+                    exporter.drawn_by_vtt(),
                 );
-                let (levels, doors) = match baked {
+                let (levels, art) = match baked {
                     Ok(baked) => baked,
                     Err(e) => return fail(e.to_string()),
                 };
@@ -254,7 +254,7 @@ impl MapSlothMcp {
                 {
                     return fail(format!("could not create {}: {e}", dir.display()));
                 }
-                if let Err(e) = exporter.export_doors(&scene, &levels, &doors, &path) {
+                if let Err(e) = exporter.export_separate(&scene, &levels, &art, &path) {
                     return fail(e.to_string());
                 }
                 let files = written_since(&path, started);
@@ -352,7 +352,7 @@ impl MapSlothMcp {
                 None => None,
             };
             let exporter = link.exporter();
-            let (levels, doors) = for_export(
+            let (levels, art) = for_export(
                 &scene,
                 &facts,
                 ports.images.as_ref(),
@@ -360,7 +360,7 @@ impl MapSlothMcp {
                     pixels_per_cell: ppc,
                 },
                 exporter.split_overhead(),
-                exporter.animates_doors(),
+                exporter.drawn_by_vtt(),
             )
             .map_err(|e| e.to_string())?;
             let sent = link
@@ -379,7 +379,7 @@ impl MapSlothMcp {
                     },
                     &scene,
                     &levels,
-                    &doors,
+                    &art,
                     &mut |_| {},
                 )
                 .map_err(|e| e.to_string())?;

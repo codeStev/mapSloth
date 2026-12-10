@@ -18,7 +18,7 @@ use std::{
 
 use i_slint_backend_testing::ElementHandle;
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake},
+    bake::{LevelBake, SeparateArt},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
         ImportReport, PackInfo, SequentialIdGenerator, Viewport, ViewportError, ViewportFrame,
@@ -396,7 +396,7 @@ impl VttLink for FakeVtt {
         _: &Destination<'_>,
         _: &Scene,
         levels: &[LevelBake],
-        _: &[DoorImage],
+        _: &SeparateArt,
         _: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
         Ok(Sent {

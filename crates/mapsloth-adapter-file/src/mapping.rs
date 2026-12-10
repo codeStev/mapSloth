@@ -358,19 +358,22 @@ fn points_of(points: &[[f64; 2]]) -> Vec<Point> {
 }
 
 fn layer(l: &LayerDto) -> Result<Layer> {
+    let kind = match l.kind.as_str() {
+        "raster" => LayerKind::Raster,
+        "vector" => LayerKind::Vector,
+        "objects" => LayerKind::Objects,
+        "overhead" => LayerKind::Overhead,
+        "gm" => LayerKind::Gm,
+        other => return Err(format!("unknown layer kind {other:?}")),
+    };
     Ok(Layer {
         id: LayerId(id(&l.id, "layer")?),
         name: l.name.clone(),
-        kind: match l.kind.as_str() {
-            "raster" => LayerKind::Raster,
-            "vector" => LayerKind::Vector,
-            "objects" => LayerKind::Objects,
-            "overhead" => LayerKind::Overhead,
-            "gm" => LayerKind::Gm,
-            other => return Err(format!("unknown layer kind {other:?}")),
-        },
+        kind,
         visible: l.visible,
         opacity: l.opacity,
+        // Absent: the kind's default (ADR-0084).
+        tiles: l.tiles.unwrap_or(Layer::tiles_by_default(kind)),
         opaque: opaque(l.extra.clone()),
     })
 }
@@ -708,6 +711,8 @@ fn layer_dto<'a>(l: &Layer, paints: impl Iterator<Item = &'a Paint>) -> Result<L
         .into(),
         visible: l.visible,
         opacity: l.opacity,
+        // Written only where it isn't the kind's default.
+        tiles: (l.tiles != Layer::tiles_by_default(l.kind)).then_some(l.tiles),
         paints: paints
             .map(|p| {
                 Ok(PaintDto {

@@ -835,7 +835,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
             let library = open_library().map_err(|e| e.to_string())?;
             let lookup = LibraryLookup::new(library.as_ref());
             let exporter = link.exporter();
-            let (levels, doors) = bake::for_export(
+            let (levels, art) = bake::for_export(
                 &scene,
                 &lookup,
                 images.as_ref(),
@@ -843,7 +843,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
                     pixels_per_cell: ppc,
                 },
                 exporter.split_overhead(),
-                exporter.animates_doors(),
+                exporter.drawn_by_vtt(),
             )
             .map_err(|e| e.to_string())?;
             let missing = {
@@ -868,7 +868,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
                     },
                     &scene,
                     &levels,
-                    &doors,
+                    &art,
                     &mut progress,
                 )
                 .map_err(|e| e.to_string())?;
@@ -980,7 +980,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::bake::{DoorImage, LevelBake};
+    use mapsloth_application::bake::LevelBake;
 
     use super::*;
 
@@ -1074,7 +1074,7 @@ mod tests {
             _: &Destination<'_>,
             _: &Scene,
             _: &[LevelBake],
-            _: &[DoorImage],
+            _: &mapsloth_application::bake::SeparateArt,
             _: &mut dyn FnMut(&str),
         ) -> Result<Sent, LinkError> {
             unimplemented!()

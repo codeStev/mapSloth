@@ -1,7 +1,7 @@
 //! Tests of the Foundry scene data.
 
 use mapsloth_application::{
-    bake::{Baked, DoorImage},
+    bake::{Baked, DoorImage, SeparateArt},
     ports::DecodedImage,
     testing::assert_golden,
 };
@@ -628,7 +628,7 @@ fn doors_with_an_image_become_animated_foundry_doors() {
         rgba: vec![0; 8],
     };
     FoundryExporter
-        .export_doors(&s, &one(b), &[image], &path)
+        .export_separate(&s, &one(b), &doors(vec![image]), &path)
         .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let walls = doc["walls"].as_array().unwrap();
@@ -667,7 +667,7 @@ fn doors_with_an_image_become_animated_foundry_doors() {
     let mut b = baked();
     b.image = image_again().image;
     FoundryExporter
-        .export_doors(&s, &one(b), &[image_again()], &path)
+        .export_separate(&s, &one(b), &doors(vec![image_again()]), &path)
         .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let door = &doc["walls"][1];
@@ -677,6 +677,14 @@ fn doors_with_an_image_become_animated_foundry_doors() {
         "from the hinge on"
     );
     assert_eq!(door["animation"]["direction"], -1);
+}
+
+/// Door images and nothing else sent apart.
+fn doors(doors: Vec<DoorImage>) -> SeparateArt {
+    SeparateArt {
+        doors,
+        ..SeparateArt::default()
+    }
 }
 
 /// The door image of `doors_with_an_image_become_animated_foundry_doors`.

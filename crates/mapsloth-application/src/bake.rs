@@ -30,7 +30,9 @@ use crate::{
     layers, levels,
     paths::{self, StripVertex},
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
-    terrain, walls,
+    terrain,
+    tiles::{self, Tile, TileImage},
+    walls,
 };
 
 /// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
@@ -528,53 +530,79 @@ pub fn animated(door: &Door) -> bool {
     door.art.is_some() && door.kind != DoorKind::Window && door.state != DoorState::Broken
 }
 
+/// What an exporter's VTT draws itself instead of the baked images.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrawnByVtt {
+    /// Door images, animated (ADR-0066).
+    pub doors: bool,
+    /// Objects on tile layers, as tiles (ADR-0084).
+    pub tiles: bool,
+}
+
+/// What an export sends apart from the baked images.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeparateArt {
+    /// The images of the doors the VTT draws.
+    pub doors: Vec<DoorImage>,
+    /// The objects that go as tiles.
+    pub tiles: Vec<Tile>,
+    /// Their images, one per asset and look.
+    pub tile_images: Vec<TileImage>,
+}
+
 /// Bakes `scene`'s levels for an export (split for exporters drawing roofs
-/// above tokens). For an exporter that animates doors, the doors it draws
-/// are left out of the images and their images come separately.
+/// above tokens). What the VTT draws itself (`drawn`) is left out of the
+/// images and comes separately: door images, tiles and their images.
 pub fn for_export(
     scene: &Scene,
     assets: &dyn AssetLookup,
     images: &dyn AssetImages,
     options: BakeOptions,
     split: bool,
-    animate_doors: bool,
-) -> Result<(Vec<LevelBake>, Vec<DoorImage>), BakeError> {
+    drawn: DrawnByVtt,
+) -> Result<(Vec<LevelBake>, SeparateArt), BakeError> {
     let bake = if split {
         bake_levels_split
     } else {
         bake_levels
     };
-    if !animate_doors {
-        return Ok((bake(scene, assets, images, options)?, Vec::new()));
-    }
-    let mut without = scene.clone();
-    let mut wanted: Vec<ContentHash> = Vec::new();
-    // Doors are map-wide (ADR-0032): one list for every level.
-    for door in &mut without.doors {
-        if animated(door)
-            && let Some(art) = door.art.take()
-            && !wanted.contains(&art)
-        {
-            wanted.push(art);
-        }
-    }
-    let levels = bake(&without, assets, images, options)?;
     let ppc = f64::from(options.pixels_per_cell.max(1));
-    let door_images = wanted
-        .into_iter()
-        .filter_map(|asset| {
-            let base = assets.base_size(&asset);
-            let side = (base.x.max(base.y) * ppc).ceil().clamp(8.0, 8192.0) as u32;
-            let image = images.decode(&asset, side).ok()?;
-            let pixels_per_cell = f64::from(image.width) / base.x.max(1e-6);
-            Some(DoorImage {
-                asset,
-                image,
-                pixels_per_cell,
+    let mut separate = SeparateArt::default();
+    let mut without = if drawn.tiles {
+        let (without, tiles, tile_images) = tiles::split_off(scene, assets, images, ppc);
+        separate.tiles = tiles;
+        separate.tile_images = tile_images;
+        without
+    } else {
+        scene.clone()
+    };
+    if drawn.doors {
+        let mut wanted: Vec<ContentHash> = Vec::new();
+        // Doors are map-wide (ADR-0032): one list for every level.
+        for door in &mut without.doors {
+            if animated(door)
+                && let Some(art) = door.art.take()
+                && !wanted.contains(&art)
+            {
+                wanted.push(art);
+            }
+        }
+        separate.doors = wanted
+            .into_iter()
+            .filter_map(|asset| {
+                let base = assets.base_size(&asset);
+                let side = (base.x.max(base.y) * ppc).ceil().clamp(8.0, 8192.0) as u32;
+                let image = images.decode(&asset, side).ok()?;
+                let pixels_per_cell = f64::from(image.width) / base.x.max(1e-6);
+                Some(DoorImage {
+                    asset,
+                    image,
+                    pixels_per_cell,
+                })
             })
-        })
-        .collect();
-    Ok((levels, door_images))
+            .collect();
+    }
+    Ok((bake(&without, assets, images, options)?, separate))
 }
 
 /// Bakes `scene` at `options.pixels_per_cell`.

@@ -110,6 +110,10 @@ pub struct LayerDto {
     /// Paint sheets on the layer (ADR-0056).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paints: Vec<PaintDto>,
+    /// Whether its objects go to VTTs as tiles of their own instead of into
+    /// the image; absent: only on `gm` layers (ADR-0084).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiles: Option<bool>,
     /// Other fields (e.g. `elevation`, `blend`).
     #[serde(flatten)]
     pub extra: Extra,

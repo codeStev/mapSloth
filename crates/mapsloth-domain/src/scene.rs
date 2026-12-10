@@ -94,12 +94,16 @@ pub struct Layer {
     pub visible: bool,
     /// 0.0 (transparent) to 1.0 (opaque).
     pub opacity: f64,
+    /// Its objects go to VTTs that have them as tiles of their own instead
+    /// of into the image (ADR-0084): hidden ones on GM layers, revealed in
+    /// play. Overhead layers stay in the image.
+    pub tiles: bool,
     /// File content not modeled by the domain.
     pub opaque: Opaque,
 }
 
 impl Layer {
-    /// A visible, opaque layer.
+    /// A visible, opaque layer; GM layers send their objects as tiles.
     pub fn new(id: LayerId, name: impl Into<String>, kind: LayerKind) -> Self {
         Self {
             id,
@@ -107,8 +111,15 @@ impl Layer {
             kind,
             visible: true,
             opacity: 1.0,
+            tiles: Self::tiles_by_default(kind),
             opaque: Opaque::default(),
         }
+    }
+
+    /// Whether a new layer of `kind` sends its objects as tiles: GM layers
+    /// do (hidden until revealed, ADR-0084).
+    pub fn tiles_by_default(kind: LayerKind) -> bool {
+        kind == LayerKind::Gm
     }
 }
 

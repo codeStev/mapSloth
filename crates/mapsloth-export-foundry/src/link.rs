@@ -14,7 +14,7 @@ use image::{
     imageops,
 };
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake},
+    bake::{LevelBake, SeparateArt},
     ports::DecodedImage,
 };
 use mapsloth_domain::{door::DoorSound, scene::Scene};
@@ -40,11 +40,12 @@ const SCOPE: &str = "mapsloth";
 
 /// Embedded collections MapSloth writes, with their Foundry document
 /// names (for UUIDs).
-const COLLECTIONS: [(&str, &str); 4] = [
+const COLLECTIONS: [(&str, &str); 5] = [
     ("levels", "Level"),
     ("walls", "Wall"),
     ("lights", "AmbientLight"),
     ("regions", "Region"),
+    ("tiles", "Tile"),
 ];
 
 /// Sends scenes into a Foundry v14 world through the REST API relay.
@@ -163,7 +164,7 @@ impl VttLink for FoundryVttLink {
         to: &Destination<'_>,
         scene: &Scene,
         levels: &[LevelBake],
-        doors: &[DoorImage],
+        art: &SeparateArt,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
         let world = to.world;
@@ -183,7 +184,7 @@ impl VttLink for FoundryVttLink {
         let package = package(
             scene,
             levels,
-            doors,
+            art,
             &PathBuf::from(&folder).join(format!("{folder}.json")),
         );
         let id = to.scene.to_string();
@@ -273,7 +274,10 @@ impl VttLink for FoundryVttLink {
                 "entityType": "Scene",
                 "keepId": true,
                 "override": existing.is_some(),
-                "data": document,
+                "data": match &existing {
+                    Some(old) => without_unchanged_tiles(old, document.clone()),
+                    None => document.clone(),
+                },
             }),
         )?;
         // `create` takes no folder (and `override` drops it): set apart.
@@ -462,6 +466,23 @@ fn keep_theirs(old: &Value, mut document: Value) -> Value {
     document
 }
 
+/// `document` without the tiles scene `old` has unchanged (same id, the
+/// content hash): the relay would merge ours over them, undoing what the
+/// GM did with them in play (revealed, moved, ADR-0084).
+fn without_unchanged_tiles(old: &Value, mut document: Value) -> Value {
+    let kept: HashSet<&str> = old["tiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| !t["flags"][SCOPE]["hash"].is_null())
+        .filter_map(|t| t["_id"].as_str())
+        .collect();
+    if let Some(tiles) = document["tiles"].as_array_mut() {
+        tiles.retain(|t| t["_id"].as_str().is_none_or(|id| !kept.contains(id)));
+    }
+    document
+}
+
 /// Whether MapSloth sent `scene` (its own flag, ADR-0073).
 fn sent_by_mapsloth(scene: &Value) -> bool {
     !scene["flags"][SCOPE].is_null()
@@ -560,6 +581,8 @@ fn stale(old: &Value, new: &Value, adopt: bool) -> (Vec<String>, Vec<String>) {
             };
             let hash = match doc["flags"][SCOPE]["hash"].as_str() {
                 Some(hash) => hash,
+                // Tiles added in Foundry are never touched (ADR-0084).
+                None if collection == "tiles" => continue,
                 // Never a match: replaced (levels with our id: updated).
                 None if adopt => "",
                 None => continue,
@@ -1321,7 +1344,14 @@ mod tests {
             SceneState::Missing
         );
         let first = link
-            .send(&connection, &to, &scene, &levels, &[], &mut |_| {})
+            .send(
+                &connection,
+                &to,
+                &scene,
+                &levels,
+                &SeparateArt::default(),
+                &mut |_| {},
+            )
             .unwrap();
         assert!(first.created);
         assert_eq!(
@@ -1400,7 +1430,7 @@ mod tests {
                 },
                 &scene,
                 &levels,
-                &[],
+                &SeparateArt::default(),
                 &mut |_| {},
             )
             .unwrap();
@@ -1425,7 +1455,7 @@ mod tests {
             &Destination { options, ..to },
             &scene,
             &levels,
-            &[],
+            &SeparateArt::default(),
             &mut |_| {},
         )
         .unwrap();
@@ -1453,7 +1483,7 @@ mod tests {
                 },
                 &scene,
                 &levels,
-                &[],
+                &SeparateArt::default(),
                 &mut |_| {},
             )
             .unwrap();

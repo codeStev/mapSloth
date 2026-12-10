@@ -9,15 +9,20 @@
 mod link;
 mod regions;
 mod scene;
+mod tiles;
 mod walls;
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+};
 
 use image::{ImageFormat, RgbaImage};
 pub use link::FoundryVttLink;
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake, animated, export_levels},
+    bake::{LevelBake, SeparateArt, animated, export_levels},
     ports::DecodedImage,
+    tiles::{look_key, tiled},
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
 use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
@@ -45,13 +50,14 @@ impl Exporter for FoundryExporter {
             lights: true,
             light_directions: true,
             stairs: true,
+            tiles: true,
         }
     }
 
     /// One Foundry v14 scene with a level per MapSloth level; each level's
     /// background and foreground images are written next to the JSON.
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
-        self.export_doors(scene, levels, &[], path)
+        self.export_separate(scene, levels, &SeparateArt::default(), path)
     }
 
     // Doors with an image become Foundry's animated doors (ADR-0066).
@@ -59,16 +65,21 @@ impl Exporter for FoundryExporter {
         true
     }
 
+    /// Objects on tile layers become Foundry tiles (ADR-0084).
+    fn takes_tiles(&self) -> bool {
+        true
+    }
+
     /// [`export`](Exporter::export), with the door images written next to
     /// the JSON and used as the doors' textures.
-    fn export_doors(
+    fn export_separate(
         &self,
         scene: &Scene,
         levels: &[LevelBake],
-        doors: &[DoorImage],
+        art: &SeparateArt,
         path: &Path,
     ) -> Result<(), ExportError> {
-        let package = package(scene, levels, doors, path);
+        let package = package(scene, levels, art, path);
         for (file, image) in &package.images {
             save_image(image, file)?;
         }
@@ -97,6 +108,13 @@ impl Exporter for FoundryExporter {
         arts.sort();
         arts.dedup();
         files.extend(arts.into_iter().map(|a| door_path(path, a)));
+        let mut looks: Vec<String> = tiled(scene)
+            .into_iter()
+            .map(|(_, _, o)| look_key(o))
+            .collect();
+        looks.sort();
+        looks.dedup();
+        files.extend(looks.iter().map(|k| tile_path(path, k)));
         files
     }
 
@@ -120,12 +138,12 @@ struct Package<'a> {
 fn package<'a>(
     scene: &Scene,
     levels: &'a [LevelBake],
-    doors: &'a [DoorImage],
+    art: &'a SeparateArt,
     path: &Path,
 ) -> Package<'a> {
     let mut files = Vec::new();
     let mut textures = DoorTextures::new();
-    for door in doors {
+    for door in &art.doors {
         let file = door_path(path, &door.asset);
         textures.insert(door.asset.clone(), (image_src(&file), door.pixels_per_cell));
         files.push((file, &door.image));
@@ -145,8 +163,19 @@ fn package<'a>(
         });
         files.push((background, &level.baked.image));
     }
+    let mut srcs = HashMap::new();
+    for tile in &art.tile_images {
+        let file = tile_path(path, &tile.key);
+        srcs.insert(tile.key.clone(), image_src(&file));
+        files.push((file, &tile.image));
+    }
+    let mut document = foundry(scene, levels, &images, &textures);
+    let tiles = tiles::tile_docs(&art.tiles, levels, &srcs);
+    if !tiles.is_empty() {
+        document["tiles"] = serde_json::Value::Array(tiles);
+    }
     Package {
-        document: foundry(scene, levels, &images, &textures),
+        document,
         images: files,
     }
 }
@@ -182,6 +211,15 @@ fn image_src(path: &Path) -> String {
         Some(folder) => format!("{DATA_FOLDER}/{}/{file}", folder.to_string_lossy()),
         None => file,
     }
+}
+
+/// The file for the tile image `key` (an asset and look, ADR-0084):
+/// `<map>-tile-<key>.png` next to the JSON.
+fn tile_path(path: &Path, key: &str) -> PathBuf {
+    let stem = path
+        .file_stem()
+        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
+    path.with_file_name(format!("{stem}-tile-{key}.png"))
 }
 
 /// Where a door image goes: `<map>-door-<hash start>.png` next to the JSON.
