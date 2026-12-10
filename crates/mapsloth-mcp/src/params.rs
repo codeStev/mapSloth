@@ -176,6 +176,14 @@ pub struct EditLight {
     /// Where the beam points, degrees clockwise from straight down
     /// (90 = left, 180 = up, 270 = right).
     pub rotation: Option<f64>,
+    /// How it moves in VTTs that animate lights (Foundry's names), e.g.
+    /// "flame" (a torch), "torch" (flickering), "pulse", "fog", "fairy",
+    /// "ghost", "starlight"; "none": steady.
+    pub animation: Option<String>,
+    /// Animation speed 0–10 (default 5).
+    pub animation_speed: Option<f64>,
+    /// Animation intensity 1–10 (default 5).
+    pub animation_intensity: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

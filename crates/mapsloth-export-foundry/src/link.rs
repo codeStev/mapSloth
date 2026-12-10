@@ -1096,6 +1096,7 @@ mod tests {
             angle: 360.0,
             rotation: 0.0,
             levels: Vec::new(),
+            animation: None,
             opaque: Opaque::default(),
         });
         let (w, h) = (800u32, 600u32);

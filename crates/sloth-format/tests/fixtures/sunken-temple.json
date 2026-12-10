@@ -34,7 +34,7 @@
   "portals": [],
   "lights": [
     { "id": "11000000-0000-4000-8000-000000000001", "pos": [5, 6], "bright": 4, "dim": 8, "color": "#ffb060", "intensity": 0.8,
-      "angle": 360, "rotation": 0, "animation": { "type": "torch", "speed": 0.5 }, "elevation": 0, "state": "on" }
+      "angle": 360, "rotation": 0, "animation": { "type": "torch", "speed": 5, "intensity": 5 }, "elevation": 0, "state": "on" }
   ],
   "fluids": [],
   "notes": [],

@@ -44,6 +44,7 @@ use mapsloth_domain::{
         AnchorId, DoorId, FillId, LayerId, LevelId, LightId, NoteId, ObjectId, PathId, PortalId,
         WallId,
     },
+    light::{LightAnimation, LightAnimationKind},
     note::Note,
     portal::{Anchor, Target, Trigger},
     scene::{ContentHash, GridKind, LayerKind, Scene},
@@ -248,6 +249,44 @@ fn blocking_name(b: Blocking) -> &'static str {
         b if b == Blocking::ETHEREAL => "ethereal",
         _ => "custom",
     }
+}
+
+/// `animation` changed by an MCP call's `kind` ("none": steady), `speed`
+/// and `intensity` (ADR-0082).
+fn light_animation(
+    animation: Option<LightAnimation>,
+    kind: Option<&str>,
+    speed: Option<f64>,
+    intensity: Option<f64>,
+) -> Result<Option<LightAnimation>, String> {
+    let mut animation = match kind {
+        Some("none") => return Ok(None),
+        Some(key) => {
+            let kind = LightAnimationKind::from_key(key).ok_or_else(|| {
+                let names: Vec<&str> = LightAnimationKind::ALL.iter().map(|k| k.key()).collect();
+                format!(
+                    "unknown light animation {key}; use none or one of {}",
+                    names.join(", ")
+                )
+            })?;
+            Some(animation.map_or_else(
+                || LightAnimation::new(kind),
+                |a| LightAnimation { kind, ..a },
+            ))
+        }
+        None => animation,
+    };
+    if let Some(a) = animation.as_mut() {
+        let level = |v: f64| v.round().clamp(0.0, 10.0) as u8;
+        if let Some(s) = speed {
+            a.speed = level(s);
+        }
+        if let Some(i) = intensity {
+            a.intensity = level(i);
+        }
+        *a = a.clamped();
+    }
+    Ok(animation)
 }
 
 /// A door sound by its name (ADR-0081); "" or "default": the VTT's.
@@ -631,6 +670,14 @@ pub struct AddLight {
     /// Where the beam points, degrees clockwise from straight down
     /// (90 = left, 180 = up, 270 = right); default 0.
     pub rotation: Option<f64>,
+    /// How it moves in VTTs that animate lights (Foundry's names), e.g.
+    /// "flame" (a torch), "torch" (flickering), "pulse", "fog", "fairy",
+    /// "ghost", "starlight"; "none": steady.
+    pub animation: Option<String>,
+    /// Animation speed 0–10 (default 5).
+    pub animation_speed: Option<f64>,
+    /// Animation intensity 1–10 (default 5).
+    pub animation_intensity: Option<f64>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

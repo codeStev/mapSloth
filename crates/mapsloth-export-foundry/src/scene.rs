@@ -175,6 +175,11 @@ fn lights(scene: &Scene, px: Pixels, on: &Placement) -> Vec<Value> {
         .iter()
         .map(|l| {
             let p = px.at(l.position);
+            // How it moves (ADR-0082); none: Foundry's steady light.
+            let animation = l.animation.map_or_else(
+                || json!({ "type": null }),
+                |a| json!({ "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity }),
+            );
             json!({
                 "levels": on.levels(&l.levels),
                 "x": p.x.round(),
@@ -188,6 +193,7 @@ fn lights(scene: &Scene, px: Pixels, on: &Placement) -> Vec<Value> {
                     "dim": l.dim * distance,
                     "color": format!("#{:02x}{:02x}{:02x}", l.color.r, l.color.g, l.color.b),
                     "alpha": (l.intensity * 0.5).clamp(0.0, 1.0),
+                    "animation": animation,
                 },
             })
         })

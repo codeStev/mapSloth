@@ -52,6 +52,9 @@ impl MapSlothMcp {
                             "on": l.on,
                             "angle": l.angle,
                             "rotation": l.rotation,
+                            "animation": l.animation.map(|a| json!({
+                                "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity
+                            })),
                         })
                     })
                     .collect(),
@@ -328,6 +331,15 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let at = Point::new(p.x, p.y);
+            let animation = match light_animation(
+                None,
+                p.animation.as_deref(),
+                p.animation_speed,
+                p.animation_intensity,
+            ) {
+                Ok(a) => a,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("add light");
             let result = lights::place_light(cx.editor, cx.ids, at, color).and_then(|id| {
                 let (bright, dim) = (p.bright, p.dim);
@@ -341,6 +353,7 @@ impl MapSlothMcp {
                     l.bright = l.bright.min(l.dim);
                     l.angle = p.angle.unwrap_or(l.angle);
                     l.rotation = p.rotation.unwrap_or(l.rotation);
+                    l.animation = animation;
                 })
                 .map(|()| id)
             });
@@ -359,7 +372,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation). One undo step."
+        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation), animation. One undo step."
     )]
     pub(super) async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
         check!(checked(p.position, |[x, y]| checked_xy(x, y)));
@@ -375,7 +388,20 @@ impl MapSlothMcp {
                 Ok(c) => c,
                 Err(e) => return fail(e),
             };
+            let animation = match cx.editor.scene().light(id).map(|l| {
+                light_animation(
+                    l.animation,
+                    p.animation.as_deref(),
+                    p.animation_speed,
+                    p.animation_intensity,
+                )
+            }) {
+                Some(Ok(a)) => a,
+                Some(Err(e)) => return fail(e),
+                None => return fail(format!("no light {}", p.id)),
+            };
             let result = lights::edit_light(cx.editor, id, |l| {
+                l.animation = animation;
                 if let Some([x, y]) = p.position {
                     l.position = Point::new(x, y);
                 }

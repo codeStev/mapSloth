@@ -337,6 +337,27 @@ fn scene_settings_and_lights_use_foundry_units() {
 }
 
 #[test]
+fn a_lights_animation_goes_to_foundry() {
+    use mapsloth_domain::light::{LightAnimation, LightAnimationKind};
+    let mut s = scene();
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert!(
+        doc["lights"][0]["config"]["animation"]["type"].is_null(),
+        "steady"
+    );
+    s.lights[0].animation = Some(LightAnimation {
+        kind: LightAnimationKind::Flame,
+        speed: 3,
+        intensity: 7,
+    });
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    assert_eq!(
+        doc["lights"][0]["config"]["animation"],
+        json!({ "type": "flame", "speed": 3, "intensity": 7 })
+    );
+}
+
+#[test]
 fn a_directional_light_keeps_its_beam_in_foundry() {
     let mut s = scene();
     s.lights[0].angle = 60.0;

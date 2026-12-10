@@ -15,6 +15,7 @@ use mapsloth_domain::{
     door::{DoorSound, DoorState, Hinge, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, PaintId, SceneId, WallId},
+    light::{LightAnimation, LightAnimationKind},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
@@ -359,9 +360,33 @@ fn lights_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["lights"][0]["state"], "off");
     assert_eq!(saved["lights"][0]["dim"], 10.0);
+    assert_eq!(saved["lights"][0]["animation"]["type"], "torch");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    // The animation is modelled: speed and intensity, Foundry's scale.
+    let mut scene = repo.load(&path).unwrap();
     assert_eq!(
-        saved["lights"][0]["animation"]["type"], "torch",
-        "unknown fields kept"
+        scene.lights[0].animation,
+        Some(LightAnimation {
+            kind: LightAnimationKind::Torch,
+            speed: 5,
+            intensity: 5
+        })
+    );
+    scene.lights[0].animation = Some(LightAnimation {
+        kind: LightAnimationKind::Pulse,
+        speed: 3,
+        intensity: 8,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let a = &saved["lights"][0]["animation"];
+    assert_eq!(
+        (
+            a["type"].as_str(),
+            a["speed"].as_f64(),
+            a["intensity"].as_f64()
+        ),
+        (Some("pulse"), Some(3.0), Some(8.0))
     );
     assert_eq!(repo.load(&path).unwrap(), scene);
 }

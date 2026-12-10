@@ -182,6 +182,7 @@ fn light() -> impl Strategy<Value = Light> {
                 angle,
                 rotation,
                 levels: Vec::new(),
+                animation: None,
                 opaque: Opaque::default(),
             },
         )

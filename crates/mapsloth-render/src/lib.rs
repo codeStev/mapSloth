@@ -199,8 +199,10 @@ impl Viewport for GlViewport {
                 self.uploaded_selection = Some(selection_state);
             }
             gpu.draw(frame);
-            // Liquids are animated: keep drawing while there are any.
+            // Liquids and animated lights in the light preview move: keep
+            // drawing while there are any.
             more || !frame.scene.fluids.is_empty()
+                || (frame.light_preview && lights::animated(frame.scene))
         }
     }
 

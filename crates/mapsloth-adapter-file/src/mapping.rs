@@ -13,7 +13,7 @@ use mapsloth_domain::{
         PathId, PortalId, SceneId, WallId,
     },
     level::LevelInfo,
-    light::{FULL_CIRCLE, Light},
+    light::{FULL_CIRCLE, Light, LightAnimation, LightAnimationKind},
     note::Note,
     opaque::Opaque,
     path::Path,
@@ -560,6 +560,8 @@ fn door_sound(extra: &mut Map<String, Value>) -> Option<DoorSound> {
 }
 
 fn light(l: &LightDto) -> Result<Light> {
+    let mut rest = l.extra.clone();
+    let animation = light_animation(&mut rest);
     Ok(Light {
         id: LightId(id(&l.id, "light")?),
         position: Point::new(l.pos[0], l.pos[1]),
@@ -576,8 +578,37 @@ fn light(l: &LightDto) -> Result<Light> {
             other => return Err(format!("unknown light state {other:?}")),
         },
         levels: level_set(&l.levels)?,
-        opaque: opaque(l.extra.clone()),
+        animation,
+        opaque: opaque(rest),
     })
+}
+
+/// A light's animation (`animation`: `type`, `speed` 0–10, `intensity`
+/// 1–10; ADR-0082), taken out of the extra fields. `none` is no
+/// animation, `flicker` (an early name) is Foundry's flickering light; an
+/// unknown type stays as it is, unmodelled.
+fn light_animation(extra: &mut Map<String, Value>) -> Option<LightAnimation> {
+    let a = extra.get("animation")?;
+    let kind = match a.get("type").and_then(Value::as_str)? {
+        "none" => {
+            extra.shift_remove("animation");
+            return None;
+        }
+        "flicker" => LightAnimationKind::Torch,
+        key => LightAnimationKind::from_key(key)?,
+    };
+    let level = |key: &str, default: f64| {
+        let v = a.get(key).and_then(Value::as_f64).unwrap_or(default);
+        v.round().clamp(0.0, 10.0) as u8
+    };
+    let animation = LightAnimation {
+        kind,
+        speed: level("speed", 5.0),
+        intensity: level("intensity", 5.0),
+    }
+    .clamped();
+    extra.shift_remove("animation");
+    Some(animation)
 }
 
 fn note(n: &NoteDto) -> Result<Note> {
@@ -763,7 +794,16 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         rotation: l.rotation,
         state: if l.on { "on" } else { "off" }.into(),
         levels: level_texts(&l.levels),
-        extra: extra(&l.opaque)?,
+        extra: {
+            let mut extra = extra(&l.opaque)?;
+            if let Some(a) = l.animation {
+                extra.insert(
+                    "animation".into(),
+                    json!({ "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity }),
+                );
+            }
+            extra
+        },
     })
 }
 

@@ -496,6 +496,9 @@ async fn a_room_gets_a_door_and_a_light() {
             color: Some("#ffaa00".into()),
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
@@ -1011,6 +1014,9 @@ async fn notes_lights_and_doors_are_edited() {
             color: None,
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
@@ -1024,6 +1030,9 @@ async fn notes_lights_and_doors_are_edited() {
             on: Some(false),
             angle: Some(90.0),
             rotation: Some(270.0),
+            animation: Some("fairy".into()),
+            animation_speed: Some(2.0),
+            animation_intensity: None,
         }))
         .await,
     );
@@ -1034,6 +1043,10 @@ async fn notes_lights_and_doors_are_edited() {
         "a beam pointing right"
     );
     assert_eq!(lights[0]["dim"], 6.0);
+    assert_eq!(
+        lights[0]["animation"],
+        json!({ "type": "fairy", "speed": 2, "intensity": 5 })
+    );
     assert_eq!(lights[0]["bright"], 6.0, "bright never exceeds dim");
     assert_eq!(lights[0]["color"], "#ff8800");
     assert_eq!(lights[0]["on"], false);
@@ -2161,6 +2174,9 @@ async fn every_light_on_the_level_is_scaled() {
             color: None,
             angle: None,
             rotation: None,
+            animation: None,
+            animation_speed: None,
+            animation_intensity: None,
         }))
         .await,
     );
