@@ -237,8 +237,17 @@ fn check(ui: &MainWindow, s: &mut State) {
     let Some(conn) = s.vtt.editing.clone().and_then(|id| s.vtt.conn(&id)) else {
         return;
     };
+    // In this dialog: what to fill in, not where.
     let connection = match s.vtt.connection(&conn.id) {
         Ok(c) => c,
+        Err(_) if s.vtt.option(&conn.id, URL).is_empty() => {
+            ui.set_conn_note("Enter the relay's address first, e.g. http://host:3010".into());
+            return;
+        }
+        Err(_) if s.vtt.key(&conn.id).is_none() => {
+            ui.set_conn_note("Enter the relay's API key first".into());
+            return;
+        }
         Err(e) => {
             ui.set_conn_note(capitalized(&e).into());
             return;
