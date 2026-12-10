@@ -18,14 +18,7 @@ use crate::{MainWindow, Shared, State, action};
 /// fields (a kept key is never shown).
 fn show(ui: &MainWindow, s: &State) {
     let all = s.vtt.connections();
-    let names: Vec<SharedString> = all.iter().map(|c| s.vtt.name(c).into()).collect();
-    ui.set_conn_names(ModelRc::new(VecModel::from(names)));
-    let index = s
-        .vtt
-        .editing
-        .as_ref()
-        .and_then(|id| all.iter().position(|c| &c.id == id));
-    ui.set_conn_index(index.map_or(-1, |i| i32::try_from(i).unwrap_or(-1)));
+    let index = show_names(ui, s);
     let conn = index.and_then(|i| all.get(i));
     ui.set_conn_name(conn.map(|c| s.vtt.name(c)).unwrap_or_default().into());
     ui.set_conn_kind(
@@ -53,6 +46,21 @@ fn show(ui: &MainWindow, s: &State) {
     ui.set_export_targets(ModelRc::new(VecModel::from(targets(s))));
 }
 
+/// The connections' names in the menu, the one being edited picked; its
+/// index.
+fn show_names(ui: &MainWindow, s: &State) -> Option<usize> {
+    let all = s.vtt.connections();
+    let names: Vec<SharedString> = all.iter().map(|c| s.vtt.name(c).into()).collect();
+    ui.set_conn_names(ModelRc::new(VecModel::from(names)));
+    let index = s
+        .vtt
+        .editing
+        .as_ref()
+        .and_then(|id| all.iter().position(|c| &c.id == id));
+    ui.set_conn_index(index.map_or(-1, |i| i32::try_from(i).unwrap_or(-1)));
+    index
+}
+
 /// Takes the fields into the connection shown: name and address into the
 /// settings, a newly typed key into its file (the field is cleared).
 fn apply(ui: &MainWindow, s: &mut State) {
@@ -63,7 +71,10 @@ fn apply(ui: &MainWindow, s: &mut State) {
         return;
     }
     let name = ui.get_conn_name().trim().to_string();
-    s.vtt.set_option(&id, NAME, name);
+    if s.vtt.option(&id, NAME) != name {
+        s.vtt.set_option(&id, NAME, name);
+        show_names(ui, s);
+    }
     let smaller = if ui.get_conn_smaller() { "1" } else { "" };
     s.vtt.set_option(&id, SMALLER, smaller.into());
     let url = ui.get_conn_url().trim().trim_end_matches('/').to_string();
