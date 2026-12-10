@@ -104,10 +104,10 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
 ```json
 { "id": "uuid", "pos": [5,6], "bright": 4, "dim": 8,
   "color": "#ffb060", "intensity": 0.8, "angle": 360, "rotation": 0,
-  "animation": { "type": "torch|pulse|flicker|none", "speed": 0.5 },
+  "animation": { "type": "flame", "speed": 5, "intensity": 5 },
   "elevation": 0, "state": "on" }
 ```
-Radii are in grid units. `angle` is the beam's width in degrees (1 to 360; 360, the default, shines all around) and `rotation` where its middle points, in degrees clockwise from straight down (as Foundry VTT turns lights); when left out they are 360 and 0 (ADR-0067).
+Radii are in grid units. `angle` is the beam's width in degrees (1 to 360; 360, the default, shines all around) and `rotation` where its middle points, in degrees clockwise from straight down (as Foundry VTT turns lights); when left out they are 360 and 0 (ADR-0067). `animation` says how the light moves in VTTs that animate lights (ADR-0082): `type` one of Foundry VTT's light animations (`flame` (a torch), `torch` (flickering), `pulse`, `wave`, `chroma`, `fog`, `sunburst`, `dome`, `emanation`, `hexa`, `ghost`, `energy`, `vortex`, `witchwave`, `rainbowswirl`, `radialrainbow`, `fairy`, `grid`, `starlight`, `smokepatch`, `revolving`, `siren`, `reactivepulse`), `speed` 0–10 and `intensity` 1–10 (both 5 when left out); left out or `none`: a steady light.
 
 ### Levels
 Floors of a map (ADR-0032). Maps with one level keep their art at the top level. With several levels, the art moves into `levels` (bottom first) and map-wide elements (walls, lights, notes, portals) name their levels:

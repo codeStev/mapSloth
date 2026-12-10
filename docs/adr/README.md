@@ -93,3 +93,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0079](0079-images-when-sending.md) | Images when sending: in the world, WebP, only changed ones | Accepted |
 | [0080](0080-scene-thumbnail-and-send-options.md) | Scene thumbnail and send options | Accepted |
 | [0081](0081-door-sounds.md) | Door sounds | Accepted |
+| [0082](0082-light-animations.md) | Light animations | Accepted |
