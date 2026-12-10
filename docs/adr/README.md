@@ -91,3 +91,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0077](0077-named-vtt-connections.md) | Named VTT connections with a connection check | Accepted |
 | [0078](0078-api-keys-in-the-system-password-store.md) | API keys in the system's password store | Accepted |
 | [0079](0079-images-when-sending.md) | Images when sending: in the world, WebP, only changed ones | Accepted |
+| [0080](0080-scene-thumbnail-and-send-options.md) | Scene thumbnail and send options | Accepted |
