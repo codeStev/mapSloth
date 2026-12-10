@@ -1,6 +1,6 @@
 # 0073. Direct export to a running Foundry world
 
-- Status: Accepted (where the relay and key are entered amended by 0077)
+- Status: Accepted (where the relay and key are entered amended by 0077, images by 0079)
 - Date: 2026-12-09
 
 ## Context and problem statement
