@@ -1,6 +1,6 @@
 # 0085. Door sound preview
 
-- Status: Accepted
+- Status: Accepted (where the sounds come from superseded by 0086)
 - Date: 2026-12-10
 - Amends: [0081](0081-door-sounds.md) (adds a preview)
 
