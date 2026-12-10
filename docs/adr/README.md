@@ -95,7 +95,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0081](0081-door-sounds.md) | Door sounds | Accepted |
 | [0082](0082-light-animations.md) | Light animations | Accepted |
 | [0083](0083-one-way-and-proximity-walls.md) | One-way and proximity walls | Accepted |
-| [0084](0084-objects-as-foundry-tiles.md) | Objects as Foundry tiles | Proposed |
+| [0084](0084-objects-as-foundry-tiles.md) | Objects as Foundry tiles | Accepted |
 | [0085](0085-door-sound-preview.md) | Door sound preview | Accepted (in part superseded by 0086) |
 | [0086](0086-door-sounds-through-the-relay.md) | Door sounds through the relay | Accepted |
 | [0087](0087-window-tests-on-slints-testing-backend.md) | Window tests on Slint's testing backend | Accepted |
