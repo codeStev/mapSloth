@@ -34,8 +34,6 @@ use places::{Place, Row};
 const NAME: &str = "name";
 const LINK: &str = "link";
 const URL: &str = "url";
-/// The VTT's own address (door sounds, ADR-0085); empty: as it reports it.
-const VTT_URL: &str = "vttUrl";
 /// Set on the connection sent with last (where services send, ADR-0074).
 const LAST: &str = "last";
 /// `1`: opaque images go smaller, as JPEG (ADR-0079).
@@ -191,11 +189,9 @@ impl Vtt {
         let key = self
             .key(id)
             .ok_or("this connection has no API key: set it in VTT connections")?;
-        let vtt_url = self.option(id, VTT_URL);
         Ok(Connection {
             url,
             key: key.value,
-            vtt_url: (!vtt_url.trim().is_empty()).then_some(vtt_url),
         })
     }
 
@@ -292,13 +288,17 @@ pub fn target(s: &State) -> Option<VttTarget> {
     last_target(s).map(|(_, t)| t)
 }
 
-/// Where door sounds come from (ADR-0085): the connection sent with last,
-/// else the first one set up with a relay and key.
-pub fn sound_source(s: &State) -> Option<(Arc<dyn VttLink>, Connection)> {
+/// Where door sounds come from (ADR-0086): the world picked last with the
+/// connection sent with last, else with the first one set up that has a
+/// world picked.
+pub fn sound_source(s: &State) -> Option<(Arc<dyn VttLink>, Connection, String)> {
     let mut all = s.vtt.connections();
     all.sort_by_key(|c| s.vtt.option(&c.id, LAST) != "1");
-    all.into_iter()
-        .find_map(|c| Some((Arc::clone(&c.link), s.vtt.connection(&c.id).ok()?)))
+    all.into_iter().find_map(|c| {
+        let world = s.vtt.option(&c.id, WORLD);
+        let connection = s.vtt.connection(&c.id).ok()?;
+        (!world.is_empty()).then(|| (Arc::clone(&c.link), connection, world))
+    })
 }
 
 /// [`target`] with its connection.

@@ -128,27 +128,29 @@ impl VttLink for FoundryVttLink {
     fn door_sound(
         &self,
         connection: &Connection,
+        world: &str,
         sound: DoorSound,
     ) -> Result<DoorSoundFiles, LinkError> {
         let relay = Relay::new(connection);
-        let base = match connection.vtt_url.as_deref().map(str::trim) {
-            Some(url) if !url.is_empty() => url.trim_end_matches('/').to_string(),
-            // The open world's own address, as its GM's browser reaches it.
-            _ => relay.get("/clients", &[])?["clients"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|c| c["isOnline"] == json!(true))
-                .find_map(|c| c["publicUrl"].as_str().map(str::to_string))
-                .ok_or_else(|| {
-                    LinkError::Remote(
-                        "no Foundry address: set it in VTT connections (e.g. http://host:30000)"
-                            .into(),
-                    )
-                })?,
-        };
         let (open, close) = door_sound_files(sound);
-        let fetch = |file: &str| relay.fetch(&format!("{base}/sounds/doors/{file}.ogg"));
+        // Foundry's own files, fetched by the module in the GM's browser.
+        let fetch = |file: &str| {
+            let path = format!("sounds/doors/{file}.ogg");
+            relay
+                .bytes(
+                    "/download",
+                    &[("clientId", world), ("path", &path), ("format", "raw")],
+                )
+                .map_err(|e| match e {
+                    LinkError::Remote(m) if m.contains("Failed to fetch") => {
+                        LinkError::Remote(format!(
+                            "the GM's browser couldn't load {path} from Foundry ({m}); \
+                         is Foundry open there at an address whose certificate it trusts?"
+                        ))
+                    }
+                    other => other,
+                })
+        };
         Ok(DoorSoundFiles {
             open: fetch(open)?,
             close: fetch(close)?,
@@ -777,26 +779,42 @@ impl<'a> Relay<'a> {
         )
     }
 
-    /// The file at `url` (a VTT's own address, not the relay's): fetched
-    /// without the relay's key.
-    fn fetch(&self, url: &str) -> Result<Vec<u8>, LinkError> {
-        let mut response = self
+    /// A relay answer that is a file (`format=raw`), or why not: errors
+    /// come as JSON.
+    fn bytes(&self, path: &str, query: &[(&str, &str)]) -> Result<Vec<u8>, LinkError> {
+        let mut request = self
             .agent
-            .get(url)
-            .call()
-            .map_err(|e| LinkError::Connect(format!("{url}: {e}")))?;
-        if !response.status().is_success() {
-            return Err(LinkError::Remote(format!(
-                "{url}: HTTP {}",
-                response.status()
-            )));
+            .get(self.url(path))
+            .header("x-api-key", &self.connection.key);
+        for (k, v) in query {
+            request = request.query(*k, *v);
         }
-        response
+        let mut response = request
+            .call()
+            .map_err(|e| LinkError::Connect(e.to_string()))?;
+        let status = response.status().as_u16();
+        let json = response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("json"));
+        let body = response
             .body_mut()
             .with_config()
             .limit(ANSWER_LIMIT)
             .read_to_vec()
-            .map_err(|e| LinkError::Connect(e.to_string()))
+            .map_err(|e| LinkError::Connect(e.to_string()))?;
+        if (200..300).contains(&status) && !json {
+            return Ok(body);
+        }
+        let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+        let message = value["error"]
+            .as_str()
+            .map_or_else(|| format!("HTTP {status}"), str::to_string);
+        Err(match status {
+            401 | 403 => LinkError::Refused(message),
+            _ => LinkError::Remote(message),
+        })
     }
 
     /// Changes fields of document `uuid` (`PUT /update`).
@@ -908,22 +926,26 @@ mod tests {
         );
     }
 
-    /// Fetches a door sound from a running Foundry: set
-    /// `MAPSLOTH_FOUNDRY_URL` (e.g. `http://host:30000`) and run with
-    /// `--ignored`.
+    /// Fetches a door sound through the relay: set `MAPSLOTH_RELAY_URL`,
+    /// `MAPSLOTH_RELAY_KEY_FILE`, `MAPSLOTH_RELAY_CLIENT` (an open world)
+    /// and run with `--ignored`.
     #[test]
-    #[ignore = "needs a running Foundry"]
-    fn a_door_sound_comes_from_foundry() {
-        let Ok(url) = std::env::var("MAPSLOTH_FOUNDRY_URL") else {
-            return;
-        };
+    #[ignore = "needs a relay and an open world"]
+    fn a_door_sound_comes_through_the_relay() {
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
         let connection = Connection {
-            url: "http://unused".into(),
-            key: String::new(),
-            vtt_url: Some(url),
+            url: env("MAPSLOTH_RELAY_URL"),
+            key: std::fs::read_to_string(env("MAPSLOTH_RELAY_KEY_FILE"))
+                .unwrap()
+                .trim()
+                .to_string(),
         };
         let files = FoundryVttLink
-            .door_sound(&connection, DoorSound::WoodCreaky)
+            .door_sound(
+                &connection,
+                &env("MAPSLOTH_RELAY_CLIENT"),
+                DoorSound::WoodCreaky,
+            )
             .unwrap();
         assert_eq!(&files.open[..4], b"OggS");
         assert_eq!(&files.close[..4], b"OggS");
@@ -1178,7 +1200,6 @@ mod tests {
                 .unwrap()
                 .trim()
                 .to_string(),
-            vtt_url: None,
         };
         let link = FoundryVttLink;
         let world = link

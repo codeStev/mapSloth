@@ -14,9 +14,6 @@ pub struct Connection {
     pub url: String,
     /// The API key (a secret: never shown or logged).
     pub key: String,
-    /// The VTT's own address, for files it serves (door sounds, ADR-0085);
-    /// `None`: as the VTT reports it.
-    pub vtt_url: Option<String>,
 }
 
 // The key never shows in debug output.
@@ -25,7 +22,6 @@ impl fmt::Debug for Connection {
         f.debug_struct("Connection")
             .field("url", &self.url)
             .field("key", &"…")
-            .field("vtt_url", &self.vtt_url)
             .finish()
     }
 }
@@ -255,14 +251,16 @@ pub trait VttLink: Send + Sync {
         parent: Option<&VttFolder>,
     ) -> Result<VttFolder, LinkError>;
 
-    /// The audio of door sound `sound` as the VTT plays it, for a preview
-    /// (ADR-0085). Links that can't fetch it return an error.
+    /// The audio of door sound `sound` as the VTT plays it, fetched from
+    /// world `world` (its id, [`World::id`]) for a preview (ADR-0086).
+    /// Links that can't fetch it return an error.
     fn door_sound(
         &self,
         connection: &Connection,
+        world: &str,
         sound: DoorSound,
     ) -> Result<DoorSoundFiles, LinkError> {
-        let _ = (connection, sound);
+        let _ = (connection, world, sound);
         Err(LinkError::Remote(format!(
             "{} plays no door sounds",
             self.name()

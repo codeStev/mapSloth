@@ -487,8 +487,6 @@ export component MainWindow inherits Window {
     in property <string> conn-kept;
     // Opaque images as JPEG, about a fifth of the size (ADR-0079).
     in-out property <bool> conn-smaller;
-    // The VTT's own address, for door sound previews (ADR-0085).
-    in-out property <string> conn-vtt-url;
     in property <string> conn-note;
     in property <bool> conn-busy;
     // Opened from the export dialog: it is shown again on closing.
@@ -739,16 +737,6 @@ export component MainWindow inherits Window {
                         accepted => { root.conn-check(); }
                     }
                     if root.conn-has-key: Button { text: "Forget"; clicked => { root.conn-forget-key(); } }
-                }
-                if root.conn-index >= 0: HorizontalLayout {
-                    spacing: Tokens.dense(8px);
-                    Text { text: "Foundry"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
-                    LineEdit {
-                        horizontal-stretch: 1;
-                        text <=> root.conn-vtt-url;
-                        placeholder-text: "e.g. http://host:30000 – for door sound previews";
-                        edited => { root.conn-apply(); }
-                    }
                 }
                 if root.conn-index >= 0: HorizontalLayout {
                     spacing: Tokens.dense(8px);

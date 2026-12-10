@@ -1,5 +1,5 @@
-//! Door sound previews (ADR-0085): the VTT's own audio, fetched through a
-//! VTT connection, decoded (Ogg Vorbis, `lewton`) and played (`rodio`) on
+//! Door sound previews (ADR-0085, ADR-0086): the VTT's own audio, fetched
+//! through a VTT connection's relay, decoded (Ogg Vorbis, `lewton`) and played (`rodio`) on
 //! a background thread: opening, a moment, closing.
 
 use std::{
@@ -43,7 +43,7 @@ pub fn preview(ui: &MainWindow, s: &mut State, sound: DoorSound) {
     let source = vtt::sound_source(s);
     if cached.is_none() && source.is_none() {
         s.sounds.playing.store(false, Ordering::SeqCst);
-        s.status = "Door sound previews come from your VTT: set up a connection in File › VTT connections…".into();
+        s.status = "Door sound previews come from your VTT: send a map to an open world once (File › VTT connections… sets up the connection)".into();
         return;
     }
     s.status = format!("Playing “{}”…", sound.label());
@@ -57,9 +57,9 @@ pub fn preview(ui: &MainWindow, s: &mut State, sound: DoorSound) {
             let files = match cached {
                 Some(files) => files,
                 None => {
-                    let (link, connection) = source.ok_or("no VTT connection")?;
+                    let (link, connection, world) = source.ok_or("no VTT connection")?;
                     let files = Arc::new(
-                        link.door_sound(&connection, sound)
+                        link.door_sound(&connection, &world, sound)
                             .map_err(|e| e.to_string())?,
                     );
                     if let Ok(mut c) = cache.lock() {
