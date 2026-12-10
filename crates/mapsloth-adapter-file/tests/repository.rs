@@ -414,6 +414,58 @@ fn lights_are_typed_and_keep_unknown_fields() {
 }
 
 #[test]
+fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("later.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    // What a later version or a Foundry module might write.
+    doc.doors[0].extra.insert(
+        "sounds".into(),
+        serde_json::json!({ "preset": "dragonGate" }),
+    );
+    doc.lights[0].extra.insert(
+        "animation".into(),
+        serde_json::json!({ "type": "aurora", "speed": 4 }),
+    );
+    doc.walls[0]
+        .extra
+        .insert("oneWay".into(), serde_json::json!("both-but-odd"));
+    doc.walls[0].extra.insert(
+        "proximity".into(),
+        serde_json::json!({ "mode": "sometimes", "distance": 2 }),
+    );
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.doors[0].sound, None, "unknown: the VTT's default");
+    assert_eq!(scene.lights[0].animation, None);
+    assert_eq!(
+        (scene.walls[0].one_way, scene.walls[0].proximity),
+        (None, None)
+    );
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "dragonGate");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "aurora");
+    assert_eq!(saved["walls"][0]["oneWay"], "both-but-odd");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "sometimes");
+    // Picking one in MapSloth replaces what it didn't know.
+    let mut scene = repo.load(&path).unwrap();
+    scene.doors[0].sound = Some(DoorSound::Metal);
+    scene.lights[0].animation = Some(LightAnimation::new(LightAnimationKind::Pulse));
+    scene.walls[0].one_way = Some(OneWay::Right);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "metal");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "pulse");
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    let again = repo.load(&path).unwrap();
+    assert_eq!(again.doors[0].sound, Some(DoorSound::Metal));
+    assert_eq!(again.lights[0].animation, scene.lights[0].animation);
+    assert_eq!(again.walls[0].one_way, Some(OneWay::Right));
+}
+
+#[test]
 fn notes_are_typed_and_keep_unknown_fields() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes.slothmap");

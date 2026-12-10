@@ -1103,6 +1103,23 @@ mod tests {
     }
 
     #[test]
+    fn thumbnails_are_400_pixels_wide_at_most_and_keep_their_shape() {
+        let image = |width, height| DecodedImage {
+            width,
+            height,
+            rgba: [90, 120, 60, 255].repeat((width * height) as usize),
+        };
+        let small = thumbnail(&image(1000, 750));
+        assert_eq!((small.width, small.height), (400, 300));
+        assert_eq!(small.rgba.len(), 400 * 300 * 4);
+        assert_eq!(&small.rgba[..4], &[90, 120, 60, 255], "the same colour");
+        let narrow = thumbnail(&image(300, 900));
+        assert_eq!((narrow.width, narrow.height), (300, 900), "not enlarged");
+        let strip = thumbnail(&image(4000, 5));
+        assert_eq!((strip.width, strip.height), (400, 1), "never 0 high");
+    }
+
+    #[test]
     fn image_sources_are_renamed_wherever_the_scene_names_them() {
         let mut doc = json!({ "levels": [{ "background": { "src": "mapsloth/m/m.png" } }],
             "walls": [{ "animation": { "texture": "mapsloth/m/m.png" } }], "name": "mapsloth/m/m.png x" });

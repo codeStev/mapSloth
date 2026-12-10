@@ -839,3 +839,56 @@ fn the_files_it_lists_are_the_files_it_writes() {
     assert_eq!(listed.len(), 3, "the JSON and one image per level");
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[test]
+fn every_piece_of_a_one_way_wall_blocks_from_its_side_even_a_reversed_door() {
+    use mapsloth_domain::{door::Hinge, wall::OneWay};
+    let mut s = scene();
+    // Runs east, left is north; the door Foundry draws hinges at its far
+    // end, so Foundry gets that piece's ends the other way round (ADR-0069).
+    s.walls[0].one_way = Some(OneWay::Left);
+    let art = ContentHash::parse(&format!("sha256-{}", "0a".repeat(32))).unwrap();
+    s.doors[0].kind = DoorKind::Door;
+    s.doors[0].art = Some(art.clone());
+    s.doors[0].animation.hinge = Hinge::End;
+    let textures = DoorTextures::from([(art, ("door.webp".to_string(), 50.0))]);
+    let doc = foundry(&s, &one(baked()), &images(), &textures);
+    let walls = doc["walls"].as_array().unwrap();
+    assert_eq!(walls.len(), 4, "wall, door, wall, window");
+    assert_eq!(
+        walls[1]["c"],
+        json!([200.0, 0.0, 100.0, 0.0]),
+        "the door's ends swapped"
+    );
+    for w in walls {
+        let x = (w["c"][0].as_f64().unwrap() + w["c"][2].as_f64().unwrap()) / 2.0;
+        assert!(foundry_blocks(w, (x, -50.0)), "from the north: {w}");
+        assert!(!foundry_blocks(w, (x, 50.0)), "not from the south: {w}");
+    }
+}
+
+#[test]
+fn a_bent_one_way_wall_blocks_from_the_same_side_on_every_segment() {
+    use mapsloth_domain::wall::OneWay;
+    let mut s = scene();
+    s.doors.clear();
+    // East, then south: its left is north, then east (y down).
+    s.walls[0].points = vec![
+        Point::new(0.0, 0.0),
+        Point::new(4.0, 0.0),
+        Point::new(4.0, 4.0),
+    ];
+    s.walls[0].one_way = Some(OneWay::Left);
+    let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
+    let walls = doc["walls"].as_array().unwrap();
+    assert!(foundry_blocks(&walls[0], (200.0, -50.0)));
+    assert!(
+        !foundry_blocks(&walls[0], (200.0, 50.0)),
+        "the inside corner"
+    );
+    assert!(foundry_blocks(&walls[1], (450.0, 200.0)));
+    assert!(
+        !foundry_blocks(&walls[1], (350.0, 200.0)),
+        "the inside corner"
+    );
+}
