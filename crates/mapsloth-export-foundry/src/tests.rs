@@ -900,3 +900,77 @@ fn a_bent_one_way_wall_blocks_from_the_same_side_on_every_segment() {
         "the inside corner"
     );
 }
+
+#[test]
+fn tiles_are_written_with_their_images() {
+    use mapsloth_application::tiles::{Tile, TileImage, look_key};
+    use mapsloth_domain::{
+        geometry::Transform,
+        id::{LayerId, ObjectId},
+        scene::{Layer, LayerKind, PlacedObject},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("crypt").join("crypt.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut s = scene();
+    s.layers
+        .push(Layer::new(LayerId(7), "Secrets", LayerKind::Gm));
+    let chest = PlacedObject {
+        id: ObjectId(5),
+        layer: LayerId(7),
+        asset: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).unwrap(),
+        transform: Transform::at(Point::new(2.0, 3.0)),
+        appearance: Default::default(),
+        clip: None,
+        opaque: Opaque::default(),
+    };
+    s.objects.push(chest.clone());
+    let key = look_key(&chest);
+    let art = SeparateArt {
+        tiles: vec![Tile {
+            object: ObjectId(5),
+            level: LevelInfo::ground().id,
+            key: key.clone(),
+            center: Point::new(2.0, 3.0),
+            size: Point::new(2.0, 1.0),
+            rotation: 45.0,
+            mirror: true,
+            alpha: 0.8,
+            hidden: true,
+            sort: 0,
+        }],
+        tile_images: vec![TileImage {
+            key: key.clone(),
+            image: DecodedImage {
+                width: 2,
+                height: 1,
+                rgba: vec![255; 8],
+            },
+        }],
+        ..SeparateArt::default()
+    };
+    let mut b = baked();
+    b.image.rgba = vec![0; (b.image.width * b.image.height * 4) as usize];
+    FoundryExporter
+        .export_separate(&s, &one(b), &art, &path)
+        .unwrap();
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let file = format!("crypt-tile-{key}.png");
+    assert_eq!(
+        doc["tiles"][0],
+        json!({
+            "x": 100.0, "y": 250.0, "width": 200.0, "height": 100.0, "rotation": 45.0,
+            "texture": { "src": format!("mapsloth/crypt/{file}"), "scaleX": -1, "scaleY": 1 },
+            "alpha": 0.8, "hidden": true, "elevation": 0.0,
+            "levels": [level_doc_id(LevelInfo::ground().id)], "sort": 0,
+        })
+    );
+    assert!(path.with_file_name(&file).exists(), "the image is written");
+    assert!(
+        FoundryExporter
+            .files(&s, &path)
+            .contains(&path.with_file_name(&file)),
+        "and listed before exporting"
+    );
+    assert!(FoundryExporter.takes_tiles() && FoundryExporter.vtt_data().tiles);
+}

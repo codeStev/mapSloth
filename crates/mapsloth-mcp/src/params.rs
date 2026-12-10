@@ -508,6 +508,10 @@ pub struct AddLayer {
     pub kind: Option<String>,
     /// Put it right above this layer (by name); default on top.
     pub above: Option<String>,
+    /// Its objects go to Foundry as tiles of their own instead of into the
+    /// image (hidden ones on "gm" layers, revealed in play); default: only
+    /// "gm" layers. Not for "overhead" layers.
+    pub tiles: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -523,6 +527,9 @@ pub struct EditLayer {
     pub visible: Option<bool>,
     /// 0 to 1.
     pub opacity: Option<f64>,
+    /// Its objects go to Foundry as tiles of their own (true) or into the
+    /// image (false); "gm" layers' tiles are hidden until revealed.
+    pub tiles: Option<bool>,
     /// Move it this many places up (drawn later) or down (negative).
     pub move_by: Option<i32>,
     /// Remove it; its objects and fills move to the layer below.

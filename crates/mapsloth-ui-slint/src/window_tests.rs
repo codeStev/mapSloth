@@ -240,6 +240,48 @@ fn limits(app: &App, side: Orientation) -> (f32, f32) {
     (info.min, info.max)
 }
 
+#[test]
+fn a_layer_is_set_to_send_its_objects_as_tiles() {
+    on_ui_thread(|| {
+        let app = window();
+        let rows = || {
+            use slint::Model;
+            app.ui
+                .get_layer_rows()
+                .iter()
+                .map(|r| (r.name.to_string(), r.tiles.to_string(), r.id.to_string()))
+                .collect::<Vec<_>>()
+        };
+        let gm = rows()
+            .into_iter()
+            .find(|r| r.0 == "GM")
+            .expect("a new map has a GM layer");
+        assert_eq!(gm.1, "hidden tiles", "GM layers by default");
+        app.ui.invoke_layer_targeted(gm.2.into());
+        assert!(app.ui.get_layer_tiles() && app.ui.get_layer_tiles_hidden());
+        let objects = rows().into_iter().find(|r| r.0 == "Objects").unwrap();
+        assert_eq!(objects.1, "");
+        app.ui.invoke_layer_targeted(objects.2.into());
+        assert!(!app.ui.get_layer_tiles() && app.ui.get_layer_tiles_possible());
+        app.ui.invoke_layer_tiles_toggled(true);
+        let objects = rows().into_iter().find(|r| r.0 == "Objects").unwrap();
+        assert_eq!(objects.1, "tiles");
+        assert!(app.ui.get_layer_tiles());
+        app.ui.invoke_undo();
+        assert_eq!(
+            rows().into_iter().find(|r| r.0 == "Objects").unwrap().1,
+            "",
+            "undone"
+        );
+        let overhead = rows().into_iter().find(|r| r.0 == "Overhead").unwrap();
+        app.ui.invoke_layer_targeted(overhead.2.into());
+        assert!(
+            !app.ui.get_layer_tiles_possible(),
+            "Overhead stays in the image"
+        );
+    });
+}
+
 fn names(app: &App) -> Vec<String> {
     use slint::Model;
     app.ui

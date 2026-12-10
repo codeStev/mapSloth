@@ -980,7 +980,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::bake::LevelBake;
+    use mapsloth_application::bake::{LevelBake, SeparateArt};
 
     use super::*;
 
@@ -1074,7 +1074,7 @@ mod tests {
             _: &Destination<'_>,
             _: &Scene,
             _: &[LevelBake],
-            _: &mapsloth_application::bake::SeparateArt,
+            _: &SeparateArt,
             _: &mut dyn FnMut(&str),
         ) -> Result<Sent, LinkError> {
             unimplemented!()

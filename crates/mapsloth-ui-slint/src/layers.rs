@@ -2,7 +2,7 @@
 //! choose the layer new objects go on, add, remove, reorder, rename and
 //! change layers, move the selection onto one; and switching levels.
 
-use mapsloth_application::{layers, levels};
+use mapsloth_application::{layers, levels, tiles};
 use mapsloth_domain::{command::SetLayerCommand, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -57,6 +57,14 @@ pub fn show(ui: &MainWindow, s: &State) {
             visible: l.visible,
             target: Some(l.id) == target,
             holds_objects: true,
+            tiles: if tiles::hidden(l) {
+                "hidden tiles"
+            } else if tiles::sends_tiles(l) {
+                "tiles"
+            } else {
+                ""
+            }
+            .into(),
         })
         .collect();
     ui.set_layer_rows(ModelRc::new(VecModel::from(rows)));
@@ -64,6 +72,9 @@ pub fn show(ui: &MainWindow, s: &State) {
         ui.set_layer_name(layer.name.as_str().into());
         ui.set_layer_kind_index(kind_index(layer.kind));
         ui.set_layer_opacity(layer.opacity as f32);
+        ui.set_layer_tiles(layer.tiles && layer.kind != LayerKind::Overhead);
+        ui.set_layer_tiles_possible(layer.kind != LayerKind::Overhead);
+        ui.set_layer_tiles_hidden(layer.kind == LayerKind::Gm);
     }
     ui.set_can_remove_layer(s.document.scene().layers.len() > 1);
     let scene = s.document.scene();
@@ -396,6 +407,14 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
         if let Err(e) = layers::edit_layer(s.document.editor_mut(), id, |l| l.kind = kind) {
             s.status = format!("Could not change the layer: {e}");
         }
+    }));
+    ui.on_layer_tiles_toggled(with_state(ui, state, |_, s, on: bool| {
+        let Some((id, name)) = target(s) else { return };
+        s.status = match layers::edit_layer(s.document.editor_mut(), id, |l| l.tiles = on) {
+            Ok(()) if on => format!("{name}: its objects go to Foundry as tiles"),
+            Ok(()) => format!("{name}: its objects are baked into the image"),
+            Err(e) => format!("Could not change the layer: {e}"),
+        };
     }));
     ui.on_layer_opacity_done(with_state(ui, state, |_, s, opacity: f32| {
         let Some((id, _)) = target(s) else { return };

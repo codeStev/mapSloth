@@ -4,6 +4,7 @@
 //! and so do broken pieces (a tile can't show a clipped part).
 
 use mapsloth_domain::{
+    color::Color,
     geometry::Point,
     id::{LevelId, ObjectId},
     scene::{Layer, LayerKind, PlacedObject, Scene},
@@ -64,7 +65,7 @@ pub struct TileImage {
 pub fn look_key(object: &PlacedObject) -> String {
     let hex = object.asset.as_str().trim_start_matches("sha256-");
     let asset = &hex[..hex.len().min(12)];
-    let colour = |c: Option<mapsloth_domain::color::Color>| {
+    let colour = |c: Option<Color>| {
         c.map_or_else(String::new, |c| {
             format!("{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a)
         })
@@ -131,7 +132,7 @@ pub fn split_off(
         .filter_map(|(key, object, side)| {
             let side = side.ceil().clamp(8.0, 4096.0) as u32;
             let image = images.decode(&object.asset, side).ok()?;
-            let mut appearance = object.appearance.clone();
+            let mut appearance = object.appearance;
             if !assets.colorable(&object.asset) {
                 appearance.mask_color = None;
             }

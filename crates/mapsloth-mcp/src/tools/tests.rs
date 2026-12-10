@@ -1666,6 +1666,7 @@ async fn layers_are_added_edited_filled_and_removed() {
             name: "Roofs".into(),
             kind: Some("overhead".into()),
             above: Some("Overhead".into()),
+            tiles: None,
         }))
         .await,
     );
@@ -1693,6 +1694,7 @@ async fn layers_are_added_edited_filled_and_removed() {
             opacity: Some(0.5),
             move_by: Some(-1),
             remove: None,
+            tiles: None,
         }))
         .await,
     );
@@ -1731,6 +1733,7 @@ async fn layers_are_added_edited_filled_and_removed() {
             opacity: None,
             move_by: None,
             remove: Some(true),
+            tiles: None,
         }))
         .await,
     );
@@ -2625,4 +2628,54 @@ fn parameters_a_tool_does_not_know_are_refused_not_ignored() {
     // Clients see it in the schema too.
     let schema = serde_json::to_value(schemars::schema_for!(EditLight)).unwrap();
     assert_eq!(schema["additionalProperties"], false, "{schema}");
+}
+
+#[tokio::test]
+async fn layers_send_their_objects_as_tiles_when_set_to() {
+    let t = tools();
+    let layer = |map: &Value, name: &str| {
+        map["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["name"] == name)
+            .cloned()
+            .unwrap()
+    };
+    let map = json_of(&t.get_map().await);
+    let gm = layer(&map, "GM");
+    assert_eq!(
+        (gm["tiles"].clone(), gm["hidden_tiles"].clone()),
+        (json!(true), json!(true))
+    );
+    assert_eq!(layer(&map, "Objects")["tiles"], false);
+    json_of(
+        &t.edit_layer(args(json!({ "name": "Objects", "tiles": true })))
+            .await,
+    );
+    json_of(
+        &t.add_layer(args(
+            json!({ "name": "Loot", "kind": "objects", "tiles": true }),
+        ))
+        .await,
+    );
+    let map = json_of(&t.get_map().await);
+    assert_eq!(layer(&map, "Objects")["tiles"], true);
+    assert_eq!(
+        (
+            layer(&map, "Loot")["tiles"].clone(),
+            layer(&map, "Loot")["hidden_tiles"].clone()
+        ),
+        (json!(true), json!(false))
+    );
+    // Adding with tiles is one undo step.
+    json_of(&t.undo(args(json!({}))).await);
+    let map = json_of(&t.get_map().await);
+    assert!(
+        map["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|l| l["name"] != "Loot")
+    );
 }

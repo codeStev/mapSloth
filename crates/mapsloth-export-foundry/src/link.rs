@@ -1058,6 +1058,38 @@ mod tests {
     }
 
     #[test]
+    fn tiles_the_gm_changed_stay_until_their_object_changes() {
+        let tile = |x: i64| json!({ "x": x, "y": 0, "width": 100, "height": 100, "hidden": true });
+        let mut old = marked(json!({ "tiles": [tile(0), tile(100)] }));
+        // Revealed in play: Foundry's copy differs, its mark stays.
+        old["tiles"][0]["hidden"] = json!(false);
+        // Drawn in Foundry: no mark.
+        old["tiles"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "_id": "theirTile0000001", "x": 5 }));
+        // Sent again: the first unchanged, the second moved in MapSloth.
+        let new = marked(json!({ "tiles": [tile(0), tile(300)] }));
+        for adopt in [false, true] {
+            let (before, _) = stale(&old, &new, adopt);
+            let moved = format!("Tile.{}", old["tiles"][1]["_id"].as_str().unwrap());
+            assert_eq!(before, vec![moved], "neither the unchanged one nor theirs");
+        }
+        let posted = without_unchanged_tiles(&old, new.clone());
+        let ids: Vec<&str> = posted["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [new["tiles"][1]["_id"].as_str().unwrap()],
+            "the unchanged tile isn't sent over the revealed one"
+        );
+    }
+
+    #[test]
     fn a_scene_mapsloth_did_not_send_has_all_its_documents_replaced() {
         // Imported by hand: nothing marked.
         let old = scene(

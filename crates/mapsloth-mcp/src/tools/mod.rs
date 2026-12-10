@@ -27,7 +27,7 @@ use mapsloth_application::{
     selection::{self, Element, Selection},
     snap::SnapMode,
     terrain::{self, Brush},
-    wall_check,
+    tiles, wall_check,
     walls::{self, WallLook, WallSnap, hang_on_wall},
 };
 use mapsloth_domain::{
@@ -503,6 +503,10 @@ fn map_info(cx: &HostContext) -> Value {
             "kind": format!("{:?}", l.kind),
             "visible": l.visible,
             "opacity": l.opacity,
+            // Its objects go to Foundry as tiles (hidden on GM layers),
+            // not into the image (ADR-0084).
+            "tiles": tiles::sends_tiles(l),
+            "hidden_tiles": tiles::hidden(l),
             // Paint sheets on the layer (ADR-0056), bottom first: what
             // they lie on and their slots, like the terrain's.
             "paints": terrain::sheets_all(scene, l.id).iter().map(|(_, p)| json!({

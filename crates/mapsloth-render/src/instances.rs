@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, f64::consts::PI};
 
-use mapsloth_application::{marks, ports::AssetLookup};
+use mapsloth_application::{marks, ports::AssetLookup, tiles};
 use mapsloth_domain::{
     color::Color,
     door::DoorState,
@@ -42,6 +42,9 @@ pub struct Slot {
     pub layer: f32,
 }
 
+/// How strongly objects that go to VTTs as hidden tiles are drawn.
+pub const HIDDEN_TILE_ALPHA: f32 = 0.45;
+
 /// Instances of the objects on `layer` (none if it is hidden), in draw
 /// order; their clip polygons are appended to `clips`.
 pub fn object_instances(
@@ -55,8 +58,16 @@ pub fn object_instances(
     if !layer.visible {
         return out;
     }
-    let a = layer.opacity as f32;
+    let hidden_tiles = tiles::hidden(layer);
     for o in scene.objects.iter().filter(|o| o.layer == layer.id) {
+        // Hidden tiles (ADR-0084) are dimmed: players don't see them yet.
+        // Broken pieces stay in the image, so not those.
+        let dim = if hidden_tiles && o.clip.is_none() {
+            HIDDEN_TILE_ALPHA
+        } else {
+            1.0
+        };
+        let a = layer.opacity as f32 * dim;
         match slot(&o.asset) {
             Some(s) => {
                 let [r, g, b, t] = o.appearance.tint.map_or([1.0; 4], unit);
@@ -559,6 +570,31 @@ mod tests {
         let data = all(&s, &NoAssets, &|_| None);
         assert_eq!(field(&data, 0), [2.0, 3.0]);
         assert!((data[8] - 0.45).abs() < 1e-6, "alpha = 0.9 * layer opacity");
+    }
+
+    #[test]
+    fn hidden_tiles_are_dimmed() {
+        let mut s = scene();
+        s.layers[0].kind = LayerKind::Gm;
+        s.layers[0].tiles = true;
+        s.objects[2].clip = Some(vec![
+            Point::new(0.0, 0.0),
+            Point::new(1.0, 0.0),
+            Point::new(0.0, 1.0),
+        ]);
+        let data = all(&s, &NoAssets, &|_| None);
+        let alpha = |i: usize| data[i * FLOATS_PER_OBJECT + 8];
+        assert!(
+            (alpha(0) - 0.9 * HIDDEN_TILE_ALPHA).abs() < 1e-6,
+            "a hidden tile"
+        );
+        assert!(
+            (alpha(1) - 0.9).abs() < 1e-6,
+            "a broken piece stays in the image"
+        );
+        s.layers[0].tiles = false;
+        let data = all(&s, &NoAssets, &|_| None);
+        assert!((data[8] - 0.9).abs() < 1e-6, "baked: drawn as it is");
     }
 
     #[test]

@@ -864,3 +864,30 @@ fn a_map_that_would_not_open_again_is_not_saved() {
         assert_eq!(repo.load(&path).unwrap().level.elevation, 0.0);
     }
 }
+
+#[test]
+fn tile_layers_are_written_only_where_they_differ_from_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let gm = Layer::new(LayerId(77), "Secrets", LayerKind::Gm);
+    assert!(gm.tiles, "GM layers send tiles by default");
+    scene.layers.push(gm);
+    scene.layers[1].tiles = true;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let layers = saved["layers"].as_array().unwrap();
+    assert!(
+        layers[0].get("tiles").is_none(),
+        "the default isn't written"
+    );
+    assert_eq!(layers[1]["tiles"], true);
+    assert!(layers[3].get("tiles").is_none(), "nor the GM layer's");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    let mut scene = repo.load(&path).unwrap();
+    scene.layers[3].tiles = false;
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["layers"][3]["tiles"], false);
+    assert!(!repo.load(&path).unwrap().layers[3].tiles);
+}
