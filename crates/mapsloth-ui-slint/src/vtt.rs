@@ -57,6 +57,9 @@ pub struct Vtt {
     /// and the dialog's tree of them.
     structure: VttStructure,
     rows: Vec<Row>,
+    /// The row picked in the dialog, kept when the tree is listed again
+    /// (back from *Connections…*); `None` after a fresh open.
+    picked: Option<Place>,
     /// A request is running.
     busy: bool,
     /// Answers of background requests, taken on the UI thread.
@@ -117,6 +120,7 @@ impl Vtt {
             editing: None,
             structure: VttStructure::default(),
             rows: Vec::new(),
+            picked: None,
             busy: false,
             inbox: Arc::default(),
         }
@@ -337,7 +341,13 @@ fn show_folders(ui: &MainWindow, s: &mut State, conn: &Conn) {
         })
         .collect();
     ui.set_vtt_rows(ModelRc::new(VecModel::from(rows)));
-    let index = places::preselect(&s.vtt.rows, &own, &s.vtt.option(&conn.id, FOLDER));
+    let kept = s
+        .vtt
+        .picked
+        .as_ref()
+        .and_then(|p| places::position(&s.vtt.rows, p));
+    let index = kept
+        .unwrap_or_else(|| places::preselect(&s.vtt.rows, &own, &s.vtt.option(&conn.id, FOLDER)));
     ui.set_vtt_row(i32::try_from(index).unwrap_or(0));
     show_plan(ui, s);
 }
@@ -475,6 +485,7 @@ fn folder_created(ui: &MainWindow, s: &mut State, result: Result<VttFolder, Link
                 .position(|r| r.place == Place::Folder(folder.clone()))
             {
                 ui.set_vtt_row(i32::try_from(i).unwrap_or(0));
+                s.vtt.picked = Some(Place::Folder(folder.clone()));
                 show_plan(ui, s);
             }
         }
@@ -873,10 +884,14 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_vtt_send(action(ui, state, send));
     connections::connect(ui, state);
     ui.on_vtt_world_picked(action(ui, state, load_folders));
-    ui.on_vtt_row_picked(action(ui, state, |ui, s| show_plan(ui, s)));
+    ui.on_vtt_row_picked(action(ui, state, |ui, s| {
+        s.vtt.picked = Some(selected_place(ui, s));
+        show_plan(ui, s);
+    }));
     ui.on_vtt_quick_send(action(ui, state, quick_send));
     ui.on_vtt_create_folder(action(ui, state, create_folder));
     ui.on_vtt_opened(action(ui, state, |ui, s| {
+        s.vtt.picked = None;
         ui.set_vtt_scene_name(s.document.scene().name.clone().into());
     }));
     ui.on_vtt_target_changed(action(ui, state, |ui, s| {

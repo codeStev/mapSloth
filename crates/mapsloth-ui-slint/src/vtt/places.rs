@@ -68,6 +68,16 @@ fn add(structure: &VttStructure, parent: Option<&VttFolder>, depth: i32, out: &m
     }
 }
 
+/// Where `place` is in `rows` (folders and scenes by id), if it still is.
+pub fn position(rows: &[Row], place: &Place) -> Option<usize> {
+    rows.iter().position(|r| match (&r.place, place) {
+        (Place::Top, Place::Top) => true,
+        (Place::Folder(a), Place::Folder(b)) => a.id == b.id,
+        (Place::Scene(a), Place::Scene(b)) => a.id == b.id,
+        _ => false,
+    })
+}
+
 /// What sending to `place` does: the scene (id) created or updated, and
 /// the folder (id) it is put into. `own` is the map's scene in the world.
 pub fn aim(place: &Place, own: &str) -> (String, Option<String>) {
@@ -174,6 +184,19 @@ mod tests {
         assert_eq!(all[preselect(&all, "own", "t")].label(), "Village");
         assert_eq!(all[preselect(&all, "new", "t")].label(), "Tests");
         assert_eq!(preselect(&all, "new", "gone"), 0);
+    }
+
+    #[test]
+    fn a_picked_row_is_found_again_by_id_after_listing_again() {
+        let all = rows(&world());
+        let renamed = Place::Folder(folder(&["Campaign", "Act One"], "a1"));
+        assert_eq!(position(&all, &renamed), Some(2), "by id, not by name");
+        assert_eq!(
+            position(&all, &Place::Scene(scene("s2", "Crypt", None))),
+            Some(3)
+        );
+        assert_eq!(position(&all, &Place::Folder(folder(&["Gone"], "x"))), None);
+        assert_eq!(position(&all, &Place::Top), Some(0));
     }
 
     #[test]
