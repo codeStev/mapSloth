@@ -13,8 +13,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{command::RenameMapCommand, scene::Scene};
 use mapsloth_plugin_api::{
-    Connection, Destination, LinkError, SceneState, Sent, VttFolder, VttLink, VttStructure,
-    VttTarget, World,
+    Connection, Destination, LinkError, SceneOptions, SceneState, Sent, VttFolder, VttLink,
+    VttStructure, VttTarget, World,
 };
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -38,6 +38,11 @@ const URL: &str = "url";
 const LAST: &str = "last";
 /// `1`: opaque images go smaller, as JPEG (ADR-0079).
 const SMALLER: &str = "smallerImages";
+/// Send options (ADR-0080): `0` hides scenes from the navigation (shown
+/// by default), `1` activates them, `1` starts them at the map's view.
+const NAVIGATION: &str = "navigation";
+const ACTIVATE: &str = "activate";
+const START_VIEW: &str = "startView";
 const WORLD: &str = "world";
 const FOLDER: &str = "folder";
 
@@ -223,6 +228,36 @@ impl Vtt {
     }
 }
 
+/// How a connection shows sent scenes; the start view is the map view's.
+fn scene_options(s: &State, id: &str) -> SceneOptions {
+    let start_view = (s.vtt.option(id, START_VIEW) == "1")
+        .then_some(s.camera.as_ref())
+        .flatten()
+        .map(|c| (c.center, c.zoom));
+    SceneOptions {
+        navigation: s.vtt.option(id, NAVIGATION) != "0",
+        activate: s.vtt.option(id, ACTIVATE) == "1",
+        start_view,
+    }
+}
+
+/// The export dialog's send options of connection `id`.
+fn show_options(ui: &MainWindow, s: &State, id: &str) {
+    ui.set_vtt_navigation(s.vtt.option(id, NAVIGATION) != "0");
+    ui.set_vtt_activate(s.vtt.option(id, ACTIVATE) == "1");
+    ui.set_vtt_start_view(s.vtt.option(id, START_VIEW) == "1");
+}
+
+/// Keeps the dialog's send options with connection `id`.
+fn take_options(ui: &MainWindow, s: &mut State, id: &str) {
+    let flag = |on: bool| if on { "1" } else { "0" }.to_string();
+    s.vtt
+        .set_option(id, NAVIGATION, flag(ui.get_vtt_navigation()));
+    s.vtt.set_option(id, ACTIVATE, flag(ui.get_vtt_activate()));
+    s.vtt
+        .set_option(id, START_VIEW, flag(ui.get_vtt_start_view()));
+}
+
 /// The setting naming the scene a map (by its own scene id) was last
 /// sent to in `world`.
 fn sent_key(world: &str, own: &str) -> String {
@@ -267,6 +302,11 @@ fn last_target(s: &State) -> Option<(Conn, VttTarget)> {
             world,
             scene: (!sent.is_empty()).then_some(sent),
             smaller_images: s.vtt.option(&conn.id, SMALLER) == "1",
+            options: SceneOptions {
+                navigation: s.vtt.option(&conn.id, NAVIGATION) != "0",
+                activate: false,
+                start_view: None,
+            },
         };
         (!target.world.is_empty()).then_some((conn, target))
     })
@@ -302,6 +342,7 @@ fn show(ui: &MainWindow, s: &mut State) {
         s.vtt.worlds.clear();
         s.vtt.structure = VttStructure::default();
     }
+    show_options(ui, s, &conn.id);
     show_worlds(ui, s, &conn);
 }
 
@@ -591,6 +632,7 @@ fn send(ui: &MainWindow, s: &mut State) {
         return;
     }
     rename(ui, s);
+    take_options(ui, s, &conn.id);
     let own = s.vtt.own_scene(&conn, &world.id, s.document.scene());
     let target = selected_place(ui, s);
     if let Place::Folder(f) = &target {
@@ -631,6 +673,7 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
             world,
             scene,
             smaller_images: _,
+            options: _,
         },
     )) = found
     else {
@@ -747,6 +790,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
     }
     // The map is updated there from now on (also by *Update in Foundry*).
     let smaller_images = s.vtt.option(&conn.id, SMALLER) == "1";
+    let options = scene_options(s, &conn.id);
     let link = conn.link;
     let own = link.scene_id(s.document.scene());
     s.vtt
@@ -800,6 +844,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
                         folder: place.as_deref(),
                         files: &folder,
                         smaller_images,
+                        options,
                     },
                     &scene,
                     &levels,

@@ -2469,6 +2469,7 @@ fn sending_to_scene(link: &Arc<FakeVttLink>, scene: Option<&str>) -> MapSlothMcp
         world: "dev".into(),
         scene: scene.map(Into::into),
         smaller_images: false,
+        options: SceneOptions::default(),
     };
     MapSlothMcp::new(fake_host_sending_to(Some(target)), Arc::new(test_ports()))
 }
@@ -2485,6 +2486,7 @@ async fn maps_are_sent_only_to_the_world_the_user_picked() {
         update,
         scene_name: None,
         folder: None,
+        activate: None,
     };
     // Never picked: nowhere to send.
     let text = error_text(&tools().send_map(Parameters(send(None))).await);
@@ -2546,6 +2548,7 @@ async fn a_scene_mapsloth_did_not_make_is_replaced_only_when_the_user_agreed() {
         update,
         scene_name: None,
         folder: None,
+        activate: None,
     };
     let text = error_text(&t.send_map(Parameters(send(None))).await);
     assert!(text.contains("MapSloth didn't make"), "{text}");

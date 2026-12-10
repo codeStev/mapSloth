@@ -3,7 +3,7 @@
 use std::{fmt, sync::Arc};
 
 use mapsloth_application::bake::{DoorImage, LevelBake};
-use mapsloth_domain::scene::Scene;
+use mapsloth_domain::{geometry::Point, scene::Scene};
 
 use crate::Exporter;
 
@@ -91,6 +91,28 @@ pub enum SceneState {
     Other,
 }
 
+/// How the VTT shows a sent scene (ADR-0080).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneOptions {
+    /// Listed in the VTT's scene navigation.
+    pub navigation: bool,
+    /// Made the scene the players see.
+    pub activate: bool,
+    /// Where the scene opens: the view's center (grid units) and zoom
+    /// (logical pixels per cell); `None` keeps the scene's own.
+    pub start_view: Option<(Point, f64)>,
+}
+
+impl Default for SceneOptions {
+    fn default() -> Self {
+        Self {
+            navigation: true,
+            activate: false,
+            start_view: None,
+        }
+    }
+}
+
 /// Where a send goes.
 #[derive(Debug, Clone, Copy)]
 pub struct Destination<'a> {
@@ -106,6 +128,8 @@ pub struct Destination<'a> {
     pub files: &'a str,
     /// Opaque images in a smaller, lossy format (ADR-0079); else lossless.
     pub smaller_images: bool,
+    /// How the VTT shows the scene.
+    pub options: SceneOptions,
 }
 
 /// Where the user sends maps: the link, its connection and the world
@@ -122,6 +146,9 @@ pub struct VttTarget {
     pub scene: Option<String>,
     /// The connection sends opaque images smaller (ADR-0079).
     pub smaller_images: bool,
+    /// How the scene is shown (the connection's navigation; services
+    /// never activate it or set its start view by themselves).
+    pub options: SceneOptions,
 }
 
 // The key never shows in debug output (the connection hides it).

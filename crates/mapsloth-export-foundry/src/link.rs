@@ -9,8 +9,9 @@ use std::{
 };
 
 use image::{
-    ExtendedColorType, ImageEncoder,
+    ExtendedColorType, ImageEncoder, RgbaImage,
     codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
+    imageops,
 };
 use mapsloth_application::{
     bake::{DoorImage, LevelBake},
@@ -29,7 +30,10 @@ use ureq::{
     tls::{RootCerts, TlsConfig, TlsProvider},
 };
 
-use crate::{FoundryExporter, image_src, package, scene::doc_id};
+use crate::{
+    FoundryExporter, image_src, package,
+    scene::{doc_id, initial_level},
+};
 
 /// The flag scope marking what MapSloth wrote into a scene.
 const SCOPE: &str = "mapsloth";
@@ -178,18 +182,28 @@ impl VttLink for FoundryVttLink {
                 continue;
             }
             progress(&format!("Uploading image {} of {total}…", i + 1));
-            relay.post(
-                "/upload",
-                world,
-                &json!({
-                    "path": home,
-                    "filename": name,
-                    "source": "data",
-                    "mimeType": encoded.mime,
-                    "overwrite": true,
-                    "fileData": format!("data:{};base64,{}", encoded.mime, base64(&encoded.bytes)),
-                }),
-            )?;
+            relay.upload(world, &home, &name, &encoded)?;
+        }
+        // The scene list's preview: the level it opens on, small (ADR-0080).
+        if let Some(level) = initial_level(levels) {
+            let encoded = encode(&thumbnail(&level.baked.image), false)?;
+            let name = format!("{folder}-thumb.{}", encoded.extension);
+            let src = format!("{home}/{name}?v={:016x}", fnv(&encoded.bytes));
+            if !known.contains(&src) {
+                progress("Uploading the thumbnail…");
+                relay.upload(world, &home, &name, &encoded)?;
+            }
+            document["thumb"] = json!(src);
+        }
+        let options = &to.options;
+        document["navigation"] = json!(options.navigation);
+        if let (Some((center, zoom)), Some(level)) = (options.start_view, levels.first()) {
+            let ppc = f64::from(level.baked.pixels_per_cell);
+            document["initial"] = json!({
+                "x": (center.x * ppc).round(),
+                "y": (center.y * ppc).round(),
+                "scale": (zoom / ppc * 1000.0).round() / 1000.0,
+            });
         }
         let document = retarget(marked(document), &doc_id(scene.id.0), &id);
         // `override` resets what the data leaves out (folder, permissions,
@@ -242,6 +256,10 @@ impl VttLink for FoundryVttLink {
                 relay.delete(world, &format!("Scene.{id}.{uuid}"))?;
             }
             removed += after.len();
+        }
+        if options.activate {
+            progress("Activating the scene for the players…");
+            relay.update(world, &format!("Scene.{id}"), &json!({ "active": true }))?;
         }
         Ok(Sent {
             created: existing.is_none(),
@@ -297,17 +315,27 @@ fn supported(version: &str) -> bool {
 }
 
 /// A folder name safe in Foundry's user data: letters, digits, `-`, `_`;
-/// anything else becomes `-`.
+/// German umlauts and ß are written out (`ü` → `ue`), anything else
+/// becomes `-`.
 fn folder_name(name: &str) -> String {
     let safe: String = name
         .trim()
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '-'
-            }
+        .flat_map(|c| {
+            let spelled: &[char] = match c {
+                'ä' => &['a', 'e'],
+                'ö' => &['o', 'e'],
+                'ü' => &['u', 'e'],
+                'Ä' => &['A', 'e'],
+                'Ö' => &['O', 'e'],
+                'Ü' => &['U', 'e'],
+                'ß' => &['s', 's'],
+                c if c.is_ascii_alphanumeric() || c == '-' || c == '_' => {
+                    return vec![c];
+                }
+                _ => &['-'],
+            };
+            spelled.to_vec()
         })
         .collect();
     let safe = safe.trim_matches('-').to_string();
@@ -534,6 +562,29 @@ fn encode(image: &DecodedImage, smaller: bool) -> Result<Encoded, LinkError> {
     })
 }
 
+/// The scene list's preview of `image`: 400 pixels wide at most.
+fn thumbnail(image: &DecodedImage) -> DecodedImage {
+    const WIDTH: u32 = 400;
+    let Some(rgba) = RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) else {
+        return image.clone();
+    };
+    if image.width <= WIDTH {
+        return image.clone();
+    }
+    let height = (u64::from(image.height) * u64::from(WIDTH) / u64::from(image.width)).max(1);
+    let small = imageops::resize(
+        &rgba,
+        WIDTH,
+        u32::try_from(height).unwrap_or(1),
+        imageops::FilterType::Triangle,
+    );
+    DecodedImage {
+        width: small.width(),
+        height: small.height(),
+        rgba: small.into_raw(),
+    }
+}
+
 /// JPEG quality of *Smaller images*: artefacts hardly show on a map.
 const JPEG_QUALITY: u8 = 88;
 
@@ -638,6 +689,29 @@ impl<'a> Relay<'a> {
                 .header("content-type", "application/json")
                 .query("clientId", &world.id)
                 .send(body.to_string()),
+        )
+    }
+
+    /// Writes `encoded` as `<path>/<name>` into the user data, replacing
+    /// a file of that name.
+    fn upload(
+        &self,
+        world: &World,
+        path: &str,
+        name: &str,
+        encoded: &Encoded,
+    ) -> Result<Value, LinkError> {
+        self.post(
+            "/upload",
+            world,
+            &json!({
+                "path": path,
+                "filename": name,
+                "source": "data",
+                "mimeType": encoded.mime,
+                "overwrite": true,
+                "fileData": format!("data:{};base64,{}", encoded.mime, base64(&encoded.bytes)),
+            }),
         )
     }
 
@@ -759,6 +833,8 @@ mod tests {
         assert_eq!(folder_name("Old Mill (v2)"), "Old-Mill--v2");
         assert_eq!(folder_name("../.."), "map");
         assert_eq!(folder_name("tower_1"), "tower_1");
+        assert_eq!(folder_name("Mühle und Furt"), "Muehle-und-Furt");
+        assert_eq!(folder_name("Große Öde"), "Grosse-Oede");
     }
 
     fn scene(walls: Value, lights: Value, levels: Value) -> Value {
@@ -959,6 +1035,8 @@ mod tests {
     #[ignore = "needs a Foundry world behind a REST API relay"]
     fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
         use mapsloth_application::bake::Baked;
+        use mapsloth_plugin_api::SceneOptions;
+
         use mapsloth_domain::{
             color::Color,
             geometry::Point,
@@ -1050,6 +1128,7 @@ mod tests {
             folder: None,
             files: "link-test",
             smaller_images: false,
+            options: SceneOptions::default(),
         };
         assert_eq!(
             link.scene_state(&connection, &world, &id).unwrap(),
@@ -1102,16 +1181,29 @@ mod tests {
             .unwrap();
         let updated = relay.scene(&world, &id).unwrap().unwrap();
         let listed = link.structure(&connection, &world).unwrap().scenes;
-        // Changed in Foundry, then sent again without a folder: both stay.
+        // Changed in Foundry, then sent again without a folder: both stay;
+        // the send's own options (navigation, start view) are written.
         relay
             .update(
                 &world,
                 &format!("Scene.{id}"),
-                &json!({ "navigation": false }),
+                &json!({ "navName": "Named in Foundry" }),
             )
             .unwrap();
-        link.send(&connection, &to, &scene, &levels, &[], &mut |_| {})
-            .unwrap();
+        let options = SceneOptions {
+            navigation: false,
+            activate: false,
+            start_view: Some((Point::new(2.0, 3.0), 50.0)),
+        };
+        link.send(
+            &connection,
+            &Destination { options, ..to },
+            &scene,
+            &levels,
+            &[],
+            &mut |_| {},
+        )
+        .unwrap();
         let third = relay.scene(&world, &id).unwrap().unwrap();
 
         // A scene made by hand in Foundry, then updated with the map.
@@ -1175,7 +1267,22 @@ mod tests {
         assert_eq!(child.label(), "MapSloth link test / Nested");
         assert_eq!(updated["folder"], child.id.as_str(), "moved into it");
         assert_eq!(third["folder"], child.id.as_str(), "stays in it");
-        assert_eq!(third["navigation"], false, "kept");
+        assert_eq!(third["navName"], "Named in Foundry", "kept");
+        assert_eq!(third["navigation"], false, "the send's option");
+        assert_eq!(
+            (
+                third["initial"]["x"].as_f64(),
+                third["initial"]["y"].as_f64(),
+                third["initial"]["scale"].as_f64()
+            ),
+            (Some(200.0), Some(300.0), Some(0.5)),
+            "start view: cells × 100 px, 50 px per cell on screen = 0.5"
+        );
+        let thumb = third["thumb"].as_str().unwrap();
+        assert!(
+            thumb.contains("/MapSloth-link-test-thumb.webp?v="),
+            "{thumb}"
+        );
         assert!(
             listed
                 .iter()

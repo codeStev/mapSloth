@@ -518,6 +518,10 @@ export component MainWindow inherits Window {
     // *Update in Foundry*: send again where it went last.
     callback vtt-quick-send();
     in-out property <string> vtt-new-folder;
+    // Send options (ADR-0080), kept with the connection.
+    in-out property <bool> vtt-navigation: true;
+    in-out property <bool> vtt-activate;
+    in-out property <bool> vtt-start-view;
     in-out property <bool> vtt-adding-folder;
     callback vtt-world-picked();
     callback vtt-create-folder();
@@ -847,6 +851,16 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: start;
                         Button { text: "New folder…"; enabled: root.vtt-world >= 0; clicked => { root.vtt-adding-folder = !root.vtt-adding-folder; } }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Show"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                    VerticalLayout {
+                        spacing: Tokens.dense(6px);
+                        CheckBox { text: "In the scene navigation"; checked <=> root.vtt-navigation; }
+                        CheckBox { text: "Activate for the players"; checked <=> root.vtt-activate; }
+                        CheckBox { text: "Start at the map's current view"; checked <=> root.vtt-start-view; }
                     }
                 }
                 if root.export-target > 0 && root.vtt-plan != "": HorizontalLayout {

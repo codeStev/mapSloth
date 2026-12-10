@@ -436,6 +436,9 @@ pub struct SendMap {
     /// "Campaign/Act 1"; missing folders are created. Default: a new scene
     /// at the top level, a sent one stays where it is.
     pub folder: Option<String>,
+    /// Make it the scene the players see (it changes their screens); ask
+    /// the user first. Default false.
+    pub activate: Option<bool>,
     /// Pixels per cell; default 100, at most 256.
     pub pixels_per_cell: Option<u32>,
     /// Update the scene sent there before (its walls, doors, lights and

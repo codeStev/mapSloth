@@ -292,6 +292,7 @@ impl MapSlothMcp {
                 world,
                 scene: sent_to,
                 smaller_images,
+                options,
             } = target.ok_or(
                 "no VTT world picked yet: the user picks one in MapSloth's File › Send to Foundry VTT… and sends once",
             )?;
@@ -371,6 +372,10 @@ impl MapSlothMcp {
                         folder: place.as_ref().map(|f| f.id.as_str()),
                         files: &title,
                         smaller_images,
+                        options: SceneOptions {
+                            activate: p.activate.unwrap_or(false),
+                            ..options
+                        },
                     },
                     &scene,
                     &levels,

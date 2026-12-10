@@ -207,7 +207,7 @@ fn visible_from(levels: &[LevelBake], level: &LevelBake) -> Vec<String> {
 
 /// The level a scene opens on: the ground (elevation 0), else the lowest
 /// one above it, else the first.
-fn initial_level(levels: &[LevelBake]) -> Option<&LevelBake> {
+pub(crate) fn initial_level(levels: &[LevelBake]) -> Option<&LevelBake> {
     levels
         .iter()
         .filter(|l| l.info.elevation >= 0.0)
