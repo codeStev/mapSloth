@@ -589,14 +589,11 @@ struct Encoded {
 /// alpha in WebP).
 fn encode(image: &DecodedImage, smaller: bool) -> Result<Encoded, LinkError> {
     let failed = |e: image::ImageError| LinkError::Encode(e.to_string());
-    let opaque = image.rgba.chunks_exact(4).all(|p| p[3] == u8::MAX);
+    let (pixels, _) = image.rgba.as_chunks::<4>();
+    let opaque = pixels.iter().all(|p| p[3] == u8::MAX);
     let mut bytes = Vec::new();
     if smaller && opaque {
-        let rgb: Vec<u8> = image
-            .rgba
-            .chunks_exact(4)
-            .flat_map(|p| [p[0], p[1], p[2]])
-            .collect();
+        let rgb: Vec<u8> = pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
             .write_image(&rgb, image.width, image.height, ExtendedColorType::Rgb8)
             .map_err(failed)?;
