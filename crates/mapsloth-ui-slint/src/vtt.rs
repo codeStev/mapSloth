@@ -691,11 +691,15 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
         },
     )) = found
     else {
-        if s.vtt.connections().is_empty() {
-            ui.invoke_ui_command("vtt-connections".into());
-        } else {
-            ui.invoke_open_send(1);
-        }
+        // Later: their handlers borrow the state this one holds.
+        let none = s.vtt.connections().is_empty();
+        let _ = ui.as_weak().upgrade_in_event_loop(move |ui| {
+            if none {
+                ui.invoke_ui_command("vtt-connections".into());
+            } else {
+                ui.invoke_open_send(1);
+            }
+        });
         return;
     };
     if s.exporting || s.vtt.busy {
