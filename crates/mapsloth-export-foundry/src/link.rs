@@ -1035,6 +1035,10 @@ mod tests {
     #[ignore = "needs a Foundry world behind a REST API relay"]
     fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
         use mapsloth_application::bake::Baked;
+        use mapsloth_domain::{
+            light::{LightAnimation, LightAnimationKind},
+            wall::{OneWay, Proximity, ProximityMode},
+        };
         use mapsloth_plugin_api::SceneOptions;
 
         use mapsloth_domain::{
@@ -1098,8 +1102,14 @@ mod tests {
             angle: 360.0,
             rotation: 0.0,
             levels: Vec::new(),
-            animation: None,
+            // Foundry has to accept what MapSloth adds (ADR-0082, ADR-0083).
+            animation: Some(LightAnimation::new(LightAnimationKind::Flame)),
             opaque: Opaque::default(),
+        });
+        scene.walls[0].one_way = Some(OneWay::Left);
+        scene.walls[0].proximity = Some(Proximity {
+            mode: ProximityMode::Near,
+            distance: 1.5,
         });
         let (w, h) = (800u32, 600u32);
         let levels = vec![LevelBake {
@@ -1147,6 +1157,26 @@ mod tests {
         );
         let sent = relay.scene(&world, &id).unwrap().unwrap();
         assert_eq!(ids(&sent, "walls").len(), 2);
+        let light = &sent["lights"][0]["config"]["animation"];
+        assert_eq!(
+            (light["type"].as_str(), light["speed"].as_f64()),
+            (Some("flame"), Some(5.0)),
+            "Foundry kept the animation"
+        );
+        let one_way = sent["walls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["dir"] != 0)
+            .expect("Foundry kept the one-way wall");
+        assert_eq!(
+            (
+                one_way["sight"].as_f64(),
+                one_way["threshold"]["sight"].as_f64()
+            ),
+            (Some(30.0), Some(7.5)),
+            "1.5 cells of 5 ft"
+        );
         let kept_wall = ids(&sent, "walls")[0].clone();
         // A wall drawn in Foundry, not by MapSloth.
         relay
