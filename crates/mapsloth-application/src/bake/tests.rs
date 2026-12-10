@@ -571,7 +571,7 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
 /// Each level's id and whether it gets a foreground, as [`export_levels`]
 /// predicts it.
 fn foregrounds(scene: &Scene) -> Vec<(LevelId, bool)> {
-    export_levels(scene)
+    export_levels(scene, false)
         .into_iter()
         .map(|(info, foreground)| (info.id, foreground))
         .collect()
@@ -975,4 +975,26 @@ fn hidden_or_switched_off_layers_send_no_tiles() {
         Layer::new(LayerId(9), "GM", LayerKind::Gm).tiles,
         "GM layers by default"
     );
+}
+
+#[test]
+fn a_gm_layer_sent_as_tiles_leaves_no_foreground() {
+    let mut s = scene();
+    s.layers.push(Layer::new(LayerId(3), "GM", LayerKind::Gm));
+    s.objects = vec![PlacedObject {
+        layer: LayerId(3),
+        ..object(1, 1, 0.5, 0.5)
+    }];
+    let front = |tiles| export_levels(&s, tiles)[0].1;
+    assert!(front(false), "baked into the foreground without tiles");
+    assert!(!front(true), "a hidden tile instead");
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let drawn = DrawnByVtt {
+        doors: false,
+        tiles: true,
+    };
+    let (levels, _) = for_export(&s, &fake(), &fake(), options, true, drawn).unwrap();
+    assert!(levels[0].foreground.is_none(), "as the summary said");
 }

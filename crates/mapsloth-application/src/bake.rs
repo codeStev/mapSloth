@@ -487,8 +487,16 @@ pub fn bake_levels_split(
 
 /// The levels an export bakes, bottom first (as [`bake_levels`] and
 /// [`bake_levels_split`] return them), each with whether a split bake gives
-/// it a foreground, so exporters can name their files before baking.
-pub fn export_levels(scene: &Scene) -> Vec<(LevelInfo, bool)> {
+/// it a foreground, so exporters can name their files before baking. For
+/// VTTs with `tiles`, objects that go as tiles don't count (ADR-0084).
+pub fn export_levels(scene: &Scene, tiles: bool) -> Vec<(LevelInfo, bool)> {
+    let stripped;
+    let scene = if tiles {
+        stripped = tiles::without(scene);
+        &stripped
+    } else {
+        scene
+    };
     let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
     ids.into_iter()
         .filter_map(|id| level_view(scene, id))

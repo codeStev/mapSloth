@@ -149,7 +149,7 @@ fn summary_lines(f: &Facts) -> Vec<String> {
 /// many things the checklist says need a look.
 pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize) {
     let scene = s.document.scene();
-    let levels: Vec<(String, bool)> = export_levels(scene)
+    let levels: Vec<(String, bool)> = export_levels(scene, exporter.takes_tiles())
         .into_iter()
         .map(|(l, front)| (l.name, front))
         .collect();

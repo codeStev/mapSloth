@@ -93,7 +93,8 @@ impl Exporter for FoundryExporter {
     fn files(&self, scene: &Scene, path: &Path) -> Vec<PathBuf> {
         let backgrounds = level_paths(&path.with_extension("png"), scene);
         let mut files = vec![path.to_path_buf()];
-        for (background, (_, foreground)) in backgrounds.into_iter().zip(export_levels(scene)) {
+        for (background, (_, foreground)) in backgrounds.into_iter().zip(export_levels(scene, true))
+        {
             if foreground {
                 files.push(foreground_path(&background));
             }

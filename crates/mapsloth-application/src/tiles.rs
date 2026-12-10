@@ -170,10 +170,22 @@ pub fn split_off(
         sort += 1;
         gone.push(object.id);
     }
+    (leaving(scene, &gone), tiles, made)
+}
+
+/// `scene` without the objects that go as tiles (as far as known before
+/// their images are read): what a VTT with tiles gets baked.
+pub fn without(scene: &Scene) -> Scene {
+    let gone: Vec<ObjectId> = tiled(scene).iter().map(|(_, _, o)| o.id).collect();
+    leaving(scene, &gone)
+}
+
+/// `scene` without the objects `gone`, on every level.
+fn leaving(scene: &Scene, gone: &[ObjectId]) -> Scene {
     let mut without = scene.clone();
     without.objects.retain(|o| !gone.contains(&o.id));
     for level in &mut without.other_levels {
         level.objects.retain(|o| !gone.contains(&o.id));
     }
-    (without, tiles, made)
+    without
 }
