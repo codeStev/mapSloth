@@ -1184,8 +1184,9 @@ mod tests {
 
         use mapsloth_domain::{
             color::Color,
+            door::{Door, DoorAnimation, DoorKind, DoorState},
             geometry::Point,
-            id::{LightId, SceneId, WallId},
+            id::{DoorId, LightId, SceneId, WallId},
             level::LevelInfo,
             light::Light,
             opaque::Opaque,
@@ -1247,7 +1248,24 @@ mod tests {
             animation: Some(LightAnimation::new(LightAnimationKind::Flame)),
             opaque: Opaque::default(),
         });
+        // Runs east: blocks from the north.
         scene.walls[0].one_way = Some(OneWay::Left);
+        scene.walls[1].proximity = Some(Proximity {
+            mode: ProximityMode::Far,
+            distance: 1.0,
+        });
+        scene.doors.push(Door {
+            id: DoorId(1),
+            wall: WallId(2),
+            segment: 0,
+            span: (0.25, 0.5),
+            kind: DoorKind::Door,
+            state: DoorState::Closed,
+            art: None,
+            animation: DoorAnimation::default(),
+            sound: Some(DoorSound::WoodBasic),
+            opaque: Opaque::default(),
+        });
         scene.walls[0].proximity = Some(Proximity {
             mode: ProximityMode::Near,
             distance: 1.5,
@@ -1297,7 +1315,11 @@ mod tests {
             SceneState::Sent
         );
         let sent = relay.scene(&world, &id).unwrap().unwrap();
-        assert_eq!(ids(&sent, "walls").len(), 2);
+        assert_eq!(
+            ids(&sent, "walls").len(),
+            4,
+            "one, and three around the door"
+        );
         let light = &sent["lights"][0]["config"]["animation"];
         assert_eq!(
             (light["type"].as_str(), light["speed"].as_f64()),
@@ -1317,6 +1339,20 @@ mod tests {
             ),
             (Some(30.0), Some(7.5)),
             "1.5 cells of 5 ft"
+        );
+        assert_eq!(one_way["dir"], 1, "kept: blocks from the north");
+        let walls = sent["walls"].as_array().unwrap();
+        assert!(
+            walls
+                .iter()
+                .any(|w| w["door"] == 1 && w["doorSound"] == "woodBasic"),
+            "Foundry kept the door's sound: {walls:?}"
+        );
+        assert!(
+            walls
+                .iter()
+                .any(|w| w["sight"] == 40 && w["threshold"]["sight"] == 5.0),
+            "Foundry kept the far wall"
         );
         let kept_wall = ids(&sent, "walls")[0].clone();
         // A wall drawn in Foundry, not by MapSloth.
@@ -1339,6 +1375,7 @@ mod tests {
 
         // One wall gone, the light moved.
         scene.walls.truncate(1);
+        scene.doors.clear();
         scene.lights[0].position = Point::new(2.0, 2.0);
         let second = link
             .send(
@@ -1489,7 +1526,10 @@ mod tests {
             )),
             "{src}"
         );
-        assert_eq!(second.removed, 2, "the gone wall and the moved light");
+        assert_eq!(
+            second.removed, 4,
+            "the gone wall (three pieces around the door) and the moved light"
+        );
         let walls = ids(&updated, "walls");
         assert_eq!(walls.len(), 2, "our wall and the one drawn in Foundry");
         assert!(walls.contains(&kept_wall), "an unchanged wall keeps its id");

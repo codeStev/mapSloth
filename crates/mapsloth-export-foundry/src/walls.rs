@@ -80,8 +80,10 @@ pub fn wall(a: Point, b: Point, blocks: Blocking, door: Option<&Door>) -> Value 
 
 /// A one-way and proximity wall's senses in Foundry (ADR-0083): `dir`
 /// from `side`, a point on the side the wall blocks from (pixels), so the
-/// piece's end order doesn't matter (Foundry: the side `orient2d` of the
-/// piece is negative for is left, 1); sight and light that it blocks as
+/// piece's end order doesn't matter. Foundry ignores a one-way wall for a
+/// source on the side `Edge#orientPoint` names `dir` (`orient2dFast` < 0:
+/// 1, else 2; `ClockwiseSweepPolygon`, `Wall#canRayIntersect`), so `dir`
+/// is the side opposite `side`. Sight and light that it blocks become
 /// proximity (30: passed up close) or distance (40: passed from afar)
 /// with `threshold` in scene units (`units` per cell).
 fn senses(doc: &mut Value, side: Option<Point>, proximity: Option<Proximity>, units: f64) {
@@ -89,8 +91,9 @@ fn senses(doc: &mut Value, side: Option<Point>, proximity: Option<Proximity>, un
         let c: Vec<f64> = (0..4)
             .map(|i| doc["c"][i].as_f64().unwrap_or(0.0))
             .collect();
+        // Foundry's orient2dFast(a, b, p).
         let orient = (c[1] - p.y) * (c[2] - p.x) - (c[0] - p.x) * (c[3] - p.y);
-        doc["dir"] = json!(if orient < 0.0 { 1 } else { 2 });
+        doc["dir"] = json!(if orient < 0.0 { 2 } else { 1 });
     }
     let Some(p) = proximity else {
         return;

@@ -141,6 +141,18 @@ fn walls_are_split_into_door_and_window_pieces() {
     assert_eq!(walls[3]["door"], 0);
 }
 
+/// Whether Foundry's vision sweep keeps the one-way wall `w` for a source
+/// at `origin` (px): `ClockwiseSweepPolygon` drops it when
+/// `Edge#orientPoint(origin)` (`orient2dFast` < 0: 1, else 2) is its `dir`.
+fn foundry_blocks(w: &serde_json::Value, origin: (f64, f64)) -> bool {
+    let c: Vec<f64> = (0..4).map(|i| w["c"][i].as_f64().unwrap()).collect();
+    let (x, y) = origin;
+    let orient = (c[1] - y) * (c[2] - x) - (c[0] - x) * (c[3] - y);
+    assert_ne!(orient, 0.0, "on the wall's line");
+    let side = if orient < 0.0 { 1 } else { 2 };
+    w["dir"].as_u64().is_some_and(|d| d == 0 || d != side)
+}
+
 #[test]
 fn one_way_and_proximity_walls_keep_their_senses_in_foundry() {
     use mapsloth_domain::wall::{OneWay, Proximity, ProximityMode};
@@ -154,9 +166,10 @@ fn one_way_and_proximity_walls_keep_their_senses_in_foundry() {
     let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
     let w = &doc["walls"][0];
     assert_eq!(w["c"], json!([0.0, 0.0, 100.0, 0.0]));
-    // Left on the map (north, y down) is Foundry's right (2): it measures
-    // sides with orient2d, the other way round.
-    assert_eq!(w["dir"], 2);
+    // Left on the map is north (y down): blocked from there, seen through
+    // from the south, as Foundry decides it.
+    assert!(foundry_blocks(w, (50.0, -50.0)), "from the north");
+    assert!(!foundry_blocks(w, (50.0, 50.0)), "from the south");
     assert_eq!(w["sight"], 30, "passed up close");
     assert_eq!(w["threshold"]["sight"], 10.0, "2 cells of 5 ft");
     assert_eq!(
@@ -170,7 +183,14 @@ fn one_way_and_proximity_walls_keep_their_senses_in_foundry() {
         distance: 2.0,
     });
     let doc = foundry(&s, &one(baked()), &images(), &DoorTextures::new());
-    assert_eq!(doc["walls"][0]["dir"], 1);
+    assert!(
+        foundry_blocks(&doc["walls"][0], (50.0, 50.0)),
+        "from the south"
+    );
+    assert!(
+        !foundry_blocks(&doc["walls"][0], (50.0, -50.0)),
+        "from the north"
+    );
     assert_eq!(doc["walls"][0]["sight"], 40, "passed from afar");
 }
 
