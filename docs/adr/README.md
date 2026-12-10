@@ -95,3 +95,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0081](0081-door-sounds.md) | Door sounds | Accepted |
 | [0082](0082-light-animations.md) | Light animations | Accepted |
 | [0083](0083-one-way-and-proximity-walls.md) | One-way and proximity walls | Accepted |
+| [0084](0084-objects-as-foundry-tiles.md) | Objects as Foundry tiles | Proposed |
