@@ -271,6 +271,16 @@ impl DoorSound {
 }
 
 impl Door {
+    /// Sets its sound, replacing one from the file MapSloth doesn't know
+    /// (ADR-0089).
+    pub fn set_sound(&mut self, sound: Option<DoorSound>) {
+        self.sound = sound;
+        self.opaque.forget(Self::SOUND);
+    }
+
+    /// The field name of [`Door::sound`] in [`Opaque::unknown`].
+    pub const SOUND: &'static str = "sound";
+
     /// The door's end points on `wall` (`None` if the segment is gone).
     pub fn endpoints(&self, wall: &Wall) -> Option<(Point, Point)> {
         let a = *wall.points.get(self.segment)?;

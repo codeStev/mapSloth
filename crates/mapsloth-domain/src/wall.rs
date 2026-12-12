@@ -156,6 +156,25 @@ impl Proximity {
 }
 
 impl Wall {
+    /// Sets the side it lets sight and light through, replacing one from
+    /// the file MapSloth doesn't know (ADR-0089).
+    pub fn set_one_way(&mut self, one_way: Option<OneWay>) {
+        self.one_way = one_way;
+        self.opaque.forget(Self::ONE_WAY);
+    }
+
+    /// Sets how it reacts to nearby tokens, replacing a setting from the
+    /// file MapSloth doesn't know (ADR-0089).
+    pub fn set_proximity(&mut self, proximity: Option<Proximity>) {
+        self.proximity = proximity;
+        self.opaque.forget(Self::PROXIMITY);
+    }
+
+    /// The field name of [`Wall::one_way`] in [`Opaque::unknown`].
+    pub const ONE_WAY: &'static str = "one_way";
+    /// The field name of [`Wall::proximity`] in [`Opaque::unknown`].
+    pub const PROXIMITY: &'static str = "proximity";
+
     /// The segments as point pairs.
     pub fn segments(&self) -> impl Iterator<Item = (Point, Point)> + '_ {
         self.points.windows(2).map(|w| (w[0], w[1]))

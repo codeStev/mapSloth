@@ -50,6 +50,26 @@ fn opaque(extra: Map<String, Value>) -> Opaque {
     }
 }
 
+/// `opaque` of `extra`, naming the values left in it for modelled fields
+/// (`(field, value)`) that the domain didn't know (ADR-0089).
+fn opaque_with_unknown(extra: Map<String, Value>, unknown: &[(&str, Option<String>)]) -> Opaque {
+    unknown
+        .iter()
+        .filter_map(|(field, value)| Some((*field, value.clone()?)))
+        .fold(opaque(extra), |o, (field, value)| {
+            o.with_unknown(field, value)
+        })
+}
+
+/// How a value the domain didn't know is named to the user: a text as it
+/// is, anything else as JSON.
+fn value_name(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 fn extra(opaque: &Opaque) -> Result<Map<String, Value>> {
     if opaque.is_empty() {
         return Ok(Map::new());
@@ -451,7 +471,16 @@ fn wall(w: &WallDto) -> Result<Wall> {
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
         one_way,
         proximity,
-        opaque: opaque(rest),
+        opaque: {
+            let one_way = rest.get("oneWay").map(value_name);
+            let proximity = rest
+                .get("proximity")
+                .map(|p| p.get("mode").map_or_else(|| value_name(p), value_name));
+            opaque_with_unknown(
+                rest,
+                &[(Wall::ONE_WAY, one_way), (Wall::PROXIMITY, proximity)],
+            )
+        },
     })
 }
 
@@ -596,7 +625,13 @@ fn door(d: &DoorDto) -> Result<Door> {
         art,
         animation,
         sound,
-        opaque: opaque(rest),
+        opaque: {
+            let unknown = rest
+                .get("sounds")
+                .and_then(|s| s.get("preset"))
+                .map(value_name);
+            opaque_with_unknown(rest, &[(Door::SOUND, unknown)])
+        },
     })
 }
 
@@ -636,7 +671,12 @@ fn light(l: &LightDto) -> Result<Light> {
         },
         levels: level_set(&l.levels)?,
         animation,
-        opaque: opaque(rest),
+        opaque: {
+            let unknown = rest
+                .get("animation")
+                .map(|a| a.get("type").map_or_else(|| value_name(a), value_name));
+            opaque_with_unknown(rest, &[(Light::ANIMATION, unknown)])
+        },
     })
 }
 
@@ -767,6 +807,14 @@ fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
 
 fn wall_dto(w: &Wall) -> Result<WallDto> {
     let (mut extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    // A value from the file MapSloth didn't know goes back only while the
+    // field wasn't set since (ADR-0089).
+    if w.opaque.unknown(Wall::ONE_WAY).is_none() {
+        extra.shift_remove("oneWay");
+    }
+    if w.opaque.unknown(Wall::PROXIMITY).is_none() {
+        extra.shift_remove("proximity");
+    }
     if let Some(side) = w.one_way {
         let side = match side {
             OneWay::Left => "left",
@@ -845,6 +893,14 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
                 );
             }
             door_swing_dto(&mut extra, &d.animation);
+            if d.opaque.unknown(Door::SOUND).is_none()
+                && let Some(sounds) = extra.get_mut("sounds").and_then(Value::as_object_mut)
+            {
+                sounds.shift_remove("preset");
+                if sounds.is_empty() {
+                    extra.shift_remove("sounds");
+                }
+            }
             if let Some(sound) = d.sound {
                 let sounds = extra
                     .entry("sounds")
@@ -872,6 +928,9 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         levels: level_texts(&l.levels),
         extra: {
             let mut extra = extra(&l.opaque)?;
+            if l.opaque.unknown(Light::ANIMATION).is_none() {
+                extra.shift_remove("animation");
+            }
             if let Some(a) = l.animation {
                 extra.insert(
                     "animation".into(),

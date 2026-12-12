@@ -12,10 +12,10 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
-    door::{DoorSound, DoorState, Hinge, SwingSide},
+    door::{Door, DoorSound, DoorState, Hinge, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, PaintId, SceneId, WallId},
-    light::{LightAnimation, LightAnimationKind},
+    light::{Light, LightAnimation, LightAnimationKind},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
@@ -443,6 +443,23 @@ fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
         (scene.walls[0].one_way, scene.walls[0].proximity),
         (None, None)
     );
+    // Named, to be shown (ADR-0089).
+    assert_eq!(
+        scene.doors[0].opaque.unknown(Door::SOUND),
+        Some("dragonGate")
+    );
+    assert_eq!(
+        scene.lights[0].opaque.unknown(Light::ANIMATION),
+        Some("aurora")
+    );
+    assert_eq!(
+        scene.walls[0].opaque.unknown(Wall::ONE_WAY),
+        Some("both-but-odd")
+    );
+    assert_eq!(
+        scene.walls[0].opaque.unknown(Wall::PROXIMITY),
+        Some("sometimes")
+    );
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
     assert_eq!(saved["doors"][0]["sounds"]["preset"], "dragonGate");
@@ -451,9 +468,9 @@ fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
     assert_eq!(saved["walls"][0]["proximity"]["mode"], "sometimes");
     // Picking one in MapSloth replaces what it didn't know.
     let mut scene = repo.load(&path).unwrap();
-    scene.doors[0].sound = Some(DoorSound::Metal);
-    scene.lights[0].animation = Some(LightAnimation::new(LightAnimationKind::Pulse));
-    scene.walls[0].one_way = Some(OneWay::Right);
+    scene.doors[0].set_sound(Some(DoorSound::Metal));
+    scene.lights[0].set_animation(Some(LightAnimation::new(LightAnimationKind::Pulse)));
+    scene.walls[0].set_one_way(Some(OneWay::Right));
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
     assert_eq!(saved["doors"][0]["sounds"]["preset"], "metal");
@@ -463,6 +480,33 @@ fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
     assert_eq!(again.doors[0].sound, Some(DoorSound::Metal));
     assert_eq!(again.lights[0].animation, scene.lights[0].animation);
     assert_eq!(again.walls[0].one_way, Some(OneWay::Right));
+    assert_eq!(
+        again.walls[0].opaque.unknown(Wall::PROXIMITY),
+        Some("sometimes"),
+        "not set: kept"
+    );
+
+    // Picked, then set back to none in the same session: none, not the old
+    // value (it was still in memory).
+    write_map_file(&path, &doc).unwrap();
+    let mut scene = repo.load(&path).unwrap();
+    scene.doors[0].set_sound(Some(DoorSound::Metal));
+    scene.lights[0].set_animation(Some(LightAnimation::new(LightAnimationKind::Pulse)));
+    scene.walls[0].set_one_way(Some(OneWay::Right));
+    scene.walls[0].set_proximity(None);
+    scene.doors[0].set_sound(None);
+    scene.lights[0].set_animation(None);
+    scene.walls[0].set_one_way(None);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert!(
+        saved["doors"][0].get("sounds").is_none(),
+        "{}",
+        saved["doors"][0]
+    );
+    assert!(saved["lights"][0].get("animation").is_none());
+    assert!(saved["walls"][0].get("oneWay").is_none());
+    assert!(saved["walls"][0].get("proximity").is_none());
 }
 
 #[test]

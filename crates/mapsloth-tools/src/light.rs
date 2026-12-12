@@ -107,12 +107,15 @@ fn degrees(id: &str, label: &str, value: f64, unit: &str) -> Widget {
     }
 }
 
-/// The beam widgets for a light with `angle` and `rotation`: its width and
-/// where it points. Both always show, so the panel doesn't change under a
-/// dragged slider.
 /// The animation menu (`prefix`: `` for new lights, `sel-` for the
-/// selected one) and, for an animated light, its speed and intensity.
-fn animation_widgets(prefix: &str, animation: Option<LightAnimation>) -> Vec<Widget> {
+/// selected one), with an animation from the file MapSloth doesn't know
+/// last (`kept`, ADR-0089), and, for an animated light, its speed and
+/// intensity.
+fn animation_widgets(
+    prefix: &str,
+    animation: Option<LightAnimation>,
+    kept: Option<&str>,
+) -> Vec<Widget> {
     let mut out = vec![Widget::Menu {
         id: format!("{prefix}anim"),
         options: std::iter::once("Steady (no animation)".to_string())
@@ -121,10 +124,12 @@ fn animation_widgets(prefix: &str, animation: Option<LightAnimation>) -> Vec<Wid
                     .iter()
                     .map(|k| format!("Animation: {}", k.label())),
             )
+            .chain(kept.map(|k| format!("Animation: {k} (from the file)")))
             .collect(),
         selected: animation
             .and_then(|a| LightAnimationKind::ALL.iter().position(|k| *k == a.kind))
-            .map_or(0, |i| i + 1),
+            .map(|i| i + 1)
+            .unwrap_or(if kept.is_some() { KEPT_ANIMATION } else { 0 }),
     }];
     if let Some(a) = animation {
         out.push(Widget::Row(vec![
@@ -146,6 +151,10 @@ fn animation_widgets(prefix: &str, animation: Option<LightAnimation>) -> Vec<Wid
     }
     out
 }
+
+/// The animation menu's entry for an animation from the file MapSloth
+/// doesn't know.
+const KEPT_ANIMATION: usize = LightAnimationKind::ALL.len() + 1;
 
 /// `animation` after menu entry `index` (0: steady; a new kind keeps the
 /// speed and intensity).
@@ -173,6 +182,9 @@ fn animation_with(
     Some(a.clamped())
 }
 
+/// The beam widgets for a light with `angle` and `rotation`: its width and
+/// where it points. Both always show, so the panel doesn't change under a
+/// dragged slider.
 fn beam_widgets(prefix: &str, angle: f64, rotation: f64) -> Vec<Widget> {
     vec![
         degrees(
@@ -459,7 +471,7 @@ impl Tool for LightTool {
         ];
         let mut widgets = widgets;
         widgets.extend(beam_widgets("", self.angle, self.rotation));
-        widgets.extend(animation_widgets("", self.animation));
+        widgets.extend(animation_widgets("", self.animation, None));
         widgets.push(Widget::Hint(match self.color {
             Some(c) => format!(
                 "Colour {} – pick another in the palette with no light selected.",
@@ -475,7 +487,11 @@ impl Tool for LightTool {
                 radius(view, "sel-dim", "Dim", light.dim, DIM),
             ];
             selected.extend(beam_widgets("sel-", light.angle, light.rotation));
-            selected.extend(animation_widgets("sel-", light.animation));
+            selected.extend(animation_widgets(
+                "sel-",
+                light.animation,
+                light.opaque.unknown(Light::ANIMATION),
+            ));
             selected.extend([
                 Widget::Button {
                     id: "toggle".into(),
@@ -556,11 +572,13 @@ impl Tool for LightTool {
             PanelEvent::Slider { id, value } if id == "anim-speed" || id == "anim-intensity" => {
                 self.animation = animation_with(self.animation, id == "anim-speed", *value);
             }
-            PanelEvent::Menu { id, index } if id == "sel-anim" => {
+            // Any other entry replaces an animation from the file MapSloth
+            // doesn't know (ADR-0089); that one keeps it.
+            PanelEvent::Menu { id, index } if id == "sel-anim" && *index != KEPT_ANIMATION => {
                 if let Some(light) = cx.selection.light() {
                     let index = *index;
                     let result = lights::edit_light(cx.editor, light, |l| {
-                        l.animation = animation_at(l.animation, index);
+                        l.set_animation(animation_at(l.animation, index));
                     });
                     cx.say(match result {
                         Ok(()) => "Light changed".to_string(),
@@ -578,7 +596,7 @@ impl Tool for LightTool {
                     }
                     let (speed, value) = (id == "sel-anim-speed", *value);
                     if let Err(e) = lights::edit_light(cx.editor, light, |l| {
-                        l.animation = animation_with(l.animation, speed, value);
+                        l.set_animation(animation_with(l.animation, speed, value));
                     }) {
                         cx.say(format!("Could not change the light: {e}"));
                     }
@@ -670,10 +688,60 @@ impl Tool for LightTool {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::scene::Scene;
+    use mapsloth_domain::{opaque::Opaque, scene::Scene};
 
     use super::*;
     use crate::testing::Harness;
+
+    /// An animation from the file MapSloth doesn't know shows last and
+    /// stays until another is picked (ADR-0089).
+    #[test]
+    fn an_animation_from_the_file_shows_until_another_is_picked() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        h.click(&mut tool, 3.3, 4.8);
+        let (id, _) = only_light(h.scene()).unwrap();
+        lights::edit_light(&mut h.editor, id, |l| {
+            l.opaque = Opaque::new("{}").with_unknown(Light::ANIMATION, "aurora");
+        })
+        .unwrap();
+        h.selection.set_light(Some(id));
+        let shown = |h: &Harness, tool: &LightTool| {
+            h.panel(tool)
+                .widgets
+                .into_iter()
+                .find_map(|w| match w {
+                    Widget::Menu {
+                        id,
+                        options,
+                        selected,
+                    } if id == "sel-anim" => Some(options[selected].clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(shown(&h, &tool), "Animation: aurora (from the file)");
+        let pick = |index| PanelEvent::Menu {
+            id: "sel-anim".into(),
+            index,
+        };
+        h.panel_event(&mut tool, pick(KEPT_ANIMATION));
+        assert_eq!(
+            h.scene()
+                .light(id)
+                .unwrap()
+                .opaque
+                .unknown(Light::ANIMATION),
+            Some("aurora")
+        );
+        h.panel_event(&mut tool, pick(0));
+        let light = h.scene().light(id).unwrap();
+        assert_eq!(
+            (light.animation, light.opaque.unknown(Light::ANIMATION)),
+            (None, None)
+        );
+        assert_eq!(shown(&h, &tool), "Steady (no animation)");
+    }
 
     /// The level's only light and its position.
     fn only_light(scene: &Scene) -> Option<(LightId, Point)> {
