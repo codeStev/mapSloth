@@ -784,7 +784,10 @@ fn levels_round_trip_with_their_art_and_level_sets() {
 
     let loaded = repo.load(&path).unwrap();
     assert_eq!(loaded.levels().len(), 2);
-    assert_eq!(loaded.level.name, "Ground floor", "the first level opens");
+    assert_eq!(
+        loaded.level.name, "Upper floor",
+        "it opens on the level it was saved on"
+    );
     let mut editor = SceneEditor::new(loaded);
     levels::switch_level(&mut editor, upper).unwrap();
     assert_eq!(editor.scene().level_walls().count(), 1);
@@ -794,6 +797,57 @@ fn levels_round_trip_with_their_art_and_level_sets() {
     let back = repo.load(&path).unwrap();
     repo.save(&back, &path).unwrap();
     assert_eq!(repo.load(&path).unwrap(), back);
+}
+
+#[test]
+fn a_map_opens_on_the_level_it_was_saved_on_else_on_the_ground() {
+    use mapsloth_application::{levels, ports::SequentialIdGenerator};
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = FileSceneRepository;
+    let path = dir.path().join("inn.slothmap");
+    let scene = repo.load(&fixture_file(dir.path())).unwrap();
+    let mut editor = SceneEditor::new(scene);
+    let mut ids = SequentialIdGenerator::default();
+    let ground = editor.scene().level.id;
+    let cellar = levels::add_level_below(&mut editor, &mut ids, "Cellar").unwrap();
+    levels::switch_level(&mut editor, ground).unwrap();
+    let attic = levels::add_level(&mut editor, &mut ids, "Attic").unwrap();
+    let opens_on = |editor: &SceneEditor, level| {
+        let mut editor = SceneEditor::new(editor.scene().clone());
+        levels::switch_level(&mut editor, level).unwrap();
+        repo.save(editor.scene(), &path).unwrap();
+        let loaded = repo.load(&path).unwrap();
+        assert_eq!(loaded.levels().len(), 3);
+        assert_eq!(
+            loaded.levels().iter().map(|l| l.id).collect::<Vec<_>>(),
+            editor
+                .scene()
+                .levels()
+                .iter()
+                .map(|l| l.id)
+                .collect::<Vec<_>>(),
+            "the levels keep their order"
+        );
+        assert_eq!(&loaded, editor.scene(), "nothing lost");
+        loaded.level.id
+    };
+    for level in [cellar, ground, attic] {
+        assert_eq!(opens_on(&editor, level), level);
+    }
+
+    // Files without it (older ones, other tools), or naming a level that
+    // isn't there, open on the ground.
+    let mut doc = read_map_file(&path).unwrap();
+    assert!(doc.current_level.is_some());
+    for missing in [
+        None,
+        Some("6f1c9a52-0000-4000-8000-000000000000".to_string()),
+    ] {
+        doc.current_level = missing.clone();
+        write_map_file(&path, &doc).unwrap();
+        assert_eq!(repo.load(&path).unwrap().level.id, ground, "{missing:?}");
+    }
 }
 
 // The contracts of the storage ports, shared with the in-memory fakes

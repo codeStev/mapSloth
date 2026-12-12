@@ -123,6 +123,8 @@ Floors of a map (ADR-0032). Maps with one level keep their art at the top level.
 ```
 A missing or empty `levels` set on an element means every level.
 
+With `levels`, the top-level `"currentLevel": "uuid"` names the level the map was saved on; editors open it there. When it is missing or names no level of the map, they open on the lowest level at or above elevation 0 (else the first) (ADR-0088).
+
 ### Terrain
 Painted ground: tileable textures (any number of slots, up to 32) blended by a weight map over the whole map (ADR-0028, ADR-0049):
 ```json
