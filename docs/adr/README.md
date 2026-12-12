@@ -99,3 +99,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0085](0085-door-sound-preview.md) | Door sound preview | Accepted (in part superseded by 0086) |
 | [0086](0086-door-sounds-through-the-relay.md) | Door sounds through the relay | Accepted |
 | [0087](0087-window-tests-on-slints-testing-backend.md) | Window tests on Slint's testing backend | Accepted |
+| [0088](0088-maps-open-on-the-level-they-were-saved-on.md) | Maps open on the level they were saved on | Accepted |
+| [0089](0089-values-from-the-file-mapsloth-does-not-know.md) | Values from the file MapSloth doesn't know | Accepted |

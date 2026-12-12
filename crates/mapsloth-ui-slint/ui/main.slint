@@ -77,7 +77,10 @@ export component MainWindow inherits Window {
     // would loop: the layout's minimum width depends on the docks).
     property <length> window-width: 1280px;
     changed width => { root.window-width = self.width; }
-    property <length> right-room: root.window-width - root.left-shown-width - root.divider - root.gap - root.min-map-width;
+    // The middle column is as narrow as the map or the library under it
+    // allow, whichever is wider: counting only the map, the right dock was
+    // pushed past the window's edge.
+    property <length> right-room: root.window-width - root.left-shown-width - root.divider - root.gap - max(root.min-map-width, bottom-dock.min-width);
     out property <bool> right-squeezed: root.right-room < 240px;
     property <bool> right-shown: !root.right-folded && !root.right-squeezed;
     property <length> right-shown-width: min(root.right-dock-width, root.right-room);
@@ -1880,7 +1883,7 @@ export component MainWindow inherits Window {
                         released => { keys.focus(); }
                     }
                     if root.islands && root.bottom-folded: Rectangle { height: root.gap; background: Tokens.ground; }
-                    Rectangle {
+                    bottom-dock := Rectangle {
                         height: root.bottom-folded ? Tokens.dense(34px) : root.bottom-dock-height;
                         background: Tokens.panel;
                         border-radius: root.dock-radius;
@@ -2153,7 +2156,15 @@ export component MainWindow inherits Window {
                                                 badge := Text { text: layer.tiles; color: Tokens.ink-muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
                                             }
                                         }
-                                        Text { text: layer.count != "" ? layer.count : layer.kind; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
+                                        // Shortened in a narrow dock rather than cut off at its edge.
+                                        Text {
+                                            text: layer.count != "" ? layer.count : layer.kind;
+                                            color: Tokens.ink-muted;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            min-width: min(self.preferred-width, 24px);
+                                        }
                                     }
                                 }
                                 }
@@ -2219,17 +2230,19 @@ export component MainWindow inherits Window {
                                 accepted(text) => { self.dirty = false; root.layer-renamed(text); keys.focus(); }
                                 changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.layer-renamed(self.text); } }
                             }
+                            // One per row: side by side they were wider than a
+                            // narrow dock.
+                            ComboBox {
+                                model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+                                current-index <=> root.layer-kind-index;
+                                selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
+                            }
                             HorizontalLayout {
                                 spacing: Tokens.dense(6px);
-                                ComboBox {
-                                    horizontal-stretch: 1;
-                                    model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
-                                    current-index <=> root.layer-kind-index;
-                                    selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
-                                }
                                 Text { text: "Opacity"; color: Tokens.ink; vertical-alignment: center; }
                                 Slider {
-                                    width: 80px;
+                                    horizontal-stretch: 1;
+                                    min-width: 60px;
                                     minimum: 0;
                                     maximum: 1;
                                     value <=> root.layer-opacity;
@@ -2255,9 +2268,10 @@ export component MainWindow inherits Window {
                                 spacing: Tokens.dense(4px);
                                 Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
                                 Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
-                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
-                                Button { text: "Remove"; kind: "danger"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button { text: "Remove layer"; kind: "danger"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
                             }
+                            Button { text: "Move selection here"; clicked => { root.selection-to-layer(); keys.focus(); } }
                             }
                         }
                         Rectangle { height: 1px; background: Tokens.line; }

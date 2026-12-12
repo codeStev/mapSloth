@@ -53,6 +53,10 @@ pub struct MapDocument {
     /// whose art is at the top level.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub levels: Vec<LevelDto>,
+    /// Id of the level the map was saved on (with `levels` only): it opens
+    /// there. Absent: on the ground level (ADR-0088).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_level: Option<String>,
     /// Painted terrain (ADR-0028).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terrain: Option<TerrainDto>,

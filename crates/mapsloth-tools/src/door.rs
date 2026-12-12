@@ -10,7 +10,7 @@ use mapsloth_application::{
     walls::{self},
 };
 use mapsloth_domain::{
-    door::{DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::Point,
     id::DoorId,
     scene::{ContentHash, GridKind, Scene},
@@ -98,8 +98,12 @@ fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
 }
 
 /// The sound menu (`id`): the VTT's default first, then every sound
-/// (ADR-0081); and a button playing it (`<id>-play`, ADR-0085).
-fn sound_widgets(id: &str, sound: Option<DoorSound>) -> [Widget; 2] {
+/// (ADR-0081), then one from the file MapSloth doesn't know (`kept`,
+/// ADR-0089); and a button playing it (`<id>-play`, ADR-0085).
+fn sound_widgets(id: &str, sound: Option<DoorSound>, kept: Option<&str>) -> [Widget; 2] {
+    let known = sound
+        .and_then(|s| DoorSound::ALL.iter().position(|a| *a == s))
+        .map(|i| i + 1);
     [
         Widget::Menu {
             id: id.into(),
@@ -109,10 +113,9 @@ fn sound_widgets(id: &str, sound: Option<DoorSound>) -> [Widget; 2] {
                         .iter()
                         .map(|s| format!("Sound: {}", s.label())),
                 )
+                .chain(kept.map(|k| format!("Sound: {k} (from the file)")))
                 .collect(),
-            selected: sound
-                .and_then(|s| DoorSound::ALL.iter().position(|a| *a == s))
-                .map_or(0, |i| i + 1),
+            selected: known.unwrap_or(if kept.is_some() { KEPT_SOUND } else { 0 }),
         },
         Widget::Button {
             id: format!("{id}-play"),
@@ -121,6 +124,9 @@ fn sound_widgets(id: &str, sound: Option<DoorSound>) -> [Widget; 2] {
         },
     ]
 }
+
+/// The sound menu's entry for a sound from the file MapSloth doesn't know.
+const KEPT_SOUND: usize = DoorSound::ALL.len() + 1;
 
 /// The sound at menu entry `index` (0: none).
 fn sound_at(index: usize) -> Option<DoorSound> {
@@ -285,7 +291,9 @@ impl DoorTool {
             f(&mut look);
             d.art = look.art;
             d.animation = look.animation;
-            d.sound = look.sound;
+            if d.sound != look.sound {
+                d.set_sound(look.sound);
+            }
         });
         cx.say(match result {
             Ok(()) => "Door changed".to_string(),
@@ -435,7 +443,7 @@ impl Tool for DoorTool {
             },
         ];
         widgets.extend(image_widgets("", &self.look, picked));
-        widgets.extend(sound_widgets("sound", self.look.sound));
+        widgets.extend(sound_widgets("sound", self.look.sound, None));
         widgets.push(Widget::Hint(
             "Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed."
                 .into(),
@@ -478,7 +486,11 @@ impl Tool for DoorTool {
             };
             panel.widgets.extend(image_widgets("sel-", &look, picked));
             if door.kind != DoorKind::Window {
-                panel.widgets.extend(sound_widgets("sel-sound", door.sound));
+                panel.widgets.extend(sound_widgets(
+                    "sel-sound",
+                    door.sound,
+                    door.opaque.unknown(Door::SOUND),
+                ));
             }
             if look.art.is_some() {
                 if door.kind != DoorKind::Window {
@@ -542,9 +554,17 @@ impl Tool for DoorTool {
                     .and_then(|d| d.sound);
                 *cx.preview_sound = sound;
             }
-            PanelEvent::Menu { id, index } if id == "sel-sound" => {
+            // Picking any other entry replaces a sound from the file
+            // MapSloth doesn't know (ADR-0089); picking that one keeps it.
+            PanelEvent::Menu { id, index } if id == "sel-sound" && *index != KEPT_SOUND => {
                 let sound = sound_at(*index);
-                Self::edit_selected(cx, |l| l.sound = sound);
+                if let Some(id) = cx.selection.door() {
+                    let result = doors::edit_door(cx.editor, id, |d| d.set_sound(sound));
+                    cx.say(match result {
+                        Ok(()) => "Door changed".to_string(),
+                        Err(e) => format!("Could not change the door: {e}"),
+                    });
+                }
             }
             // The selected door's look.
             PanelEvent::Drop { id, asset, .. } if id == "sel-image" => {
@@ -652,7 +672,7 @@ impl Tool for DoorTool {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::door::DoorKind;
+    use mapsloth_domain::{door::DoorKind, opaque::Opaque};
 
     use super::*;
     use crate::testing::Harness;
@@ -687,6 +707,60 @@ mod tests {
             "one cell edge"
         );
         assert_eq!(h.selection.door(), Some(id));
+    }
+
+    /// A sound from the file MapSloth doesn't know shows last in the menu
+    /// and stays until another is picked, even the VTT's default (ADR-0089).
+    #[test]
+    fn a_sound_from_the_file_shows_until_another_is_picked() {
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        doors::edit_door(&mut h.editor, id, |d| {
+            d.opaque = Opaque::new("{}").with_unknown(Door::SOUND, "dragonGate");
+        })
+        .unwrap();
+        h.selection.set_door(Some(id));
+        let menu = |h: &Harness, tool: &DoorTool| {
+            h.panel(tool)
+                .widgets
+                .into_iter()
+                .find_map(|w| match w {
+                    Widget::Menu {
+                        id,
+                        options,
+                        selected,
+                    } if id == "sel-sound" => Some((options, selected)),
+                    _ => None,
+                })
+                .expect("the selected door's sound menu")
+        };
+        let (options, selected) = menu(&h, &tool);
+        assert_eq!(options[selected], "Sound: dragonGate (from the file)");
+        let pick = |h: &mut Harness, tool: &mut DoorTool, index| {
+            h.panel_event(
+                tool,
+                PanelEvent::Menu {
+                    id: "sel-sound".into(),
+                    index,
+                },
+            );
+        };
+        pick(&mut h, &mut tool, selected);
+        let door = |h: &Harness| h.scene().door(id).unwrap().clone();
+        assert_eq!(door(&h).opaque.unknown(Door::SOUND), Some("dragonGate"));
+        pick(&mut h, &mut tool, 0);
+        assert_eq!(door(&h).sound, None);
+        assert_eq!(door(&h).opaque.unknown(Door::SOUND), None, "replaced");
+        assert_eq!(menu(&h, &tool).1, 0);
+        h.editor.undo().unwrap();
+        assert_eq!(
+            door(&h).opaque.unknown(Door::SOUND),
+            Some("dragonGate"),
+            "undone"
+        );
     }
 
     #[test]

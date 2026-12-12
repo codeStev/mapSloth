@@ -230,6 +230,48 @@ fn folding_a_dock_section_leaves_the_window_free_to_grow() {
     });
 }
 
+/// The docks' controls stay inside the window next to a wide tool dock
+/// and library: at 1280 px the map dock's were cut off at the window's
+/// edge, and narrower windows pushed it out further. It folds to its
+/// strip when there is no room for it.
+#[test]
+fn the_docks_controls_stay_inside_a_narrow_window() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.show().expect("the window shows");
+        app.ui.set_left_dock_width(347.0);
+        app.ui.set_right_dock_width(240.0);
+        // A wide library header, as with a large library and a tool that
+        // takes assets.
+        app.ui.set_library_tool_category("Objects".into());
+        app.ui.set_asset_count("133466 assets".into());
+        for width in [1280.0, 1100.0, 1000.0] {
+            app.ui
+                .window()
+                .set_size(slint::LogicalSize::new(width, 800.0));
+            settle_drawn(&app);
+            settle_drawn(&app);
+            let shown = !app.ui.get_right_squeezed();
+            if width >= 1280.0 {
+                assert!(shown, "the map dock fits at {width} px");
+                for label in ["Remove level", "Remove layer", "Move selection here"] {
+                    assert!(shows(&app, label), "{label}");
+                }
+            }
+            for kind in ["Button", "ComboBox", "Slider", "CheckBox", "LineEdit"] {
+                for element in ElementHandle::find_by_element_type_name(&app.ui, kind) {
+                    let right = element.absolute_position().x + element.size().width;
+                    assert!(
+                        right <= width + 0.5,
+                        "{kind} {:?} ends at {right} of {width} (map dock shown: {shown})",
+                        element.accessible_label()
+                    );
+                }
+            }
+        }
+    });
+}
+
 /// The window's smallest and largest size along `side`, as the real
 /// backend passes them on to the window manager.
 fn limits(app: &App, side: Orientation) -> (f32, f32) {

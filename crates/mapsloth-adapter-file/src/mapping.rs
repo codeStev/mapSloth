@@ -12,7 +12,7 @@ use mapsloth_domain::{
         AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PaintId,
         PathId, PortalId, SceneId, WallId,
     },
-    level::LevelInfo,
+    level::{Level, LevelInfo},
     light::{FULL_CIRCLE, Light, LightAnimation, LightAnimationKind},
     note::Note,
     opaque::Opaque,
@@ -47,6 +47,26 @@ fn opaque(extra: Map<String, Value>) -> Opaque {
         Opaque::default()
     } else {
         Opaque::new(Value::Object(extra).to_string())
+    }
+}
+
+/// `opaque` of `extra`, naming the values left in it for modelled fields
+/// (`(field, value)`) that the domain didn't know (ADR-0089).
+fn opaque_with_unknown(extra: Map<String, Value>, unknown: &[(&str, Option<String>)]) -> Opaque {
+    unknown
+        .iter()
+        .filter_map(|(field, value)| Some((*field, value.clone()?)))
+        .fold(opaque(extra), |o, (field, value)| {
+            o.with_unknown(field, value)
+        })
+}
+
+/// How a value the domain didn't know is named to the user: a text as it
+/// is, anything else as JSON.
+fn value_name(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
     }
 }
 
@@ -98,7 +118,8 @@ fn level_texts(levels: &[LevelId]) -> Vec<String> {
 }
 
 /// Reads a map: its levels (ADR-0032), or the flat form of a map with one
-/// level. The first level becomes the current one.
+/// level. It opens on the level it was saved on, else on the ground level
+/// (ADR-0088).
 pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     if doc.levels.is_empty() {
         return flat_to_domain(doc);
@@ -132,18 +153,36 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     base.terrain = None;
     base.fluids.clear();
     base.paths.clear();
+    let saved_on = base.current_level.take();
     let mut scene = flat_to_domain(base)?;
-    let mut levels = levels.into_iter();
-    let first = levels
-        .next()
+    let index = saved_on
+        .and_then(|saved| {
+            let saved = LevelId(id(&saved, "current level").ok()?);
+            levels.iter().position(|l| l.info.id == saved)
+        })
+        .or_else(|| ground_level(&levels))
         .ok_or_else(|| "a map without levels".to_string())?;
-    scene.put_current_level(first);
-    scene.other_levels = levels.collect();
-    scene.level_index = 0;
+    let current = levels.remove(index);
+    scene.put_current_level(current);
+    scene.other_levels = levels;
+    scene.level_index = index;
     Ok(scene)
 }
 
-/// Writes a map: the flat form if it has one plain level, else `levels`.
+/// The level a map without a saved one opens on: the lowest at or above
+/// the ground (as Foundry's `initialLevel`), else the first.
+fn ground_level(levels: &[Level]) -> Option<usize> {
+    levels
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.info.elevation >= 0.0)
+        .min_by(|(_, a), (_, b)| a.info.elevation.total_cmp(&b.info.elevation))
+        .map(|(i, _)| i)
+        .or((!levels.is_empty()).then_some(0))
+}
+
+/// Writes a map: the flat form if it has one plain level, else `levels`
+/// and the level it is on.
 pub fn to_document(scene: &Scene) -> Result<MapDocument> {
     let plain = scene.other_levels.is_empty()
         && scene.level == LevelInfo::ground()
@@ -204,6 +243,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
     doc.fluids.clear();
     doc.paths.clear();
     doc.levels = levels;
+    doc.current_level = Some(uuid(scene.level.id.0));
     Ok(doc)
 }
 
@@ -346,6 +386,7 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
             .collect::<Result<_>>()?,
         paths: scene.paths.iter().map(path_dto).collect::<Result<_>>()?,
         levels: Vec::new(),
+        current_level: None,
         terrain: scene.terrain.as_ref().map(terrain_dto).transpose()?,
         fills: scene.fills.iter().map(fill_dto).collect::<Result<_>>()?,
         extra: map_extra(scene)?,
@@ -430,7 +471,16 @@ fn wall(w: &WallDto) -> Result<Wall> {
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
         one_way,
         proximity,
-        opaque: opaque(rest),
+        opaque: {
+            let one_way = rest.get("oneWay").map(value_name);
+            let proximity = rest
+                .get("proximity")
+                .map(|p| p.get("mode").map_or_else(|| value_name(p), value_name));
+            opaque_with_unknown(
+                rest,
+                &[(Wall::ONE_WAY, one_way), (Wall::PROXIMITY, proximity)],
+            )
+        },
     })
 }
 
@@ -575,7 +625,13 @@ fn door(d: &DoorDto) -> Result<Door> {
         art,
         animation,
         sound,
-        opaque: opaque(rest),
+        opaque: {
+            let unknown = rest
+                .get("sounds")
+                .and_then(|s| s.get("preset"))
+                .map(value_name);
+            opaque_with_unknown(rest, &[(Door::SOUND, unknown)])
+        },
     })
 }
 
@@ -615,7 +671,12 @@ fn light(l: &LightDto) -> Result<Light> {
         },
         levels: level_set(&l.levels)?,
         animation,
-        opaque: opaque(rest),
+        opaque: {
+            let unknown = rest
+                .get("animation")
+                .map(|a| a.get("type").map_or_else(|| value_name(a), value_name));
+            opaque_with_unknown(rest, &[(Light::ANIMATION, unknown)])
+        },
     })
 }
 
@@ -746,6 +807,14 @@ fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
 
 fn wall_dto(w: &Wall) -> Result<WallDto> {
     let (mut extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    // A value from the file MapSloth didn't know goes back only while the
+    // field wasn't set since (ADR-0089).
+    if w.opaque.unknown(Wall::ONE_WAY).is_none() {
+        extra.shift_remove("oneWay");
+    }
+    if w.opaque.unknown(Wall::PROXIMITY).is_none() {
+        extra.shift_remove("proximity");
+    }
     if let Some(side) = w.one_way {
         let side = match side {
             OneWay::Left => "left",
@@ -824,6 +893,14 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
                 );
             }
             door_swing_dto(&mut extra, &d.animation);
+            if d.opaque.unknown(Door::SOUND).is_none()
+                && let Some(sounds) = extra.get_mut("sounds").and_then(Value::as_object_mut)
+            {
+                sounds.shift_remove("preset");
+                if sounds.is_empty() {
+                    extra.shift_remove("sounds");
+                }
+            }
             if let Some(sound) = d.sound {
                 let sounds = extra
                     .entry("sounds")
@@ -851,6 +928,9 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         levels: level_texts(&l.levels),
         extra: {
             let mut extra = extra(&l.opaque)?;
+            if l.opaque.unknown(Light::ANIMATION).is_none() {
+                extra.shift_remove("animation");
+            }
             if let Some(a) = l.animation {
                 extra.insert(
                     "animation".into(),

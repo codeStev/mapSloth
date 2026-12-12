@@ -13,7 +13,7 @@ use mapsloth_domain::{
     opaque::Opaque,
     path::Path,
     scene::{ContentHash, Scene},
-    wall::{Blocking, OneWay, Proximity, Wall, closest_on_segment},
+    wall::{Blocking, Proximity, Wall, closest_on_segment},
 };
 
 use crate::{
@@ -351,22 +351,27 @@ pub fn set_thickness(
     editor.execute(&SetWallCommand { wall })
 }
 
-/// Makes wall `id` block from one side (`one_way`; `None`: both) and pass
-/// sight and light depending on the source's distance (`proximity`;
-/// `None`: never), ADR-0083. One undo step; a distance below 0.1 cells
-/// becomes 0.1.
+/// Changes which side wall `id` blocks from (`one_way`; `None`: both) and
+/// whether it passes sight and light depending on the source's distance
+/// (`proximity`; `None`: never), ADR-0083: `edit` sets them, with the
+/// wall's setters, so a setting from the file MapSloth doesn't know is
+/// replaced (ADR-0089). One undo step; a distance below 0.1 cells becomes
+/// 0.1.
 pub fn set_senses(
     editor: &mut SceneEditor,
     id: WallId,
-    one_way: Option<OneWay>,
-    proximity: Option<Proximity>,
+    edit: impl FnOnce(&mut Wall),
 ) -> Result<(), CommandError> {
-    let mut wall = editor
+    let old = editor
         .scene()
         .wall(id)
         .cloned()
         .ok_or(CommandError::UnknownWall(id))?;
-    let proximity = proximity.map(|p| Proximity {
+    let mut edited = old.clone();
+    edit(&mut edited);
+    let mut wall = old.clone();
+    wall.one_way = edited.one_way;
+    wall.proximity = edited.proximity.map(|p| Proximity {
         distance: if p.distance.is_finite() {
             p.distance.max(0.1)
         } else {
@@ -374,11 +379,14 @@ pub fn set_senses(
         },
         ..p
     });
-    if wall.one_way == one_way && wall.proximity == proximity {
+    for field in [Wall::ONE_WAY, Wall::PROXIMITY] {
+        if edited.opaque.unknown(field).is_none() {
+            wall.opaque.forget(field);
+        }
+    }
+    if wall == old {
         return Ok(());
     }
-    wall.one_way = one_way;
-    wall.proximity = proximity;
     editor.execute(&SetWallCommand { wall })
 }
 

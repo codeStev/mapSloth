@@ -216,6 +216,16 @@ impl LightAnimationKind {
 }
 
 impl Light {
+    /// Sets its animation, replacing one from the file MapSloth doesn't
+    /// know (ADR-0089).
+    pub fn set_animation(&mut self, animation: Option<LightAnimation>) {
+        self.animation = animation;
+        self.opaque.forget(Self::ANIMATION);
+    }
+
+    /// The field name of [`Light::animation`] in [`Opaque::unknown`].
+    pub const ANIMATION: &'static str = "animation";
+
     /// Whether it shines in one direction only (a beam narrower than all around).
     pub fn directional(&self) -> bool {
         self.angle < FULL_CIRCLE

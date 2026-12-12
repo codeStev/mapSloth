@@ -240,10 +240,10 @@ impl MapSlothMcp {
                 cx.editor.scene().wall(id).cloned(),
             ) {
                 let one_way = match p.one_way.as_deref() {
-                    None => wall.one_way,
-                    Some("both") => None,
-                    Some("left") => Some(OneWay::Left),
-                    Some("right") => Some(OneWay::Right),
+                    None => None,
+                    Some("both") => Some(None),
+                    Some("left") => Some(Some(OneWay::Left)),
+                    Some("right") => Some(Some(OneWay::Right)),
                     Some(other) => {
                         let _ = cx.editor.rollback_transaction();
                         return fail(format!("one_way is left, right or both, not {other}"));
@@ -253,6 +253,7 @@ impl MapSlothMcp {
                     .proximity_distance
                     .or(wall.proximity.map(|q| q.distance))
                     .unwrap_or(2.0);
+                let changes_proximity = p.proximity.is_some() || p.proximity_distance.is_some();
                 let mode = match p.proximity.as_deref() {
                     None => wall.proximity.map(|q| q.mode),
                     Some("none") => None,
@@ -264,7 +265,16 @@ impl MapSlothMcp {
                     }
                 };
                 let proximity = mode.map(|mode| Proximity { mode, distance });
-                result = walls::set_senses(cx.editor, id, one_way, proximity);
+                // Only what was given is set, replacing a setting from the
+                // file MapSloth doesn't know (ADR-0089).
+                result = walls::set_senses(cx.editor, id, |w| {
+                    if let Some(side) = one_way {
+                        w.set_one_way(side);
+                    }
+                    if changes_proximity {
+                        w.set_proximity(proximity);
+                    }
+                });
             }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
@@ -339,7 +349,7 @@ impl MapSlothMcp {
                     d.kind = k;
                 }
                 if let Some(sound) = sound {
-                    d.sound = sound;
+                    d.set_sound(sound);
                 }
                 if let Some(open) = p.open {
                     d.state = if open {
@@ -445,8 +455,15 @@ impl MapSlothMcp {
                 Some(Err(e)) => return fail(e),
                 None => return fail(format!("no light {}", p.id)),
             };
+            let sets_animation = p.animation.is_some()
+                || p.animation_speed.is_some()
+                || p.animation_intensity.is_some();
             let result = lights::edit_light(cx.editor, id, |l| {
-                l.animation = animation;
+                // Given: replaces one from the file MapSloth doesn't know
+                // (ADR-0089).
+                if sets_animation {
+                    l.set_animation(animation);
+                }
                 if let Some([x, y]) = p.position {
                     l.position = Point::new(x, y);
                 }
