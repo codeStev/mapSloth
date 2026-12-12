@@ -46,6 +46,8 @@ impl Exporter for UvttExporter {
             lights: true,
             light_directions: false,
             stairs: false,
+            // No tiles: tile layers stay in the image (ADR-0084).
+            tiles: false,
         }
     }
 

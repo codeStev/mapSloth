@@ -429,6 +429,12 @@ export component MainWindow inherits Window {
     in-out property <string> layer-name;
     in-out property <int> layer-kind-index;
     in-out property <float> layer-opacity: 1;
+    // The highlighted layer's objects go to VTTs as tiles (ADR-0084); not
+    // for Overhead layers; GM layers' tiles are hidden.
+    in-out property <bool> layer-tiles;
+    in property <bool> layer-tiles-possible: true;
+    in property <bool> layer-tiles-hidden;
+    callback layer-tiles-toggled(bool);
     in property <bool> can-remove-layer;
     callback layer-added();
     callback layer-removed();
@@ -2136,6 +2142,17 @@ export component MainWindow inherits Window {
                                             horizontal-stretch: 1;
                                             overflow: elide;
                                         }
+                                        if layer.tiles != "": VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: Tokens.dense(16px);
+                                                width: badge.preferred-width + 10px;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Tokens.line;
+                                                badge := Text { text: layer.tiles; color: Tokens.ink-muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                            }
+                                        }
                                         Text { text: layer.count != "" ? layer.count : layer.kind; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
                                     }
                                 }
@@ -2218,6 +2235,21 @@ export component MainWindow inherits Window {
                                     value <=> root.layer-opacity;
                                     released(v) => { root.layer-opacity-done(v); keys.focus(); }
                                 }
+                            }
+                            CheckBox {
+                                text: "Send as tiles (Foundry)";
+                                enabled: root.layer-tiles-possible;
+                                checked <=> root.layer-tiles;
+                                toggled => { root.layer-tiles-toggled(self.checked); keys.focus(); }
+                            }
+                            Text {
+                                text: !root.layer-tiles-possible ? "Overhead layers stay in the image (above tokens)."
+                                    : !root.layer-tiles ? "Its objects are baked into the image."
+                                    : root.layer-tiles-hidden ? "Its objects become hidden tiles: reveal them in play."
+                                    : "Its objects become tiles of their own: move or hide them in play.";
+                                color: Tokens.ink-muted;
+                                font-size: 11px;
+                                wrap: word-wrap;
                             }
                             HorizontalLayout {
                                 spacing: Tokens.dense(4px);

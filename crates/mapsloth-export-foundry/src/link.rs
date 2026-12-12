@@ -14,7 +14,7 @@ use image::{
     imageops,
 };
 use mapsloth_application::{
-    bake::{DoorImage, LevelBake},
+    bake::{LevelBake, SeparateArt},
     ports::DecodedImage,
 };
 use mapsloth_domain::{door::DoorSound, scene::Scene};
@@ -40,11 +40,12 @@ const SCOPE: &str = "mapsloth";
 
 /// Embedded collections MapSloth writes, with their Foundry document
 /// names (for UUIDs).
-const COLLECTIONS: [(&str, &str); 4] = [
+const COLLECTIONS: [(&str, &str); 5] = [
     ("levels", "Level"),
     ("walls", "Wall"),
     ("lights", "AmbientLight"),
     ("regions", "Region"),
+    ("tiles", "Tile"),
 ];
 
 /// Sends scenes into a Foundry v14 world through the REST API relay.
@@ -163,7 +164,7 @@ impl VttLink for FoundryVttLink {
         to: &Destination<'_>,
         scene: &Scene,
         levels: &[LevelBake],
-        doors: &[DoorImage],
+        art: &SeparateArt,
         progress: &mut dyn FnMut(&str),
     ) -> Result<Sent, LinkError> {
         let world = to.world;
@@ -183,7 +184,7 @@ impl VttLink for FoundryVttLink {
         let package = package(
             scene,
             levels,
-            doors,
+            art,
             &PathBuf::from(&folder).join(format!("{folder}.json")),
         );
         let id = to.scene.to_string();
@@ -273,7 +274,10 @@ impl VttLink for FoundryVttLink {
                 "entityType": "Scene",
                 "keepId": true,
                 "override": existing.is_some(),
-                "data": document,
+                "data": match &existing {
+                    Some(old) => without_unchanged_tiles(old, document.clone()),
+                    None => document.clone(),
+                },
             }),
         )?;
         // `create` takes no folder (and `override` drops it): set apart.
@@ -462,6 +466,23 @@ fn keep_theirs(old: &Value, mut document: Value) -> Value {
     document
 }
 
+/// `document` without the tiles scene `old` has unchanged (same id, the
+/// content hash): the relay would merge ours over them, undoing what the
+/// GM did with them in play (revealed, moved, ADR-0084).
+fn without_unchanged_tiles(old: &Value, mut document: Value) -> Value {
+    let kept: HashSet<&str> = old["tiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| !t["flags"][SCOPE]["hash"].is_null())
+        .filter_map(|t| t["_id"].as_str())
+        .collect();
+    if let Some(tiles) = document["tiles"].as_array_mut() {
+        tiles.retain(|t| t["_id"].as_str().is_none_or(|id| !kept.contains(id)));
+    }
+    document
+}
+
 /// Whether MapSloth sent `scene` (its own flag, ADR-0073).
 fn sent_by_mapsloth(scene: &Value) -> bool {
     !scene["flags"][SCOPE].is_null()
@@ -560,6 +581,8 @@ fn stale(old: &Value, new: &Value, adopt: bool) -> (Vec<String>, Vec<String>) {
             };
             let hash = match doc["flags"][SCOPE]["hash"].as_str() {
                 Some(hash) => hash,
+                // Tiles added in Foundry are never touched (ADR-0084).
+                None if collection == "tiles" => continue,
                 // Never a match: replaced (levels with our id: updated).
                 None if adopt => "",
                 None => continue,
@@ -1035,6 +1058,38 @@ mod tests {
     }
 
     #[test]
+    fn tiles_the_gm_changed_stay_until_their_object_changes() {
+        let tile = |x: i64| json!({ "x": x, "y": 0, "width": 100, "height": 100, "hidden": true });
+        let mut old = marked(json!({ "tiles": [tile(0), tile(100)] }));
+        // Revealed in play: Foundry's copy differs, its mark stays.
+        old["tiles"][0]["hidden"] = json!(false);
+        // Drawn in Foundry: no mark.
+        old["tiles"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({ "_id": "theirTile0000001", "x": 5 }));
+        // Sent again: the first unchanged, the second moved in MapSloth.
+        let new = marked(json!({ "tiles": [tile(0), tile(300)] }));
+        for adopt in [false, true] {
+            let (before, _) = stale(&old, &new, adopt);
+            let moved = format!("Tile.{}", old["tiles"][1]["_id"].as_str().unwrap());
+            assert_eq!(before, vec![moved], "neither the unchanged one nor theirs");
+        }
+        let posted = without_unchanged_tiles(&old, new.clone());
+        let ids: Vec<&str> = posted["tiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [new["tiles"][1]["_id"].as_str().unwrap()],
+            "the unchanged tile isn't sent over the revealed one"
+        );
+    }
+
+    #[test]
     fn a_scene_mapsloth_did_not_send_has_all_its_documents_replaced() {
         // Imported by hand: nothing marked.
         let old = scene(
@@ -1186,6 +1241,174 @@ mod tests {
     /// removes it. Runs only when asked (`cargo test -- --ignored`) with
     /// `MAPSLOTH_RELAY_URL`, `MAPSLOTH_RELAY_KEY_FILE` and
     /// `MAPSLOTH_RELAY_CLIENT` (a test world's client id) set.
+    /// Tiles against a real world (ADR-0084): a revealed tile stays revealed
+    /// on a re-send until its object changes; a tile drawn in Foundry stays.
+    /// Needs the variables of
+    /// [`a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry`].
+    #[test]
+    #[ignore = "needs a Foundry world behind a REST API relay"]
+    fn tiles_keep_what_the_gm_did_in_a_real_world() {
+        use mapsloth_application::{
+            bake::Baked,
+            tiles::{Tile, TileImage},
+        };
+        use mapsloth_domain::{
+            geometry::Point,
+            id::{ObjectId, SceneId},
+            level::LevelInfo,
+            scene::Grid,
+        };
+        use mapsloth_plugin_api::SceneOptions;
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"));
+        let connection = Connection {
+            url: env("MAPSLOTH_RELAY_URL"),
+            key: std::fs::read_to_string(env("MAPSLOTH_RELAY_KEY_FILE"))
+                .unwrap()
+                .trim()
+                .to_string(),
+        };
+        let link = FoundryVttLink;
+        let world = link
+            .worlds(&connection)
+            .unwrap()
+            .into_iter()
+            .find(|w| w.id == env("MAPSLOTH_RELAY_CLIENT"))
+            .expect("the test world is connected");
+        assert!(world.online, "open the test world as GM");
+        let scene = Scene::new(
+            SceneId(0x5eed_0000_7e57_0002),
+            "MapSloth tile test",
+            Grid::default(),
+            Point::new(6.0, 4.0),
+            vec![],
+        );
+        let levels = vec![LevelBake {
+            info: LevelInfo::ground(),
+            baked: Baked {
+                image: DecodedImage {
+                    width: 600,
+                    height: 400,
+                    rgba: [60, 70, 60, 255].repeat(600 * 400),
+                },
+                pixels_per_cell: 100,
+                missing: Vec::new(),
+            },
+            foreground: None,
+        }];
+        let art = |x: f64| SeparateArt {
+            tiles: vec![Tile {
+                object: ObjectId(1),
+                level: LevelInfo::ground().id,
+                key: "chest".into(),
+                center: Point::new(x, 2.0),
+                size: Point::new(1.0, 1.0),
+                rotation: 0.0,
+                mirror: false,
+                alpha: 1.0,
+                hidden: true,
+                sort: 0,
+            }],
+            tile_images: vec![TileImage {
+                key: "chest".into(),
+                image: DecodedImage {
+                    width: 4,
+                    height: 4,
+                    rgba: [200, 150, 50, 255].repeat(16),
+                },
+            }],
+            ..SeparateArt::default()
+        };
+        let id = doc_id(scene.id.0);
+        let to = Destination {
+            world: &world,
+            scene: &id,
+            folder: None,
+            files: "tile-test",
+            smaller_images: false,
+            options: SceneOptions::default(),
+        };
+        let relay = Relay::new(&connection);
+        let tiles = || relay.scene(&world, &id).unwrap().unwrap()["tiles"].clone();
+        let send = |art: &SeparateArt| {
+            link.send(&connection, &to, &scene, &levels, art, &mut |_| {})
+                .unwrap()
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            send(&art(2.0));
+            let sent = tiles();
+            assert_eq!(sent.as_array().unwrap().len(), 1);
+            assert_eq!(sent[0]["hidden"], true);
+            assert_eq!(
+                (sent[0]["x"].as_f64(), sent[0]["width"].as_f64()),
+                (Some(150.0), Some(100.0))
+            );
+            assert!(
+                sent[0]["texture"]["src"]
+                    .as_str()
+                    .unwrap()
+                    .contains("-tile-chest.webp?v=")
+            );
+            let ours = sent[0]["_id"].as_str().unwrap().to_string();
+            // The GM reveals it and draws a tile of their own.
+            relay
+                .update(
+                    &world,
+                    &format!("Scene.{id}.Tile.{ours}"),
+                    &json!({ "hidden": false }),
+                )
+                .unwrap();
+            relay
+                .post(
+                    "/canvas/tiles",
+                    &world,
+                    &json!({ "sceneId": id, "data": {
+                        "texture": { "src": "icons/svg/chest.svg" },
+                        "x": 400, "y": 100, "width": 100, "height": 100 } }),
+                )
+                .unwrap();
+            // Sent again, unchanged: still revealed, theirs still there.
+            send(&art(2.0));
+            let again = tiles();
+            assert_eq!(again.as_array().unwrap().len(), 2, "{again}");
+            let mine = again
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["_id"] == ours.as_str())
+                .unwrap();
+            assert_eq!(mine["hidden"], false, "the reveal stays");
+            // Moved in MapSloth: replaced, hidden again; theirs stays.
+            send(&art(3.0));
+            let moved = tiles();
+            let moved = moved.as_array().unwrap();
+            assert_eq!(moved.len(), 2, "{moved:?}");
+            let new = moved.iter().find(|t| !t["flags"][SCOPE].is_null()).unwrap();
+            assert_ne!(new["_id"], ours.as_str());
+            assert_eq!(
+                (new["hidden"].clone(), new["x"].as_f64()),
+                (json!(true), Some(250.0))
+            );
+            assert!(
+                moved
+                    .iter()
+                    .any(|t| t["texture"]["src"] == "icons/svg/chest.svg")
+            );
+        }));
+        let cleanup = answer(
+            relay
+                .agent
+                .delete(relay.url("/scene"))
+                .header("x-api-key", &connection.key)
+                .query("clientId", &world.id)
+                .query("sceneId", &id)
+                .call(),
+        );
+        if let Err(panic) = result {
+            std::panic::resume_unwind(panic);
+        }
+        cleanup.unwrap();
+    }
+
     #[test]
     #[ignore = "needs a Foundry world behind a REST API relay"]
     fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
@@ -1321,7 +1544,14 @@ mod tests {
             SceneState::Missing
         );
         let first = link
-            .send(&connection, &to, &scene, &levels, &[], &mut |_| {})
+            .send(
+                &connection,
+                &to,
+                &scene,
+                &levels,
+                &SeparateArt::default(),
+                &mut |_| {},
+            )
             .unwrap();
         assert!(first.created);
         assert_eq!(
@@ -1400,7 +1630,7 @@ mod tests {
                 },
                 &scene,
                 &levels,
-                &[],
+                &SeparateArt::default(),
                 &mut |_| {},
             )
             .unwrap();
@@ -1425,7 +1655,7 @@ mod tests {
             &Destination { options, ..to },
             &scene,
             &levels,
-            &[],
+            &SeparateArt::default(),
             &mut |_| {},
         )
         .unwrap();
@@ -1453,7 +1683,7 @@ mod tests {
                 },
                 &scene,
                 &levels,
-                &[],
+                &SeparateArt::default(),
                 &mut |_| {},
             )
             .unwrap();

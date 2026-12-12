@@ -53,6 +53,7 @@ cache/render-<ppi>.webp       # optional baked previews (may be regenerated)
   "elevation": 0, "blend": "normal", "visible": true, "opacity": 1.0 }
 ```
 Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
+Optional `"tiles": true | false`: the layer's objects go to VTTs that have tiles (Foundry) as tiles of their own instead of into the baked image (ADR-0084); `gm` layers' tiles are hidden until revealed. Absent: `true` for `gm` layers, else `false`; `overhead` layers stay in the image either way. Formats without tiles bake them.
 
 ### Objects (placed assets)
 ```json

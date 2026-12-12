@@ -8,7 +8,7 @@ use std::{
 
 use mapsloth_application::{
     bake::{self, BakeOptions, LibraryLookup, export_levels},
-    vtt_check,
+    tiles, vtt_check,
 };
 use mapsloth_plugin_api::{Exporter, VttData, existing_export_files, export_path};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
@@ -49,6 +49,9 @@ struct Facts<'a> {
     /// Lights shining in one direction only.
     directional: usize,
     stairs: usize,
+    /// Objects on tile layers (ADR-0084), and of them on GM layers.
+    tiles: usize,
+    hidden_tiles: usize,
     missing: usize,
 }
 
@@ -114,6 +117,19 @@ fn summary_lines(f: &Facts) -> Vec<String> {
             )
         ));
     }
+    if f.tiles > 0 {
+        let objects = count(f.tiles, "object", "objects");
+        lines.push(if !f.data.tiles {
+            format!("{objects} on tile layers baked into the image (the format has no tiles)")
+        } else if f.hidden_tiles > 0 {
+            format!(
+                "{objects} as tiles of their own, {} hidden until revealed",
+                f.hidden_tiles
+            )
+        } else {
+            format!("{objects} as tiles of their own")
+        });
+    }
     if !left.is_empty() {
         lines.push(format!(
             "Not in this format: {} (they stay in MapSloth)",
@@ -133,7 +149,7 @@ fn summary_lines(f: &Facts) -> Vec<String> {
 /// many things the checklist says need a look.
 pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize) {
     let scene = s.document.scene();
-    let levels: Vec<(String, bool)> = export_levels(scene)
+    let levels: Vec<(String, bool)> = export_levels(scene, exporter.takes_tiles())
         .into_iter()
         .map(|(l, front)| (l.name, front))
         .collect();
@@ -141,6 +157,7 @@ pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<Stri
         let library = s.assets.library.borrow();
         vtt_check::check(scene, &|h| library.asset(h).ok().flatten().is_some())
     };
+    let tiled = tiles::tiled(scene);
     let lines = summary_lines(&Facts {
         levels: &levels,
         pixels: (
@@ -159,6 +176,8 @@ pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<Stri
             .filter(|l| l.on && l.directional())
             .count(),
         stairs: report.stairs.len(),
+        tiles: tiled.len(),
+        hidden_tiles: tiled.iter().filter(|(_, l, _)| tiles::hidden(l)).count(),
         missing: report.missing.len(),
     });
     (lines, report.issues())
@@ -267,17 +286,17 @@ fn export(ui: &MainWindow, s: &mut State) {
             let options = BakeOptions {
                 pixels_per_cell: ppc,
             };
-            let (levels, doors) = bake::for_export(
+            let (levels, art) = bake::for_export(
                 &scene,
                 &lookup,
                 images.as_ref(),
                 options,
                 exporter.split_overhead(),
-                exporter.animates_doors(),
+                exporter.drawn_by_vtt(),
             )
             .map_err(|e| e.to_string())?;
             exporter
-                .export_doors(&scene, &levels, &doors, &path)
+                .export_separate(&scene, &levels, &art, &path)
                 .map_err(|e| e.to_string())?;
             let mut missing: Vec<_> = levels
                 .iter()
@@ -360,8 +379,33 @@ mod tests {
             lights: 0,
             directional: 0,
             stairs: 2,
+            tiles: 0,
+            hidden_tiles: 0,
             missing: 3,
         }
+    }
+
+    #[test]
+    fn the_summary_says_where_tile_layers_go() {
+        let levels = [("Ground floor".to_string(), false)];
+        let tiles = VttData {
+            tiles: true,
+            ..VttData::default()
+        };
+        let mut f = facts(&levels, false, tiles);
+        (f.tiles, f.hidden_tiles) = (5, 2);
+        assert!(
+            summary_lines(&f)
+                .contains(&"5 objects as tiles of their own, 2 hidden until revealed".into())
+        );
+        f.hidden_tiles = 0;
+        assert!(summary_lines(&f).contains(&"5 objects as tiles of their own".into()));
+        f.data = VttData::default();
+        assert!(summary_lines(&f).contains(
+            &"5 objects on tile layers baked into the image (the format has no tiles)".into()
+        ));
+        f.tiles = 0;
+        assert!(!summary_lines(&f).iter().any(|l| l.contains("tile")));
     }
 
     #[test]
@@ -376,6 +420,7 @@ mod tests {
             lights: true,
             light_directions: true,
             stairs: true,
+            tiles: false,
         };
         assert_eq!(
             summary_lines(&facts(&levels, true, foundry)),
@@ -388,6 +433,7 @@ mod tests {
         );
         let uvtt = VttData {
             stairs: false,
+            tiles: false,
             ..foundry
         };
         let lines = summary_lines(&facts(&levels[..1], false, uvtt));
@@ -418,6 +464,7 @@ mod tests {
             lights: true,
             light_directions: false,
             stairs: false,
+            tiles: false,
         };
         assert!(
             summary_lines(&f).contains(
