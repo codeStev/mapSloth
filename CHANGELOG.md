@@ -54,6 +54,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- In smaller windows (e.g. 1280 px wide), the map dock on the right no longer gets cut off at the window's edge: its rows fit a narrow dock (the layer's role and opacity on rows of their own, **Remove layer** next to ▲ ▼, **Move selection here** below), and where the library under the map needs the room, the dock folds to its strip.
 - A door sound, light animation or wall setting from the file that MapSloth doesn't know shows in the menu as "… (from the file)". Picking another one, or none, replaces it for good: it no longer comes back on saving.
 - A map with several levels opens on the level it was saved on; older files open on the ground floor instead of the lowest level (e.g. the cellar).
 - With **Levels and layers** folded, the window couldn't grow taller than about 560 px: a maximized window drew only its top part and left the rest empty.

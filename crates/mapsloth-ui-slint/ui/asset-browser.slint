@@ -167,10 +167,13 @@ export component AssetBrowser inherits HorizontalLayout {
                 toggled(on) => { root.for-tool-toggled(on); }
             }
             Chip { text: "Recent"; on <=> root.recent; toggled(on) => { root.recent-toggled(on); } }
-            Caption { text: root.count; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
+            // Shortened and narrower in a narrow window, so the dock beside
+            // it keeps room.
+            Caption { text: root.count; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; min-width: 0; }
             Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
             Slider {
-                width: 100px;
+                min-width: 60px;
+                preferred-width: 100px;
                 minimum: 48;
                 maximum: 140;
                 value: root.thumb-size / 1px;
@@ -227,10 +230,11 @@ export component StampBrowser inherits HorizontalLayout {
             spacing: Tokens.dense(8px);
             padding-right: Tokens.dense(10px);
             height: Tokens.dense(28px);
-            Caption { text: root.count == 1 ? "1 stamp" : root.count + " stamps"; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; }
+            Caption { text: root.count == 1 ? "1 stamp" : root.count + " stamps"; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; min-width: 0; }
             Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
             Slider {
-                width: 100px;
+                min-width: 60px;
+                preferred-width: 100px;
                 minimum: 48;
                 maximum: 140;
                 value: root.thumb-size / 1px;
