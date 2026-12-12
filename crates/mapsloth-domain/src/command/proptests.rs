@@ -65,6 +65,8 @@ fn wall(id: u128, points: Vec<Point>) -> Wall {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Default::default(),
     }
 }
@@ -78,7 +80,10 @@ fn light(id: u128, position: Point) -> Light {
         color: Color::from_hex("#ffffff").unwrap(),
         intensity: 1.0,
         on: true,
+        angle: 360.0,
+        rotation: 0.0,
         levels: Vec::new(),
+        animation: None,
         opaque: Default::default(),
     }
 }

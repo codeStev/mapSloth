@@ -5,13 +5,39 @@ export struct ServiceRow { id: string, name: string, on: bool }
 
 // A tool in the toolbar: its id, its button text and whether a gap
 // separates it from the tool before (another group; plugin API, ADR-0036).
-export struct ToolButton { id: string, label: string, gap: bool }
+// A tool in the tools rail: its id, name, key, icon (SVG path data, 24 grid),
+// a letter for tools without an icon, and whether a new group starts with it.
+export struct ToolEntry { id: string, name: string, key: string, icon: string, letter: string, gap: bool }
+
+// Tools of one group, in rows (the tools dock shows four per row).
+export struct ToolRow { tools: [ToolEntry] }
+export struct ToolGroup { name: string, rows: [ToolRow] }
 
 // A row of a list in a tool panel (plugin API, ADR-0036).
 export struct PanelItem { key: string, label: string, selected: bool }
 
+// A piece of the status text: a word (with its space) or a key cap.
+export struct StatusPart { text: string, key: bool }
+// A word of the status text: its pieces, kept on one line.
+export struct StatusWord { parts: [StatusPart] }
+
+// A row of the map's legend: a section heading, or a mark's colour and
+// what it stands for (ADR-0072).
+export struct LegendRow { heading: bool, label: string, color: color, bar: bool, faded: bool }
+
+// A slider in a row of sliders side by side (`Widget::Row`).
+export struct PanelCell { id: string, label: string, min: float, max: float, value: float }
+
+// A row of the command palette (Ctrl+K): `head` starts a group.
+export struct CommandRow { head: bool, group: string, label: string, detail: string }
+
+// A row of "Ready for the VTT?": state 0 fine, 1 needs a look, 2 a note;
+// `action` "Fix", "Show" or "" (none).
+export struct CheckRow { state: int, title: string, detail: string, action: string }
+
 // An entry of an assets widget in a tool panel (plugin API, ADR-0036).
-export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color }
+// `adds`: an entry that adds one (a "+" tile, not removable).
+export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color, adds: bool }
 
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
 // kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
@@ -32,11 +58,19 @@ export struct PanelWidget {
     value: float,
     enabled: bool,
     rows: [PanelItem],
+    // Sliders side by side (kind 13).
+    cells: [PanelCell],
     picture: image,
     rotation: float,
     assets: [PanelAsset],
     removable: bool,
     drop-hover: int,
+    // An asset is being dragged from the library and this widget takes it.
+    drop-ready: bool,
+    // Part of the "Selected …" section: shown in the inspector (ADR-0059).
+    inspector: bool,
+    // Part of the panel's footer: kept in view at the dock's bottom.
+    footer: bool,
 }
 
 
@@ -50,15 +84,25 @@ export struct PortalMarker { x: length, y: length, width: length, height: length
 
 // One row of the Layers section (top layer first).
 // `kind` is a short hint on what the layer is for (e.g. "above tokens").
-export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool }
+// `tiles`: what the layer's objects become in VTTs with tiles (ADR-0084): "tiles", "hidden tiles" or "".
+export struct LayerRow { id: string, name: string, kind: string, visible: bool, target: bool, holds-objects: bool, count: string, tiles: string }
+
+// A level in the levels and layers tree (top first): its index in the
+// level list (bottom first), name, floor height, whether it is the current one.
+export struct LevelRow { index: int, name: string, meta: string, current: bool }
 
 // A keyed note's marker on the map (map-area coordinates of its center).
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
-export struct AssetRow { a: AssetCell, b: AssetCell, c: AssetCell }
+// A row of the asset grid: as many cells as fit the library's width.
+export struct AssetRow { cells: [AssetCell] }
 // One visible row of the browse tree (sections, categories, packs, tag sets, tags).
 export struct FilterRow { depth: int, key: string, label: string, count: string, expandable: bool, expanded: bool, selected: bool }
 
 // One color of the palette; "" = the asset's original colors.
 export struct PaletteColor { hex: string, fill: color }
+
+// A row of the send dialog's *Where* tree (ADR-0076): a folder (or the
+// top level) or a scene; `meta` marks the map's own scene.
+export struct VttRow { label: string, depth: int, folder: bool, meta: string }

@@ -1,12 +1,16 @@
-//! The Layers section of the side panel (ADR-0043): show or hide layers,
+//! The Layers section of the right dock (ADR-0043): show or hide layers,
 //! choose the layer new objects go on, add, remove, reorder, rename and
 //! change layers, move the selection onto one; and switching levels.
 
-use mapsloth_application::{layers, levels};
+use mapsloth_application::{layers, levels, tiles};
 use mapsloth_domain::{command::SetLayerCommand, id::LayerId, scene::LayerKind};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::LayerRow, wall, with_state};
+use crate::{
+    MainWindow, Shared, State, action,
+    generated::{LayerRow, LevelRow},
+    wall, with_state,
+};
 
 fn id_text(id: LayerId) -> SharedString {
     format!("{:032x}", id.0).into()
@@ -28,13 +32,17 @@ pub fn show(ui: &MainWindow, s: &State) {
         return;
     }
     s.shown_layers.set(Some(key));
-    let rows: Vec<LayerRow> = s
-        .document
-        .scene()
+    let scene = s.document.scene();
+    let rows: Vec<LayerRow> = scene
         .layers
         .iter()
         .rev()
         .map(|l| LayerRow {
+            count: count(
+                scene.objects.iter().filter(|o| o.layer == l.id).count(),
+                scene.fills.iter().filter(|f| f.layer == l.id).count(),
+            )
+            .into(),
             id: id_text(l.id),
             name: l.name.as_str().into(),
             // What the layer is for, in plain words (its name says which one).
@@ -49,6 +57,14 @@ pub fn show(ui: &MainWindow, s: &State) {
             visible: l.visible,
             target: Some(l.id) == target,
             holds_objects: true,
+            tiles: if tiles::hidden(l) {
+                "hidden tiles"
+            } else if tiles::sends_tiles(l) {
+                "tiles"
+            } else {
+                ""
+            }
+            .into(),
         })
         .collect();
     ui.set_layer_rows(ModelRc::new(VecModel::from(rows)));
@@ -56,6 +72,9 @@ pub fn show(ui: &MainWindow, s: &State) {
         ui.set_layer_name(layer.name.as_str().into());
         ui.set_layer_kind_index(kind_index(layer.kind));
         ui.set_layer_opacity(layer.opacity as f32);
+        ui.set_layer_tiles(layer.tiles && layer.kind != LayerKind::Overhead);
+        ui.set_layer_tiles_possible(layer.kind != LayerKind::Overhead);
+        ui.set_layer_tiles_hidden(layer.kind == LayerKind::Gm);
     }
     ui.set_can_remove_layer(s.document.scene().layers.len() > 1);
     let scene = s.document.scene();
@@ -65,6 +84,26 @@ pub fn show(ui: &MainWindow, s: &State) {
         .map(|l| SharedString::from(l.name.as_str()))
         .collect();
     ui.set_level_names(ModelRc::new(VecModel::from(names)));
+    // The tree lists levels top first.
+    let unit = wall::unit_label(&scene.grid.unit);
+    let levels: Vec<LevelRow> = scene
+        .levels()
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, l)| LevelRow {
+            index: i as i32,
+            name: l.name.as_str().into(),
+            meta: format!(
+                "{}{} {unit}",
+                if l.elevation > 0.0 { "+" } else { "" },
+                number(l.elevation)
+            )
+            .into(),
+            current: i == scene.level_index,
+        })
+        .collect();
+    ui.set_level_rows(ModelRc::new(VecModel::from(levels)));
     ui.set_level_index(scene.level_index as i32);
     // Offer a level other than the current one to move the selection to.
     let count = scene.levels().len() as i32;
@@ -77,6 +116,23 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_level_elevation(number(scene.level.elevation).into());
     ui.set_level_height(number(scene.level.height).into());
     ui.set_level_unit(wall::unit_label(&scene.grid.unit).into());
+}
+
+/// What a layer holds, e.g. "12 objects", "3 floors", "4 objects · 1 floor".
+fn count(objects: usize, floors: usize) -> String {
+    let part = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    [
+        part(objects, "object", "objects"),
+        part(floors, "floor", "floors"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 /// `v` without needless decimals ("10", "-12.5").
@@ -105,7 +161,7 @@ fn target(s: &State) -> Option<(LayerId, String)> {
 }
 
 /// After switching levels: what was selected lives on the old level.
-fn forget_selection(s: &mut State) {
+pub fn forget_selection(s: &mut State) {
     s.selection.clear();
     s.selection.set_fill(None);
     s.selection.set_wall(None);
@@ -234,6 +290,31 @@ fn connect_levels(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not remove the level: {e}"),
         };
     }));
+    // Map › Remove this level's terrain… (was in the Terrain tool's panel).
+    ui.on_level_terrain_removed(action(ui, state, |_, s| {
+        let level = s.document.scene().level.clone();
+        if s.document.scene().terrain.is_none() {
+            s.status = format!("{} has no terrain", level.name);
+            return;
+        }
+        let answer = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Warning)
+            .set_title("Remove the terrain?")
+            .set_description(format!(
+                "Removes everything painted with the Terrain tool on the ground of {}. It gets transparent there (levels below show through in VTTs). Undo brings it back.",
+                level.name
+            ))
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show();
+        if answer != rfd::MessageDialogResult::Ok {
+            return;
+        }
+        s.status = match levels::remove_terrain(s.document.editor_mut(), level.id) {
+            Ok(true) => format!("Removed the terrain of {} – it is transparent now", level.name),
+            Ok(false) => format!("{} has no terrain", level.name),
+            Err(e) => format!("Could not remove the terrain: {e}"),
+        };
+    }));
     ui.on_level_renamed(with_state(ui, state, |_, s, name: SharedString| {
         let id = s.document.scene().level.id;
         if let Err(e) = levels::rename_level(s.document.editor_mut(), id, name.trim()) {
@@ -326,6 +407,14 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
         if let Err(e) = layers::edit_layer(s.document.editor_mut(), id, |l| l.kind = kind) {
             s.status = format!("Could not change the layer: {e}");
         }
+    }));
+    ui.on_layer_tiles_toggled(with_state(ui, state, |_, s, on: bool| {
+        let Some((id, name)) = target(s) else { return };
+        s.status = match layers::edit_layer(s.document.editor_mut(), id, |l| l.tiles = on) {
+            Ok(()) if on => format!("{name}: its objects go to Foundry as tiles"),
+            Ok(()) => format!("{name}: its objects are baked into the image"),
+            Err(e) => format!("Could not change the layer: {e}"),
+        };
     }));
     ui.on_layer_opacity_done(with_state(ui, state, |_, s, opacity: f32| {
         let Some((id, _)) = target(s) else { return };

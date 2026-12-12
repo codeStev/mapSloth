@@ -19,6 +19,8 @@ accepted = [
     "0BSD",
     "MIT-0",
     "GPL-3.0-only",
+    # webpki-root-certs only (deny.toml exception, ADR-0073).
+    "CDLA-Permissive-2.0",
 ]
 # Our own crates are covered by LICENSE and LICENSE-MIT.
 private = { ignore = true }

@@ -53,6 +53,7 @@ cache/render-<ppi>.webp       # optional baked previews (may be regenerated)
   "elevation": 0, "blend": "normal", "visible": true, "opacity": 1.0 }
 ```
 Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
+Optional `"tiles": true | false`: the layer's objects go to VTTs that have tiles (Foundry) as tiles of their own instead of into the baked image (ADR-0084); `gm` layers' tiles are hidden until revealed. Absent: `true` for `gm` layers, else `false`; `overhead` layers stay in the image either way. Formats without tiles bake them.
 
 ### Objects (placed assets)
 ```json
@@ -67,29 +68,31 @@ Optional `"clip": [[u, v], …]` shows only part of the asset (a broken piece, A
 { "id": "uuid", "points": [[3,4],[3,9],[8,9]],
   "blocks": { "move": "full", "sight": "full", "light": "full", "sound": "limited" },
   "oneWay": null | "left" | "right",
+  "proximity": { "mode": "near" | "far", "distance": 2 },
   "height": [0, 10], "style": "sha256-…", "thickness": 0.3 }
 ```
-Blocking values: `none | limited | full`. `height` = elevation range in units. `style` is the wall texture it is drawn with (ADR-0042); `thickness` how thick it is drawn, in grid units (absent: as thick as the texture is high; ADR-0048).
+Blocking values: `none | limited | full`. `height` = elevation range in units. `style` is the wall texture it is drawn with (ADR-0042); `thickness` how thick it is drawn, in grid units (absent: as thick as the texture is high; ADR-0048). `oneWay` makes the wall block only what comes from one side: `left` or `right` as seen on the map walking along it from its first point to its last (absent or `null`: both sides). `proximity` lets sight and light pass depending on how far the source is from the wall: `near` passes sources closer than `distance` (grid units; a window to look through up close), `far` passes sources farther away (it blocks only up close); ADR-0083.
 
 ### Doors
 Separate objects that sit in a wall segment:
 ```json
 { "id": "uuid", "wall": "wall-id", "segment": 0, "span": [0.3, 0.7],
   "type": "door|secret|window|portcullis|gate",
-  "state": "closed|open|locked|jammed",
+  "state": "closed|open|locked|jammed|broken",
   "blocksWhen": { "closed": { "move": "full", "sight": "full", "sound": "limited" },
                   "open": {} },
   "swing": { "hinge": "start|end", "side": "left|right", "arc": 90 },
   "lock": { "dc": 15, "key": "free-text-or-id" },
   "assets": { "closed": "sha256-…", "open": "sha256-…" },
-  "sounds": { "open": "sha256-…", "close": "sha256-…" } }
+  "animation": { "type": "swing|slide|ascend|descend|swivel", "double": false },
+  "sounds": { "preset": "woodCreaky", "open": "sha256-…", "close": "sha256-…" } }
 ```
-`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that.
+`span` = fractions along the segment, so the door survives wall edits. Exporters split walls where the target needs that. `assets.closed` is the door's image, drawn in the wall's gap along the span; `animation` says how VTTs that animate doors open it (Foundry; ADR-0066). MapSloth uses only the closed image. `swing.hinge` is the end of the door its hinge is at (`start`: its lower `span` fraction; a sliding door slides towards it), `swing.side` the side it swings to, looking from the door's start to its end with y pointing down (`right` = clockwise around a hinge at the start); both default to `start`/`right`; a double door's leaves hinge at both ends and take only the side (ADR-0069). A `broken` door is an opening for good (a broken window still blocks movement); one without an image is a breach in the wall (ADR-0070). `sounds.preset` names the sound the door makes opening and closing in VTTs that play one (ADR-0081), one of `woodBasic`, `woodCreaky`, `woodHeavy`, `stoneBasic`, `stoneRocky`, `stoneSandy`, `metal`, `industrial`, `industrialCreaky`, `jail`, `jailCreaky`, `jailHeavy`, `slidingWood`, `slidingMetal`, `slidingMetalHeavy`, `slidingModern`, `magicDoor`, `magicWall`, `futuristicFast`, `futuristicHydraulic`, `futuristicForcefield` (Foundry VTT's names); none: the VTT's default.
 
 ### Portals
 ```json
 { "id": "uuid",
-  "a": { "id": "anchor-uuid", "scene": "self", "shape": { "rect": [10,4,1,2] }, "facing": 90 },
+  "a": { "id": "anchor-uuid", "scene": "self", "shape": { "rect": [10,4,1,2] }, "facing": 90, "asset": "sha256-…" },
   "b": { "id": "anchor-uuid", "scene": "map-uuid", "anchor": "anchor-uuid" },
   "bidirectional": true,
   "transmits": { "tokens": true, "sight": false, "light": false, "sound": false },
@@ -103,10 +106,10 @@ Cross-scene links point at anchor IDs, never coordinates. Stairs and ladders are
 ```json
 { "id": "uuid", "pos": [5,6], "bright": 4, "dim": 8,
   "color": "#ffb060", "intensity": 0.8, "angle": 360, "rotation": 0,
-  "animation": { "type": "torch|pulse|flicker|none", "speed": 0.5 },
+  "animation": { "type": "flame", "speed": 5, "intensity": 5 },
   "elevation": 0, "state": "on" }
 ```
-Radii are in grid units.
+Radii are in grid units. `angle` is the beam's width in degrees (1 to 360; 360, the default, shines all around) and `rotation` where its middle points, in degrees clockwise from straight down (as Foundry VTT turns lights); when left out they are 360 and 0 (ADR-0067). `animation` says how the light moves in VTTs that animate lights (ADR-0082): `type` one of Foundry VTT's light animations (`flame` (a torch), `torch` (flickering), `pulse`, `wave`, `chroma`, `fog`, `sunburst`, `dome`, `emanation`, `hexa`, `ghost`, `energy`, `vortex`, `witchwave`, `rainbowswirl`, `radialrainbow`, `fairy`, `grid`, `starlight`, `smokepatch`, `revolving`, `siren`, `reactivepulse`), `speed` 0–10 and `intensity` 1–10 (both 5 when left out); left out or `none`: a steady light.
 
 ### Levels
 Floors of a map (ADR-0032). Maps with one level keep their art at the top level. With several levels, the art moves into `levels` (bottom first) and map-wide elements (walls, lights, notes, portals) name their levels:
@@ -119,6 +122,8 @@ Floors of a map (ADR-0032). Maps with one level keep their art at the top level.
 "walls": [ { "id": "uuid", "points": [ … ], "levels": ["uuid"] } ]
 ```
 A missing or empty `levels` set on an element means every level.
+
+With `levels`, the top-level `"currentLevel": "uuid"` names the level the map was saved on; editors open it there. When it is missing or names no level of the map, they open on the lowest level at or above elevation 0 (else the first) (ADR-0088).
 
 ### Terrain
 Painted ground: tileable textures (any number of slots, up to 32) blended by a weight map over the whole map (ADR-0028, ADR-0049):
@@ -221,6 +226,7 @@ history.json                                       # optional version history
   "tileable": false, "colorMask": "sha256-…" | null,
   "variants": ["sha256-…"], "origin": { "path": "original/path/in/source.png" } }
 ```
+An end's `asset` is an image filling its area, turned by its `facing` (stairs, a ladder, a trapdoor; ADR-0066).
 
 ### Typed styles (assets with semantics)
 - **Wall style:** texture hash, thickness, end caps, default `blocks`.

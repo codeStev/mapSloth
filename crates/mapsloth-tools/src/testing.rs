@@ -1,6 +1,6 @@
 //! Drives tools in tests: a scene, the state a host keeps, and pointer events.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use mapsloth_application::{
     camera::Camera,
@@ -12,8 +12,9 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::Color,
+    door::DoorSound,
     geometry::Point,
-    id::{LayerId, SceneId, WallId},
+    id::{DoorId, LayerId, SceneId, WallId},
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
     wall::Blocking,
 };
@@ -31,11 +32,18 @@ pub struct Harness {
     pub view_size: Point,
     pub snap: SnapSettings,
     pub status: String,
+    /// The door the tool asked to preview opening.
+    pub preview_door: Option<DoorId>,
+    /// The door sound the tool asked to hear.
+    pub preview_sound: Option<DoorSound>,
     pub modifiers: Modifiers,
     pub picked_asset: Option<ContentHash>,
     pub color: Option<Color>,
     /// Assets have a 2 × 2 px image (else none, like before decoding).
     pub textured: bool,
+    /// Assets are colorable with a 2 × 2 px pure-red mask image (wins
+    /// over `textured`).
+    pub colorable: bool,
     /// Assets are wall-mounted (like a wall torch).
     pub wall_mounted: bool,
 }
@@ -77,6 +85,30 @@ impl AssetLookup for Textured {
     }
 }
 
+/// The mask image of [`RedMask`] (one image, as a host's cache keeps it).
+static MASK: LazyLock<Arc<DecodedImage>> = LazyLock::new(|| {
+    Arc::new(DecodedImage {
+        width: 2,
+        height: 2,
+        rgba: [255, 0, 0, 255].repeat(4),
+    })
+});
+
+/// Every asset is a colorable 1 × 1 cell placeholder with a red mask image.
+struct RedMask;
+
+impl AssetLookup for RedMask {
+    fn base_size(&self, h: &ContentHash) -> Point {
+        NoAssets.base_size(h)
+    }
+    fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+        Some(MASK.clone())
+    }
+    fn colorable(&self, _: &ContentHash) -> bool {
+        true
+    }
+}
+
 impl Harness {
     /// A 20 × 20 map, 32 px per cell, with (0, 0) at the screen's top-left.
     pub fn new() -> Self {
@@ -106,10 +138,13 @@ impl Harness {
                 threshold: 0.0,
             },
             status: String::new(),
+            preview_door: None,
+            preview_sound: None,
             modifiers: Modifiers::default(),
             picked_asset: None,
             color: None,
             textured: false,
+            colorable: false,
             wall_mounted: false,
         }
     }
@@ -117,6 +152,8 @@ impl Harness {
     fn assets(&self) -> &'static dyn AssetLookup {
         if self.wall_mounted {
             &Mounted
+        } else if self.colorable {
+            &RedMask
         } else if self.textured {
             &Textured
         } else {
@@ -157,6 +194,8 @@ impl Harness {
             color: self.color,
             target_layer: Some(LayerId(1)),
             status: &mut self.status,
+            preview_door: &mut self.preview_door,
+            preview_sound: &mut self.preview_sound,
         }
     }
 

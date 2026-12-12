@@ -10,9 +10,9 @@ use std::{
 };
 
 use mapsloth_domain::{
-    color::Color,
+    color::{Appearance, Color},
     command::{Command, SwitchLevelCommand},
-    door::Door,
+    door::{Door, DoorKind, DoorState},
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, polygon_contains, rotate},
@@ -25,10 +25,14 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    art,
     fluids::{self, FluidField},
-    layers, levels, paths,
+    layers, levels,
+    paths::{self, StripVertex},
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
-    terrain, walls,
+    terrain,
+    tiles::{self, Tile, TileImage},
+    walls,
 };
 
 /// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
@@ -483,8 +487,16 @@ pub fn bake_levels_split(
 
 /// The levels an export bakes, bottom first (as [`bake_levels`] and
 /// [`bake_levels_split`] return them), each with whether a split bake gives
-/// it a foreground, so exporters can name their files before baking.
-pub fn export_levels(scene: &Scene) -> Vec<(LevelInfo, bool)> {
+/// it a foreground, so exporters can name their files before baking. For
+/// VTTs with `tiles`, objects that go as tiles don't count (ADR-0084).
+pub fn export_levels(scene: &Scene, tiles: bool) -> Vec<(LevelInfo, bool)> {
+    let stripped;
+    let scene = if tiles {
+        stripped = tiles::without(scene);
+        &stripped
+    } else {
+        scene
+    };
     let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
     ids.into_iter()
         .filter_map(|id| level_view(scene, id))
@@ -505,6 +517,100 @@ fn has_overhead_art(scene: &Scene) -> bool {
             scene.objects.iter().any(|o| o.layer == l.id)
                 || scene.fills.iter().any(|f| f.layer == l.id)
         })
+}
+
+/// A door's image, for exporters that draw doors themselves (ADR-0066).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoorImage {
+    /// The image's asset.
+    pub asset: ContentHash,
+    /// The image at (about) the export's pixels per cell.
+    pub image: DecodedImage,
+    /// Its pixels per grid cell (smaller than the export's if the asset's
+    /// own image is).
+    pub pixels_per_cell: f64,
+}
+
+/// Whether an exporter that animates doors draws `door` itself: doors and
+/// secret doors with an image, not broken (a VTT's windows are walls, not
+/// doors; a broken door is drawn in, ADR-0070).
+pub fn animated(door: &Door) -> bool {
+    door.art.is_some() && door.kind != DoorKind::Window && door.state != DoorState::Broken
+}
+
+/// What an exporter's VTT draws itself instead of the baked images.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DrawnByVtt {
+    /// Door images, animated (ADR-0066).
+    pub doors: bool,
+    /// Objects on tile layers, as tiles (ADR-0084).
+    pub tiles: bool,
+}
+
+/// What an export sends apart from the baked images.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeparateArt {
+    /// The images of the doors the VTT draws.
+    pub doors: Vec<DoorImage>,
+    /// The objects that go as tiles.
+    pub tiles: Vec<Tile>,
+    /// Their images, one per asset and look.
+    pub tile_images: Vec<TileImage>,
+}
+
+/// Bakes `scene`'s levels for an export (split for exporters drawing roofs
+/// above tokens). What the VTT draws itself (`drawn`) is left out of the
+/// images and comes separately: door images, tiles and their images.
+pub fn for_export(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+    split: bool,
+    drawn: DrawnByVtt,
+) -> Result<(Vec<LevelBake>, SeparateArt), BakeError> {
+    let bake = if split {
+        bake_levels_split
+    } else {
+        bake_levels
+    };
+    let ppc = f64::from(options.pixels_per_cell.max(1));
+    let mut separate = SeparateArt::default();
+    let mut without = if drawn.tiles {
+        let (without, tiles, tile_images) = tiles::split_off(scene, assets, images, ppc);
+        separate.tiles = tiles;
+        separate.tile_images = tile_images;
+        without
+    } else {
+        scene.clone()
+    };
+    if drawn.doors {
+        let mut wanted: Vec<ContentHash> = Vec::new();
+        // Doors are map-wide (ADR-0032): one list for every level.
+        for door in &mut without.doors {
+            if animated(door)
+                && let Some(art) = door.art.take()
+                && !wanted.contains(&art)
+            {
+                wanted.push(art);
+            }
+        }
+        separate.doors = wanted
+            .into_iter()
+            .filter_map(|asset| {
+                let base = assets.base_size(&asset);
+                let side = (base.x.max(base.y) * ppc).ceil().clamp(8.0, 8192.0) as u32;
+                let image = images.decode(&asset, side).ok()?;
+                let pixels_per_cell = f64::from(image.width) / base.x.max(1e-6);
+                Some(DoorImage {
+                    asset,
+                    image,
+                    pixels_per_cell,
+                })
+            })
+            .collect();
+    }
+    Ok((bake(&without, assets, images, options)?, separate))
 }
 
 /// Bakes `scene` at `options.pixels_per_cell`.
@@ -571,6 +677,16 @@ fn draw_scene(
     // then its objects.
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
+    // Door and portal images go with the wall art (ADR-0066).
+    let art = art::placed(scene, assets, true, None);
+    let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
+        for piece in &walls {
+            draw_strip(canvas, &piece.path, &piece.strip(), assets, images, ppc);
+        }
+        for object in &art {
+            draw_object(canvas, object, assets, images, ppc, 1.0);
+        }
+    };
     let draw_layer = |canvas: &mut Canvas, images: &mut Images, layer: &Layer| {
         if !layer.visible {
             return;
@@ -604,9 +720,7 @@ fn draw_scene(
     }
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
         if i == plan.walls_before && below {
-            for piece in &walls {
-                draw_path(canvas, piece, assets, images, ppc);
-            }
+            draw_wall_art(canvas, images);
         }
         // Below the first Overhead/GM layer: the background part.
         if (i < plan.walls_before && below) || (i >= plan.walls_before && above) {
@@ -614,9 +728,7 @@ fn draw_scene(
         }
     }
     if plan.walls_before >= scene.layers.len() && below {
-        for piece in &walls {
-            draw_path(canvas, piece, assets, images, ppc);
-        }
+        draw_wall_art(canvas, images);
     }
 }
 
@@ -732,7 +844,18 @@ fn draw_path(
     images: &mut Images,
     ppc: f64,
 ) {
-    let strip = paths::strip(path);
+    draw_strip(canvas, path, &paths::strip(path), assets, images, ppc);
+}
+
+/// Draws `strip` (triangles) with `path`'s texture, width and fade.
+fn draw_strip(
+    canvas: &mut Canvas,
+    path: &Path,
+    strip: &[StripVertex],
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+) {
     if strip.is_empty() {
         return;
     }
@@ -874,9 +997,7 @@ fn draw_fill(
         return;
     };
     let tint = fill.tint.map_or([1.0; 4], unit);
-    // Tinted (colorable) textures are shading only, like in the editor:
-    // grey ones and red masks alike take the tint.
-    let tinted = tint[..3].iter().any(|c| (c - tint[3]).abs() > f32::EPSILON);
+    let tinted = is_tinted(tint);
     let points: Vec<Point> = fill
         .polygon
         .iter()
@@ -907,8 +1028,7 @@ fn draw_fill(
                 let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
                 let mut c = sample(&texture, wx / tile.x, wy / tile.y, true);
                 if tinted {
-                    let shade = c[0].max(c[1]).max(c[2]);
-                    c = [shade, shade, shade, c[3]];
+                    c = shading(c);
                 }
                 let k = tint[3] * opacity;
                 canvas.blend(
@@ -942,6 +1062,7 @@ fn draw_object(
         return;
     };
     let tint = o.appearance.tint.map_or([1.0; 4], unit);
+    let tinted = is_tinted(tint);
     let mask = o
         .appearance
         .mask_color
@@ -990,6 +1111,9 @@ fn draw_object(
             if let Some(m) = mask {
                 c = recolor(c, m);
             }
+            if tinted {
+                c = shading(c);
+            }
             for v in &mut c[..3] {
                 *v *= shade;
             }
@@ -1029,6 +1153,69 @@ fn crack_distance(clip: &[Point], uv: Point, px: Point) -> f64 {
             (p.x - a.x - abx * t).hypot(p.y - a.y - aby * t)
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// `image` (straight alpha) as an object with `appearance` is drawn: the
+/// mask colour on its pure-red parts (shading kept), then the tint (on
+/// the image's shading only), like the bake does. For previews of new objects; colorability is the
+/// caller's to check (`appearance` already filtered).
+pub fn with_appearance(image: &DecodedImage, appearance: &Appearance) -> DecodedImage {
+    if *appearance == Appearance::default() {
+        return image.clone();
+    }
+    let tint = appearance.tint.map_or([1.0; 4], unit);
+    let mask = appearance.mask_color.map(unit);
+    let mut rgba = image.rgba.clone();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let a = f32::from(px[3]) / 255.0;
+        // Premultiplied, as `recolor` works.
+        let mut c = [
+            f32::from(px[0]) / 255.0 * a,
+            f32::from(px[1]) / 255.0 * a,
+            f32::from(px[2]) / 255.0 * a,
+            a,
+        ];
+        if let Some(m) = mask {
+            c = recolor(c, m);
+        }
+        if is_tinted(tint) {
+            c = shading(c);
+        }
+        let k = tint[3];
+        let out = [
+            c[0] * tint[0] * k,
+            c[1] * tint[1] * k,
+            c[2] * tint[2] * k,
+            c[3] * k,
+        ];
+        let alpha = out[3];
+        for i in 0..3 {
+            let straight = if alpha > 0.0 { out[i] / alpha } else { 0.0 };
+            px[i] = (straight.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+        px[3] = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    DecodedImage {
+        width: image.width,
+        height: image.height,
+        rgba,
+    }
+}
+
+/// Whether `tint` (straight alpha) colours what it is on: tinted,
+/// colorable textures are shading only, like in the editor. A white one
+/// only fades (the editor tests the premultiplied colour against its
+/// alpha, the same thing).
+fn is_tinted(tint: [f32; 4]) -> bool {
+    tint[..3].iter().any(|c| (c - 1.0).abs() > f32::EPSILON)
+}
+
+/// A sample's shading: its brightest channel as grey, so grey textures
+/// and red ones (Dungeondraft's colorable patterns) alike take a tint's
+/// colour instead of mixing with their own.
+fn shading(c: [f32; 4]) -> [f32; 4] {
+    let shade = c[0].max(c[1]).max(c[2]);
+    [shade, shade, shade, c[3]]
 }
 
 /// Recolors a pure-red (Dungeondraft mask) sample with `mask`, keeping its

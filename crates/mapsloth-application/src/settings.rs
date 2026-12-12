@@ -25,14 +25,25 @@ pub struct Settings {
     pub color: String,
     /// Whether the asset browser's Browse tree is open.
     pub browse_open: bool,
-    /// Whether the side panel's Map section (level, size, layers) is open.
+    /// Whether the right dock's Map section (level, size, layers) is open.
     pub map_open: bool,
     /// Seconds between autosaves (at least 5).
     pub autosave_seconds: u32,
+    /// The UI theme's id (ADR-0063), or `system` to follow the desktop's
+    /// dark or light setting. An unknown id falls back to the default.
+    pub theme: String,
+    /// The UI density (ADR-0063): `comfortable` or `compact`.
+    pub density: String,
     /// Options of tools on the plugin API, by tool id, then option name.
     pub tools: BTreeMap<String, BTreeMap<String, String>>,
     /// Options of service plugins (incl. whether they run), by id.
     pub services: BTreeMap<String, BTreeMap<String, String>>,
+    /// Options of VTT links (ADR-0073: relay URL, last world), by link id;
+    /// never their keys.
+    pub links: BTreeMap<String, BTreeMap<String, String>>,
+    /// Window layout the UI keeps for itself (e.g. dock sizes, folded docks;
+    /// ADR-0059): not interpreted here.
+    pub layout: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -49,8 +60,12 @@ impl Default for Settings {
             browse_open: false,
             map_open: true,
             autosave_seconds: 30,
+            theme: "moss-dark".into(),
+            density: "comfortable".into(),
             tools: BTreeMap::new(),
             services: BTreeMap::new(),
+            links: BTreeMap::new(),
+            layout: BTreeMap::new(),
         }
     }
 }

@@ -20,7 +20,8 @@ use mapsloth_domain::{
     scene::{ContentHash, PLACEHOLDER_SIZE},
 };
 use slint::{
-    ComponentHandle, Image, Model, ModelNotify, ModelTracker, Rgba8Pixel, SharedPixelBuffer,
+    ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel,
+    SharedPixelBuffer, VecModel,
 };
 
 use crate::{
@@ -32,8 +33,8 @@ use crate::{
 pub const TEXTURE_SIDE: u32 = 512;
 /// Longest side of browser thumbnails.
 pub const THUMBNAIL_SIDE: u32 = 96;
-/// Assets per row of the browser grid.
-pub const COLUMNS: usize = 3;
+/// Assets per row of the browser grid until the library reports its width.
+const COLUMNS: usize = 3;
 
 /// The library plus caches. Each part has its own `RefCell`: Slint calls the
 /// grid model synchronously, so nothing here may be borrowed across UI calls.
@@ -277,7 +278,7 @@ impl SearchWorker {
     }
 }
 
-/// The browser grid: rows of [`COLUMNS`] assets from the current search
+/// The browser grid: rows of as many assets as fit (`columns`) from the current search
 /// result (held in memory), with thumbnails requested only for rows Slint
 /// actually shows.
 pub struct AssetGrid {
@@ -294,7 +295,20 @@ pub struct AssetGrid {
     /// Thumbnails requested but not ready yet → row to refresh.
     waiting: RefCell<HashMap<ContentHash, usize>>,
     notify: ModelNotify,
+    /// Assets per row, as many as fit the library's width.
+    columns: Cell<usize>,
+    /// The active tool's library category (`Tool::asset_category`; empty:
+    /// none) and whether "For this tool" narrows the grid to it.
+    tool_category: RefCell<String>,
+    for_tool: Cell<bool>,
+    /// Assets picked lately, newest first, and whether "Recent" shows only
+    /// them (in that order).
+    recent: RefCell<Vec<ContentHash>>,
+    show_recent: Cell<bool>,
 }
+
+/// How many picked assets "Recent" remembers.
+const RECENT: usize = 60;
 
 impl AssetGrid {
     pub fn new(assets: Rc<Assets>, worker: SearchWorker) -> Self {
@@ -309,9 +323,24 @@ impl AssetGrid {
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
             notify: ModelNotify::default(),
+            columns: Cell::new(COLUMNS),
+            tool_category: RefCell::default(),
+            for_tool: Cell::new(false),
+            recent: RefCell::default(),
+            show_recent: Cell::new(false),
         };
         grid.search("");
         grid
+    }
+
+    /// Lays the grid out in `columns` per row (the library's width changed).
+    pub fn set_columns(&self, columns: usize) {
+        let columns = columns.max(1);
+        if self.columns.replace(columns) != columns {
+            // Rows waiting for thumbnails are numbered differently now.
+            self.waiting.borrow_mut().clear();
+            self.notify.reset();
+        }
     }
 
     /// Number of assets in the current result.
@@ -340,6 +369,53 @@ impl AssetGrid {
         self.send(false);
     }
 
+    /// The active tool changed; with "For this tool" on, searches again.
+    pub fn set_tool_category(&self, category: &str) {
+        if *self.tool_category.borrow() == category {
+            return;
+        }
+        *self.tool_category.borrow_mut() = category.to_string();
+        if self.for_tool.get() {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// Turns "For this tool" on or off.
+    pub fn set_for_tool(&self, on: bool) {
+        if self.for_tool.replace(on) != on {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// Turns "Recent" on or off.
+    pub fn set_show_recent(&self, on: bool) {
+        if self.show_recent.replace(on) != on {
+            self.text_changed.set(true);
+            self.send(false);
+        }
+    }
+
+    /// An asset was picked: it goes to the front of "Recent".
+    pub fn used(&self, hash: &ContentHash) {
+        let mut recent = self.recent.borrow_mut();
+        recent.retain(|h| h != hash);
+        recent.insert(0, hash.clone());
+        recent.truncate(RECENT);
+    }
+
+    /// The assets picked lately, newest first.
+    pub fn recent(&self) -> std::cell::Ref<'_, Vec<ContentHash>> {
+        self.recent.borrow()
+    }
+
+    /// Restores the assets picked lately (newest first).
+    pub fn set_recent(&self, mut recent: Vec<ContentHash>) {
+        recent.truncate(RECENT);
+        *self.recent.borrow_mut() = recent;
+    }
+
     /// Re-runs the current search after the library changed (an import).
     pub fn refresh(&self) {
         self.send(true);
@@ -348,7 +424,11 @@ impl AssetGrid {
     fn send(&self, library_changed: bool) {
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
-        let query = self.filters.borrow().query(self.text.borrow().clone());
+        let mut query = self.filters.borrow().query(self.text.borrow().clone());
+        let category = self.tool_category.borrow();
+        if self.for_tool.get() && !category.is_empty() {
+            query.category = Some(category.clone());
+        }
         let _ = self
             .worker
             .requests
@@ -371,7 +451,11 @@ impl AssetGrid {
         if generation != self.generation.get() {
             return false;
         }
-        *self.items.borrow_mut() = items;
+        *self.items.borrow_mut() = if self.show_recent.get() {
+            recent_first(items, &self.recent.borrow())
+        } else {
+            items
+        };
         self.waiting.borrow_mut().clear();
         self.notify.reset();
         self.text_changed.replace(false)
@@ -450,22 +534,63 @@ impl AssetGrid {
     }
 }
 
+/// The `recent` assets among `items`, in `recent`'s order.
+fn recent_first(items: Vec<AssetSummary>, recent: &[ContentHash]) -> Vec<AssetSummary> {
+    let mut by_hash: HashMap<ContentHash, AssetSummary> =
+        items.into_iter().map(|a| (a.hash.clone(), a)).collect();
+    recent.iter().filter_map(|h| by_hash.remove(h)).collect()
+}
+
 impl Model for AssetGrid {
     type Data = AssetRow;
 
     fn row_count(&self) -> usize {
-        self.count().div_ceil(COLUMNS)
+        self.count().div_ceil(self.columns.get())
     }
 
     fn row_data(&self, row: usize) -> Option<AssetRow> {
-        (row < self.row_count()).then(|| AssetRow {
-            a: self.cell(row * COLUMNS, row),
-            b: self.cell(row * COLUMNS + 1, row),
-            c: self.cell(row * COLUMNS + 2, row),
+        let columns = self.columns.get();
+        (row < self.row_count()).then(|| {
+            let first = row * columns;
+            let last = (first + columns).min(self.count());
+            let cells: Vec<AssetCell> = (first..last).map(|i| self.cell(i, row)).collect();
+            AssetRow {
+                cells: ModelRc::new(VecModel::from(cells)),
+            }
         })
     }
 
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(n: char) -> AssetSummary {
+        AssetSummary {
+            hash: ContentHash::parse(&format!("sha256-{}", n.to_string().repeat(64))).unwrap(),
+            name: n.to_string(),
+            category: "objects".into(),
+            pack: "pack".into(),
+            width: 1,
+            height: 1,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }
+    }
+
+    #[test]
+    fn recent_shows_only_picked_assets_newest_first() {
+        let items = vec![asset('a'), asset('b'), asset('c')];
+        let recent = [asset('c').hash, asset('d').hash, asset('a').hash];
+        let names: Vec<String> = recent_first(items, &recent)
+            .into_iter()
+            .map(|a| a.name)
+            .collect();
+        assert_eq!(names, ["c", "a"]);
     }
 }

@@ -5,7 +5,7 @@ use mapsloth_adapter_file::FileSceneRepository;
 use mapsloth_application::ports::SceneRepository;
 use mapsloth_domain::{
     color::{Appearance, Color},
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     geometry::{Point, Transform},
     id::{DoorId, FillId, LayerId, LightId, ObjectId, SceneId, WallId},
@@ -88,6 +88,8 @@ fn wall() -> impl Strategy<Value = Wall> {
         levels: Vec::new(),
         style,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     })
 }
@@ -108,22 +110,55 @@ fn door_state() -> impl Strategy<Value = DoorState> {
         Just(DoorState::Open),
         Just(DoorState::Locked),
         Just(DoorState::Jammed),
+        Just(DoorState::Broken),
     ]
 }
 
-/// A door on segment 0 of the wall it is given.
+fn open_style() -> impl Strategy<Value = OpenStyle> {
+    prop_oneof![
+        Just(OpenStyle::Swing),
+        Just(OpenStyle::Slide),
+        Just(OpenStyle::Ascend),
+        Just(OpenStyle::Descend),
+        Just(OpenStyle::Swivel),
+    ]
+}
+
+/// A door on segment 0 of the wall it is given, with or without an image
+/// (the animation is kept only with an image, ADR-0066).
 fn door() -> impl Strategy<Value = Door> {
-    (0.0..0.5f64, 0.05..0.5f64, door_kind(), door_state()).prop_map(
-        |(start, length, kind, state)| Door {
+    (
+        0.0..0.5f64,
+        0.05..0.5f64,
+        door_kind(),
+        door_state(),
+        option::of((hash(), open_style(), any::<bool>())),
+        any::<(bool, bool)>(),
+    )
+        .prop_map(|(start, length, kind, state, art, (end, left))| Door {
             id: DoorId(0),
             wall: WallId(0),
             segment: 0,
             span: (start, start + length),
             kind,
             state,
+            art: art.as_ref().map(|(h, ..)| h.clone()),
+            animation: DoorAnimation {
+                hinge: if end { Hinge::End } else { Hinge::Start },
+                side: if left {
+                    SwingSide::Left
+                } else {
+                    SwingSide::Right
+                },
+                ..art.map_or_else(Default::default, |(_, style, double)| DoorAnimation {
+                    style,
+                    double,
+                    ..DoorAnimation::default()
+                })
+            },
+            sound: None,
             opaque: Opaque::default(),
-        },
-    )
+        })
 }
 
 fn light() -> impl Strategy<Value = Light> {
@@ -134,18 +169,25 @@ fn light() -> impl Strategy<Value = Light> {
         color(),
         0.0..2.0f64,
         any::<bool>(),
+        prop_oneof![Just(360.0), 1.0..360.0f64],
+        0.0..360.0f64,
     )
-        .prop_map(|(position, bright, extra, color, intensity, on)| Light {
-            id: LightId(0),
-            position,
-            bright,
-            dim: bright + extra,
-            color,
-            intensity,
-            on,
-            levels: Vec::new(),
-            opaque: Opaque::default(),
-        })
+        .prop_map(
+            |(position, bright, extra, color, intensity, on, angle, rotation)| Light {
+                id: LightId(0),
+                position,
+                bright,
+                dim: bright + extra,
+                color,
+                intensity,
+                on,
+                angle,
+                rotation,
+                levels: Vec::new(),
+                animation: None,
+                opaque: Opaque::default(),
+            },
+        )
 }
 
 fn fill() -> impl Strategy<Value = Fill> {

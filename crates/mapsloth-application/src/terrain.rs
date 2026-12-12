@@ -34,10 +34,15 @@ pub struct Brush {
     pub slot: usize,
     /// 0..=1: how far one dab moves the weights at the center.
     pub strength: f64,
-    /// Erases instead: lowers every slot's weight, so the terrain gets
+    /// Erases instead: lowers the slots' weights, so the terrain gets
     /// transparent (weights summing to less than full let what's below
     /// show through); `slot` is ignored.
     pub erase: bool,
+    /// Slots erasing leaves alone (bit `i`: slot `i`; 0: it erases every
+    /// slot). The erased slots' share goes to the spared ones under the
+    /// brush; where there are none, to the base (slot 0) on the ground if
+    /// it is spared, else the terrain gets transparent there.
+    pub spare: u32,
     /// 0..=1: how much of the radius is fully covered; the rest fades out
     /// (0: soft from the middle, 1: a hard edge, kept a few samples wide).
     pub hardness: f64,
@@ -166,9 +171,7 @@ impl Stroke {
                 let w = patch.sample_mut(at);
                 w.copy_from_slice(before);
                 if brush.erase {
-                    for v in w.iter_mut() {
-                        *v = (f64::from(*v) * (1.0 - f)).round() as u8;
-                    }
+                    erase(w, f, brush.spare, self.surface == Surface::Ground);
                 } else {
                     blend(w, brush.slot, f);
                 }
@@ -446,9 +449,9 @@ pub fn remove_paint(editor: &mut SceneEditor, id: PaintId) -> Result<bool, Comma
     Ok(true)
 }
 
-/// The weights of the samples under `brush` after one dab, as a patch;
-/// `None` if the brush misses the terrain.
-pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
+/// The weights of the samples under `brush` after one dab on `surface`'s
+/// `terrain`, as a patch; `None` if the brush misses the terrain.
+pub fn dab(terrain: &Terrain, surface: Surface, brush: Brush) -> Option<WeightPatch> {
     if brush.slot >= terrain.slot_count() {
         return None;
     }
@@ -471,15 +474,47 @@ pub fn dab(terrain: &Terrain, brush: Brush) -> Option<WeightPatch> {
             }
             let w = patch.sample_mut((row * patch.width + col) as usize);
             if brush.erase {
-                for v in w.iter_mut() {
-                    *v = (f64::from(*v) * (1.0 - f)).round() as u8;
-                }
+                erase(w, f, brush.spare, surface == Surface::Ground);
             } else {
                 blend(w, brush.slot, f);
             }
         }
     }
     Some(patch)
+}
+
+/// Takes `f` (0..=1) of every slot's weight in `w` away, except the slots
+/// in `spare` (see [`Brush::spare`]): their share goes to the spared slots
+/// in proportion to their weights; where none has any, to the base (slot 0)
+/// if `base_fills` and it is spared; else it's gone (transparent).
+fn erase(w: &mut [u8], f: f64, spare: u32, base_fills: bool) {
+    let spared = |i: usize| i < 32 && spare & (1 << i) != 0;
+    let mut freed = 0.0;
+    for (i, v) in w.iter_mut().enumerate() {
+        if !spared(i) {
+            let x = f64::from(*v);
+            let left = (x * (1.0 - f)).round();
+            freed += x - left;
+            *v = left as u8;
+        }
+    }
+    if spare == 0 || freed <= 0.0 {
+        return;
+    }
+    let others: f64 = (0..w.len())
+        .filter(|i| spared(*i))
+        .map(|i| f64::from(w[i]))
+        .sum();
+    if others > 0.0 {
+        let room = 255.0 - w.iter().map(|v| f64::from(*v)).sum::<f64>();
+        let freed = freed.min(room.max(0.0));
+        for i in (0..w.len()).filter(|i| spared(*i)) {
+            let x = f64::from(w[i]);
+            w[i] = (x + freed * x / others).round().clamp(0.0, 255.0) as u8;
+        }
+    } else if base_fills && spared(0) {
+        w[0] = (f64::from(w[0]) + freed).round().clamp(0.0, 255.0) as u8;
+    }
 }
 
 /// Moves weights `w` towards `slot` by `f` (0..=1): every weight keeps
@@ -508,7 +543,11 @@ pub fn paint(editor: &mut SceneEditor, surface: Surface, brush: Brush) -> Result
         return Ok(());
     }
     ensure_terrain(editor, surface)?;
-    let Some(patch) = editor.scene().surface(surface).and_then(|t| dab(t, brush)) else {
+    let Some(patch) = editor
+        .scene()
+        .surface(surface)
+        .and_then(|t| dab(t, surface, brush))
+    else {
         return Ok(());
     };
     editor.execute(&PaintTerrainCommand { surface, patch })
@@ -595,6 +634,44 @@ mod tests {
     }
 
     #[test]
+    fn erasing_all_slots_makes_it_transparent() {
+        let mut w = [200, 55, 0];
+        erase(&mut w, 0.5, 0, true);
+        assert_eq!(w, [100, 28, 0], "every slot loses half; nothing fills in");
+    }
+
+    #[test]
+    fn erasing_chosen_slots_lets_the_others_fill_in() {
+        // Grass (base) and cobbles; erase only the cobbles.
+        let mut w = [155, 100, 0];
+        erase(&mut w, 0.5, !0b010, true);
+        assert_eq!(w[1], 50);
+        assert_eq!(
+            w.iter().map(|v| u32::from(*v)).sum::<u32>(),
+            255,
+            "still full"
+        );
+        // Two spared slots share in proportion to their weights (150 : 45).
+        let mut w = [0, 60, 150, 45];
+        erase(&mut w, 1.0, 0b1101, false);
+        assert_eq!(w, [0, 0, 196, 59]);
+    }
+
+    #[test]
+    fn where_nothing_else_is_the_base_fills_in_on_the_ground_only() {
+        let mut ground = [0, 255, 0];
+        erase(&mut ground, 1.0, !0b010, true);
+        assert_eq!(ground, [255, 0, 0], "the background shows");
+        let mut sheet = [0, 255, 0];
+        erase(&mut sheet, 1.0, !0b010, false);
+        assert_eq!(sheet, [0, 0, 0], "a sheet gets transparent");
+        // Erasing the base itself never fills it back in.
+        let mut base = [255, 0, 0];
+        erase(&mut base, 1.0, !0b001, true);
+        assert_eq!(base, [0, 0, 0]);
+    }
+
+    #[test]
     fn blending_keeps_the_sum() {
         for f in [0.0, 0.1, 0.37, 0.5, 0.99, 1.0] {
             let mut w = [200, 30, 25, 0];
@@ -628,6 +705,7 @@ mod tests {
                 slot: 1,
                 strength: 1.0,
                 erase: false,
+                spare: 0,
                 hardness: 0.0,
             };
             paint(editor, Surface::Ground, brush).unwrap();
@@ -664,6 +742,7 @@ mod tests {
             slot: 5,
             strength: 1.0,
             erase: false,
+            spare: 0,
             hardness: 0.0,
         };
         paint(doc.editor_mut(), Surface::Ground, brush).unwrap();
@@ -736,9 +815,10 @@ mod tests {
             slot: 1,
             strength: 1.0,
             erase: false,
+            spare: 0,
             hardness: 0.0,
         };
-        assert!(dab(&t, brush).is_none());
+        assert!(dab(&t, Surface::Ground, brush).is_none());
     }
 
     #[test]
@@ -811,6 +891,7 @@ mod tests {
             slot: 1,
             strength: 1.0,
             erase: false,
+            spare: 0,
             hardness: HARDNESS,
         };
         let editor = doc.editor_mut();
@@ -844,6 +925,7 @@ mod tests {
             slot: 1,
             strength: 0.4,
             erase: false,
+            spare: 0,
             hardness: 1.0,
         };
         let mut stroke = Stroke::new(Surface::Ground, brush);
@@ -871,6 +953,7 @@ mod tests {
             slot: 0,
             strength: 1.0,
             erase: false,
+            spare: 0,
             hardness: 0.0,
         };
         let mut stroke = Stroke::new(surface, brush);

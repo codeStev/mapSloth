@@ -1,12 +1,14 @@
-//! Published plugin surface of MapSloth: Tool, Service, Exporter, Importer (AssetSource to come).
+//! Published plugin surface of MapSloth: Tool, Service, Exporter, VttLink, Importer (AssetSource to come).
 //!
 //! Built-in features implement these traits too (ADR-0007). Implementors are
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
+mod link;
 mod service;
 mod tool;
 
+pub use link::*;
 pub use service::*;
 pub use tool::*;
 
@@ -16,7 +18,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::LevelBake,
+    bake::{DrawnByVtt, LevelBake, SeparateArt},
     ports::{AssetLibrary, IdGenerator},
 };
 use mapsloth_domain::scene::Scene;
@@ -40,6 +42,25 @@ impl fmt::Display for ExportError {
 }
 
 impl std::error::Error for ExportError {}
+
+/// What a format takes into the VTT as data, besides the images (shown
+/// in the export summary).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct VttData {
+    /// Walls block sight and movement.
+    pub walls: bool,
+    /// Doors and windows open and close.
+    pub doors: bool,
+    /// Lights light the scene.
+    pub lights: bool,
+    /// Directional lights keep their beam (else they shine all around).
+    pub light_directions: bool,
+    /// Stairs and other portals between levels move tokens.
+    pub stairs: bool,
+    /// Objects on tile layers become tiles of their own (else they are
+    /// baked into the image, ADR-0084).
+    pub tiles: bool,
+}
 
 /// Writes a scene to a target format (image, UVTT, Foundry, …), together
 /// with its baked image. Named `*Exporter`.
@@ -66,6 +87,49 @@ pub trait Exporter: Send + Sync {
     /// the ground transparent (ADR-0044); else one opaque image per level.
     fn split_overhead(&self) -> bool {
         false
+    }
+
+    /// What the format takes into the VTT besides the images; the default
+    /// is nothing (an image format).
+    fn vtt_data(&self) -> VttData {
+        VttData::default()
+    }
+
+    /// Whether the VTT draws and animates door images itself (ADR-0066):
+    /// then the levels are baked without the doors it draws
+    /// ([`animated`](mapsloth_application::bake::animated)) and their
+    /// images come to [`export_separate`](Self::export_separate).
+    fn animates_doors(&self) -> bool {
+        false
+    }
+
+    /// Whether the VTT has tiles (ADR-0084): then objects on tile layers
+    /// ([`sends_tiles`](mapsloth_application::tiles::sends_tiles)) are
+    /// left out of the levels and come to
+    /// [`export_separate`](Self::export_separate) as tiles.
+    fn takes_tiles(&self) -> bool {
+        false
+    }
+
+    /// What the VTT draws itself, for [`for_export`](mapsloth_application::bake::for_export).
+    fn drawn_by_vtt(&self) -> DrawnByVtt {
+        DrawnByVtt {
+            doors: self.animates_doors(),
+            tiles: self.takes_tiles(),
+        }
+    }
+
+    /// [`export`](Self::export) with what the VTT draws itself: door
+    /// images and tiles (empty unless [`drawn_by_vtt`](Self::drawn_by_vtt)
+    /// asks for them).
+    fn export_separate(
+        &self,
+        scene: &Scene,
+        levels: &[LevelBake],
+        _art: &SeparateArt,
+        path: &Path,
+    ) -> Result<(), ExportError> {
+        self.export(scene, levels, path)
     }
 }
 

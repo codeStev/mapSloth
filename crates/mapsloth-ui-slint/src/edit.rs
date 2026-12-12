@@ -1,8 +1,10 @@
-//! Undo/redo, view and selection commands (toolbar buttons and shortcuts).
+//! Undo/redo, view and selection commands (menus, buttons and shortcuts).
 
 use mapsloth_application::{
     arrange::{self, Arrange},
-    prefabs, selection,
+    map_size::{self, Side},
+    prefabs,
+    selection::{self, SelectionColor},
 };
 use mapsloth_domain::{
     color::Color,
@@ -12,8 +14,8 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    MainWindow, Shared, State, action, door, fill, hosted, input::Gesture, light, note, path,
-    portal, wall, with_state,
+    MainWindow, Shared, State, action, door, files, fill, hosted, input::Gesture, light, note,
+    path, portal, wall, with_state,
 };
 use mapsloth_plugin_api::ToolKey;
 
@@ -111,20 +113,50 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
         };
     }));
 
-    let resize = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
-        let size = Point::new(f64::from(width), f64::from(height));
-        if s.document.scene().size == size {
-            return;
-        }
-        s.status = match s.document.editor_mut().execute(&ResizeMapCommand::to(size)) {
-            Ok(()) => {
-                s.camera = None;
-                format!("Map resized to {width} × {height} cells")
+    let edge = with_state(ui, state, |_, s, (side, cells): (i32, i32)| {
+        let side = match side {
+            0 => Side::Left,
+            1 => Side::Right,
+            2 => Side::Top,
+            _ => Side::Bottom,
+        };
+        let scene = s.document.scene();
+        let (size, offset) = map_size::change(scene.size, side, f64::from(cells));
+        if cells < 0 {
+            let outside = map_size::outside(scene, size, offset);
+            if !outside.is_empty() && !files::confirm_outside(&outside.describe()) {
+                s.status = "The map keeps its size".into();
+                return;
             }
-            Err(e) => format!("Could not resize the map: {e}"),
+        }
+        s.status = match s
+            .document
+            .editor_mut()
+            .execute(&ResizeMapCommand::shifted(size, offset))
+        {
+            Ok(()) => {
+                // The view moves with the content, so what was on screen stays.
+                if let Some(camera) = s.camera.as_mut() {
+                    camera.center =
+                        Point::new(camera.center.x + offset.x, camera.center.y + offset.y);
+                }
+                let what = if cells > 0 { "Added" } else { "Removed" };
+                let n = cells.unsigned_abs();
+                let unit = match (side, n) {
+                    (Side::Left | Side::Right, 1) => "column",
+                    (Side::Left | Side::Right, _) => "columns",
+                    (_, 1) => "row",
+                    _ => "rows",
+                };
+                format!(
+                    "{what} {n} {unit}; the map is {} × {} cells",
+                    size.x, size.y
+                )
+            }
+            Err(e) => format!("Could not change the map's size: {e}"),
         };
     });
-    ui.on_map_resized(move |width, height| resize((width, height)));
+    ui.on_map_edge(move |side, cells| edge((side, cells)));
 
     ui.on_darkness_changed(with_state(ui, state, |_, s, index: i32| {
         let Some(&darkness) = usize::try_from(index).ok().and_then(|i| DARKNESS.get(i)) else {
@@ -147,8 +179,9 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
 /// Tool switches and fitting the view.
 fn connect_view(ui: &MainWindow, state: &Shared) {
     ui.on_tool_changed(action(ui, state, |ui, s| {
-        hosted::switched(ui, s);
-        s.status = ui.get_tool_help().to_string();
+        if hosted::switched(ui, s) {
+            s.status = ui.get_tool_help().to_string();
+        }
     }));
 
     ui.on_fit_view(action(ui, state, |_, s| s.camera = None));
@@ -370,6 +403,9 @@ fn connect_clipboard(ui: &MainWindow, state: &Shared) {
 
 /// The palette colour.
 fn connect_color(ui: &MainWindow, state: &Shared) {
+    ui.on_recolor_selected(with_state(ui, state, |_, s, hex: slint::SharedString| {
+        recolor_selected(s, Color::from_hex(&hex));
+    }));
     ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
         // "" = the asset's original colors.
         let color = Color::from_hex(&hex);
@@ -404,6 +440,43 @@ fn connect_color(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not recolor: {e}"),
         };
     }));
+}
+
+/// The inspector's Colour row: shown while selected objects take a
+/// colour, with theirs highlighted.
+pub fn show_selection_color(ui: &MainWindow, s: &State) {
+    let color = selection::selection_color(s.document.scene(), &s.selection, s.assets.as_ref());
+    ui.set_inspector_color_shown(color != SelectionColor::Nothing);
+    ui.set_inspector_color(
+        match color {
+            SelectionColor::One(c) => c.map(Color::to_hex).unwrap_or_default(),
+            SelectionColor::Mixed | SelectionColor::Nothing => "mixed".into(),
+        }
+        .into(),
+    );
+}
+
+/// Recolours the selected objects only (the inspector's Colour row; the
+/// library's palette also sets the colour of new objects).
+fn recolor_selected(s: &mut State, color: Option<Color>) {
+    let name = color.map_or("their own colours".to_string(), Color::to_hex);
+    let State {
+        document,
+        selection,
+        assets,
+        ..
+    } = s;
+    s.status = match selection::recolor_selection(
+        document.editor_mut(),
+        selection,
+        assets.as_ref(),
+        color,
+    ) {
+        Ok(0) => "Nothing to recolour".into(),
+        Ok(1) => format!("Recoloured 1 object to {name}"),
+        Ok(n) => format!("Recoloured {n} objects to {name}"),
+        Err(e) => format!("Could not recolour: {e}"),
+    };
 }
 
 /// Darkness of the menu entries: daylight, dusk, night, pitch dark.

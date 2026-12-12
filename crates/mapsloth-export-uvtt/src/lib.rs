@@ -22,7 +22,7 @@ use mapsloth_domain::{
     scene::Scene,
     wall::Block,
 };
-use mapsloth_plugin_api::{ExportError, Exporter, level_path, level_paths};
+use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
 use serde_json::{Value, json};
 
 /// Writes Universal VTT files (`.dd2vtt`).
@@ -36,6 +36,19 @@ impl Exporter for UvttExporter {
 
     fn extension(&self) -> &str {
         "dd2vtt"
+    }
+
+    // The format has no portals between levels: one file per level.
+    fn vtt_data(&self) -> VttData {
+        VttData {
+            walls: true,
+            doors: true,
+            lights: true,
+            light_directions: false,
+            stairs: false,
+            // No tiles: tile layers stay in the image (ADR-0084).
+            tiles: false,
+        }
     }
 
     /// One file per level (Universal VTT has no levels), each with that
@@ -120,6 +133,8 @@ pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
         // Windows let sight through; UVTT portals are doors, so windows are
         // only a gap in the line of sight. Secret doors stay wall.
         .filter(|d| !matches!(d.kind, DoorKind::Window | DoorKind::Secret))
+        // A broken door is only a gap (ADR-0070).
+        .filter(|d| d.state != DoorState::Broken)
         .filter_map(|d| {
             let (a, b) = d.endpoints(scene.wall(d.wall)?)?;
             Some(json!({
@@ -267,6 +282,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         s.walls.push(Wall {
@@ -276,6 +293,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         s.doors.push(Door {
@@ -285,6 +304,9 @@ mod tests {
             span: (0.25, 0.5),
             kind: DoorKind::Door,
             state: DoorState::Open,
+            art: None,
+            animation: Default::default(),
+            sound: None,
             opaque: Opaque::default(),
         });
         s.lights
@@ -360,6 +382,8 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            one_way: None,
+            proximity: None,
             opaque: Opaque::default(),
         });
         let doc = uvtt(&s, 100, "");
@@ -402,6 +426,19 @@ mod tests {
             doc["line_of_sight"][0][1],
             json!({ "x": 4.0, "y": 0.0 }),
             "no gap where it is"
+        );
+    }
+
+    #[test]
+    fn a_broken_door_is_only_a_gap() {
+        let mut s = scene();
+        s.doors[0].state = DoorState::Broken;
+        let doc = uvtt(&s, 100, "");
+        assert!(doc["portals"].as_array().unwrap().is_empty(), "no door");
+        assert_ne!(
+            doc["line_of_sight"][0][1],
+            json!({ "x": 4.0, "y": 0.0 }),
+            "a gap where it is"
         );
     }
 

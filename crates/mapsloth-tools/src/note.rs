@@ -83,6 +83,10 @@ impl Tool for NoteTool {
         "notes"
     }
 
+    fn icon(&self) -> &str {
+        "M5 3h10l4 4v14H5zM9 11h6M9 15h6"
+    }
+
     fn hint(&self) -> &str {
         "Click to add a numbered note (snapped to half cells, Ctrl: snapping on/off); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
     }

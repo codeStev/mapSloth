@@ -23,6 +23,17 @@ impl MapSlothMcp {
                             "blocks": blocking_name(w.blocks),
                             "texture": w.style.as_ref().map(ContentHash::as_str),
                             "thickness": walls::drawn_thickness(cx.assets, w),
+                            "one_way": w.one_way.map(|s| match s {
+                                OneWay::Left => "left",
+                                OneWay::Right => "right",
+                            }),
+                            "proximity": w.proximity.map(|q| json!({
+                                "mode": match q.mode {
+                                    ProximityMode::Near => "near",
+                                    ProximityMode::Far => "far",
+                                },
+                                "distance": q.distance,
+                            })),
                         })
                     })
                     .collect(),
@@ -35,6 +46,7 @@ impl MapSlothMcp {
                             "kind": format!("{:?}", d.kind).to_lowercase(),
                             "state": format!("{:?}", d.state).to_lowercase(),
                             "ends": ends.map(|(a, b)| [[a.x, a.y], [b.x, b.y]]),
+                            "sound": d.sound.map(DoorSound::key),
                         })
                     })
                     .collect(),
@@ -49,6 +61,11 @@ impl MapSlothMcp {
                             "dim": l.dim,
                             "color": l.color.to_hex(),
                             "on": l.on,
+                            "angle": l.angle,
+                            "rotation": l.rotation,
+                            "animation": l.animation.map(|a| json!({
+                                "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity
+                            })),
                         })
                     })
                     .collect(),
@@ -215,6 +232,50 @@ impl MapSlothMcp {
                 // 0 (or less): back to the texture's thickness.
                 result = walls::set_thickness(cx.editor, id, Some(t).filter(|t| *t > 0.0));
             }
+            let changes_senses =
+                p.one_way.is_some() || p.proximity.is_some() || p.proximity_distance.is_some();
+            if let (true, true, Some(wall)) = (
+                changes_senses,
+                result.is_ok(),
+                cx.editor.scene().wall(id).cloned(),
+            ) {
+                let one_way = match p.one_way.as_deref() {
+                    None => None,
+                    Some("both") => Some(None),
+                    Some("left") => Some(Some(OneWay::Left)),
+                    Some("right") => Some(Some(OneWay::Right)),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("one_way is left, right or both, not {other}"));
+                    }
+                };
+                let distance = p
+                    .proximity_distance
+                    .or(wall.proximity.map(|q| q.distance))
+                    .unwrap_or(2.0);
+                let changes_proximity = p.proximity.is_some() || p.proximity_distance.is_some();
+                let mode = match p.proximity.as_deref() {
+                    None => wall.proximity.map(|q| q.mode),
+                    Some("none") => None,
+                    Some("near") => Some(ProximityMode::Near),
+                    Some("far") => Some(ProximityMode::Far),
+                    Some(other) => {
+                        let _ = cx.editor.rollback_transaction();
+                        return fail(format!("proximity is near, far or none, not {other}"));
+                    }
+                };
+                let proximity = mode.map(|mode| Proximity { mode, distance });
+                // Only what was given is set, replacing a setting from the
+                // file MapSloth doesn't know (ADR-0089).
+                result = walls::set_senses(cx.editor, id, |w| {
+                    if let Some(side) = one_way {
+                        w.set_one_way(side);
+                    }
+                    if changes_proximity {
+                        w.set_proximity(proximity);
+                    }
+                });
+            }
             finish(cx, result.map(|()| json!({ "changed": p.id })))
         })
         .await
@@ -237,7 +298,22 @@ impl MapSlothMcp {
                 Err(e) => return fail(e),
             };
             let width = p.width.unwrap_or(doors::DOOR_WIDTH);
-            match doors::place_door(cx.editor, cx.ids, Point::new(p.x, p.y), 0.5, width, kind) {
+            let sound = match door_sound(p.sound.as_deref().unwrap_or_default()) {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
+            match doors::place_door(
+                cx.editor,
+                cx.ids,
+                Point::new(p.x, p.y),
+                0.5,
+                width,
+                kind,
+                doors::DoorLook {
+                    sound,
+                    ..doors::DoorLook::default()
+                },
+            ) {
                 Ok(Some(id)) => ok(json!({ "id": id_text(id.0) })),
                 Ok(None) => fail("no wall within half a cell of that point"),
                 Err(e) => fail(e.to_string()),
@@ -246,7 +322,7 @@ impl MapSlothMcp {
         .await
     }
 
-    #[tool(description = "Change a door's kind or width, or open/close it. One undo step.")]
+    #[tool(description = "Change a door's kind, width or sound, or open/close it. One undo step.")]
     pub(super) async fn edit_door(&self, Parameters(p): Parameters<EditDoor>) -> CallToolResult {
         check!(checked(p.width, |w| limits::within(
             "a door width",
@@ -263,10 +339,17 @@ impl MapSlothMcp {
                 Ok(k) => k,
                 Err(e) => return fail(e),
             };
+            let sound = match p.sound.as_deref().map(door_sound).transpose() {
+                Ok(s) => s,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("edit door");
             let mut result = doors::edit_door(cx.editor, id, |d| {
                 if let Some(k) = kind {
                     d.kind = k;
+                }
+                if let Some(sound) = sound {
+                    d.set_sound(sound);
                 }
                 if let Some(open) = p.open {
                     d.state = if open {
@@ -274,6 +357,11 @@ impl MapSlothMcp {
                     } else {
                         DoorState::Closed
                     };
+                }
+                match p.broken {
+                    Some(true) => d.state = DoorState::Broken,
+                    Some(false) if d.state == DoorState::Broken => d.state = DoorState::Closed,
+                    _ => {}
                 }
             });
             if let (Some(width), true) = (p.width, result.is_ok()) {
@@ -285,18 +373,28 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Add a light at (x, y) with bright and dim radii in cells. One undo step."
+        description = "Add a light at (x, y) with bright and dim radii in cells, all around or as a beam (angle, rotation). One undo step."
     )]
     pub(super) async fn add_light(&self, Parameters(p): Parameters<AddLight>) -> CallToolResult {
         check!(checked_xy(p.x, p.y));
         check!(checked(p.bright, limits::light_radius));
         check!(checked(p.dim, limits::light_radius));
+        check!(checked(p.angle, limits::light_beam));
         self.on_main(move |cx| {
             let color = match parse_color(p.color.as_deref()) {
                 Ok(c) => c,
                 Err(e) => return fail(e),
             };
             let at = Point::new(p.x, p.y);
+            let animation = match light_animation(
+                None,
+                p.animation.as_deref(),
+                p.animation_speed,
+                p.animation_intensity,
+            ) {
+                Ok(a) => a,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction("add light");
             let result = lights::place_light(cx.editor, cx.ids, at, color).and_then(|id| {
                 let (bright, dim) = (p.bright, p.dim);
@@ -308,6 +406,9 @@ impl MapSlothMcp {
                         l.bright = b.max(0.0);
                     }
                     l.bright = l.bright.min(l.dim);
+                    l.angle = p.angle.unwrap_or(l.angle);
+                    l.rotation = p.rotation.unwrap_or(l.rotation);
+                    l.animation = animation;
                 })
                 .map(|()| id)
             });
@@ -326,12 +427,13 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a light: position, bright/dim radius (cells), colour, on/off. One undo step."
+        description = "Change a light: position, bright/dim radius (cells), colour, on/off, beam (angle, rotation), animation. One undo step."
     )]
     pub(super) async fn edit_light(&self, Parameters(p): Parameters<EditLight>) -> CallToolResult {
         check!(checked(p.position, |[x, y]| checked_xy(x, y)));
         check!(checked(p.bright, limits::light_radius));
         check!(checked(p.dim, limits::light_radius));
+        check!(checked(p.angle, limits::light_beam));
         self.on_main(move |cx| {
             let id = match parse_id(&p.id) {
                 Ok(id) => LightId(id),
@@ -341,7 +443,27 @@ impl MapSlothMcp {
                 Ok(c) => c,
                 Err(e) => return fail(e),
             };
+            let animation = match cx.editor.scene().light(id).map(|l| {
+                light_animation(
+                    l.animation,
+                    p.animation.as_deref(),
+                    p.animation_speed,
+                    p.animation_intensity,
+                )
+            }) {
+                Some(Ok(a)) => a,
+                Some(Err(e)) => return fail(e),
+                None => return fail(format!("no light {}", p.id)),
+            };
+            let sets_animation = p.animation.is_some()
+                || p.animation_speed.is_some()
+                || p.animation_intensity.is_some();
             let result = lights::edit_light(cx.editor, id, |l| {
+                // Given: replaces one from the file MapSloth doesn't know
+                // (ADR-0089).
+                if sets_animation {
+                    l.set_animation(animation);
+                }
                 if let Some([x, y]) = p.position {
                     l.position = Point::new(x, y);
                 }
@@ -358,6 +480,8 @@ impl MapSlothMcp {
                 if let Some(on) = p.on {
                     l.on = on;
                 }
+                l.angle = p.angle.unwrap_or(l.angle);
+                l.rotation = p.rotation.unwrap_or(l.rotation);
             });
             match result {
                 Ok(()) => ok(json!({ "changed": p.id })),
@@ -500,6 +624,7 @@ impl MapSlothMcp {
                                 rect: rect(target),
                                 facing: 0.0,
                                 level: on_other_level.then_some(here),
+                                art: None,
                             });
                         }
                     }

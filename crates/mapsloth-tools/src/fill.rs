@@ -113,6 +113,7 @@ fn texture_slot(id: &str, texture: Option<ContentHash>, empty: &str) -> Widget {
             empty: empty.into(),
             selected: false,
             color: None,
+            adds: false,
         }],
         empty: String::new(),
         removable: false,
@@ -183,6 +184,14 @@ impl Tool for FillTool {
 
     fn group(&self) -> &str {
         "ground"
+    }
+
+    fn asset_category(&self) -> &str {
+        "patterns"
+    }
+
+    fn icon(&self) -> &str {
+        "M3 3h18v18H3zM3 9l6-6M3 15L15 3M3 21L21 3M9 21l12-12M15 21l6-6"
     }
 
     fn hint(&self) -> &str {
@@ -347,7 +356,7 @@ impl Tool for FillTool {
                 match cx.picked_asset.cloned() {
                     Some(asset) if id == "use" => self.set_texture(cx, asset),
                     Some(asset) => Self::set_selected_texture(cx, asset),
-                    None => cx.say("Pick an asset in the Assets panel first"),
+                    None => cx.say("Pick an asset in the library first"),
                 }
             }
             PanelEvent::Menu { id, index } if id == "layer" => {

@@ -3,20 +3,21 @@
 //! door's ends to resize it.
 
 use mapsloth_application::{
-    doors,
+    bake,
+    doors::{self, DoorLook},
     selection::Element,
     snap::SnapMode,
     walls::{self},
 };
 use mapsloth_domain::{
-    door::{DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     geometry::Point,
     id::DoorId,
-    scene::{GridKind, Scene},
+    scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Click, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::unit;
@@ -32,6 +33,127 @@ const KINDS: [(DoorKind, &str); 5] = [
     (DoorKind::Portcullis, "Portcullis"),
     (DoorKind::Gate, "Gate"),
 ];
+
+/// How a door's image opens, in menu order (Foundry's animation types,
+/// ADR-0066).
+const OPENS: [(OpenStyle, &str); 5] = [
+    (OpenStyle::Swing, "Swings open"),
+    (OpenStyle::Slide, "Slides open"),
+    (OpenStyle::Ascend, "Rises"),
+    (OpenStyle::Descend, "Sinks"),
+    (OpenStyle::Swivel, "Swivels"),
+];
+
+/// The door image slot `id` showing `art`.
+fn image_slot(id: &str, art: Option<ContentHash>) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset: art,
+            caption: "Image".into(),
+            empty: "None – drawn as a gap".into(),
+            ..AssetItem::default()
+        }],
+        empty: String::new(),
+        removable: false,
+        drops: Drops::Items,
+    }
+}
+
+/// The image's controls (`prefix`: `` for new doors, `sel-` for the
+/// selected one): slot, buttons, and how it opens if there is one.
+fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
+    let mut out = vec![
+        image_slot(&format!("{prefix}image"), look.art.clone()),
+        Widget::Button {
+            id: format!("{prefix}use"),
+            label: "Use picked asset".into(),
+            enabled: picked,
+        },
+    ];
+    if look.art.is_some() {
+        out.extend([
+            Widget::Button {
+                id: format!("{prefix}none"),
+                label: "No image".into(),
+                enabled: true,
+            },
+            Widget::Menu {
+                id: format!("{prefix}opens"),
+                options: OPENS.iter().map(|o| o.1.to_string()).collect(),
+                selected: OPENS
+                    .iter()
+                    .position(|o| o.0 == look.animation.style)
+                    .unwrap_or_default(),
+            },
+            Widget::Choice {
+                id: format!("{prefix}leaves"),
+                label: String::new(),
+                options: vec!["Single door".into(), "Double door".into()],
+                selected: usize::from(look.animation.double),
+            },
+        ]);
+    }
+    out
+}
+
+/// The sound menu (`id`): the VTT's default first, then every sound
+/// (ADR-0081), then one from the file MapSloth doesn't know (`kept`,
+/// ADR-0089); and a button playing it (`<id>-play`, ADR-0085).
+fn sound_widgets(id: &str, sound: Option<DoorSound>, kept: Option<&str>) -> [Widget; 2] {
+    let known = sound
+        .and_then(|s| DoorSound::ALL.iter().position(|a| *a == s))
+        .map(|i| i + 1);
+    [
+        Widget::Menu {
+            id: id.into(),
+            options: std::iter::once("Sound: the VTT's default".to_string())
+                .chain(
+                    DoorSound::ALL
+                        .iter()
+                        .map(|s| format!("Sound: {}", s.label())),
+                )
+                .chain(kept.map(|k| format!("Sound: {k} (from the file)")))
+                .collect(),
+            selected: known.unwrap_or(if kept.is_some() { KEPT_SOUND } else { 0 }),
+        },
+        Widget::Button {
+            id: format!("{id}-play"),
+            label: "▶ Play the sound".into(),
+            enabled: sound.is_some(),
+        },
+    ]
+}
+
+/// The sound menu's entry for a sound from the file MapSloth doesn't know.
+const KEPT_SOUND: usize = DoorSound::ALL.len() + 1;
+
+/// The sound at menu entry `index` (0: none).
+fn sound_at(index: usize) -> Option<DoorSound> {
+    index
+        .checked_sub(1)
+        .and_then(|i| DoorSound::ALL.get(i).copied())
+}
+
+/// Buttons turning a door's opening round (ADR-0069): a single swinging
+/// door's hinge end and side, a double one's side, the end a single
+/// sliding door slides to.
+fn direction_buttons(a: &DoorAnimation) -> Vec<Widget> {
+    let button = |id: &str, label: &str| Widget::Button {
+        id: id.into(),
+        label: label.into(),
+        enabled: true,
+    };
+    match (a.style, a.double) {
+        (OpenStyle::Swing, false) => vec![
+            button("sel-hinge", "Hinge at the other end"),
+            button("sel-side", "Swing to the other side"),
+        ],
+        (OpenStyle::Swing, true) => vec![button("sel-side", "Swing to the other side")],
+        (OpenStyle::Slide, false) => vec![button("sel-hinge", "Slide to the other end")],
+        _ => Vec::new(),
+    }
+}
 
 /// What the pointer is doing between press and release.
 #[derive(Debug)]
@@ -49,6 +171,8 @@ pub struct DoorTool {
     gesture: Option<Gesture>,
     /// Kind of new doors (index into [`KINDS`]).
     kind: usize,
+    /// How new doors look: their image and how it opens.
+    look: DoorLook,
 }
 
 /// The two ends of door `id` in grid units.
@@ -110,7 +234,21 @@ impl DoorTool {
         // The snapped center may sit half a cell off the wall; reach that far.
         let reach = reach + if mode == SnapMode::Off { 0.0 } else { 0.75 };
         let kind = KINDS.get(self.kind).map_or_else(Default::default, |k| k.0);
-        let placed = doors::place_door(cx.editor, cx.ids, center, reach, doors::DOOR_WIDTH, kind);
+        // A door with an image is as wide as the image.
+        let width = self
+            .look
+            .art
+            .as_ref()
+            .map_or(doors::DOOR_WIDTH, |a| cx.assets.base_size(a).x.max(0.25));
+        let placed = doors::place_door(
+            cx.editor,
+            cx.ids,
+            center,
+            reach,
+            width,
+            kind,
+            self.look.clone(),
+        );
         let message = match placed {
             Ok(Some(id)) => {
                 cx.selection.clear();
@@ -123,11 +261,71 @@ impl DoorTool {
         cx.say(message);
     }
 
+    /// Plays the selected door's opening and closing in the map view, as
+    /// Foundry animates it (ADR-0069); its state stays.
+    fn preview(cx: &mut ToolContext) {
+        let Some(door) = cx
+            .selection
+            .door()
+            .and_then(|id| cx.editor.scene().door(id))
+        else {
+            return;
+        };
+        if !bake::animated(door) {
+            return;
+        }
+        *cx.preview_door = Some(door.id);
+    }
+
+    /// Changes the selected door's look (one undo step).
+    fn edit_selected(cx: &mut ToolContext, f: impl FnOnce(&mut DoorLook)) {
+        let Some(id) = cx.selection.door() else {
+            return;
+        };
+        let result = doors::edit_door(cx.editor, id, |d| {
+            let mut look = DoorLook {
+                art: d.art.clone(),
+                animation: d.animation,
+                sound: d.sound,
+            };
+            f(&mut look);
+            d.art = look.art;
+            d.animation = look.animation;
+            if d.sound != look.sound {
+                d.set_sound(look.sound);
+            }
+        });
+        cx.say(match result {
+            Ok(()) => "Door changed".to_string(),
+            Err(e) => format!("Could not change the door: {e}"),
+        });
+    }
+
+    /// Repairs the selected broken door or breach (ADR-0070): closed again.
+    fn repair(cx: &mut ToolContext) {
+        let Some(id) = cx.selection.door() else {
+            return;
+        };
+        let result = doors::edit_door(cx.editor, id, |d| d.state = DoorState::Closed);
+        cx.say(match result {
+            Ok(()) => "Repaired – closed again".to_string(),
+            Err(e) => format!("Could not repair it: {e}"),
+        });
+    }
+
     /// Opens or closes the selected door.
     fn toggle(cx: &mut ToolContext) {
         let Some(id) = cx.selection.door() else {
             return;
         };
+        if cx
+            .scene()
+            .door(id)
+            .is_some_and(|d| d.state == DoorState::Broken)
+        {
+            cx.say("It is broken: it stays open until repaired (Repair it)");
+            return;
+        }
         let result = doors::edit_door(cx.editor, id, |d| d.state = d.state.toggled());
         let message = match result {
             Ok(()) => match cx.scene().door(id).map(|d| d.state) {
@@ -155,6 +353,10 @@ impl Tool for DoorTool {
 
     fn group(&self) -> &str {
         "structure"
+    }
+
+    fn icon(&self) -> &str {
+        "M6 21V3h12v18M3 21h18M14 11v2"
     }
 
     fn hint(&self) -> &str {
@@ -231,7 +433,8 @@ impl Tool for DoorTool {
 
     fn panel(&self, view: &ToolView) -> Panel {
         let kinds = || KINDS.iter().map(|k| k.1.to_string()).collect();
-        let widgets = vec![
+        let picked = view.picked_asset.is_some();
+        let mut widgets = vec![
             Widget::Caption("New doors".into()),
             Widget::Menu {
                 id: "kind".into(),
@@ -239,6 +442,12 @@ impl Tool for DoorTool {
                 selected: self.kind,
             },
         ];
+        widgets.extend(image_widgets("", &self.look, picked));
+        widgets.extend(sound_widgets("sound", self.look.sound, None));
+        widgets.push(Widget::Hint(
+            "Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed."
+                .into(),
+        ));
         let mut panel = Panel::new(widgets);
         if let Some(door) = view.selection.door().and_then(|id| view.scene.door(id)) {
             panel.select([
@@ -251,17 +460,48 @@ impl Tool for DoorTool {
                         .position(|k| k.0 == door.kind)
                         .unwrap_or_default(),
                 },
-                Widget::Button {
-                    id: "toggle".into(),
-                    label: if door.state == DoorState::Open {
-                        "Close it (O)"
-                    } else {
-                        "Open it (O)"
+                if door.state == DoorState::Broken {
+                    Widget::Button {
+                        id: "repair".into(),
+                        label: "Broken – repair it".into(),
+                        enabled: true,
                     }
-                    .into(),
-                    enabled: true,
+                } else {
+                    Widget::Button {
+                        id: "toggle".into(),
+                        label: if door.state == DoorState::Open {
+                            "Close it (O)"
+                        } else {
+                            "Open it (O)"
+                        }
+                        .into(),
+                        enabled: true,
+                    }
                 },
             ]);
+            let look = DoorLook {
+                art: door.art.clone(),
+                animation: door.animation,
+                sound: door.sound,
+            };
+            panel.widgets.extend(image_widgets("sel-", &look, picked));
+            if door.kind != DoorKind::Window {
+                panel.widgets.extend(sound_widgets(
+                    "sel-sound",
+                    door.sound,
+                    door.opaque.unknown(Door::SOUND),
+                ));
+            }
+            if look.art.is_some() {
+                if door.kind != DoorKind::Window {
+                    panel.widgets.extend(direction_buttons(&door.animation));
+                }
+                panel.widgets.push(Widget::Button {
+                    id: "sel-preview".into(),
+                    label: "Preview opening".into(),
+                    enabled: door.kind != DoorKind::Window,
+                });
+            }
         }
         panel
     }
@@ -283,12 +523,127 @@ impl Tool for DoorTool {
                 });
             }
             PanelEvent::Button { id } if id == "toggle" => Self::toggle(cx),
+            PanelEvent::Button { id } if id == "repair" => Self::repair(cx),
+            // New doors' look.
+            PanelEvent::Drop { id, asset, .. } if id == "image" => {
+                self.look.art = Some(asset.clone());
+            }
+            PanelEvent::Button { id } if id == "use" => {
+                self.look.art = cx.picked_asset.cloned();
+            }
+            PanelEvent::Button { id } if id == "none" => self.look.art = None,
+            PanelEvent::Menu { id, index } if id == "opens" => {
+                if let Some(o) = OPENS.get(*index) {
+                    self.look.animation.style = o.0;
+                }
+            }
+            PanelEvent::Menu { id, index } if id == "leaves" => {
+                self.look.animation.double = *index == 1;
+            }
+            PanelEvent::Menu { id, index } if id == "sound" => {
+                self.look.sound = sound_at(*index);
+            }
+            PanelEvent::Button { id } if id == "sound-play" => {
+                *cx.preview_sound = self.look.sound;
+            }
+            PanelEvent::Button { id } if id == "sel-sound-play" => {
+                let sound = cx
+                    .selection
+                    .door()
+                    .and_then(|d| cx.scene().door(d))
+                    .and_then(|d| d.sound);
+                *cx.preview_sound = sound;
+            }
+            // Picking any other entry replaces a sound from the file
+            // MapSloth doesn't know (ADR-0089); picking that one keeps it.
+            PanelEvent::Menu { id, index } if id == "sel-sound" && *index != KEPT_SOUND => {
+                let sound = sound_at(*index);
+                if let Some(id) = cx.selection.door() {
+                    let result = doors::edit_door(cx.editor, id, |d| d.set_sound(sound));
+                    cx.say(match result {
+                        Ok(()) => "Door changed".to_string(),
+                        Err(e) => format!("Could not change the door: {e}"),
+                    });
+                }
+            }
+            // The selected door's look.
+            PanelEvent::Drop { id, asset, .. } if id == "sel-image" => {
+                let art = Some(asset.clone());
+                Self::edit_selected(cx, |l| l.art = art);
+            }
+            PanelEvent::Button { id } if id == "sel-use" => {
+                let art = cx.picked_asset.cloned();
+                Self::edit_selected(cx, |l| l.art = art);
+            }
+            PanelEvent::Button { id } if id == "sel-none" => {
+                Self::edit_selected(cx, |l| l.art = None);
+            }
+            PanelEvent::Menu { id, index } if id == "sel-opens" => {
+                if let Some(&(style, _)) = OPENS.get(*index) {
+                    Self::edit_selected(cx, |l| l.animation.style = style);
+                    Self::preview(cx);
+                }
+            }
+            PanelEvent::Menu { id, index } if id == "sel-leaves" => {
+                let double = *index == 1;
+                Self::edit_selected(cx, |l| l.animation.double = double);
+                Self::preview(cx);
+            }
+            PanelEvent::Button { id } if id == "sel-preview" => Self::preview(cx),
+            PanelEvent::Button { id } if id == "sel-hinge" => {
+                Self::edit_selected(cx, |l| {
+                    l.animation.hinge = match l.animation.hinge {
+                        Hinge::Start => Hinge::End,
+                        Hinge::End => Hinge::Start,
+                    };
+                });
+                Self::preview(cx);
+            }
+            PanelEvent::Button { id } if id == "sel-side" => {
+                Self::edit_selected(cx, |l| {
+                    l.animation.side = match l.animation.side {
+                        SwingSide::Right => SwingSide::Left,
+                        SwingSide::Left => SwingSide::Right,
+                    };
+                });
+                Self::preview(cx);
+            }
             _ => {}
         }
     }
 
+    fn asset_category(&self) -> &str {
+        "portals"
+    }
+
+    // Like the Wall tool: a clicked asset is the image of new doors.
+    fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
+        self.look.art = Some(asset.clone());
+        cx.say("New doors get this image – click a wall to put one in");
+        Handled::Yes
+    }
+
     fn settings(&self) -> ToolSettings {
-        [("kind".to_string(), self.kind.to_string())].into()
+        let mut s: ToolSettings = [
+            ("kind".to_string(), self.kind.to_string()),
+            ("double".to_string(), self.look.animation.double.to_string()),
+            (
+                "opens".to_string(),
+                OPENS
+                    .iter()
+                    .position(|o| o.0 == self.look.animation.style)
+                    .unwrap_or_default()
+                    .to_string(),
+            ),
+        ]
+        .into();
+        if let Some(art) = &self.look.art {
+            s.insert("image".into(), art.as_str().into());
+        }
+        if let Some(sound) = self.look.sound {
+            s.insert("sound".into(), sound.key().into());
+        }
+        s
     }
 
     fn restore(&mut self, settings: &ToolSettings) {
@@ -299,12 +654,25 @@ impl Tool for DoorTool {
         {
             self.kind = kind;
         }
+        self.look = DoorLook {
+            art: settings.get("image").and_then(|a| ContentHash::parse(a)),
+            animation: DoorAnimation {
+                style: settings
+                    .get("opens")
+                    .and_then(|o| o.parse::<usize>().ok())
+                    .and_then(|i| OPENS.get(i))
+                    .map_or_else(Default::default, |o| o.0),
+                double: settings.get("double").is_some_and(|d| d == "true"),
+                ..DoorAnimation::default()
+            },
+            sound: settings.get("sound").and_then(|s| DoorSound::from_key(s)),
+        };
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::door::DoorKind;
+    use mapsloth_domain::{door::DoorKind, opaque::Opaque};
 
     use super::*;
     use crate::testing::Harness;
@@ -341,6 +709,212 @@ mod tests {
         assert_eq!(h.selection.door(), Some(id));
     }
 
+    /// A sound from the file MapSloth doesn't know shows last in the menu
+    /// and stays until another is picked, even the VTT's default (ADR-0089).
+    #[test]
+    fn a_sound_from_the_file_shows_until_another_is_picked() {
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        doors::edit_door(&mut h.editor, id, |d| {
+            d.opaque = Opaque::new("{}").with_unknown(Door::SOUND, "dragonGate");
+        })
+        .unwrap();
+        h.selection.set_door(Some(id));
+        let menu = |h: &Harness, tool: &DoorTool| {
+            h.panel(tool)
+                .widgets
+                .into_iter()
+                .find_map(|w| match w {
+                    Widget::Menu {
+                        id,
+                        options,
+                        selected,
+                    } if id == "sel-sound" => Some((options, selected)),
+                    _ => None,
+                })
+                .expect("the selected door's sound menu")
+        };
+        let (options, selected) = menu(&h, &tool);
+        assert_eq!(options[selected], "Sound: dragonGate (from the file)");
+        let pick = |h: &mut Harness, tool: &mut DoorTool, index| {
+            h.panel_event(
+                tool,
+                PanelEvent::Menu {
+                    id: "sel-sound".into(),
+                    index,
+                },
+            );
+        };
+        pick(&mut h, &mut tool, selected);
+        let door = |h: &Harness| h.scene().door(id).unwrap().clone();
+        assert_eq!(door(&h).opaque.unknown(Door::SOUND), Some("dragonGate"));
+        pick(&mut h, &mut tool, 0);
+        assert_eq!(door(&h).sound, None);
+        assert_eq!(door(&h).opaque.unknown(Door::SOUND), None, "replaced");
+        assert_eq!(menu(&h, &tool).1, 0);
+        h.editor.undo().unwrap();
+        assert_eq!(
+            door(&h).opaque.unknown(Door::SOUND),
+            Some("dragonGate"),
+            "undone"
+        );
+    }
+
+    #[test]
+    fn new_doors_get_the_chosen_sound_and_the_selected_one_its_own() {
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        let index = |s: DoorSound| DoorSound::ALL.iter().position(|a| *a == s).unwrap() + 1;
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sound".into(),
+                index: index(DoorSound::WoodCreaky),
+            },
+        );
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        assert_eq!(
+            h.scene().door(id).unwrap().sound,
+            Some(DoorSound::WoodCreaky)
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-sound".into(),
+                index: index(DoorSound::Metal),
+            },
+        );
+        assert_eq!(h.scene().door(id).unwrap().sound, Some(DoorSound::Metal));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-sound-play".into(),
+            },
+        );
+        assert_eq!(h.preview_sound, Some(DoorSound::Metal), "the host plays it");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-sound".into(),
+                index: 0,
+            },
+        );
+        assert_eq!(h.scene().door(id).unwrap().sound, None, "the VTT's default");
+        // Kept for next time.
+        let mut again = DoorTool::default();
+        again.restore(&tool.settings());
+        assert_eq!(again.look.sound, Some(DoorSound::WoodCreaky));
+    }
+
+    #[test]
+    fn a_door_image_comes_from_the_library_and_opens_as_chosen() {
+        let image = ContentHash::parse(&format!("sha256-{}", "d".repeat(64))).unwrap();
+        let mut h = Harness::new();
+        h.wall(&[(2.0, 5.0), (10.0, 5.0)]);
+        let mut tool = DoorTool::default();
+        assert_eq!(tool.asset_category(), "portals");
+        tool.asset_picked(&mut h.cx(), &image);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "opens".into(),
+                index: 1,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "leaves".into(),
+                index: 1,
+            },
+        );
+        h.click(&mut tool, 4.3, 5.1);
+        let id = only_door(&h);
+        let door = h.scene().door(id).unwrap().clone();
+        assert_eq!(door.art, Some(image.clone()));
+        assert_eq!(
+            door.animation,
+            DoorAnimation {
+                style: OpenStyle::Slide,
+                double: true,
+                ..DoorAnimation::default()
+            }
+        );
+        // The selected door changes on its own; new doors keep theirs.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-opens".into(),
+                index: 4,
+            },
+        );
+        assert_eq!(h.preview_door, Some(id), "a new way of opening plays");
+        h.preview_door = None;
+        assert!(
+            h.panel(&tool).widgets.iter().any(
+                |w| matches!(w, Widget::Button { id, enabled: true, .. } if id == "sel-preview")
+            )
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-preview".into(),
+            },
+        );
+        assert_eq!(h.preview_door, Some(id), "previewed on request");
+        // Swivel has no direction to set; a single swinging door has two.
+        let has = |h: &Harness, tool: &DoorTool, button: &str| {
+            h.panel(tool)
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::Button { id, .. } if id == button))
+        };
+        assert!(!has(&h, &tool, "sel-hinge"));
+        for (id, index) in [("sel-opens", 0), ("sel-leaves", 0)] {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Menu {
+                    id: id.into(),
+                    index,
+                },
+            );
+        }
+        h.preview_door = None;
+        assert!(has(&h, &tool, "sel-hinge") && has(&h, &tool, "sel-side"));
+        for id in ["sel-hinge", "sel-side"] {
+            h.panel_event(&mut tool, PanelEvent::Button { id: id.into() });
+        }
+        let a = h.scene().door(id).unwrap().animation;
+        assert_eq!((a.hinge, a.side), (Hinge::End, SwingSide::Left));
+        assert_eq!(h.preview_door, Some(id), "the new way plays");
+        assert_eq!(
+            h.scene().door(id).unwrap().state,
+            DoorState::Closed,
+            "its state stays"
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "sel-none".into(),
+            },
+        );
+        let door = h.scene().door(id).unwrap();
+        assert_eq!(
+            (door.art.clone(), door.animation.style),
+            (None, OpenStyle::Swing)
+        );
+        assert_eq!(tool.look.art, Some(image));
+        // Kept for the next start.
+        let mut restored = DoorTool::default();
+        restored.restore(&tool.settings());
+        assert_eq!(restored.look, tool.look);
+    }
+
     #[test]
     fn clicking_a_door_selects_it_and_the_panel_opens_and_closes_it() {
         let mut h = Harness::new();
@@ -359,7 +933,24 @@ mod tests {
         };
         h.panel_event(&mut tool, toggle.clone());
         assert_eq!(h.scene().door(id).unwrap().state, DoorState::Open);
+        h.panel_event(&mut tool, toggle.clone());
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
+        // Broken, it stays open until repaired (ADR-0070).
+        doors::break_door(&mut h.editor, id).unwrap();
         h.panel_event(&mut tool, toggle);
+        assert_eq!(h.scene().door(id).unwrap().state, DoorState::Broken);
+        assert!(
+            h.panel(&tool)
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::Button { id, .. } if id == "repair"))
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "repair".into(),
+            },
+        );
         assert_eq!(h.scene().door(id).unwrap().state, DoorState::Closed);
     }
 

@@ -12,13 +12,14 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     command::PlaceObjectCommand,
-    door::DoorState,
+    door::{Door, DoorSound, DoorState, Hinge, SwingSide},
     geometry::{Point, Rect, Transform},
     id::{LayerId, ObjectId, PaintId, SceneId, WallId},
+    light::{Light, LightAnimation, LightAnimationKind},
     portal::Target,
     scene::{ContentHash, Grid, Layer, LayerKind, PlacedObject, Scene},
     terrain::{Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::Value;
 use sloth_format::{
@@ -100,6 +101,8 @@ fn scene_created_in_mapsloth_round_trips() {
         levels: Vec::new(),
         style: Some(ContentHash::parse(&format!("sha256-{}", "ef".repeat(32))).unwrap()),
         thickness: Some(0.3),
+        one_way: None,
+        proximity: None,
         opaque: Default::default(),
     });
 
@@ -288,8 +291,28 @@ fn walls_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["walls"][0]["points"][3][1], 12.0);
     assert_eq!(saved["walls"][0]["height"][1], 10.0, "unknown fields kept");
-    assert!(saved["walls"][0]["oneWay"].is_null());
+    assert_eq!(saved["walls"][0]["oneWay"], "left");
     assert_eq!(saved["walls"][0]["blocks"]["sound"], "limited");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn one_way_and_proximity_walls_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    assert_eq!(scene.walls[0].one_way, Some(OneWay::Left), "from the file");
+    scene.walls[0].one_way = Some(OneWay::Right);
+    scene.walls[0].proximity = Some(Proximity {
+        mode: ProximityMode::Near,
+        distance: 2.5,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "near");
+    assert_eq!(saved["walls"][0]["proximity"]["distance"], 2.5);
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
@@ -323,6 +346,12 @@ fn doors_are_typed_and_keep_unknown_fields() {
     let door = &mut scene.doors[0];
     assert_eq!(door.span, (0.3, 0.7));
     assert_eq!(door.wall, scene.walls[0].id);
+    assert_eq!(
+        (door.animation.hinge, door.animation.side),
+        (Hinge::Start, SwingSide::Left)
+    );
+    door.animation.hinge = Hinge::End;
+    door.sound = Some(DoorSound::WoodCreaky);
     scene.doors[0].state = DoorState::Open;
     repo.save(&scene, &path).unwrap();
     let saved = file_json(&path);
@@ -332,6 +361,9 @@ fn doors_are_typed_and_keep_unknown_fields() {
         saved["doors"][0]["swing"]["arc"], 90.0,
         "unknown fields kept"
     );
+    assert_eq!(saved["doors"][0]["swing"]["hinge"], "end");
+    assert_eq!(saved["doors"][0]["swing"]["side"], "left");
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "woodCreaky");
     assert_eq!(repo.load(&path).unwrap(), scene);
 }
 
@@ -350,11 +382,131 @@ fn lights_are_typed_and_keep_unknown_fields() {
     let saved = file_json(&path);
     assert_eq!(saved["lights"][0]["state"], "off");
     assert_eq!(saved["lights"][0]["dim"], 10.0);
+    assert_eq!(saved["lights"][0]["animation"]["type"], "torch");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    // The animation is modelled: speed and intensity, Foundry's scale.
+    let mut scene = repo.load(&path).unwrap();
     assert_eq!(
-        saved["lights"][0]["animation"]["type"], "torch",
-        "unknown fields kept"
+        scene.lights[0].animation,
+        Some(LightAnimation {
+            kind: LightAnimationKind::Torch,
+            speed: 5,
+            intensity: 5
+        })
+    );
+    scene.lights[0].animation = Some(LightAnimation {
+        kind: LightAnimationKind::Pulse,
+        speed: 3,
+        intensity: 8,
+    });
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let a = &saved["lights"][0]["animation"];
+    assert_eq!(
+        (
+            a["type"].as_str(),
+            a["speed"].as_f64(),
+            a["intensity"].as_f64()
+        ),
+        (Some("pulse"), Some(3.0), Some(8.0))
     );
     assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
+fn sounds_animations_and_sides_mapsloth_does_not_know_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("later.slothmap");
+    let mut doc: MapDocument = serde_json::from_str(FIXTURE).unwrap();
+    // What a later version or a Foundry module might write.
+    doc.doors[0].extra.insert(
+        "sounds".into(),
+        serde_json::json!({ "preset": "dragonGate" }),
+    );
+    doc.lights[0].extra.insert(
+        "animation".into(),
+        serde_json::json!({ "type": "aurora", "speed": 4 }),
+    );
+    doc.walls[0]
+        .extra
+        .insert("oneWay".into(), serde_json::json!("both-but-odd"));
+    doc.walls[0].extra.insert(
+        "proximity".into(),
+        serde_json::json!({ "mode": "sometimes", "distance": 2 }),
+    );
+    write_map_file(&path, &doc).unwrap();
+    let repo = FileSceneRepository;
+    let scene = repo.load(&path).unwrap();
+    assert_eq!(scene.doors[0].sound, None, "unknown: the VTT's default");
+    assert_eq!(scene.lights[0].animation, None);
+    assert_eq!(
+        (scene.walls[0].one_way, scene.walls[0].proximity),
+        (None, None)
+    );
+    // Named, to be shown (ADR-0089).
+    assert_eq!(
+        scene.doors[0].opaque.unknown(Door::SOUND),
+        Some("dragonGate")
+    );
+    assert_eq!(
+        scene.lights[0].opaque.unknown(Light::ANIMATION),
+        Some("aurora")
+    );
+    assert_eq!(
+        scene.walls[0].opaque.unknown(Wall::ONE_WAY),
+        Some("both-but-odd")
+    );
+    assert_eq!(
+        scene.walls[0].opaque.unknown(Wall::PROXIMITY),
+        Some("sometimes")
+    );
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "dragonGate");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "aurora");
+    assert_eq!(saved["walls"][0]["oneWay"], "both-but-odd");
+    assert_eq!(saved["walls"][0]["proximity"]["mode"], "sometimes");
+    // Picking one in MapSloth replaces what it didn't know.
+    let mut scene = repo.load(&path).unwrap();
+    scene.doors[0].set_sound(Some(DoorSound::Metal));
+    scene.lights[0].set_animation(Some(LightAnimation::new(LightAnimationKind::Pulse)));
+    scene.walls[0].set_one_way(Some(OneWay::Right));
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert_eq!(saved["doors"][0]["sounds"]["preset"], "metal");
+    assert_eq!(saved["lights"][0]["animation"]["type"], "pulse");
+    assert_eq!(saved["walls"][0]["oneWay"], "right");
+    let again = repo.load(&path).unwrap();
+    assert_eq!(again.doors[0].sound, Some(DoorSound::Metal));
+    assert_eq!(again.lights[0].animation, scene.lights[0].animation);
+    assert_eq!(again.walls[0].one_way, Some(OneWay::Right));
+    assert_eq!(
+        again.walls[0].opaque.unknown(Wall::PROXIMITY),
+        Some("sometimes"),
+        "not set: kept"
+    );
+
+    // Picked, then set back to none in the same session: none, not the old
+    // value (it was still in memory).
+    write_map_file(&path, &doc).unwrap();
+    let mut scene = repo.load(&path).unwrap();
+    scene.doors[0].set_sound(Some(DoorSound::Metal));
+    scene.lights[0].set_animation(Some(LightAnimation::new(LightAnimationKind::Pulse)));
+    scene.walls[0].set_one_way(Some(OneWay::Right));
+    scene.walls[0].set_proximity(None);
+    scene.doors[0].set_sound(None);
+    scene.lights[0].set_animation(None);
+    scene.walls[0].set_one_way(None);
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert!(
+        saved["doors"][0].get("sounds").is_none(),
+        "{}",
+        saved["doors"][0]
+    );
+    assert!(saved["lights"][0].get("animation").is_none());
+    assert!(saved["walls"][0].get("oneWay").is_none());
+    assert!(saved["walls"][0].get("proximity").is_none());
 }
 
 #[test]
@@ -548,6 +700,11 @@ fn settings_round_trip_with_defaults_and_unknown_keys() {
         "mapsloth.door".into(),
         [("kind".to_string(), "2".to_string())].into(),
     );
+    changed.layout.insert("leftDock".into(), "280".into());
+    changed.links.insert(
+        "foundry".into(),
+        [("url".to_string(), "http://relay:3010".to_string())].into(),
+    );
     store.save(&changed).unwrap();
     assert_eq!(store.load().unwrap(), changed);
     let raw = file_json_plain(&path);
@@ -671,7 +828,10 @@ fn levels_round_trip_with_their_art_and_level_sets() {
 
     let loaded = repo.load(&path).unwrap();
     assert_eq!(loaded.levels().len(), 2);
-    assert_eq!(loaded.level.name, "Ground floor", "the first level opens");
+    assert_eq!(
+        loaded.level.name, "Upper floor",
+        "it opens on the level it was saved on"
+    );
     let mut editor = SceneEditor::new(loaded);
     levels::switch_level(&mut editor, upper).unwrap();
     assert_eq!(editor.scene().level_walls().count(), 1);
@@ -681,6 +841,57 @@ fn levels_round_trip_with_their_art_and_level_sets() {
     let back = repo.load(&path).unwrap();
     repo.save(&back, &path).unwrap();
     assert_eq!(repo.load(&path).unwrap(), back);
+}
+
+#[test]
+fn a_map_opens_on_the_level_it_was_saved_on_else_on_the_ground() {
+    use mapsloth_application::{levels, ports::SequentialIdGenerator};
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = FileSceneRepository;
+    let path = dir.path().join("inn.slothmap");
+    let scene = repo.load(&fixture_file(dir.path())).unwrap();
+    let mut editor = SceneEditor::new(scene);
+    let mut ids = SequentialIdGenerator::default();
+    let ground = editor.scene().level.id;
+    let cellar = levels::add_level_below(&mut editor, &mut ids, "Cellar").unwrap();
+    levels::switch_level(&mut editor, ground).unwrap();
+    let attic = levels::add_level(&mut editor, &mut ids, "Attic").unwrap();
+    let opens_on = |editor: &SceneEditor, level| {
+        let mut editor = SceneEditor::new(editor.scene().clone());
+        levels::switch_level(&mut editor, level).unwrap();
+        repo.save(editor.scene(), &path).unwrap();
+        let loaded = repo.load(&path).unwrap();
+        assert_eq!(loaded.levels().len(), 3);
+        assert_eq!(
+            loaded.levels().iter().map(|l| l.id).collect::<Vec<_>>(),
+            editor
+                .scene()
+                .levels()
+                .iter()
+                .map(|l| l.id)
+                .collect::<Vec<_>>(),
+            "the levels keep their order"
+        );
+        assert_eq!(&loaded, editor.scene(), "nothing lost");
+        loaded.level.id
+    };
+    for level in [cellar, ground, attic] {
+        assert_eq!(opens_on(&editor, level), level);
+    }
+
+    // Files without it (older ones, other tools), or naming a level that
+    // isn't there, open on the ground.
+    let mut doc = read_map_file(&path).unwrap();
+    assert!(doc.current_level.is_some());
+    for missing in [
+        None,
+        Some("6f1c9a52-0000-4000-8000-000000000000".to_string()),
+    ] {
+        doc.current_level = missing.clone();
+        write_map_file(&path, &doc).unwrap();
+        assert_eq!(repo.load(&path).unwrap().level.id, ground, "{missing:?}");
+    }
 }
 
 // The contracts of the storage ports, shared with the in-memory fakes
@@ -750,4 +961,31 @@ fn a_map_that_would_not_open_again_is_not_saved() {
         // The file saved before is kept as it was.
         assert_eq!(repo.load(&path).unwrap().level.elevation, 0.0);
     }
+}
+
+#[test]
+fn tile_layers_are_written_only_where_they_differ_from_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    let gm = Layer::new(LayerId(77), "Secrets", LayerKind::Gm);
+    assert!(gm.tiles, "GM layers send tiles by default");
+    scene.layers.push(gm);
+    scene.layers[1].tiles = true;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    let layers = saved["layers"].as_array().unwrap();
+    assert!(
+        layers[0].get("tiles").is_none(),
+        "the default isn't written"
+    );
+    assert_eq!(layers[1]["tiles"], true);
+    assert!(layers[3].get("tiles").is_none(), "nor the GM layer's");
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    let mut scene = repo.load(&path).unwrap();
+    scene.layers[3].tiles = false;
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["layers"][3]["tiles"], false);
+    assert!(!repo.load(&path).unwrap().layers[3].tiles);
 }

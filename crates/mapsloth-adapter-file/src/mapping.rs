@@ -4,7 +4,7 @@
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::MAX_MAP_CELLS,
-    door::{Door, DoorKind, DoorState},
+    door::{Door, DoorAnimation, DoorKind, DoorSound, DoorState, Hinge, OpenStyle, SwingSide},
     fill::Fill,
     fluid::{Flow, Fluid, FluidKind},
     geometry::{Point, Rect, Transform},
@@ -12,15 +12,15 @@ use mapsloth_domain::{
         AnchorId, DoorId, FillId, FluidId, LayerId, LevelId, LightId, NoteId, ObjectId, PaintId,
         PathId, PortalId, SceneId, WallId,
     },
-    level::LevelInfo,
-    light::Light,
+    level::{Level, LevelInfo},
+    light::{FULL_CIRCLE, Light, LightAnimation, LightAnimationKind},
     note::Note,
     opaque::Opaque,
     path::Path,
     portal::{Anchor, Portal, Target, Trigger},
     scene::{ContentHash, DistanceUnit, Grid, GridKind, Layer, LayerKind, PlacedObject, Scene},
     terrain::{MAX_SLOTS, Paint, Terrain},
-    wall::{Block, Blocking, Wall},
+    wall::{Block, Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use serde_json::{Map, Value, json};
 use sloth_format::{
@@ -47,6 +47,26 @@ fn opaque(extra: Map<String, Value>) -> Opaque {
         Opaque::default()
     } else {
         Opaque::new(Value::Object(extra).to_string())
+    }
+}
+
+/// `opaque` of `extra`, naming the values left in it for modelled fields
+/// (`(field, value)`) that the domain didn't know (ADR-0089).
+fn opaque_with_unknown(extra: Map<String, Value>, unknown: &[(&str, Option<String>)]) -> Opaque {
+    unknown
+        .iter()
+        .filter_map(|(field, value)| Some((*field, value.clone()?)))
+        .fold(opaque(extra), |o, (field, value)| {
+            o.with_unknown(field, value)
+        })
+}
+
+/// How a value the domain didn't know is named to the user: a text as it
+/// is, anything else as JSON.
+fn value_name(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
     }
 }
 
@@ -98,7 +118,8 @@ fn level_texts(levels: &[LevelId]) -> Vec<String> {
 }
 
 /// Reads a map: its levels (ADR-0032), or the flat form of a map with one
-/// level. The first level becomes the current one.
+/// level. It opens on the level it was saved on, else on the ground level
+/// (ADR-0088).
 pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     if doc.levels.is_empty() {
         return flat_to_domain(doc);
@@ -132,18 +153,36 @@ pub fn to_domain(doc: MapDocument) -> Result<Scene> {
     base.terrain = None;
     base.fluids.clear();
     base.paths.clear();
+    let saved_on = base.current_level.take();
     let mut scene = flat_to_domain(base)?;
-    let mut levels = levels.into_iter();
-    let first = levels
-        .next()
+    let index = saved_on
+        .and_then(|saved| {
+            let saved = LevelId(id(&saved, "current level").ok()?);
+            levels.iter().position(|l| l.info.id == saved)
+        })
+        .or_else(|| ground_level(&levels))
         .ok_or_else(|| "a map without levels".to_string())?;
-    scene.put_current_level(first);
-    scene.other_levels = levels.collect();
-    scene.level_index = 0;
+    let current = levels.remove(index);
+    scene.put_current_level(current);
+    scene.other_levels = levels;
+    scene.level_index = index;
     Ok(scene)
 }
 
-/// Writes a map: the flat form if it has one plain level, else `levels`.
+/// The level a map without a saved one opens on: the lowest at or above
+/// the ground (as Foundry's `initialLevel`), else the first.
+fn ground_level(levels: &[Level]) -> Option<usize> {
+    levels
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.info.elevation >= 0.0)
+        .min_by(|(_, a), (_, b)| a.info.elevation.total_cmp(&b.info.elevation))
+        .map(|(i, _)| i)
+        .or((!levels.is_empty()).then_some(0))
+}
+
+/// Writes a map: the flat form if it has one plain level, else `levels`
+/// and the level it is on.
 pub fn to_document(scene: &Scene) -> Result<MapDocument> {
     let plain = scene.other_levels.is_empty()
         && scene.level == LevelInfo::ground()
@@ -204,6 +243,7 @@ pub fn to_document(scene: &Scene) -> Result<MapDocument> {
     doc.fluids.clear();
     doc.paths.clear();
     doc.levels = levels;
+    doc.current_level = Some(uuid(scene.level.id.0));
     Ok(doc)
 }
 
@@ -346,6 +386,7 @@ fn flat_to_document(scene: &Scene) -> Result<MapDocument> {
             .collect::<Result<_>>()?,
         paths: scene.paths.iter().map(path_dto).collect::<Result<_>>()?,
         levels: Vec::new(),
+        current_level: None,
         terrain: scene.terrain.as_ref().map(terrain_dto).transpose()?,
         fills: scene.fills.iter().map(fill_dto).collect::<Result<_>>()?,
         extra: map_extra(scene)?,
@@ -358,19 +399,22 @@ fn points_of(points: &[[f64; 2]]) -> Vec<Point> {
 }
 
 fn layer(l: &LayerDto) -> Result<Layer> {
+    let kind = match l.kind.as_str() {
+        "raster" => LayerKind::Raster,
+        "vector" => LayerKind::Vector,
+        "objects" => LayerKind::Objects,
+        "overhead" => LayerKind::Overhead,
+        "gm" => LayerKind::Gm,
+        other => return Err(format!("unknown layer kind {other:?}")),
+    };
     Ok(Layer {
         id: LayerId(id(&l.id, "layer")?),
         name: l.name.clone(),
-        kind: match l.kind.as_str() {
-            "raster" => LayerKind::Raster,
-            "vector" => LayerKind::Vector,
-            "objects" => LayerKind::Objects,
-            "overhead" => LayerKind::Overhead,
-            "gm" => LayerKind::Gm,
-            other => return Err(format!("unknown layer kind {other:?}")),
-        },
+        kind,
         visible: l.visible,
         opacity: l.opacity,
+        // Absent: the kind's default (ADR-0084).
+        tiles: l.tiles.unwrap_or(Layer::tiles_by_default(kind)),
         opaque: opaque(l.extra.clone()),
     })
 }
@@ -411,6 +455,8 @@ fn fill(f: &FillDto) -> Result<Fill> {
 }
 
 fn wall(w: &WallDto) -> Result<Wall> {
+    let mut rest = wall_extra(w);
+    let (one_way, proximity) = wall_senses(&mut rest);
     Ok(Wall {
         id: WallId(id(&w.id, "wall")?),
         points: points_of(&w.points),
@@ -423,11 +469,138 @@ fn wall(w: &WallDto) -> Result<Wall> {
         levels: level_set(&w.levels)?,
         style: w.style.as_deref().and_then(ContentHash::parse),
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
-        opaque: opaque(wall_extra(w)),
+        one_way,
+        proximity,
+        opaque: {
+            let one_way = rest.get("oneWay").map(value_name);
+            let proximity = rest
+                .get("proximity")
+                .map(|p| p.get("mode").map_or_else(|| value_name(p), value_name));
+            opaque_with_unknown(
+                rest,
+                &[(Wall::ONE_WAY, one_way), (Wall::PROXIMITY, proximity)],
+            )
+        },
     })
 }
 
+/// A wall's one-way side (`oneWay`: `left`/`right`, absent or `null`:
+/// both) and proximity (`proximity`: `mode` `near`/`far`, `distance` in
+/// grid units), taken out of its extra fields (ADR-0083). Values not
+/// understood stay where they are, unmodelled.
+fn wall_senses(extra: &mut Map<String, Value>) -> (Option<OneWay>, Option<Proximity>) {
+    let one_way = match extra.get("oneWay") {
+        Some(Value::String(s)) if s == "left" => Some(OneWay::Left),
+        Some(Value::String(s)) if s == "right" => Some(OneWay::Right),
+        _ => None,
+    };
+    // `null` is both sides, like leaving it out.
+    if one_way.is_some() || extra.get("oneWay") == Some(&Value::Null) {
+        extra.shift_remove("oneWay");
+    }
+    let proximity = extra.get("proximity").and_then(|p| {
+        let mode = match p.get("mode").and_then(Value::as_str)? {
+            "near" => ProximityMode::Near,
+            "far" => ProximityMode::Far,
+            _ => return None,
+        };
+        let distance = p.get("distance").and_then(Value::as_f64)?;
+        (distance.is_finite() && distance > 0.0).then_some(Proximity { mode, distance })
+    });
+    if proximity.is_some() {
+        extra.shift_remove("proximity");
+    }
+    (one_way, proximity)
+}
+
+/// The door's image (`assets.closed`) and animation (`animation`), taken
+/// out of its other fields (ADR-0066).
+fn door_art(extra: &mut Map<String, Value>) -> (Option<ContentHash>, DoorAnimation) {
+    let art = extra
+        .get_mut("assets")
+        .and_then(Value::as_object_mut)
+        .and_then(|a| a.shift_remove("closed"))
+        .and_then(|v| v.as_str().and_then(ContentHash::parse));
+    if extra
+        .get("assets")
+        .and_then(Value::as_object)
+        .is_some_and(Map::is_empty)
+    {
+        extra.shift_remove("assets");
+    }
+    let animation = extra
+        .shift_remove("animation")
+        .map(|a| DoorAnimation {
+            style: match a.get("type").and_then(Value::as_str) {
+                Some("slide") => OpenStyle::Slide,
+                Some("ascend") => OpenStyle::Ascend,
+                Some("descend") => OpenStyle::Descend,
+                Some("swivel") => OpenStyle::Swivel,
+                _ => OpenStyle::Swing,
+            },
+            double: a.get("double").and_then(Value::as_bool).unwrap_or(false),
+            ..DoorAnimation::default()
+        })
+        .unwrap_or_default();
+    let (hinge, side) = door_swing(extra);
+    (
+        art,
+        DoorAnimation {
+            hinge,
+            side,
+            ..animation
+        },
+    )
+}
+
+/// The door's hinge end and swing side (`swing.hinge`, `swing.side`, ADR-0069),
+/// taken out of `swing` (its other keys, such as `arc`, stay).
+fn door_swing(extra: &mut Map<String, Value>) -> (Hinge, SwingSide) {
+    let Some(swing) = extra.get_mut("swing").and_then(Value::as_object_mut) else {
+        return Default::default();
+    };
+    let hinge = match swing.shift_remove("hinge").as_ref().and_then(Value::as_str) {
+        Some("end") => Hinge::End,
+        _ => Hinge::Start,
+    };
+    let side = match swing.shift_remove("side").as_ref().and_then(Value::as_str) {
+        Some("left") => SwingSide::Left,
+        _ => SwingSide::Right,
+    };
+    if swing.is_empty() {
+        extra.shift_remove("swing");
+    }
+    (hinge, side)
+}
+
+/// Writes the door's hinge and swing side into `swing` (if not the
+/// defaults, or `swing` is there anyway).
+fn door_swing_dto(extra: &mut Map<String, Value>, a: &DoorAnimation) {
+    let default = a.hinge == Hinge::Start && a.side == SwingSide::Right;
+    if default && !extra.contains_key("swing") {
+        return;
+    }
+    let swing = extra
+        .entry("swing")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Some(s) = swing.as_object_mut() {
+        let hinge = match a.hinge {
+            Hinge::Start => "start",
+            Hinge::End => "end",
+        };
+        let side = match a.side {
+            SwingSide::Right => "right",
+            SwingSide::Left => "left",
+        };
+        s.insert("hinge".into(), Value::String(hinge.into()));
+        s.insert("side".into(), Value::String(side.into()));
+    }
+}
+
 fn door(d: &DoorDto) -> Result<Door> {
+    let mut rest = d.extra.clone();
+    let (art, animation) = door_art(&mut rest);
+    let sound = door_sound(&mut rest);
     Ok(Door {
         id: DoorId(id(&d.id, "door")?),
         wall: WallId(id(&d.wall, "wall")?),
@@ -446,13 +619,41 @@ fn door(d: &DoorDto) -> Result<Door> {
             "open" => DoorState::Open,
             "locked" => DoorState::Locked,
             "jammed" => DoorState::Jammed,
+            "broken" => DoorState::Broken,
             other => return Err(format!("unknown door state {other:?}")),
         },
-        opaque: opaque(d.extra.clone()),
+        art,
+        animation,
+        sound,
+        opaque: {
+            let unknown = rest
+                .get("sounds")
+                .and_then(|s| s.get("preset"))
+                .map(value_name);
+            opaque_with_unknown(rest, &[(Door::SOUND, unknown)])
+        },
     })
 }
 
+/// The door's sound preset (`sounds.preset`, ADR-0081), taken out of
+/// `sounds` (its other keys, such as `open`/`close` audio, stay); an
+/// unknown name is kept as it is, unmodelled.
+fn door_sound(extra: &mut Map<String, Value>) -> Option<DoorSound> {
+    let sounds = extra.get_mut("sounds").and_then(Value::as_object_mut)?;
+    let sound = sounds
+        .get("preset")
+        .and_then(Value::as_str)
+        .and_then(DoorSound::from_key)?;
+    sounds.shift_remove("preset");
+    if sounds.is_empty() {
+        extra.shift_remove("sounds");
+    }
+    Some(sound)
+}
+
 fn light(l: &LightDto) -> Result<Light> {
+    let mut rest = l.extra.clone();
+    let animation = light_animation(&mut rest);
     Ok(Light {
         id: LightId(id(&l.id, "light")?),
         position: Point::new(l.pos[0], l.pos[1]),
@@ -461,14 +662,50 @@ fn light(l: &LightDto) -> Result<Light> {
         color: Color::from_hex(&l.color)
             .ok_or_else(|| format!("invalid light color {:?}", l.color))?,
         intensity: l.intensity,
+        angle: l.angle.clamp(1.0, FULL_CIRCLE),
+        rotation: l.rotation.rem_euclid(360.0),
         on: match l.state.as_str() {
             "on" => true,
             "off" => false,
             other => return Err(format!("unknown light state {other:?}")),
         },
         levels: level_set(&l.levels)?,
-        opaque: opaque(l.extra.clone()),
+        animation,
+        opaque: {
+            let unknown = rest
+                .get("animation")
+                .map(|a| a.get("type").map_or_else(|| value_name(a), value_name));
+            opaque_with_unknown(rest, &[(Light::ANIMATION, unknown)])
+        },
     })
+}
+
+/// A light's animation (`animation`: `type`, `speed` 0–10, `intensity`
+/// 1–10; ADR-0082), taken out of the extra fields. `none` is no
+/// animation, `flicker` (an early name) is Foundry's flickering light; an
+/// unknown type stays as it is, unmodelled.
+fn light_animation(extra: &mut Map<String, Value>) -> Option<LightAnimation> {
+    let a = extra.get("animation")?;
+    let kind = match a.get("type").and_then(Value::as_str)? {
+        "none" => {
+            extra.shift_remove("animation");
+            return None;
+        }
+        "flicker" => LightAnimationKind::Torch,
+        key => LightAnimationKind::from_key(key)?,
+    };
+    let level = |key: &str, default: f64| {
+        let v = a.get(key).and_then(Value::as_f64).unwrap_or(default);
+        v.round().clamp(0.0, 10.0) as u8
+    };
+    let animation = LightAnimation {
+        kind,
+        speed: level("speed", 5.0),
+        intensity: level("intensity", 5.0),
+    }
+    .clamped();
+    extra.shift_remove("animation");
+    Some(animation)
 }
 
 fn note(n: &NoteDto) -> Result<Note> {
@@ -535,6 +772,8 @@ fn layer_dto<'a>(l: &Layer, paints: impl Iterator<Item = &'a Paint>) -> Result<L
         .into(),
         visible: l.visible,
         opacity: l.opacity,
+        // Written only where it isn't the kind's default.
+        tiles: (l.tiles != Layer::tiles_by_default(l.kind)).then_some(l.tiles),
         paints: paints
             .map(|p| {
                 Ok(PaintDto {
@@ -567,7 +806,32 @@ fn object_dto(o: &PlacedObject) -> Result<ObjectDto> {
 }
 
 fn wall_dto(w: &Wall) -> Result<WallDto> {
-    let (extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    let (mut extra, blocks_extra) = split_wall_extra(extra(&w.opaque)?);
+    // A value from the file MapSloth didn't know goes back only while the
+    // field wasn't set since (ADR-0089).
+    if w.opaque.unknown(Wall::ONE_WAY).is_none() {
+        extra.shift_remove("oneWay");
+    }
+    if w.opaque.unknown(Wall::PROXIMITY).is_none() {
+        extra.shift_remove("proximity");
+    }
+    if let Some(side) = w.one_way {
+        let side = match side {
+            OneWay::Left => "left",
+            OneWay::Right => "right",
+        };
+        extra.insert("oneWay".into(), Value::String(side.into()));
+    }
+    if let Some(p) = w.proximity {
+        let mode = match p.mode {
+            ProximityMode::Near => "near",
+            ProximityMode::Far => "far",
+        };
+        extra.insert(
+            "proximity".into(),
+            json!({ "mode": mode, "distance": p.distance }),
+        );
+    }
     Ok(WallDto {
         id: uuid(w.id.0),
         points: w.points.iter().map(|p| [p.x, p.y]).collect(),
@@ -604,9 +868,49 @@ fn door_dto(d: &Door) -> Result<DoorDto> {
             DoorState::Open => "open",
             DoorState::Locked => "locked",
             DoorState::Jammed => "jammed",
+            DoorState::Broken => "broken",
         }
         .into(),
-        extra: extra(&d.opaque)?,
+        extra: {
+            let mut extra = extra(&d.opaque)?;
+            if let Some(h) = &d.art {
+                let assets = extra
+                    .entry("assets")
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(a) = assets.as_object_mut() {
+                    a.insert("closed".into(), Value::String(h.as_str().into()));
+                }
+                let style = match d.animation.style {
+                    OpenStyle::Swing => "swing",
+                    OpenStyle::Slide => "slide",
+                    OpenStyle::Ascend => "ascend",
+                    OpenStyle::Descend => "descend",
+                    OpenStyle::Swivel => "swivel",
+                };
+                extra.insert(
+                    "animation".into(),
+                    json!({ "type": style, "double": d.animation.double }),
+                );
+            }
+            door_swing_dto(&mut extra, &d.animation);
+            if d.opaque.unknown(Door::SOUND).is_none()
+                && let Some(sounds) = extra.get_mut("sounds").and_then(Value::as_object_mut)
+            {
+                sounds.shift_remove("preset");
+                if sounds.is_empty() {
+                    extra.shift_remove("sounds");
+                }
+            }
+            if let Some(sound) = d.sound {
+                let sounds = extra
+                    .entry("sounds")
+                    .or_insert_with(|| Value::Object(Map::new()));
+                if let Some(s) = sounds.as_object_mut() {
+                    s.insert("preset".into(), Value::String(sound.key().into()));
+                }
+            }
+            extra
+        },
     })
 }
 
@@ -618,9 +922,23 @@ fn light_dto(l: &Light) -> Result<LightDto> {
         dim: l.dim,
         color: l.color.to_hex(),
         intensity: l.intensity,
+        angle: l.angle,
+        rotation: l.rotation,
         state: if l.on { "on" } else { "off" }.into(),
         levels: level_texts(&l.levels),
-        extra: extra(&l.opaque)?,
+        extra: {
+            let mut extra = extra(&l.opaque)?;
+            if l.opaque.unknown(Light::ANIMATION).is_none() {
+                extra.shift_remove("animation");
+            }
+            if let Some(a) = l.animation {
+                extra.insert(
+                    "animation".into(),
+                    json!({ "type": a.kind.key(), "speed": a.speed, "intensity": a.intensity }),
+                );
+            }
+            extra
+        },
     })
 }
 
@@ -806,10 +1124,23 @@ fn anchor(end: &PortalEndDto) -> Result<Anchor> {
             .as_deref()
             .map(|l| id(l, "level").map(LevelId))
             .transpose()?,
+        art: end
+            .extra
+            .get("asset")
+            .and_then(Value::as_str)
+            .and_then(ContentHash::parse),
     })
 }
 
-fn anchor_end(a: &Anchor, extra: Map<String, Value>) -> PortalEndDto {
+fn anchor_end(a: &Anchor, mut extra: Map<String, Value>) -> PortalEndDto {
+    match &a.art {
+        Some(h) => {
+            extra.insert("asset".into(), Value::String(h.as_str().into()));
+        }
+        None => {
+            extra.shift_remove("asset");
+        }
+    }
     let r = a.rect;
     PortalEndDto {
         id: Some(uuid(a.id.0)),

@@ -7,6 +7,7 @@ use crate::{
     id::{AnchorId, LevelId, PortalId, SceneId},
     level::on_level,
     opaque::Opaque,
+    scene::ContentHash,
 };
 
 /// An area a portal starts or ends at.
@@ -21,6 +22,9 @@ pub struct Anchor {
     /// The level a target area is on when it isn't the portal's own
     /// (stairs to another floor); `None` for the portal's level.
     pub level: Option<LevelId>,
+    /// An image filling the area, turned by `facing` (stairs, a ladder,
+    /// a trapdoor; ADR-0066).
+    pub art: Option<ContentHash>,
 }
 
 /// Where a portal leads.

@@ -123,7 +123,7 @@ impl ServerHandler for Bridge {
             Err(Forward::Refused(e)) => return Err(e),
             Err(Forward::Unreachable(reason)) => format!(
                 "MapSloth is not reachable at {}. Start MapSloth and switch on \
-                 \"MCP server\" in its toolbar, then try again. ({reason})",
+                 \"MCP server\" in its status bar, then try again. ({reason})",
                 self.url
             ),
             Err(Forward::Unanswered(e)) => format!(

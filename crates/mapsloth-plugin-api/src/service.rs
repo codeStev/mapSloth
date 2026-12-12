@@ -15,7 +15,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{color::Color, geometry::Point, id::LayerId};
 
-use crate::{ImportError, ToolSettings};
+use crate::{ImportError, ToolSettings, VttTarget};
 
 /// What a host call may use: the open map and the app's ports. Every scene
 /// change goes through the editor (commands, undoable, ADR-0006).
@@ -67,6 +67,13 @@ pub trait Documents {
 
     /// Starts a new, empty map of `size` cells, dropping the open one.
     fn new_map(&mut self, size: Point);
+
+    /// Where the user sends maps (ADR-0074): the VTT world last picked in
+    /// the export dialog, with its relay and key; `None` if they never
+    /// picked one. Services send nowhere else.
+    fn vtt_target(&self) -> Option<VttTarget> {
+        None
+    }
 }
 
 /// Why a file action on the open map failed.

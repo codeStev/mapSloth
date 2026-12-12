@@ -1,20 +1,27 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
-import { Button, CheckBox, ComboBox, LineEdit, ScrollView, Slider, SpinBox } from "std-widgets.slint";
-import { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor } from "types.slint";
-import { MenuEntry, MenuLine } from "widgets.slint";
+import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
+import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
+import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
-import { AssetBrowser } from "asset-browser.slint";
+import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
+import { Palette } from "std-widgets.slint";
 
 // The Rust side builds these (`generated::…`).
-export { ServiceRow, ToolButton, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor }
+export { Tokens, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
+    // Smaller than this, the docks and the map can't share the window.
+    min-width: 800px;
+    min-height: 560px;
     preferred-width: 1280px;
     preferred-height: 800px;
     background: transparent;
+    // The suite's typefaces, bundled by sloth-ui (ADR-0061).
+    default-font-family: Tokens.font-sans;
+    default-font-size: 13px;
 
     in property <string> document-title;
     in property <string> status;
@@ -23,7 +30,68 @@ export component MainWindow inherits Window {
     in property <bool> can-redo;
     // The active tool's id, and the tools in toolbar order.
     in-out property <string> tool;
-    in property <[ToolButton]> tool-buttons;
+    in property <[ToolEntry]> tool-buttons;
+    // The same tools by group, in rows, for the tools dock.
+    in property <[ToolGroup]> tool-groups;
+    // Docks (ADR-0059): widths in logical pixels, the right one folded;
+    // the left one folds with `tool-panel-open`. Saved in the settings.
+    in-out property <length> left-dock-width: 260px;
+    in-out property <length> right-dock-width: 310px;
+    in-out property <bool> right-folded;
+    // The bottom dock with the library: its height, folded; the thumbnails'
+    // side (all saved with the layout).
+    in-out property <length> bottom-dock-height: 260px;
+    in-out property <bool> bottom-folded;
+    in-out property <length> thumb-size: 80px;
+    // The library's width changed: this many assets fit in a row.
+    callback asset-columns(int);
+    // Library filters: the active tool's category, "For this tool" and
+    // "Recent" (saved with the layout).
+    in property <string> library-tool-category;
+    in-out property <bool> library-for-tool;
+    in-out property <bool> library-recent;
+    callback library-for-tool-toggled(bool);
+    callback library-recent-toggled(bool);
+    // The library's tab (0 Assets, 1 Stamps; saved with the layout) and
+    // the Stamps tab: the saved stamps as tiles, picking one stamps it.
+    in-out property <int> library-tab;
+    callback library-tab-changed(int);
+    in property <[AssetRow]> stamp-rows;
+    in property <int> stamp-count;
+    callback stamp-columns(int);
+    callback pick-stamp(string);
+    callback open-stamp-tool();
+    // Small windows (ADR-0059): the map keeps at least this width; a right
+    // dock that doesn't fit beside it gets narrower, down to its minimum,
+    // and below that shows only its strip (not saved: on a larger screen
+    // it comes back).
+    out property <length> min-map-width: 360px;
+    // The panel style (ADR-0063): islands are docks as rounded cards on
+    // the ground, with gaps (`gap`) between them and around the edges.
+    property <bool> islands: Tokens.panel-style == "islands";
+    property <length> gap: root.islands ? 8px : 0px;
+    property <length> divider: root.islands ? 8px : 5px;
+    property <length> dock-radius: root.islands ? Tokens.radius-lg : 0px;
+    property <length> left-shown-width: (root.tool-panel-open ? root.left-dock-width + root.divider : 64px + root.gap) + root.gap;
+    // The window's width, remembered when it changes (a binding to `width`
+    // would loop: the layout's minimum width depends on the docks).
+    property <length> window-width: 1280px;
+    changed width => { root.window-width = self.width; }
+    // The middle column is as narrow as the map or the library under it
+    // allow, whichever is wider: counting only the map, the right dock was
+    // pushed past the window's edge.
+    property <length> right-room: root.window-width - root.left-shown-width - root.divider - root.gap - max(root.min-map-width, bottom-dock.min-width);
+    out property <bool> right-squeezed: root.right-room < 240px;
+    property <bool> right-shown: !root.right-folded && !root.right-squeezed;
+    property <length> right-shown-width: min(root.right-dock-width, root.right-room);
+    // Unfolds the right dock; in a narrow window the tools dock folds into
+    // its column first, to make room.
+    function unfold-right() {
+        root.right-folded = false;
+        if root.right-squeezed && root.tool-panel-open {
+            root.tool-panel-open = false;
+        }
+    }
     // Service plugins (e.g. the MCP server): on/off in the toolbar.
     in property <[ServiceRow]> service-rows;
     callback service-toggled(string);
@@ -64,7 +132,7 @@ export component MainWindow inherits Window {
     in property <[FilterRow]> filter-rows;
     in property <string> filter-summary;
     in-out property <bool> browse-open: false;
-    // Whether the side panel's Map section (level, size, layers) is open.
+    // Whether the right dock's Map section (level, size, layers) is open.
     in-out property <bool> map-open: true;
     callback filter-picked(string);
     callback filter-toggled(string);
@@ -76,6 +144,76 @@ export component MainWindow inherits Window {
     callback pick-color(string);
     // What picking a colour does now (e.g. "Recolours 2 selected objects").
     in property <string> palette-hint;
+    // The inspector's Colour row: shown while selected objects take a
+    // colour; their colour ("" = the assets' own, "mixed" = different
+    // ones). A swatch there recolours only the selection.
+    in property <bool> inspector-color-shown;
+    in property <string> inspector-color;
+    callback recolor-selected(string);
+    // "Ready for the VTT?" (UI5): its rows and how many need a look;
+    // opening it checks again, a row's Fix/Show runs its action.
+    // The command palette (Ctrl+K, UI6): rows found for the text, the
+    // highlighted one; typing searches, Enter or a click runs a row.
+    in property <[CommandRow]> command-rows;
+    in-out property <int> command-index;
+    callback command-search(string);
+    callback command-run(int);
+    callback command-opened();
+    // Themes (ADR-0063): "Follow the system", then the themes; the chosen
+    // entry. The desktop's dark or light mode, for "Follow the system".
+    in property <[string]> theme-names;
+    in property <int> theme-index;
+    callback theme-picked(int);
+    // Density (ADR-0063): Compact draws gaps and controls smaller.
+    in property <bool> compact;
+    callback density-picked(bool);
+    out property <bool> system-dark: Palette.color-scheme != ColorScheme.light;
+    changed system-dark => { root.system-scheme-changed(); }
+    callback system-scheme-changed();
+    // Assets found for the palette's text (looked up in the background).
+    callback command-assets-ready();
+    function open-palette() {
+        // The popup's contents are made anew on each show: the field
+        // starts empty and takes the focus itself.
+        root.command-opened();
+        command-popup.show();
+    }
+    // What the palette asks the window to do itself: dialogs and view
+    // switches (names from the palette's commands).
+    callback ui-command(string);
+    ui-command(name) => {
+        if name == "new-map" { new-map-popup.show(); }
+        else if name == "open" { root.open-map(); }
+        else if name == "save" { root.save-map(); }
+        else if name == "save-as" { root.save-map-as(); }
+        else if name == "export" { root.open-export(); }
+        else if name == "vtt-update" { root.vtt-quick-send(); }
+        else if name == "vtt-connections" { root.open-connections(false); }
+        else if name == "check" { root.check-opened(); check-popup.show(); }
+        else if name == "undo" { root.undo(); }
+        else if name == "redo" { root.redo(); }
+        else if name == "select-all" { root.select-all(); }
+        else if name == "copy" { root.copy-selection(false); }
+        else if name == "cut" { root.copy-selection(true); }
+        else if name == "paste" { root.paste(); }
+        else if name == "delete" { root.delete-selection(); }
+        else if name == "fit" { root.fit-view(); }
+        else if name == "map-size" { map-size-popup.show(); }
+        else if name == "add-level" { root.level-added(); }
+        else if name == "library-assets" { root.library-tab = 0; root.library-tab-changed(0); }
+        else if name == "library-stamps" { root.library-tab = 1; root.library-tab-changed(1); }
+        else if name == "light-preview" { root.light-preview = !root.light-preview; }
+        else if name == "levels-below" { root.levels-below = !root.levels-below; }
+        else if name == "vision-preview" { root.vision-preview = !root.vision-preview; }
+        else if name == "editor-marks" { root.editor-marks = !root.editor-marks; }
+        else if name == "legend" { root.show-legend = !root.show-legend; }
+        else if name == "wall-check" { root.wall-check = !root.wall-check; }
+        else if name == "snap-objects" { root.snap-objects = !root.snap-objects; }
+    }
+    in property <[CheckRow]> check-rows;
+    in property <int> check-issues;
+    callback check-opened();
+    callback check-action(int);
     // The palette's swatches ("" = the assets' original colours).
     out property <[PaletteColor]> palette: [
         { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
@@ -134,6 +272,12 @@ export component MainWindow inherits Window {
     // wall, door or light has options.
     out property <bool> tool-has-options: tool-widgets.length > 0 && !tool-widgets-inspect;
     out property <bool> tool-panel-shown: tool-widgets.length > 0;
+    // The panel split in two (ADR-0059): settings for new things in the
+    // tools dock, the "Selected …" part in the inspector.
+    in property <[PanelWidget]> tool-widgets-new;
+    in property <[PanelWidget]> tool-widgets-selected;
+    // The panel's footer (e.g. where a brush paints), below the settings.
+    in property <[PanelWidget]> tool-widgets-footer;
     // The panel of the active tool, or of the tool that edits the selected
     // element in the Select tool (`tool-widgets-inspect`), described by the
     // tool (plugin API, ADR-0036).
@@ -164,6 +308,8 @@ export component MainWindow inherits Window {
     in property <string> tool-warning;
     in property <string> tool-notice;
     in property <string> tool-brush;
+    // How far the brush's soft edge reaches (fainter).
+    in property <string> tool-brush-edge;
     in property <[ToolLabel]> tool-labels;
     in property <string> tool-selection;
     in property <string> tool-guides;
@@ -224,6 +370,17 @@ export component MainWindow inherits Window {
     out property <bool> show-notes: editor-marks || tool == "mapsloth.note";
     // Show the levels below an upper level under it.
     in-out property <bool> levels-below: true;
+    // The map's legend (ADR-0072): its rows, shown with the wall marks,
+    // folded to a button; changes are saved with the layout.
+    in property <[LegendRow]> legend-rows;
+    // The status text as words and key caps (`hints.rs`).
+    in property <[StatusWord]> status-words;
+    // The current level and the layer new objects go on, shown at the
+    // map's top left.
+    in property <string> map-level;
+    in property <string> map-layer;
+    in-out property <bool> show-legend: true;
+    in-out property <bool> legend-folded: false;
     // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
     in property <int> darkness-index;
     callback darkness-changed(int);
@@ -248,6 +405,8 @@ export component MainWindow inherits Window {
     callback portal-follow();
     // Layers: rows, show/hide, choose the layer new objects go on.
     in property <[LayerRow]> layer-rows;
+    // The levels and layers tree's levels, top first.
+    in property <[LevelRow]> level-rows;
     // Levels: names (bottom first), the current one, and editing them.
     in property <[string]> level-names;
     in-out property <int> level-index;
@@ -261,6 +420,8 @@ export component MainWindow inherits Window {
     in property <string> level-unit;
     callback level-heights(string, string);
     callback level-removed();
+    // Map › Remove this level's terrain… (asks first).
+    callback level-terrain-removed();
     callback level-renamed(string);
     // Moves the selection to the level at this index (the current one stays).
     callback selection-to-level(int);
@@ -271,6 +432,12 @@ export component MainWindow inherits Window {
     in-out property <string> layer-name;
     in-out property <int> layer-kind-index;
     in-out property <float> layer-opacity: 1;
+    // The highlighted layer's objects go to VTTs as tiles (ADR-0084); not
+    // for Overhead layers; GM layers' tiles are hidden.
+    in-out property <bool> layer-tiles;
+    in property <bool> layer-tiles-possible: true;
+    in property <bool> layer-tiles-hidden;
+    callback layer-tiles-toggled(bool);
     in property <bool> can-remove-layer;
     callback layer-added();
     callback layer-removed();
@@ -283,7 +450,130 @@ export component MainWindow inherits Window {
     // Export: resolution (index into the menu), start, and the outcome.
     in-out property <int> export-resolution: 2;
     callback export-map();
+    // The export dialog (UI5): formats, the chosen one, what the export
+    // writes and brings into the VTT, how many things need a look first.
+    // `export-opened` fills it in (again after a change).
+    in property <[string]> export-formats;
+    in-out property <int> export-format;
+    in property <[string]> export-summary;
+    in property <int> export-issues;
+    callback export-opened();
+    function open-export() {
+        root.vtt-opened();
+        root.show-export();
+    }
+    // The dialog again, keeping what was typed (back from *Connections…*).
+    function show-export() {
+        root.export-opened();
+        if root.export-target > 0 { root.vtt-target-changed(); }
+        export-popup.show();
+    }
     callback export-finished(string);
+    // Send to (ADR-0073): File, or a running VTT through its relay: the
+    // relay's address, a key to keep (the kept one is never shown), the
+    // world to send to, and a line of what is going on.
+    in property <[string]> export-targets: ["File"];
+    in-out property <int> export-target;
+    // The scene's name in the VTT: the map's name (renamed on send).
+    in-out property <string> vtt-scene-name;
+    in property <[string]> vtt-worlds;
+    in-out property <int> vtt-world: -1;
+    in property <string> vtt-note;
+    in property <bool> vtt-busy;
+    callback vtt-target-changed();
+    callback vtt-refresh();
+    callback vtt-send();
+    // *VTT connections* (ADR-0077): the connections, the one shown, its
+    // fields (a kept key is never shown) and what *Check* found.
+    in property <[string]> conn-names;
+    in-out property <int> conn-index: -1;
+    in-out property <string> conn-name;
+    in property <string> conn-kind;
+    in-out property <string> conn-url;
+    in-out property <string> conn-key;
+    in property <bool> conn-has-key;
+    // Where the kept key is ("Kept in the password store" or in a file).
+    in property <string> conn-kept;
+    // Opaque images as JPEG, about a fifth of the size (ADR-0079).
+    in-out property <bool> conn-smaller;
+    in property <string> conn-note;
+    in property <bool> conn-busy;
+    // Opened from the export dialog: it is shown again on closing.
+    in-out property <bool> conn-from-export;
+    callback conn-opened();
+    callback conn-picked();
+    callback conn-add();
+    callback conn-remove();
+    callback conn-forget-key();
+    callback conn-check();
+    callback conn-apply();
+    function open-connections(from-export: bool) {
+        root.conn-from-export = from-export;
+        root.conn-opened();
+        connections-popup.show();
+    }
+    function close-connections() {
+        root.conn-apply();
+        connections-popup.close();
+        if root.conn-from-export { root.show-export(); }
+    }
+    // The picked world's scene folders and scenes (ADR-0076), the row
+    // picked (a folder takes the map's scene, a scene is updated), what
+    // *Send* does, and a new folder's name (made inside the picked one).
+    in property <[VttRow]> vtt-rows;
+    in-out property <int> vtt-row;
+    in property <string> vtt-plan;
+    callback vtt-row-picked();
+    // *Update in Foundry*: send again where it went last.
+    callback vtt-quick-send();
+    in-out property <string> vtt-new-folder;
+    // Send options (ADR-0080), kept with the connection.
+    in-out property <bool> vtt-navigation: true;
+    in-out property <bool> vtt-activate;
+    in-out property <bool> vtt-start-view;
+    in-out property <bool> vtt-adding-folder;
+    callback vtt-world-picked();
+    callback vtt-create-folder();
+    callback vtt-opened();
+    callback vtt-answered();
+    callback vtt-progress(string);
+    callback close-export();
+    close-export => { export-popup.close(); }
+    // Buttons in the export dialog's `if` rows act through these: closing
+    // the dialog destroys the row, and nothing after the close runs. So
+    // they close last, and what follows waits for a timer.
+    function check-from-export() {
+        root.check-opened();
+        check-later.running = true;
+        export-popup.close();
+    }
+    check-later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            check-popup.show();
+        }
+    }
+    function export-from-dialog() {
+        export-later.running = true;
+        export-popup.close();
+    }
+    export-later := Timer {
+        interval: 1ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.export-map();
+            keys.focus();
+        }
+    }
+    // *File › Send to …* and the palette: the dialog with that target.
+    callback open-send(int);
+    open-send(target) => {
+        root.export-target = target;
+        root.open-export();
+    }
 
     // New map popup: size in cells. Map size row: the open map's size.
     callback new-map(int, int);
@@ -291,7 +581,11 @@ export component MainWindow inherits Window {
     in-out property <int> new-map-height: 30;
     in-out property <int> map-cells-x: 40;
     in-out property <int> map-cells-y: 30;
-    callback map-resized(int, int);
+    // Adds (positive) or removes (negative) cells at a side: 0 left,
+    // 1 right, 2 top, 3 bottom; content moves along at the left and top.
+    callback map-edge(int, int);
+    in-out property <int> map-edge-side: 1;
+    in-out property <int> map-edge-cells: 1;
     callback open-map();
     callback save-map();
     callback save-map-as();
@@ -315,31 +609,441 @@ export component MainWindow inherits Window {
     callback map-move(length, length, bool, bool);
     callback map-zoom(length, length, length);
 
-    init => { keys.focus(); }
+    init => {
+        keys.focus();
+        root.window-width = self.width;
+    }
+
+    // The command palette: a search field over the rows found, grouped
+    // (Commands, Stamps, Assets); arrows move, Enter runs, Esc closes.
+    command-popup := PopupWindow {
+        x: (root.width - 560px) / 2;
+        y: Tokens.dense(40px) + 6px;
+        width: 560px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(8px);
+                spacing: Tokens.dense(6px);
+                FocusScope {
+                    height: palette-field.height;
+                    capture-key-pressed(event) => {
+                        if (event.text == Key.DownArrow) {
+                            root.command-index = min(root.command-index + 1, root.command-rows.length - 1);
+                            return accept;
+                        }
+                        if (event.text == Key.UpArrow) {
+                            root.command-index = max(root.command-index - 1, 0);
+                            return accept;
+                        }
+                        if (event.text == Key.Return) {
+                            if (root.command-rows.length > 0) {
+                                root.command-run(root.command-index);
+                            }
+                            command-popup.close();
+                            keys.focus();
+                            return accept;
+                        }
+                        if (event.text == Key.Escape) {
+                            command-popup.close();
+                            keys.focus();
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    palette-field := SearchField {
+                        init => { self.focus-input(); }
+                        placeholder-text: "Find a tool, command, stamp or asset";
+                        edited(text) => { root.command-search(text); }
+                    }
+                }
+                if root.command-rows.length == 0: Text { text: "Nothing found"; color: Tokens.ink-muted; font-size: 12px; }
+                for row[i] in root.command-rows: VerticalLayout {
+                    if row.head: SectionTitle { text: row.group; height: Tokens.dense(22px); vertical-alignment: center; }
+                    Rectangle {
+                        height: Tokens.dense(28px);
+                        border-radius: Tokens.radius-sm;
+                        background: i == root.command-index ? Tokens.moss-wash : row-ta.has-hover ? Tokens.raised : transparent;
+                        HorizontalLayout {
+                            padding-left: Tokens.dense(8px);
+                            padding-right: Tokens.dense(8px);
+                            spacing: Tokens.dense(8px);
+                            Text { text: row.label; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Text { text: row.detail; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; }
+                        }
+                        row-ta := TouchArea {
+                            clicked => {
+                                root.command-run(i);
+                                command-popup.close();
+                                keys.focus();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Export: format, resolution and a summary of what is written and what
+    // reaches the VTT; then the file dialog.
+    connections-popup := PopupWindow {
+        x: (root.width - 480px) / 2;
+        y: 90px;
+        width: 480px;
+        close-policy: no-auto-close;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(12px);
+                spacing: Tokens.dense(10px);
+                Heading { text: "VTT connections"; }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Connection"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        enabled: root.conn-names.length > 0;
+                        model: root.conn-names;
+                        current-index <=> root.conn-index;
+                        selected => { root.conn-picked(); }
+                    }
+                    Button { text: "Add"; clicked => { root.conn-add(); } }
+                    Button { text: "Remove"; enabled: root.conn-index >= 0; clicked => { root.conn-remove(); } }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-name;
+                        placeholder-text: "e.g. Home server";
+                        edited => { root.conn-apply(); }
+                    }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Type"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    Text { text: root.conn-kind + " (REST API relay)"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Relay"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-url;
+                        placeholder-text: "http://host:3010";
+                        edited => { root.conn-apply(); }
+                        accepted => { root.conn-check(); }
+                    }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "API key"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.conn-key;
+                        input-type: password;
+                        placeholder-text: root.conn-has-key ? root.conn-kept + " · type to replace" : "The relay's API key";
+                        accepted => { root.conn-check(); }
+                    }
+                    if root.conn-has-key: Button { text: "Forget"; clicked => { root.conn-forget-key(); } }
+                }
+                if root.conn-index >= 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Images"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    CheckBox {
+                        text: "Smaller images";
+                        checked <=> root.conn-smaller;
+                        toggled => { root.conn-apply(); }
+                    }
+                    Text {
+                        text: "opaque levels as JPEG, about ⅕ the size; else lossless WebP";
+                        color: Tokens.ink-muted;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                }
+                if root.conn-note != "": Text {
+                    text: root.conn-note;
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    alignment: end;
+                    Button { text: "Check connection"; enabled: root.conn-index >= 0 && !root.conn-busy; clicked => { root.conn-check(); } }
+                    Button { text: "Close"; primary: true; clicked => { root.close-connections(); keys.focus(); } }
+                }
+            }
+        }
+    }
+
+    export-popup := PopupWindow {
+        x: (root.width - 440px) / 2;
+        y: 90px;
+        width: 440px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(12px);
+                spacing: Tokens.dense(10px);
+                Heading { text: "Export map"; }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Send to"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.export-targets;
+                        current-index <=> root.export-target;
+                        selected => { root.vtt-target-changed(); root.export-opened(); }
+                    }
+                    Button { text: "Connections…"; clicked => { export-popup.close(); root.open-connections(true); } }
+                }
+                if root.export-target == 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.export-formats;
+                        current-index <=> root.export-format;
+                        selected => { root.export-opened(); }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Scene name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-scene-name;
+                        placeholder-text: "The scene's name in the VTT";
+                        edited => { root.vtt-row-picked(); }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "World"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.vtt-worlds;
+                        current-index <=> root.vtt-world;
+                        selected => { root.vtt-world-picked(); }
+                    }
+                    Button { text: "↻"; enabled: !root.vtt-busy; clicked => { root.vtt-refresh(); } }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Where"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: Tokens.dense(168px);
+                        border-radius: Tokens.radius-md;
+                        border-width: 1px;
+                        border-color: Tokens.line;
+                        ScrollView {
+                            for row[i] in root.vtt-rows: Rectangle {
+                                height: tree-row.height;
+                                tree-row := TreeRow {
+                                    width: parent.width;
+                                    caret: row.folder ? "open" : "";
+                                    text: row.label;
+                                    meta: row.meta;
+                                    depth: row.depth;
+                                    selected: i == root.vtt-row;
+                                    current: row.meta != "";
+                                }
+                                TouchArea { clicked => { root.vtt-row = i; root.vtt-row-picked(); } }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        Button { text: "New folder…"; enabled: root.vtt-world >= 0; clicked => { root.vtt-adding-folder = !root.vtt-adding-folder; } }
+                    }
+                }
+                if root.export-target > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Show"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                    VerticalLayout {
+                        spacing: Tokens.dense(6px);
+                        CheckBox { text: "In the scene navigation"; checked <=> root.vtt-navigation; }
+                        CheckBox { text: "Activate for the players"; checked <=> root.vtt-activate; }
+                        CheckBox { text: "Start at the map's current view"; checked <=> root.vtt-start-view; }
+                    }
+                }
+                if root.export-target > 0 && root.vtt-plan != "": HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Rectangle { width: 76px; }
+                    Text { text: root.vtt-plan; color: Tokens.ink; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                }
+                if root.export-target > 0 && root.vtt-adding-folder: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Rectangle { width: 76px; }
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.vtt-new-folder;
+                        placeholder-text: "New folder in the picked one";
+                        accepted => { root.vtt-create-folder(); }
+                    }
+                    Button { text: "Create"; enabled: root.vtt-new-folder != ""; clicked => { root.vtt-create-folder(); } }
+                }
+                if root.export-target > 0 && root.vtt-note != "": Text {
+                    text: root.vtt-note;
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Resolution"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"];
+                        current-index <=> root.export-resolution;
+                        selected => { root.export-opened(); }
+                    }
+                }
+                Rectangle {
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.raised;
+                    VerticalLayout {
+                        padding: Tokens.dense(10px);
+                        spacing: Tokens.dense(6px);
+                        for line in root.export-summary: Text { text: line; color: Tokens.ink; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+                if root.export-issues > 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Icon { icon: "M12 3l10 18H2zM12 10v5M12 18h.01"; color: Tokens.torch; size: 16px; y: 4px; }
+                    Text {
+                        text: root.export-issues == 1 ? "1 thing needs a look first" : root.export-issues + " things need a look first";
+                        color: Tokens.ink;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button { text: "Ready for the VTT?"; clicked => { root.check-from-export(); } }
+                }
+                HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    alignment: end;
+                    Button { text: "Cancel"; clicked => { export-popup.close(); keys.focus(); } }
+                    if root.export-target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { root.export-from-dialog(); } }
+                    if root.export-target > 0: Button {
+                        text: "Send";
+                        primary: true;
+                        enabled: !root.vtt-busy && root.vtt-world >= 0;
+                        clicked => { root.vtt-send(); keys.focus(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Ready for the VTT?: what an export needs on every level, each row
+    // with Fix or Show where there is something to do.
+    check-popup := PopupWindow {
+        x: root.width - 400px;
+        y: Tokens.dense(40px) + 2px;
+        width: 390px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+                HorizontalLayout {
+                    Heading { text: "Ready for the VTT?"; horizontal-stretch: 1; }
+                    IconButton { glyph: "✕"; label: "Close"; clicked => { check-popup.close(); keys.focus(); } }
+                }
+                Text { text: "Every level, everything an export needs."; color: Tokens.ink-muted; font-size: 12px; }
+                for ck[i] in root.check-rows: Rectangle {
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.raised;
+                    HorizontalLayout {
+                        padding: Tokens.dense(8px);
+                        spacing: Tokens.dense(8px);
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                icon: ck.state == 1 ? "M12 3l10 18H2zM12 10v5M12 18h.01" : ck.state == 0 ? "M4 12l5 5L20 6" : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v6M12 7.5h.01";
+                                color: ck.state == 1 ? Tokens.torch : ck.state == 0 ? Tokens.moss : Tokens.rune;
+                                size: 16px;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Tokens.dense(2px);
+                            Text { text: ck.title; color: Tokens.ink; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                            if ck.detail != "": Text { text: ck.detail; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+                        }
+                        if ck.action != "": VerticalLayout {
+                            alignment: center;
+                            Button { text: ck.action; clicked => { root.check-action(i); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Map › Map size…: cells added or removed at any side.
+    map-size-popup := PopupWindow {
+        x: (root.width - 320px) / 2;
+        y: 90px;
+        width: 320px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(8px);
+                spacing: Tokens.dense(8px);
+                HorizontalLayout {
+                    Heading { text: "Map size"; horizontal-stretch: 1; }
+                    Text { text: root.map-cells-x + " × " + root.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; }
+                }
+                            // Cells where they're needed, at any side; at the left
+                            // and top the content moves along.
+                            HorizontalLayout {
+                                spacing: Tokens.dense(4px);
+                                ComboBox {
+                                    min-width: 80px;
+                                    horizontal-stretch: 1;
+                                    model: ["Left", "Right", "Top", "Bottom"];
+                                    current-index <=> root.map-edge-side;
+                                    selected => { keys.focus(); }
+                                }
+                                SpinBox { min-width: 56px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-edge-cells; }
+                                Button { text: "Add"; clicked => { root.map-edge(root.map-edge-side, root.map-edge-cells); keys.focus(); } }
+                                Button { text: "Remove"; clicked => { root.map-edge(root.map-edge-side, -root.map-edge-cells); keys.focus(); } }
+                            }
+                Caption { text: "At the left and top, everything moves along. Removing cells deletes nothing; MapSloth asks first if something would end up outside."; }
+            }
+        }
+    }
 
     new-map-popup := PopupWindow {
         x: 8px;
-        y: 40px;
+        y: Tokens.dense(40px);
         close-policy: close-on-click-outside;
         Rectangle {
-            background: #2b2d30;
-            border-color: #111;
+            background: Tokens.panel;
+            border-color: Tokens.line;
             border-width: 1px;
             border-radius: 4px;
             VerticalLayout {
-                padding: 10px;
-                spacing: 8px;
-                Text { text: "New map"; color: white; font-weight: 700; }
-                Text { text: "Size in grid cells (you can change it later in the side panel)."; color: #9a9a9a; font-size: 11px; }
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+                Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
+                Text { text: "Size in grid cells (add or remove cells later under Map size, in the right dock)."; color: Tokens.ink-muted; font-size: 11px; }
                 HorizontalLayout {
-                    spacing: 6px;
-                    Text { text: "Width"; color: #ddd; vertical-alignment: center; }
+                    spacing: Tokens.dense(6px);
+                    Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-width; }
-                    Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                    Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
                 }
                 HorizontalLayout {
-                    spacing: 6px;
+                    spacing: Tokens.dense(6px);
                     alignment: end;
                     Button { text: "Cancel"; clicked => { new-map-popup.close(); keys.focus(); } }
                     Button {
@@ -365,6 +1069,8 @@ export component MainWindow inherits Window {
                 if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { root.save-map-as(); return accept; }
                 if (event.text == "o") { root.open-map(); return accept; }
                 if (event.text == "n") { new-map-popup.show(); return accept; }
+                if (event.text == "U" || (event.text == "u" && event.modifiers.shift)) { root.vtt-quick-send(); return accept; }
+                if (event.text == "k") { root.open-palette(); return accept; }
                 if (event.text == "a") { root.select-all(); return accept; }
                 if (event.text == "c") { root.copy-selection(false); return accept; }
                 if (event.text == "x") { root.copy-selection(true); return accept; }
@@ -401,526 +1107,1070 @@ export component MainWindow inherits Window {
         }
 
         VerticalLayout {
-            toolbar := Rectangle {
-                height: 82px;
-                background: #2b2d30;
-                VerticalLayout {
-                    padding: 6px;
-                    spacing: 4px;
-                    // Row 1: file, history and tools. Both rows scroll sideways in
-                    // a narrow window instead of making it wider than the screen.
-                    row1 := Flickable {
-                        height: 32px;
-                        content-width: row1-items.width;
-                        row1-items := HorizontalLayout {
-                        width: max(row1.width, self.preferred-width);
-                        height: row1.height;
-                        spacing: 6px;
-                        Button { text: "Undo"; enabled: root.can-undo; clicked => { root.undo(); } }
-                        Button { text: "Redo"; enabled: root.can-redo; clicked => { root.redo(); } }
-                        Rectangle { width: 10px; }
-                        for t in root.tool-buttons: HorizontalLayout {
-                            // Only the spacer at the end takes the room left over.
-                            horizontal-stretch: 0;
-                            spacing: 6px;
-                            // Tools of another group: a thin divider before them.
-                            if t.gap: Rectangle { width: 1px; background: #4a4c50; }
-                            Button { text: t.label; primary: root.tool == t.id; clicked => { root.tool = t.id; } }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
+            // Menu bar (ADR-0059): the menus, the map's name, undo, redo and
+            // Export. View and map settings live in the menus and the status bar.
+            menubar := Rectangle {
+                height: Tokens.dense(40px);
+                background: root.islands ? Tokens.ground : Tokens.panel;
+                HorizontalLayout {
+                    padding-left: Tokens.dense(10px);
+                    padding-right: Tokens.dense(10px);
+                    spacing: Tokens.dense(2px);
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: 18px; height: 18px; border-radius: 5px; background: Tokens.moss; }
+                    }
+                    Rectangle { width: 6px; }
+                    Rectangle {
+                        width: file-item.width;
+                        file-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "File"; clicked => { file-menu.show(); } }
+                        file-menu := PopupWindow {
+                            x: 0;
+                            y: parent.height;
+                            width: 240px;
+                            MenuSurface {
+                                MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); new-map-popup.show(); } }
+                                MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); root.open-map(); } }
+                                MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
+                                MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
+                                MenuLine { }
+                                MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
+                                MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); root.vtt-quick-send(); } }
+                                MenuEntry { text: "VTT connections…"; activated => { file-menu.close(); root.open-connections(false); } }
+                                for name[i] in root.export-targets: VerticalLayout {
+                                    if i > 0: MenuEntry {
+                                        text: "Send to " + name + "…";
+                                        activated => { root.open-send(i); file-menu.close(); }
+                                    }
+                                }
+                            }
                         }
                     }
-                    // Row 2: view, snapping and checks (the same for every tool).
-                    row2 := Flickable {
-                        height: 32px;
-                        content-width: row2-items.width;
-                        row2-items := HorizontalLayout {
-                        width: max(row2.width, self.preferred-width);
-                        height: row2.height;
-                        spacing: 6px;
-                        // File actions and the rarer view toggles, as drop-down menus
-                        // in the app's own look (the shortcuts work as before).
-                        Rectangle {
-                            width: file-button.preferred-width;
-                            file-button := Button { text: "File ▾"; clicked => { file-menu.show(); } }
-                            file-menu := PopupWindow {
-                                x: 0;
-                                y: parent.height + 2px;
-                                width: 240px;
-                                Rectangle {
-                                    background: #2b2d30;
-                                    border-color: #555;
-                                    border-width: 1px;
-                                    border-radius: 4px;
-                                    VerticalLayout {
-                                        padding: 4px;
-                                        spacing: 2px;
-                                        MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); new-map-popup.show(); } }
-                                        MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); root.open-map(); } }
-                                        MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
-                                        MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
-                                        MenuLine { }
-                                        MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export-map(); } }
-                                    }
+                    Rectangle {
+                        width: edit-item.width;
+                        edit-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "Edit"; clicked => { edit-menu.show(); } }
+                        edit-menu := PopupWindow {
+                            x: 0;
+                            y: parent.height;
+                            width: 240px;
+                            MenuSurface {
+                                MenuEntry { text: "Undo"; shortcut: "Ctrl+Z"; enabled: root.can-undo; activated => { edit-menu.close(); root.undo(); } }
+                                MenuEntry { text: "Redo"; shortcut: "Ctrl+Y"; enabled: root.can-redo; activated => { edit-menu.close(); root.redo(); } }
+                                MenuLine { }
+                                MenuEntry { text: "Cut"; shortcut: "Ctrl+X"; activated => { edit-menu.close(); root.copy-selection(true); } }
+                                MenuEntry { text: "Copy"; shortcut: "Ctrl+C"; activated => { edit-menu.close(); root.copy-selection(false); } }
+                                MenuEntry { text: "Paste"; shortcut: "Ctrl+V"; activated => { edit-menu.close(); root.paste(); } }
+                                MenuEntry { text: "Delete"; shortcut: "Del"; activated => { edit-menu.close(); root.delete-selection(); } }
+                                MenuLine { }
+                                MenuEntry { text: "Select all"; shortcut: "Ctrl+A"; activated => { edit-menu.close(); root.select-all(); } }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: view-item.width;
+                        view-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "View"; clicked => { view-menu.show(); } }
+                        view-menu := PopupWindow {
+                            x: 0;
+                            y: parent.height;
+                            width: 240px;
+                            MenuSurface {
+                                MenuEntry { text: "Fit the map"; shortcut: "F"; activated => { view-menu.close(); root.fit-view(); } }
+                                MenuLine { }
+                                MenuEntry { text: "Light preview"; checkable: true; checked: root.light-preview; activated => { view-menu.close(); root.light-preview = !root.light-preview; } }
+                                MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
+                                MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
+                                MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: root.editor-marks; activated => { view-menu.close(); root.editor-marks = !root.editor-marks; } }
+                                MenuEntry { text: "Legend"; checkable: true; checked: root.show-legend; activated => { view-menu.close(); root.show-legend = !root.show-legend; } }
+                                MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
+                                MenuLine { }
+                                MenuEntry { text: "Snap to objects"; checkable: true; checked: root.snap-objects; activated => { view-menu.close(); root.snap-objects = !root.snap-objects; } }
+                                MenuLine { }
+                                SectionTitle { text: "THEME"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                for t[i] in root.theme-names: MenuEntry {
+                                    text: t;
+                                    checkable: true;
+                                    checked: root.theme-index == i;
+                                    // Act first: closing the popup drops this repeated entry.
+                                    activated => { root.theme-picked(i); keys.focus(); view-menu.close(); }
+                                }
+                                MenuLine { }
+                                SectionTitle { text: "DENSITY"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                MenuEntry { text: "Comfortable"; checkable: true; checked: !root.compact; activated => { view-menu.close(); root.density-picked(false); } }
+                                MenuEntry { text: "Compact"; checkable: true; checked: root.compact; activated => { view-menu.close(); root.density-picked(true); } }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: map-item.width;
+                        map-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "Map"; clicked => { map-menu.show(); } }
+                        map-menu := PopupWindow {
+                            x: 0;
+                            y: parent.height;
+                            width: 240px;
+                            MenuSurface {
+                                MenuEntry { text: "Map size…"; activated => { map-menu.close(); map-size-popup.show(); } }
+                                MenuEntry { text: "Remove this level's terrain…"; activated => { map-menu.close(); root.level-terrain-removed(); } }
+                                MenuLine { }
+                                SectionTitle { text: "GRID"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {
+                                    text: g;
+                                    checkable: true;
+                                    checked: root.grid-kind == i;
+                                    // Act first: closing the popup drops this repeated entry, and the
+                                    // rest of the handler with it.
+                                    activated => { root.grid-kind-changed(i); keys.focus(); map-menu.close(); }
+                                }
+                                MenuLine { }
+                                SectionTitle { text: "DARKNESS"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                for d[i] in ["Daylight", "Dusk", "Night", "Pitch dark"]: MenuEntry {
+                                    text: d;
+                                    checkable: true;
+                                    checked: root.darkness-index == i;
+                                    activated => { root.darkness-changed(i); keys.focus(); map-menu.close(); }
+                                }
+                                MenuLine { }
+                                SectionTitle { text: "EXPORT RESOLUTION"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                for r[i] in ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"]: MenuEntry {
+                                    text: r;
+                                    checkable: true;
+                                    checked: root.export-resolution == i;
+                                    activated => { root.export-resolution = i; keys.focus(); map-menu.close(); }
                                 }
                             }
                         }
+                    }
+                    Rectangle { width: 10px; }
+                    Text { text: root.document-title; color: Tokens.ink-muted; vertical-alignment: center; overflow: elide; }
+                    Rectangle { horizontal-stretch: 1; }
+                    // The command palette (Ctrl+K).
+                    VerticalLayout {
+                        alignment: center;
                         Rectangle {
-                            width: view-button.preferred-width;
-                            view-button := Button { text: "View ▾"; clicked => { view-menu.show(); } }
-                            view-menu := PopupWindow {
-                                x: 0;
-                                y: parent.height + 2px;
-                                width: 220px;
-                                Rectangle {
-                                    background: #2b2d30;
-                                    border-color: #555;
-                                    border-width: 1px;
-                                    border-radius: 4px;
-                                    VerticalLayout {
-                                        padding: 4px;
-                                        spacing: 2px;
-                                        MenuEntry { text: "Fit the map"; shortcut: "F"; activated => { view-menu.close(); root.fit-view(); } }
-                                        MenuLine { }
-                                        MenuEntry { text: "Light preview"; checkable: true; checked: root.light-preview; activated => { view-menu.close(); root.light-preview = !root.light-preview; } }
-                                        MenuEntry { text: "Levels below"; checkable: true; checked: root.levels-below; activated => { view-menu.close(); root.levels-below = !root.levels-below; } }
-                                        MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: root.vision-preview; activated => { view-menu.close(); root.vision-preview = !root.vision-preview; } }
-                                        MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: root.editor-marks; activated => { view-menu.close(); root.editor-marks = !root.editor-marks; } }
-                                        MenuEntry { text: "Wall check"; checkable: true; checked: root.wall-check; activated => { view-menu.close(); root.wall-check = !root.wall-check; } }
+                            height: Tokens.control-h;
+                            width: 300px;
+                            border-radius: Tokens.radius-md;
+                            border-width: 1px;
+                            border-color: Tokens.edge;
+                            background: find-ta.has-hover ? Tokens.raised : Tokens.ground;
+                            accessible-role: button;
+                            accessible-label: "Find a tool, command or asset (Ctrl+K)";
+                            HorizontalLayout {
+                                padding-left: Tokens.dense(8px);
+                                padding-right: Tokens.dense(6px);
+                                spacing: Tokens.dense(6px);
+                                VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
+                                Text { text: "Find a tool, command or asset"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                VerticalLayout { alignment: center; KeyCap { text: "Ctrl K"; } }
+                            }
+                            find-ta := TouchArea { clicked => { root.open-palette(); } }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: Tokens.dense(30px);
+                            height: Tokens.dense(30px);
+                            border-radius: Tokens.radius-md;
+                            background: undo-ta.has-hover && root.can-undo ? Tokens.raised : transparent;
+                            opacity: root.can-undo ? 1 : 0.45;
+                            accessible-role: button;
+                            accessible-label: "Undo (Ctrl+Z)";
+                            Icon { icon: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"; size: 16px; }
+                            undo-ta := TouchArea { enabled: root.can-undo; clicked => { root.undo(); keys.focus(); } }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: Tokens.dense(30px);
+                            height: Tokens.dense(30px);
+                            border-radius: Tokens.radius-md;
+                            background: redo-ta.has-hover && root.can-redo ? Tokens.raised : transparent;
+                            opacity: root.can-redo ? 1 : 0.45;
+                            accessible-role: button;
+                            accessible-label: "Redo (Ctrl+Y)";
+                            Icon { icon: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"; size: 16px; }
+                            redo-ta := TouchArea { enabled: root.can-redo; clicked => { root.redo(); keys.focus(); } }
+                        }
+                    }
+                    Rectangle { width: 6px; }
+                    // Ready for the VTT?: the checklist, with how many things need a look.
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: Tokens.control-h;
+                            width: check-label.preferred-width + (root.check-issues > 0 ? 40px : 20px);
+                            border-radius: Tokens.radius-md;
+                            border-width: 1px;
+                            border-color: Tokens.edge;
+                            background: check-ta.has-hover ? Tokens.raised : transparent;
+                            accessible-role: button;
+                            accessible-label: "Ready for the VTT?";
+                            HorizontalLayout {
+                                padding-left: Tokens.dense(10px);
+                                padding-right: Tokens.dense(6px);
+                                spacing: Tokens.dense(6px);
+                                check-label := Text { text: "Ready for the VTT?"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                                if root.check-issues > 0: VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 18px;
+                                        height: 18px;
+                                        border-radius: 9px;
+                                        background: Tokens.torch;
+                                        Text { text: root.check-issues; color: Tokens.on-accent; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                     }
                                 }
                             }
+                            check-ta := TouchArea { clicked => { root.check-opened(); check-popup.show(); } }
                         }
-                        Rectangle { width: 4px; }
-                        Button { text: "Fit (F)"; clicked => { root.fit-view(); } }
-                        ComboBox {
-                            width: 160px;
-                            model: ["Grid: square", "Grid: hex rows", "Grid: hex columns", "Grid: none"];
-                            current-index: root.grid-kind;
-                            selected => { root.grid-kind-changed(self.current-index); keys.focus(); }
-                        }
-                        ComboBox {
-                            width: 150px;
-                            model: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"];
-                            current-index <=> root.snap-mode;
-                            selected => { keys.focus(); }
-                        }
-                        CheckBox { text: "Snap to objects"; checked <=> root.snap-objects; toggled => { keys.focus(); } }
-                        ComboBox {
-                            width: 150px;
-                            model: ["Export: 50 px", "Export: 70 px", "Export: 100 px", "Export: 140 px", "Export: 200 px", "Export: 256 px"];
-                            current-index <=> root.export-resolution;
-                            selected => { keys.focus(); }
-                        }
-                        ComboBox {
-                            width: 150px;
-                            model: ["Daylight", "Dusk", "Night", "Pitch dark"];
-                            current-index: root.darkness-index;
-                            selected => { root.darkness-changed(self.current-index); keys.focus(); }
-                        }
-                        CheckBox { text: "Light preview"; checked <=> root.light-preview; toggled => { keys.focus(); } }
-                        CheckBox { text: "Wall check"; checked <=> root.wall-check; toggled => { keys.focus(); } }
-                        for svc in root.service-rows: CheckBox {
-                            text: svc.name;
-                            checked: svc.on;
-                            toggled => { root.service-toggled(svc.id); keys.focus(); }
-                        }
-                        if root.wall-check && root.wall-issues: Text {
-                            text: root.overlap-summary;
-                            color: root.overlap-count > 0 ? #ff8090 : #8a8a8a;
-                            vertical-alignment: center;
-                        }
-                        if root.wall-check && root.wall-issues: Button {
-                            text: "▶ Next";
-                            clicked => { root.next-wall-issue(); keys.focus(); }
-                        }
-                        if root.wall-check && root.overlap-count > 0: Button {
-                            text: "Fix overlaps";
-                            clicked => { root.fix-overlaps(); keys.focus(); }
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        }
+                    }
+                    Rectangle { width: 6px; }
+                    VerticalLayout {
+                        alignment: center;
+                        Button { text: "Export…"; primary: true; clicked => { root.open-export(); } }
                     }
                 }
+                if !root.islands: Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
             }
 
             HorizontalLayout {
-                if root.tool-panel-shown && root.tool-panel-open: ToolPanel {
-                    has-options: root.tool-has-options;
-                    title: root.tool-title;
-                    widgets: root.tool-widgets;
-                    close => { root.tool-panel-open = false; keys.focus(); }
-                    done => { keys.focus(); }
-                    menu(id, index) => { root.tool-menu(id, index); }
-                    slider(id, value) => { root.tool-slider(id, value); }
-                    slider-done(id) => { root.tool-slider-done(id); }
-                    button(id) => { root.tool-button(id); }
-                    text(id, text) => { root.tool-text(id, text); }
-                    text-done(id, text) => { root.tool-text-done(id, text); }
-                    number(id, text) => { root.tool-number(id, text); }
-                    list-pick(id, index) => { root.tool-list-pick(id, index); }
-                    remove(id, index) => { root.tool-remove(id, index); }
-                    drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                if root.islands: Rectangle { width: root.gap; background: Tokens.ground; }
+                // Left dock (ADR-0059): the tools in groups and the current
+                // tool's settings. Folded, a column of the tools.
+                if root.tool-panel-open: Rectangle {
+                    width: root.left-dock-width;
+                    background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
+                    VerticalLayout {
+                        DockHeader {
+                            title: "TOOLS";
+                            fold => { root.tool-panel-open = false; keys.focus(); }
+                        }
+                        VerticalLayout {
+                            padding: Tokens.dense(10px);
+                            spacing: Tokens.dense(8px);
+                            vertical-stretch: 0;
+                            for g in root.tool-groups: VerticalLayout {
+                                spacing: Tokens.dense(4px);
+                                SectionTitle { text: g.name; }
+                                for r in g.rows: HorizontalLayout {
+                                    spacing: Tokens.dense(4px);
+                                    alignment: start;
+                                    for t in r.tools: ToolButton {
+                                        icon: t.icon;
+                                        letter: t.letter;
+                                        label: t.name;
+                                        key: t.key;
+                                        active: root.tool == t.id;
+                                        clicked => { root.tool = t.id; keys.focus(); }
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Tokens.line; }
+                        if root.tool-widgets-new.length > 0: ToolPanel {
+                            vertical-stretch: 1;
+                            foldable: false;
+                            has-options: root.tool-has-options;
+                            title: root.tool-title;
+                            widgets: root.tool-widgets-new;
+                            footer: root.tool-widgets-footer;
+                            close => { root.tool-panel-open = false; keys.focus(); }
+                            done => { keys.focus(); }
+                            menu(id, index) => { root.tool-menu(id, index); }
+                            slider(id, value) => { root.tool-slider(id, value); }
+                            slider-done(id) => { root.tool-slider-done(id); }
+                            button(id) => { root.tool-button(id); }
+                            text(id, text) => { root.tool-text(id, text); }
+                            text-done(id, text) => { root.tool-text-done(id, text); }
+                            number(id, text) => { root.tool-number(id, text); }
+                            list-pick(id, index) => { root.tool-list-pick(id, index); }
+                            remove(id, index) => { root.tool-remove(id, index); }
+                            drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                        }
+                        if root.tool-widgets-new.length == 0: Rectangle {
+                            vertical-stretch: 1;
+                            Caption {
+                                x: 12px;
+                                y: 12px;
+                                width: parent.width - 24px;
+                                text: "This tool has no settings. What you select can be changed here.";
+                            }
+                        }
+                    }
                 }
-                if root.tool-panel-shown && !root.tool-panel-open: Rectangle {
-                    width: 22px;
-                    background: #2b2d30;
-                    TouchArea { clicked => { root.tool-panel-open = true; keys.focus(); } }
-                    Text { text: "›"; color: #ddd; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                if root.tool-panel-open: DockDivider {
+                    // Never narrower than a row of four tools (4 × 56px + gaps + padding).
+                    dragged(d) => { root.left-dock-width = clamp(root.left-dock-width + d, 260px, 480px); }
+                    released => { keys.focus(); }
                 }
-                map := Rectangle {
+                if !root.tool-panel-open: Rectangle {
+                    width: 64px;
+                    background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
+                    VerticalLayout {
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-top: Tokens.dense(6px);
+                            IconButton { glyph: "›"; label: "Unfold the tools dock"; clicked => { root.tool-panel-open = true; keys.focus(); } }
+                        }
+                        ScrollArea {
+                            VerticalLayout {
+                                padding-top: Tokens.dense(4px);
+                                padding-bottom: Tokens.dense(6px);
+                                spacing: Tokens.dense(2px);
+                                for t in root.tool-buttons: VerticalLayout {
+                                    spacing: Tokens.dense(2px);
+                                    if t.gap: HorizontalLayout {
+                                        alignment: center;
+                                        padding-top: Tokens.dense(3px);
+                                        padding-bottom: Tokens.dense(3px);
+                                        Rectangle { width: 28px; height: 1px; background: Tokens.line; }
+                                    }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        ToolButton {
+                                            icon: t.icon;
+                                            letter: t.letter;
+                                            label: t.name;
+                                            key: t.key;
+                                            active: root.tool == t.id;
+                                            clicked => { root.tool = t.id; keys.focus(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !root.islands: Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
+                }
+                if root.islands && !root.tool-panel-open: Rectangle { width: root.gap; background: Tokens.ground; }
+                // The map, and below it the library (ADR-0059).
+                VerticalLayout {
                     horizontal-stretch: 1;
-                    vertical-stretch: 1;
-                    // Overlays (portal outlines, handles, labels) near the edge
-                    // must not spill over the toolbar or the panels.
-                    clip: true;
-                    TouchArea {
-                        mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down) {
-                                keys.focus();
-                                root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
-                            } else if (event.kind == PointerEventKind.up) {
-                                root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
-                            } else if (event.kind == PointerEventKind.move) {
-                                root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                    map := Rectangle {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        // Overlays (portal outlines, handles, labels) near the edge
+                        // must not spill over the toolbar or the panels.
+                        clip: true;
+                        // Islands: the map is a card too; its corners are cut
+                        // out of the map drawn underneath.
+                        if root.islands: Path {
+                            x: 0; y: 0; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M0 0 L1 0 A1 1 0 0 0 0 1 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: parent.width - root.dock-radius; y: 0; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M1 0 L1 1 A1 1 0 0 0 0 0 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: 0; y: parent.height - root.dock-radius; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M0 1 L0 0 A1 1 0 0 0 1 1 Z";
+                            fill: Tokens.ground;
+                        }
+                        if root.islands: Path {
+                            x: parent.width - root.dock-radius; y: parent.height - root.dock-radius; width: root.dock-radius; height: root.dock-radius;
+                            viewbox-width: 1; viewbox-height: 1;
+                            commands: "M1 1 L0 1 A1 1 0 0 0 1 0 Z";
+                            fill: Tokens.ground;
+                        }
+                        TouchArea {
+                            mouse-cursor: root.tool-cursor == 1 ? MouseCursor.crosshair : root.tool-cursor == 2 ? MouseCursor.grab : MouseCursor.default;
+                            pointer-event(event) => {
+                                if (event.kind == PointerEventKind.down) {
+                                    keys.focus();
+                                    root.map-press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                } else if (event.kind == PointerEventKind.up) {
+                                    root.map-release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                } else if (event.kind == PointerEventKind.move) {
+                                    root.map-move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+                                }
+                            }
+                            scroll-event(event) => {
+                                // The active tool first (e.g. Shift + wheel turns stamps;
+                                // Shift + wheel often arrives as horizontal scrolling).
+                                if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
+                                    return accept;
+                                }
+                                root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
+                                accept
                             }
                         }
-                        scroll-event(event) => {
-                            // The active tool first (e.g. Shift + wheel turns stamps;
-                            // Shift + wheel often arrives as horizontal scrolling).
-                            if (root.tool-wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
-                                return accept;
-                            }
-                            root.map-zoom(self.mouse-x, self.mouse-y, event.delta-y);
-                            accept
-                        }
-                    }
-                    if root.box-visible: Rectangle {
-                        x: root.box-x;
-                        y: root.box-y;
-                        width: root.box-width;
-                        height: root.box-height;
-                        background: #ffd04020;
-                        border-color: #ffd040;
-                        border-width: 1px;
-                    }
-                    if root.show-walls && root.wall-check && root.overlap-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.overlap-path;
-                        stroke: #ff3040;
-                        stroke-width: 4px;
-                    }
-                    if root.show-walls && root.wall-check && root.narrow-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.narrow-path;
-                        stroke: #ffa020;
-                        stroke-width: 5px;
-                    }
-                    if root.highlight-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.highlight-path;
-                        stroke: #ffd040;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-selection != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-selection;
-                        fill: #ffd04020;
-                        stroke: #ffd040;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-guides != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-guides;
-                        stroke: #40d0ff;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-brush != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-brush;
-                        stroke: #ffffffcc;
-                        stroke-width: 1.5px;
-                    }
-                    if root.tool-warning != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-warning;
-                        stroke: #ff3040;
-                        stroke-width: 4px;
-                    }
-                    if root.tool-notice != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-notice;
-                        stroke: #ffa020;
-                        stroke-width: 5px;
-                    }
-                    if root.tool-highlight != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-highlight;
-                        stroke: #ffd040;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-next != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-next;
-                        stroke: #40d0ff;
-                        stroke-width: 2px;
-                        opacity: 0.6;
-                    }
-                    if root.tool-draft != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-draft;
-                        stroke: #40d0ff;
-                        stroke-width: 2px;
-                    }
-                    if root.tool-dots != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.tool-dots;
-                        fill: #40d0ff;
-                        stroke: #0b2a36;
-                        stroke-width: 1px;
-                    }
-                    if root.tool-image-visible: Image {
-                        source: root.tool-image;
-                        width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
-                        height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
-                        x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
-                        y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
-                        transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
-                        transform-rotation: root.tool-image-turn * 1deg;
-                        opacity: 0.6;
-                    }
-                    if root.draft-next != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-next;
-                        stroke: #40d0ff;
-                        stroke-width: 2px;
-                        opacity: 0.6;
-                    }
-                    if root.draft-dots != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-dots;
-                        fill: #40d0ff;
-                        stroke: #0b2a36;
-                        stroke-width: 1px;
-                    }
-                    if root.draft-path != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.draft-path;
-                        stroke: #40d0ff;
-                        stroke-width: 2px;
-                    }
-                    if root.show-walls && root.wall-check: Rectangle {
-                        for b in root.issue-badges: Rectangle {
-                            x: b.x - self.width / 2;
-                            y: b.y - 26px;
-                            width: badge-text.preferred-width + 10px;
-                            height: 18px;
-                            border-radius: 9px;
-                            background: b.current ? #ffa020 : #c06a08e0;
-                            border-color: b.current ? white : #ffd090;
-                            border-width: b.current ? 2px : 1px;
-                            badge-text := Text {
-                                text: b.label;
-                                color: white;
-                                font-size: 11px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    if root.show-portals: Rectangle {
-                        for m in root.portal-markers: Rectangle {
-                            x: m.x;
-                            y: m.y;
-                            width: m.width;
-                            height: m.height;
-                            background: m.selected ? #40d0ff30 : #40d0ff14;
-                            border-color: #40d0ff;
-                            border-width: m.selected ? 2px : 1px;
-                            Text {
-                                x: 3px;
-                                y: 2px;
-                                text: m.label;
-                                color: #b8ecff;
-                                font-size: 10px;
-                            }
-                        }
-                    }
-                    for l in root.tool-labels: Text {
-                        x: l.x + 3px;
-                        y: l.y + 2px;
-                        text: l.text;
-                        color: #ffe9a8;
-                        font-size: 10px;
-                    }
-                    if root.show-portals && root.portal-links != "": Path {
-                        x: 0; y: 0;
-                        width: parent.width;
-                        height: parent.height;
-                        viewbox-width: self.width / 1px;
-                        viewbox-height: self.height / 1px;
-                        commands: root.portal-links;
-                        stroke: #40d0ff;
-                        stroke-width: 1.5px;
-                    }
-                    if root.show-notes: Rectangle {
-                        for m in root.note-markers: Rectangle {
-                            x: m.x - 11px;
-                            y: m.y - 11px;
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 11px;
-                            background: m.selected ? #ffd040 : #1d1f22e0;
-                            border-color: #ffd040;
-                            border-width: 2px;
-                            Text {
-                                text: m.key;
-                                color: m.selected ? #1d1f22 : #ffd040;
-                                font-size: 11px;
-                                font-weight: 700;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                width: parent.width;
-                                height: parent.height;
-                            }
-                        }
-                    }
-                    if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: #40d0ff; }
-                    if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: #40d0ff; }
-                    if root.handles-visible: Rectangle {
-                        x: root.handles-x;
-                        y: root.handles-y;
-                        width: root.handles-width;
-                        height: root.handles-height;
-                        border-color: #ffd04080;
-                        border-width: 1px;
-                        Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: #ffd04080; }
-                        Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: #ffd040; border-color: #2b2d30; border-width: 1px; }
-                        for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
-                            x: parent.width * c.x - 4px;
-                            y: parent.height * c.y - 4px;
-                            width: 8px;
-                            height: 8px;
-                            background: white;
-                            border-color: #2b2d30;
+                        if root.box-visible: Rectangle {
+                            x: root.box-x;
+                            y: root.box-y;
+                            width: root.box-width;
+                            height: root.box-height;
+                            background: Tokens.canvas-select.with-alpha(0.125);
+                            border-color: Tokens.canvas-select;
                             border-width: 1px;
                         }
-                    }
-                }
-                Rectangle { width: 1px; background: #111; }
-                Rectangle {
-                    width: 310px;
-                    background: #2b2d30;
-                    VerticalLayout {
-                        padding: 6px;
-                        spacing: 6px;
-                        // Level, map size and layers fold away to leave room for the assets.
-                        map-header := Rectangle {
-                            height: 24px;
-                            map-header-touch := TouchArea { clicked => { root.map-open = !root.map-open; } }
-                            HorizontalLayout {
-                                Text {
-                                    text: (root.map-open ? "▾ " : "▸ ") + "Map";
-                                    color: white;
-                                    font-weight: 700;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                if !root.map-open: Text {
-                                    text: root.level-name;
-                                    color: #8a8a8a;
+                        if root.show-walls && root.wall-check && root.overlap-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.overlap-path;
+                            stroke: Tokens.canvas-warning;
+                            stroke-width: 4px;
+                        }
+                        if root.show-walls && root.wall-check && root.narrow-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.narrow-path;
+                            stroke: Tokens.canvas-notice;
+                            stroke-width: 5px;
+                        }
+                        if root.highlight-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.highlight-path;
+                            stroke: Tokens.canvas-select;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-selection != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-selection;
+                            fill: Tokens.canvas-select.with-alpha(0.125);
+                            stroke: Tokens.canvas-select;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-guides != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-guides;
+                            stroke: Tokens.canvas-draft;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-brush-edge != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-brush-edge;
+                            stroke: Tokens.canvas-brush-edge;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-brush != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-brush;
+                            stroke: Tokens.canvas-brush;
+                            stroke-width: 1.5px;
+                        }
+                        if root.tool-warning != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-warning;
+                            stroke: Tokens.canvas-warning;
+                            stroke-width: 4px;
+                        }
+                        if root.tool-notice != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-notice;
+                            stroke: Tokens.canvas-notice;
+                            stroke-width: 5px;
+                        }
+                        if root.tool-highlight != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-highlight;
+                            stroke: Tokens.canvas-select;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-next != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-next;
+                            stroke: Tokens.canvas-draft;
+                            stroke-width: 2px;
+                            opacity: 0.6;
+                        }
+                        if root.tool-draft != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-draft;
+                            stroke: Tokens.canvas-draft;
+                            stroke-width: 2px;
+                        }
+                        if root.tool-dots != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.tool-dots;
+                            fill: Tokens.canvas-draft;
+                            stroke: Tokens.canvas-draft-dot;
+                            stroke-width: 1px;
+                        }
+                        if root.tool-image-visible: Image {
+                            source: root.tool-image;
+                            width: root.tool-image-width * root.tool-image-cell-pixels * 1px;
+                            height: root.tool-image-height * root.tool-image-cell-pixels * 1px;
+                            x: root.tool-image-x - root.tool-image-origin-x * root.tool-image-cell-pixels * 1px;
+                            y: root.tool-image-y - root.tool-image-origin-y * root.tool-image-cell-pixels * 1px;
+                            transform-origin: { x: root.tool-image-origin-x * root.tool-image-cell-pixels * 1px, y: root.tool-image-origin-y * root.tool-image-cell-pixels * 1px };
+                            transform-rotation: root.tool-image-turn * 1deg;
+                            opacity: 0.6;
+                        }
+                        if root.draft-next != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-next;
+                            stroke: Tokens.canvas-draft;
+                            stroke-width: 2px;
+                            opacity: 0.6;
+                        }
+                        if root.draft-dots != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-dots;
+                            fill: Tokens.canvas-draft;
+                            stroke: Tokens.canvas-draft-dot;
+                            stroke-width: 1px;
+                        }
+                        if root.draft-path != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.draft-path;
+                            stroke: Tokens.canvas-draft;
+                            stroke-width: 2px;
+                        }
+                        if root.show-walls && root.wall-check: Rectangle {
+                            for b in root.issue-badges: Rectangle {
+                                x: b.x - self.width / 2;
+                                y: b.y - 26px;
+                                width: badge-text.preferred-width + 10px;
+                                height: 18px;
+                                border-radius: 9px;
+                                background: b.current ? Tokens.canvas-notice : Tokens.canvas-notice-soft;
+                                border-color: b.current ? Tokens.canvas-ink : Tokens.canvas-notice-line;
+                                border-width: b.current ? 2px : 1px;
+                                badge-text := Text {
+                                    text: b.label;
+                                    color: Tokens.canvas-ink;
                                     font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
                                     vertical-alignment: center;
-                                    overflow: elide;
                                 }
                             }
                         }
-                        // Scrolls in a low window, so the assets keep their room.
+                        if root.show-portals: Rectangle {
+                            for m in root.portal-markers: Rectangle {
+                                x: m.x;
+                                y: m.y;
+                                width: m.width;
+                                height: m.height;
+                                background: m.selected ? Tokens.canvas-portal.with-alpha(0.19) : Tokens.canvas-portal.with-alpha(0.08);
+                                border-color: Tokens.canvas-portal;
+                                border-width: m.selected ? 2px : 1px;
+                                Text {
+                                    x: 3px;
+                                    y: 2px;
+                                    text: m.label;
+                                    color: Tokens.canvas-link-label;
+                                    font-size: 10px;
+                                }
+                            }
+                        }
+                        for l in root.tool-labels: Text {
+                            x: l.x + 3px;
+                            y: l.y + 2px;
+                            text: l.text;
+                            color: Tokens.canvas-label;
+                            font-size: 10px;
+                        }
+                        if root.show-portals && root.portal-links != "": Path {
+                            x: 0; y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            viewbox-width: self.width / 1px;
+                            viewbox-height: self.height / 1px;
+                            commands: root.portal-links;
+                            stroke: Tokens.canvas-portal;
+                            stroke-width: 1.5px;
+                        }
+                        if root.show-notes: Rectangle {
+                            for m in root.note-markers: Rectangle {
+                                x: m.x - 11px;
+                                y: m.y - 11px;
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                background: m.selected ? Tokens.canvas-select : Tokens.canvas-card;
+                                border-color: Tokens.canvas-select;
+                                border-width: 2px;
+                                Text {
+                                    text: m.key;
+                                    color: m.selected ? Tokens.canvas-on-select : Tokens.canvas-select;
+                                    font-size: 11px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                    width: parent.width;
+                                    height: parent.height;
+                                }
+                            }
+                        }
+                        if root.guide-v-visible: Rectangle { x: root.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.canvas-draft; }
+                        if root.guide-h-visible: Rectangle { x: 0; y: root.guide-h; width: parent.width; height: 1px; background: Tokens.canvas-draft; }
+                        if root.handles-visible: Rectangle {
+                            x: root.handles-x;
+                            y: root.handles-y;
+                            width: root.handles-width;
+                            height: root.handles-height;
+                            border-color: Tokens.canvas-select.with-alpha(0.5);
+                            border-width: 1px;
+                            Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.canvas-select.with-alpha(0.5); }
+                            Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.canvas-select; border-color: Tokens.canvas-on-select; border-width: 1px; }
+                            for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
+                                x: parent.width * c.x - 4px;
+                                y: parent.height * c.y - 4px;
+                                width: 8px;
+                                height: 8px;
+                                background: Tokens.canvas-ink;
+                                border-color: Tokens.canvas-on-select;
+                                border-width: 1px;
+                            }
+                        }
+                        // Where you are: the level and the layer for new objects.
+                        if root.map-level != "": Rectangle {
+                            x: 12px;
+                            y: 12px;
+                            width: chip-row.preferred-width;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            chip-row := HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 6px;
+                                Text { text: root.map-level; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; }
+                                Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
+                                Text { text: root.map-layer; color: Tokens.canvas-ink; opacity: 0.7; font-size: 12px; vertical-alignment: center; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.right-folded = false; keys.focus(); } }
+                        }
+                        // The legend (ADR-0072): what the marks' colours mean.
+                        if root.show-walls && root.show-legend && root.legend-rows.length > 0 && !root.legend-folded: Rectangle {
+                            x: 12px;
+                            y: parent.height - self.height - 12px;
+                            width: 190px;
+                            height: legend-column.preferred-height;
+                            border-radius: 8px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            legend-column := VerticalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                padding-top: 8px;
+                                padding-bottom: 10px;
+                                spacing: 4px;
+                                Rectangle {
+                                    height: 16px;
+                                    TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = true; keys.focus(); } }
+                                    HorizontalLayout {
+                                        Text { text: "LEGEND"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; font-weight: 600; letter-spacing: 0.7px; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Text { text: "▾"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; vertical-alignment: center; }
+                                    }
+                                }
+                                for r in root.legend-rows: HorizontalLayout {
+                                    spacing: 8px;
+                                    padding-top: r.heading ? 3px : 0px;
+                                    if !r.heading: Rectangle {
+                                        width: 18px;
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            height: r.bar ? 12px : 7px;
+                                            background: Tokens.canvas-casing;
+                                            opacity: r.faded ? 0.45 : 1.0;
+                                            Rectangle {
+                                                x: 1.5px;
+                                                width: parent.width - 3px;
+                                                height: r.bar ? 9px : 4px;
+                                                background: r.color;
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: r.label;
+                                        color: Tokens.canvas-ink;
+                                        opacity: r.heading ? 0.7 : 1.0;
+                                        font-size: r.heading ? 10px : 12px;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+                        }
+                        if root.show-walls && root.show-legend && root.legend-rows.length > 0 && root.legend-folded: Rectangle {
+                            x: 12px;
+                            y: parent.height - self.height - 12px;
+                            width: legend-button.preferred-width + 20px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: Tokens.canvas-card;
+                            drop-shadow-blur: 16px;
+                            drop-shadow-offset-y: 4px;
+                            drop-shadow-color: #0000008c;
+                            legend-button := Text { text: "Legend ▴"; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = false; keys.focus(); } }
+                        }
+                    }
+                    if !root.bottom-folded: DockDivider {
+                        vertical: false;
+                        dragged(d) => { root.bottom-dock-height = clamp(root.bottom-dock-height - d, 150px, max(150px, root.height - 300px)); }
+                        released => { keys.focus(); }
+                    }
+                    if root.islands && root.bottom-folded: Rectangle { height: root.gap; background: Tokens.ground; }
+                    bottom-dock := Rectangle {
+                        height: root.bottom-folded ? Tokens.dense(34px) : root.bottom-dock-height;
+                        background: Tokens.panel;
+                        border-radius: root.dock-radius;
+                        clip: root.islands;
+                        VerticalLayout {
+                            // Tabs: Assets and Stamps; the fold button.
+                            Rectangle {
+                                height: Tokens.dense(34px);
+                                background: Tokens.panel;
+                                HorizontalLayout {
+                                    padding-left: Tokens.dense(6px);
+                                    padding-right: Tokens.dense(6px);
+                                    spacing: Tokens.dense(2px);
+                                    Tab {
+                                        height: Tokens.dense(34px);
+                                        text: "Assets";
+                                        active: root.library-tab == 0;
+                                        clicked => { root.library-tab = 0; root.library-tab-changed(0); keys.focus(); }
+                                    }
+                                    Tab {
+                                        height: Tokens.dense(34px);
+                                        text: "Stamps";
+                                        active: root.library-tab == 1;
+                                        clicked => { root.library-tab = 1; root.library-tab-changed(1); keys.focus(); }
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        IconButton {
+                                            glyph: root.bottom-folded ? "▴" : "▾";
+                                            label: "Fold";
+                                            clicked => { root.bottom-folded = !root.bottom-folded; keys.focus(); }
+                                        }
+                                    }
+                                }
+                                Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+                            }
+                            if !root.bottom-folded && root.library-tab == 1: StampBrowser {
+                                vertical-stretch: 1;
+                                rows: root.stamp-rows;
+                                count: root.stamp-count;
+                                thumb-size <=> root.thumb-size;
+                                columns(n) => { root.stamp-columns(n); }
+                                pick(key) => { root.pick-stamp(key); keys.focus(); }
+                                open-tool => { root.open-stamp-tool(); keys.focus(); }
+                            }
+                            if !root.bottom-folded && root.library-tab == 0: VerticalLayout {
+                                vertical-stretch: 1;
+                            AssetBrowser {
+                                vertical-stretch: 1;
+                                thumb-size <=> root.thumb-size;
+                                columns(n) => { root.asset-columns(n); }
+                                tool-category: root.library-tool-category;
+                                for-tool <=> root.library-for-tool;
+                                recent <=> root.library-recent;
+                                for-tool-toggled(on) => { root.library-for-tool-toggled(on); }
+                                recent-toggled(on) => { root.library-recent-toggled(on); }
+                                rows: root.asset-rows;
+                                count: root.asset-count;
+                                selected: root.selected-asset;
+                                importing: root.importing;
+                                scroll <=> root.asset-scroll;
+                                browse-open <=> root.browse-open;
+                                filter-rows: root.filter-rows;
+                                filter-summary: root.filter-summary;
+                                import-packs => { root.import-packs(); }
+                                import-folder => { root.import-folder(); }
+                                search(text) => { root.search-assets(text); }
+                                filter-picked(key) => { root.filter-picked(key); }
+                                filter-toggled(key) => { root.filter-toggled(key); }
+                                clear-filters => { root.clear-filters(); }
+                                pick(hash) => { root.pick-asset(hash); }
+                                drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
+                                drop => { root.asset-dropped(); }
+                                ColorPalette {
+                                    colors: root.palette;
+                                    current: root.current-color;
+                                    custom-current: root.custom-current;
+                                    custom-fill: root.custom-fill;
+                                    hint: root.palette-hint;
+                                    wheel-image: root.wheel-image;
+                                    hue: root.picker-hue;
+                                    saturation: root.picker-saturation;
+                                    value <=> root.picker-value;
+                                    hex <=> root.picker-hex;
+                                    picked: root.picker-color;
+                                    pick(hex) => { root.pick-color(hex); }
+                                    opened => { root.picker-opened(); }
+                                    wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
+                                    value-changed(v) => { root.picker-value-changed(v); }
+                                    hex-entered(text) => { root.picker-hex-entered(text); }
+                                }
+                            }
+                            }
+                        }
+                    }
+                }
+                if root.right-shown: DockDivider {
+                    dragged(d) => { root.right-dock-width = clamp(root.right-dock-width - d, 240px, 560px); }
+                    released => { keys.focus(); }
+                }
+                if root.islands && !root.right-shown: Rectangle { width: root.gap; background: Tokens.ground; }
+                if !root.right-shown: Rectangle {
+                    width: 36px;
+                    background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
+                    if !root.islands: Rectangle { x: 0; width: 1px; background: Tokens.line; }
+                    VerticalLayout {
+                        padding-top: Tokens.dense(6px);
+                        spacing: Tokens.dense(6px);
+                        alignment: start;
+                        HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.unfold-right(); keys.focus(); } } }
+                        HorizontalLayout { alignment: center; VerticalTab { text: "Map"; clicked => { root.unfold-right(); keys.focus(); } } }
+                    }
+                }
+                if root.right-shown: Rectangle {
+                    width: root.right-shown-width;
+                    background: Tokens.panel;
+                    border-radius: root.dock-radius;
+                    clip: root.islands;
+                    VerticalLayout {
+                      // The inspector (ADR-0059): what is selected, changed only
+                      // there; the "Selected …" part of the tool's panel.
+                      if root.tool-widgets-selected.length > 0: VerticalLayout {
+                        DockHeader {
+                            title: "INSPECTOR";
+                            fold-glyph: "›";
+                            fold => { root.right-folded = true; keys.focus(); }
+                        }
+                        ToolPanel {
+                            // As tall as its rows, up to 380px; taller ones scroll,
+                            // so the dock below keeps room.
+                            vertical-stretch: 0;
+                            min-height: min(self.preferred-height, 80px);
+                            max-height: 380px;
+                            foldable: false;
+                            show-title: false;
+                            row-offset: root.tool-widgets-new.length + root.tool-widgets-footer.length;
+                            has-options: true;
+                            title: root.tool-title;
+                            widgets: root.tool-widgets-selected;
+                            close => { keys.focus(); }
+                            done => { keys.focus(); }
+                            menu(id, index) => { root.tool-menu(id, index); }
+                            slider(id, value) => { root.tool-slider(id, value); }
+                            slider-done(id) => { root.tool-slider-done(id); }
+                            button(id) => { root.tool-button(id); }
+                            text(id, text) => { root.tool-text(id, text); }
+                            text-done(id, text) => { root.tool-text-done(id, text); }
+                            number(id, text) => { root.tool-number(id, text); }
+                            list-pick(id, index) => { root.tool-list-pick(id, index); }
+                            remove(id, index) => { root.tool-remove(id, index); }
+                            drop-area(row, x, y, width, height) => { root.tool-drop-area(row, x, y, width, height); }
+                        }
+                        // The selected objects' colour (the design's Colour row).
+                        if root.inspector-color-shown: HorizontalLayout {
+                            padding-left: Tokens.dense(12px);
+                            padding-right: Tokens.dense(12px);
+                            padding-bottom: Tokens.dense(8px);
+                            spacing: Tokens.dense(4px);
+                            Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 52px; }
+                            for c in root.palette: Swatch {
+                                hex: c.hex;
+                                fill: c.fill;
+                                current: root.inspector-color;
+                                pick(hex) => { root.recolor-selected(hex); keys.focus(); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        Rectangle { height: 1px; background: Tokens.line; }
+                      }
+                      DockHeader {
+                        title: "MAP";
+                        fold-glyph: "›";
+                        fold => { root.right-folded = true; keys.focus(); }
+                      }
+                      VerticalLayout {
+                        padding: Tokens.dense(6px);
+                        spacing: Tokens.dense(6px);
+                        // Levels and layers (ADR-0059): a tree, top level first; the
+                        // current level's layers below it. Folds away (`map-open`).
+                        HorizontalLayout {
+                            height: Tokens.dense(28px);
+                            spacing: Tokens.dense(4px);
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                TouchArea { clicked => { root.map-open = !root.map-open; } }
+                                HorizontalLayout {
+                                    spacing: Tokens.dense(6px);
+                                    alignment: start;
+                                    Text { text: root.map-open ? "▾" : "▸"; color: Tokens.ink-muted; font-size: 10px; vertical-alignment: center; }
+                                    SectionTitle { text: "LEVELS AND LAYERS"; vertical-alignment: center; }
+                                    if !root.map-open: Text { text: root.level-name; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: add-button.width;
+                                    height: add-button.height;
+                                    add-button := IconButton { glyph: "+"; label: "Add a level or layer"; clicked => { add-menu.show(); } }
+                                    add-menu := PopupWindow {
+                                        x: parent.width - 260px;
+                                        y: parent.height + 2px;
+                                        width: 260px;
+                                        MenuSurface {
+                                            MenuEntry { text: "Level above the current one"; activated => { add-menu.close(); root.level-added(); keys.focus(); } }
+                                            MenuEntry { text: "Level below the current one"; activated => { add-menu.close(); root.level-added-below(); keys.focus(); } }
+                                            MenuLine { }
+                                            MenuEntry { text: "Layer above the highlighted one"; activated => { add-menu.close(); root.layer-added(); keys.focus(); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if root.map-open: map-scroll := ScrollView {
                             min-height: 120px;
                             preferred-height: map-section.preferred-height;
                             map-section := VerticalLayout {
                             width: map-scroll.visible-width;
-                            spacing: 6px;
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Level"; color: white; font-weight: 700; vertical-alignment: center; }
-                                ComboBox {
-                                    horizontal-stretch: 1;
-                                    min-width: 80px;
-                                    model: root.level-names;
-                                    current-index <=> root.level-index;
-                                    selected => { root.level-switched(self.current-index); keys.focus(); }
+                            spacing: Tokens.dense(2px);
+                            for lv in root.level-rows: VerticalLayout {
+                                spacing: Tokens.dense(2px);
+                                Rectangle {
+                                    height: Tokens.dense(28px);
+                                    border-radius: Tokens.radius-md;
+                                    background: level-touch.has-hover && !lv.current ? Tokens.raised : transparent;
+                                    level-touch := TouchArea { clicked => { if !lv.current { root.level-switched(lv.index); } keys.focus(); } }
+                                    TreeRow { caret: lv.current ? "open" : "closed"; text: lv.name; meta: lv.meta; current: lv.current; }
                                 }
-                                Button { text: "−"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); } }
+                                if lv.current: VerticalLayout {
+                                spacing: Tokens.dense(2px);
+                                for layer in root.layer-rows: Rectangle {
+                                    height: Tokens.dense(28px);
+                                    border-radius: Tokens.radius-md;
+                                    background: layer.target ? Tokens.raised : row-touch.has-hover ? Tokens.raised.with-alpha(0.5) : transparent;
+                                    row-touch := TouchArea {
+                                        enabled: layer.holds-objects;
+                                        clicked => { root.layer-targeted(layer.id); keys.focus(); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: Tokens.dense(24px);
+                                        padding-right: Tokens.dense(6px);
+                                        spacing: Tokens.dense(6px);
+                                        VerticalLayout {
+                                            alignment: center;
+                                            IconButton {
+                                                icon: layer.visible ? "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z" : "M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 5.4-1.6";
+                                                label: layer.visible ? "Hide the layer" : "Show the layer";
+                                                clicked => { root.layer-visible-toggled(layer.id); keys.focus(); }
+                                            }
+                                        }
+                                        Text {
+                                            text: layer.name;
+                                            color: !layer.visible ? Tokens.ink-muted : layer.target ? Tokens.moss : Tokens.ink;
+                                            font-weight: layer.target ? 600 : 400;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            overflow: elide;
+                                        }
+                                        if layer.tiles != "": VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                height: Tokens.dense(16px);
+                                                width: badge.preferred-width + 10px;
+                                                border-radius: 8px;
+                                                border-width: 1px;
+                                                border-color: Tokens.line;
+                                                badge := Text { text: layer.tiles; color: Tokens.ink-muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                                            }
+                                        }
+                                        // Shortened in a narrow dock rather than cut off at its edge.
+                                        Text {
+                                            text: layer.count != "" ? layer.count : layer.kind;
+                                            color: Tokens.ink-muted;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            min-width: min(self.preferred-width, 24px);
+                                        }
+                                    }
+                                }
+                                }
                             }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Button { text: "+ Above"; horizontal-stretch: 1; clicked => { root.level-added(); keys.focus(); } }
-                                Button { text: "+ Below"; horizontal-stretch: 1; clicked => { root.level-added-below(); keys.focus(); } }
-                            }
+                            // The current level's properties.
+                            SectionTitle { text: "LEVEL"; height: Tokens.dense(26px); vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.level-name;
@@ -930,8 +2180,8 @@ export component MainWindow inherits Window {
                                 changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-renamed(self.text); } }
                             }
                             HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Floor at"; color: #ddd; vertical-alignment: center; }
+                                spacing: Tokens.dense(4px);
+                                Text { text: "Floor at"; color: Tokens.ink; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
@@ -942,7 +2192,7 @@ export component MainWindow inherits Window {
                                     accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
                                     changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
-                                Text { text: "Height"; color: #ddd; vertical-alignment: center; }
+                                Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                                 LineEdit {
                                     min-width: 48px;
                                     horizontal-stretch: 1;
@@ -953,11 +2203,11 @@ export component MainWindow inherits Window {
                                     accepted => { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); keys.focus(); }
                                     changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.level-heights(root.level-elevation, root.level-height); } }
                                 }
-                                Text { text: root.level-unit; color: #ddd; vertical-alignment: center; }
+                                Text { text: root.level-unit; color: Tokens.ink; vertical-alignment: center; }
                             }
                             if root.level-names.length > 1: HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Move selection to"; color: #ddd; vertical-alignment: center; }
+                                spacing: Tokens.dense(4px);
+                                Text { text: "Move selection to"; color: Tokens.ink; vertical-alignment: center; }
                                 ComboBox {
                                     horizontal-stretch: 1;
                                     min-width: 80px;
@@ -967,54 +2217,11 @@ export component MainWindow inherits Window {
                                 Button { text: "Move"; clicked => { root.selection-to-level(root.move-level-index); keys.focus(); } }
                             }
                             HorizontalLayout {
-                                spacing: 4px;
-                                Text { text: "Map size (cells)"; color: white; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; }
-                                Button { text: "Apply"; clicked => { root.map-resized(root.map-cells-x, root.map-cells-y); keys.focus(); } }
+                                alignment: end;
+                                Button { text: "Remove level"; kind: "danger"; enabled: root.level-names.length > 1; clicked => { root.level-removed(); keys.focus(); } }
                             }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-x; }
-                                Text { text: "×"; color: #ddd; vertical-alignment: center; }
-                                SpinBox { min-width: 60px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> root.map-cells-y; }
-                            }
-                            Text { text: "Layers"; color: white; font-weight: 700; }
-                            Text {
-                                text: "Top layers are drawn over lower ones. Click a layer to put new objects on it and edit it below; the checkbox shows or hides it.";
-                                color: #8a8a8a;
-                                font-size: 11px;
-                                wrap: word-wrap;
-                            }
-                            for layer in root.layer-rows: Rectangle {
-                                height: 24px;
-                                border-radius: 3px;
-                                background: layer.target ? #4a3f8c : layer.holds-objects && row-touch.has-hover ? #3a3c40 : transparent;
-                                row-touch := TouchArea {
-                                    enabled: layer.holds-objects;
-                                    clicked => { root.layer-targeted(layer.id); keys.focus(); }
-                                }
-                                HorizontalLayout {
-                                    padding-left: 2px;
-                                    padding-right: 6px;
-                                    spacing: 6px;
-                                    CheckBox { checked: layer.visible; toggled => { root.layer-visible-toggled(layer.id); keys.focus(); } }
-                                    Text {
-                                        text: layer.name;
-                                        color: !layer.visible ? #777 : layer.target ? white : #ddd;
-                                        font-weight: layer.target ? 700 : 400;
-                                        vertical-alignment: center;
-                                        horizontal-stretch: 1;
-                                    }
-                                    Text { text: layer.kind; color: #9a9a9a; font-size: 11px; vertical-alignment: center; }
-                                }
-                            }
-                            HorizontalLayout {
-                                spacing: 4px;
-                                Button { text: "+"; clicked => { root.layer-added(); keys.focus(); } }
-                                Button { text: "−"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
-                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
-                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
-                                Button { text: "Move selection here"; horizontal-stretch: 1; clicked => { root.selection-to-layer(); keys.focus(); } }
-                            }
+                            // The highlighted layer's properties: new objects go on it.
+                            SectionTitle { text: "LAYER"; height: Tokens.dense(26px); vertical-alignment: bottom; }
                             LineEdit {
                                 property <bool> dirty;
                                 text <=> root.layer-name;
@@ -1023,97 +2230,193 @@ export component MainWindow inherits Window {
                                 accepted(text) => { self.dirty = false; root.layer-renamed(text); keys.focus(); }
                                 changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; root.layer-renamed(self.text); } }
                             }
+                            // One per row: side by side they were wider than a
+                            // narrow dock.
+                            ComboBox {
+                                model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+                                current-index <=> root.layer-kind-index;
+                                selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
+                            }
                             HorizontalLayout {
-                                spacing: 6px;
-                                ComboBox {
-                                    horizontal-stretch: 1;
-                                    model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
-                                    current-index <=> root.layer-kind-index;
-                                    selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
-                                }
-                                Text { text: "Opacity"; color: #ddd; vertical-alignment: center; }
+                                spacing: Tokens.dense(6px);
+                                Text { text: "Opacity"; color: Tokens.ink; vertical-alignment: center; }
                                 Slider {
-                                    width: 80px;
+                                    horizontal-stretch: 1;
+                                    min-width: 60px;
                                     minimum: 0;
                                     maximum: 1;
                                     value <=> root.layer-opacity;
                                     released(v) => { root.layer-opacity-done(v); keys.focus(); }
                                 }
                             }
+                            CheckBox {
+                                text: "Send as tiles (Foundry)";
+                                enabled: root.layer-tiles-possible;
+                                checked <=> root.layer-tiles;
+                                toggled => { root.layer-tiles-toggled(self.checked); keys.focus(); }
+                            }
+                            Text {
+                                text: !root.layer-tiles-possible ? "Overhead layers stay in the image (above tokens)."
+                                    : !root.layer-tiles ? "Its objects are baked into the image."
+                                    : root.layer-tiles-hidden ? "Its objects become hidden tiles: reveal them in play."
+                                    : "Its objects become tiles of their own: move or hide them in play.";
+                                color: Tokens.ink-muted;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                spacing: Tokens.dense(4px);
+                                Button { text: "▲"; clicked => { root.layer-moved(1); keys.focus(); } }
+                                Button { text: "▼"; clicked => { root.layer-moved(-1); keys.focus(); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button { text: "Remove layer"; kind: "danger"; enabled: root.can-remove-layer; clicked => { root.layer-removed(); keys.focus(); } }
+                            }
+                            Button { text: "Move selection here"; clicked => { root.selection-to-layer(); keys.focus(); } }
                             }
                         }
-                        Rectangle { height: 1px; background: #111; }
+                        Rectangle { height: 1px; background: Tokens.line; }
                         if root.portal-selected: VerticalLayout {
-                            spacing: 4px;
+                            spacing: Tokens.dense(4px);
                             // Label and trigger are in the Portal tool's panel; linking
                             // to other maps needs the file dialog, so it is here.
-                            Text { text: "Portal link"; color: white; font-weight: 700; }
-                            Text { text: root.portal-target; color: #9a9a9a; font-size: 11px; wrap: word-wrap; }
+                            Text { text: "Portal link"; color: Tokens.ink; font-weight: 700; }
+                            Text { text: root.portal-target; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
                             HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 Button { horizontal-stretch: 1; text: "Link map…"; clicked => { root.portal-choose-map(); } }
                                 Button { horizontal-stretch: 1; text: "Go to"; clicked => { root.portal-follow(); } }
                             }
                             if root.link-choices.length > 0: HorizontalLayout {
-                                spacing: 4px;
+                                spacing: Tokens.dense(4px);
                                 choice := ComboBox { min-width: 60px; model: root.link-choices; horizontal-stretch: 1; }
                                 Button { text: "Link"; clicked => { root.portal-link(choice.current-index); } }
                             }
-                            Rectangle { height: 1px; background: #111; }
+                            Rectangle { height: 1px; background: Tokens.line; }
                         }
-                        AssetBrowser {
-                            rows: root.asset-rows;
-                            count: root.asset-count;
-                            selected: root.selected-asset;
-                            importing: root.importing;
-                            scroll <=> root.asset-scroll;
-                            browse-open <=> root.browse-open;
-                            filter-rows: root.filter-rows;
-                            filter-summary: root.filter-summary;
-                            import-packs => { root.import-packs(); }
-                            import-folder => { root.import-folder(); }
-                            search(text) => { root.search-assets(text); }
-                            filter-picked(key) => { root.filter-picked(key); }
-                            filter-toggled(key) => { root.filter-toggled(key); }
-                            clear-filters => { root.clear-filters(); }
-                            pick(hash) => { root.pick-asset(hash); }
-                            drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
-                            drop => { root.asset-dropped(); }
-                            ColorPalette {
-                                colors: root.palette;
-                                current: root.current-color;
-                                custom-current: root.custom-current;
-                                custom-fill: root.custom-fill;
-                                hint: root.palette-hint;
-                                wheel-image: root.wheel-image;
-                                hue: root.picker-hue;
-                                saturation: root.picker-saturation;
-                                value <=> root.picker-value;
-                                hex <=> root.picker-hex;
-                                picked: root.picker-color;
-                                pick(hex) => { root.pick-color(hex); }
-                                opened => { root.picker-opened(); }
-                                wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
-                                value-changed(v) => { root.picker-value-changed(v); }
-                                hex-entered(text) => { root.picker-hex-entered(text); }
+                        // Folded, every row here has a fixed height: without
+                        // this the column, and with it the window, couldn't
+                        // grow taller than they add up to.
+                        if !root.map-open: Rectangle { vertical-stretch: 1; }
+                    }
+                    }
+                }
+                if root.islands: Rectangle { width: root.gap; background: Tokens.ground; }
+            }
+
+            if root.islands: Rectangle { height: root.gap; background: Tokens.ground; }
+            // Status bar: what the tool does (two lines, so explanations fit;
+            // fixed so the map doesn't jump), the cursor and the view settings.
+            Rectangle {
+                height: Tokens.dense(40px);
+                background: root.islands ? Tokens.ground : Tokens.panel;
+                if !root.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
+                // The whole hint, above the status bar, while a cut-off hint is hovered.
+                if hint.overflows && hint-touch.has-hover: Rectangle {
+                    x: Tokens.dense(10px) - 8px;
+                    y: -self.height - 4px;
+                    width: hint.width + 16px;
+                    height: full-hint.preferred-height + 20px;
+                    background: Tokens.panel;
+                    border-width: 1px;
+                    border-color: Tokens.edge;
+                    border-radius: Tokens.radius-md;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: Tokens.shadow;
+                    full-hint := FlexboxLayout {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        spacing: 0px;
+                        for w in root.status-words: HorizontalLayout {
+                            height: 18px;
+                            for p in w.parts: HorizontalLayout {
+                                if p.key: KeyCap { text: p.text; }
+                                if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
                             }
                         }
                     }
                 }
-            }
-
-            // Two lines, so tool explanations fit; fixed so the map doesn't jump.
-            Rectangle {
-                height: 40px;
-                background: #2b2d30;
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    padding-top: 3px;
-                    spacing: 16px;
+                    padding-left: Tokens.dense(10px);
+                    padding-right: Tokens.dense(10px);
+                    padding-top: Tokens.dense(3px);
+                    spacing: Tokens.dense(14px);
                     // Long texts show their start; the end is elided.
-                    Text { text: root.status; color: #c8c8c8; vertical-alignment: top; horizontal-stretch: 1; wrap: word-wrap; overflow: elide; }
-                    Text { text: root.cursor-position; color: #c8c8c8; vertical-alignment: center; }
+                    // Words and key caps, wrapping onto the second line.
+                    // A hint that doesn't fit ends in "…"; hovering shows all of it.
+                    hint := Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        out property <bool> overflows: hint-flow.preferred-height > self.height + 1px;
+                        hint-flow := FlexboxLayout {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            spacing: 0px;
+                            for w in root.status-words: HorizontalLayout {
+                                height: 18px;
+                                for p in w.parts: HorizontalLayout {
+                                    if p.key: KeyCap { text: p.text; }
+                                    if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        if hint.overflows: Rectangle {
+                            x: parent.width - self.width;
+                            // On the last line that fits whole.
+                            y: Math.max(0, Math.floor(parent.height / 18px) - 1) * 18px;
+                            width: 22px;
+                            height: 18px;
+                            background: root.islands ? Tokens.ground : Tokens.panel;
+                            Text { text: "…"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+                        }
+                        hint-touch := TouchArea { }
+                    }
+                    if root.wall-check && root.wall-issues: StatusItem {
+                        text: root.overlap-summary + "  ▶";
+                        color: root.overlap-count > 0 ? Tokens.ember : Tokens.torch;
+                        clicked => { root.next-wall-issue(); keys.focus(); }
+                    }
+                    if root.wall-check && root.overlap-count > 0: StatusItem {
+                        text: "Fix overlaps";
+                        color: Tokens.rune;
+                        clicked => { root.fix-overlaps(); keys.focus(); }
+                    }
+                    Text { text: root.cursor-position; font-family: Tokens.font-mono; font-size: 11px; color: Tokens.ink-muted; vertical-alignment: center; }
+                    StatusItem {
+                        text: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"][root.snap-mode];
+                        on: root.snap-mode != 0;
+                        clicked => { root.snap-mode = Math.mod(root.snap-mode + 1, 4); keys.focus(); }
+                    }
+                    StatusItem {
+                        text: root.snap-objects ? "Objects: snap" : "Objects: free";
+                        on: root.snap-objects;
+                        clicked => { root.snap-objects = !root.snap-objects; keys.focus(); }
+                    }
+                    StatusItem {
+                        text: ["Daylight", "Dusk", "Night", "Pitch dark"][root.darkness-index];
+                        clicked => { root.darkness-changed(Math.mod(root.darkness-index + 1, 4)); keys.focus(); }
+                    }
+                    StatusItem {
+                        text: root.light-preview ? "Lights: on" : "Lights: off";
+                        on: root.light-preview;
+                        clicked => { root.light-preview = !root.light-preview; keys.focus(); }
+                    }
+                    StatusItem {
+                        text: root.editor-marks ? "Marks: on" : "Marks: off";
+                        on: root.editor-marks;
+                        clicked => { root.editor-marks = !root.editor-marks; keys.focus(); }
+                    }
+                    StatusItem {
+                        text: root.wall-check ? "Wall check: on" : "Wall check: off";
+                        on: root.wall-check;
+                        clicked => { root.wall-check = !root.wall-check; keys.focus(); }
+                    }
+                    for svc in root.service-rows: StatusItem {
+                        text: svc.name + (svc.on ? ": on" : ": off");
+                        on: svc.on;
+                        clicked => { root.service-toggled(svc.id); keys.focus(); }
+                    }
                 }
             }
         }

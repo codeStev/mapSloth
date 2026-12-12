@@ -1,7 +1,12 @@
 //! Floor fills → triangles with tiling parameters. Pure, so it's testable
 //! without a GPU.
 
-use mapsloth_application::{fluids::FluidField, paths, ports::AssetLookup};
+use mapsloth_application::{
+    fluids::FluidField,
+    paths::{self, StripVertex},
+    ports::AssetLookup,
+    walls::WallArt,
+};
 use mapsloth_domain::{
     fluid::FluidKind,
     geometry::Point,
@@ -173,17 +178,29 @@ pub fn path_vertices(
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
-    strip_vertices(&scene.paths, assets, slot)
+    let strips: Vec<_> = scene.paths.iter().map(|p| (p, paths::strip(p))).collect();
+    strip_vertices(&strips, assets, slot)
 }
 
-/// Triangles for textured strips: paths, or wall art (ADR-0042).
-pub fn strip_vertices(
-    paths: &[Path],
+/// Triangles for the wall art (ADR-0042), ragged at breaches (ADR-0070).
+pub fn wall_vertices(
+    walls: &[WallArt],
+    assets: &dyn AssetLookup,
+    slot: &dyn Fn(&ContentHash) -> Option<Slot>,
+) -> Vec<f32> {
+    let strips: Vec<_> = walls.iter().map(|w| (&w.path, w.strip())).collect();
+    strip_vertices(&strips, assets, slot)
+}
+
+/// Triangles for textured strips (paths, or wall art): each path with its
+/// strip's triangles.
+fn strip_vertices(
+    strips: &[(&Path, Vec<StripVertex>)],
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
     let mut out = Vec::new();
-    for path in paths {
+    for (path, strip) in strips {
         let base = assets.base_size(&path.texture);
         // One tile keeps the texture's aspect ratio at the path's width.
         let tile = (path.width * base.x / base.y.max(0.01)).max(0.01);
@@ -195,7 +212,7 @@ pub fn strip_vertices(
             ),
             None => ([0.0; 2], [1.0; 2], -1.0),
         };
-        for v in paths::strip(path) {
+        for v in strip {
             out.extend_from_slice(&[
                 v.position.x as f32,
                 v.position.y as f32,

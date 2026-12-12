@@ -14,8 +14,9 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
+    door::DoorSound,
     geometry::{Point, Rect},
-    id::LayerId,
+    id::{DoorId, LayerId},
     scene::{ContentHash, Scene},
 };
 
@@ -141,7 +142,7 @@ impl Click {
     }
 }
 
-/// What a tool sees: the scene, the selection, the view and the toolbar
+/// What a tool sees: the scene, the selection, the view and the view settings
 /// settings. Given to the read-only calls ([`Tool::overlay`], [`Tool::panel`]).
 #[derive(Clone, Copy)]
 pub struct ToolView<'a> {
@@ -153,7 +154,7 @@ pub struct ToolView<'a> {
     pub camera: Camera,
     /// Map area size in logical pixels.
     pub view_size: Point,
-    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    /// Snapping as set in the status bar (see [`ToolView::snap`]).
     pub snap: SnapSettings,
     /// Asset sizes and properties.
     pub assets: &'a dyn AssetLookup,
@@ -191,7 +192,7 @@ impl ToolView<'_> {
     }
 
     /// The snapping that applies with `modifiers`: holding Ctrl toggles it,
-    /// off when the toolbar snaps, to grid cells and objects when it doesn't.
+    /// off when snapping is on, to grid cells and objects when it is off.
     pub fn snap(&self, modifiers: Modifiers) -> SnapSettings {
         if !modifiers.ctrl {
             return self.snap;
@@ -226,7 +227,7 @@ pub struct ToolContext<'a> {
     pub ids: &'a mut dyn IdGenerator,
     /// Map area size in logical pixels.
     pub view_size: Point,
-    /// Snapping as set in the toolbar (see [`ToolView::snap`]).
+    /// Snapping as set in the status bar (see [`ToolView::snap`]).
     pub snap: SnapSettings,
     /// Asset sizes and properties.
     pub assets: &'a dyn AssetLookup,
@@ -238,6 +239,11 @@ pub struct ToolContext<'a> {
     pub target_layer: Option<LayerId>,
     /// The status bar message; tools say what happened or went wrong.
     pub status: &'a mut String,
+    /// Set to play a door's opening and closing in the map view (a
+    /// preview, the door's state stays; ADR-0069).
+    pub preview_door: &'a mut Option<DoorId>,
+    /// Set to hear a door sound (ADR-0085), as the VTT plays it.
+    pub preview_sound: &'a mut Option<DoorSound>,
 }
 
 impl ToolContext<'_> {
@@ -282,6 +288,8 @@ pub enum Style {
     Notice,
     /// The outline of a brush.
     Brush,
+    /// How far a brush's soft edge reaches: drawn fainter than [`Style::Brush`].
+    BrushEdge,
     /// A box selecting what is in it.
     Selection,
 }
@@ -483,7 +491,43 @@ pub enum Widget {
         /// Shown when there are no rows.
         empty: String,
     },
+    /// Options side by side, one of them on (e.g. Paint | Erase); a click
+    /// sends [`PanelEvent::Menu`]. With a `label`, it is shown on the left
+    /// as a section title and the options compact on the right.
+    Choice {
+        /// Names the choice in events.
+        id: String,
+        /// Section title on the left (empty: the options fill the row).
+        label: String,
+        /// The options, left to right.
+        options: Vec<String>,
+        /// Index of the option that is on.
+        selected: usize,
+    },
+    /// Assets as a grid of tiles with their names under them (e.g. the
+    /// textures a brush paints with); any number may be selected. Clicking
+    /// one sends [`PanelEvent::ListPick`], its × (if `removable`)
+    /// [`PanelEvent::Remove`], dropping an asset [`PanelEvent::Drop`]. An
+    /// entry without an asset shows its colour (if any) and `empty` as its
+    /// name.
+    Swatches {
+        /// Names the widget in events.
+        id: String,
+        /// The tiles, row by row.
+        items: Vec<AssetItem>,
+        /// Tiles get a × that sends [`PanelEvent::Remove`].
+        removable: bool,
+        /// Where assets dragged from the browser may be dropped.
+        drops: Drops,
+    },
+    /// Widgets side by side, sharing the panel's width (e.g. two short
+    /// sliders). A UI that can't put them side by side shows them one
+    /// below the other; events come from each widget as usual.
+    Row(Vec<Widget>),
 }
+
+/// Tiles per row of a [`Widget::Swatches`].
+pub const SWATCH_COLUMNS: usize = 4;
 
 /// A row of a [`Widget::List`].
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -520,6 +564,10 @@ pub struct AssetItem {
     pub selected: bool,
     /// Shown as a dot on the thumbnail (e.g. the colour copies get).
     pub color: Option<Color>,
+    /// An entry that adds one (e.g. a new slot): shown as a "+" tile that
+    /// takes a click or a dropped asset, never removable; `empty` is its
+    /// text.
+    pub adds: bool,
 }
 
 /// A tool panel: controls from top to bottom. Empty = no panel.
@@ -532,6 +580,10 @@ pub struct Panel {
     /// this section below them; the Select tool shows only this section
     /// (see [`Tool::inspects`]).
     pub selected_from: Option<usize>,
+    /// Where the footer starts (`None`: there is none): controls shown
+    /// at the panel's bottom, always in view (e.g. where a brush paints),
+    /// before the selection's section.
+    pub footer_from: Option<usize>,
 }
 
 impl Panel {
@@ -540,7 +592,14 @@ impl Panel {
         Self {
             widgets,
             selected_from: None,
+            footer_from: None,
         }
+    }
+
+    /// Adds `widgets` as the footer (before [`Panel::select`]).
+    pub fn footer(&mut self, widgets: impl IntoIterator<Item = Widget>) {
+        self.footer_from = Some(self.widgets.len());
+        self.widgets.extend(widgets);
     }
 
     /// Adds `widgets` as the section editing the selected element.
@@ -553,6 +612,7 @@ impl Panel {
     pub fn inspected(mut self) -> Self {
         if let Some(from) = self.selected_from.take() {
             self.widgets.drain(..from.min(self.widgets.len()));
+            self.footer_from = None;
         }
         self
     }
@@ -646,9 +706,24 @@ pub trait Tool {
         None
     }
 
-    /// The toolbar group the tool belongs to (e.g. `ground`); the toolbar
-    /// separates tools of different groups. Empty: no group.
+    /// The group the tool belongs to (e.g. `ground`); the UI separates
+    /// tools of different groups. Empty: no group.
     fn group(&self) -> &str {
+        ""
+    }
+
+    /// The library category the tool's assets usually come from (e.g.
+    /// `walls`): the library's "For this tool" filter shows only it.
+    /// Empty: the tool takes no assets, or any.
+    fn asset_category(&self) -> &str {
+        ""
+    }
+
+    /// The tool's icon: SVG path data on a 24 × 24 grid, drawn as lines
+    /// with round caps (the Sloth Suite's line icons). Use real shapes:
+    /// zero-length segments (dots) don't render. Empty: the UI shows the
+    /// first letter of the name.
+    fn icon(&self) -> &str {
         ""
     }
 
@@ -740,6 +815,17 @@ pub trait Tool {
         Handled::No
     }
 
+    /// Whether the tool stamps prefabs: picking one in the library's
+    /// Stamps tab switches to the first tool that does and hands it over
+    /// ([`Tool::prefab_picked`]).
+    fn takes_prefabs(&self) -> bool {
+        false
+    }
+
+    /// A prefab was picked in the library (its prefab store key) while
+    /// the tool is active.
+    fn prefab_picked(&mut self, _cx: &mut ToolContext, _key: &str) {}
+
     /// Options to keep for the next session (e.g. menu choices).
     fn settings(&self) -> ToolSettings {
         ToolSettings::new()
@@ -813,7 +899,7 @@ mod tests {
         });
         assert_eq!((off.mode, off.objects), (SnapMode::Off, false));
         assert_eq!(view.reach(32.0), 1.0);
-        // With snapping off in the toolbar, Ctrl turns it on.
+        // With snapping off, Ctrl turns it on.
         let free = ToolView {
             snap: SnapSettings {
                 mode: SnapMode::Off,

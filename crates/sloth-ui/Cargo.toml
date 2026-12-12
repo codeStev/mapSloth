@@ -1,0 +1,24 @@
+[package]
+name = "sloth-ui"
+description = "The TTRPG suite's Slint components and design tokens (ADR-0060); fonts bundled (ADR-0061)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+# Code MIT (ADR-0060); the bundled font files OFL-1.1 (ADR-0061).
+license = "MIT AND OFL-1.1"
+repository.workspace = true
+# Hands the folder of .slint files (with the generated tokens.slint and the
+# fonts) to dependents' build scripts as DEP_SLOTH_UI_UI.
+links = "sloth_ui"
+
+[build-dependencies]
+serde_json.workspace = true
+# Only to check the components compile; the generated code isn't used.
+slint-build.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

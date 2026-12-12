@@ -197,19 +197,15 @@ fn walls_get_their_doors_and_windows() {
     assert_eq!(scene.doors[1].kind, DoorKind::Window);
     assert_eq!(scene.doors[1].segment, 1);
     assert_eq!(wall.style, Some(hash(6)), "drawn with its texture");
-    // The portals' textures fill the gaps, turned along the wall.
-    let art: Vec<_> = scene
-        .objects
-        .iter()
-        .filter(|o| o.asset == hash(2) || o.asset == hash(3))
-        .map(|o| (o.asset.clone(), o.transform.position, o.transform.rotation))
-        .collect();
-    assert_eq!(
-        art,
-        [
-            (hash(2), Point::new(2.0, 0.0), 0.0),
-            (hash(3), Point::new(4.0, 2.0), 90.0)
-        ]
+    // The portals' textures are the doors' images (ADR-0066), not objects.
+    assert_eq!(scene.doors[0].art, Some(hash(2)));
+    assert_eq!(scene.doors[1].art, Some(hash(3)));
+    assert!(
+        !scene
+            .objects
+            .iter()
+            .any(|o| o.asset == hash(2) || o.asset == hash(3)),
+        "no separate door objects"
     );
 }
 

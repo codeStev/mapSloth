@@ -7,6 +7,7 @@ pub trait Tool {}
 pub trait Exporter {}
 pub trait Importer {}
 pub trait Service {}
+pub trait VttLink {}
 
 /// naming assert_3: a Tool not named *Tool.
 pub struct Pencil;
@@ -23,3 +24,7 @@ impl Importer for Pack {}
 /// naming assert_7: a Service not named *Service.
 pub struct Server;
 impl Service for Server {}
+
+/// naming assert_11: a VttLink not named *VttLink.
+pub struct Relay;
+impl VttLink for Relay {}

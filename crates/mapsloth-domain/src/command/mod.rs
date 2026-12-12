@@ -126,6 +126,10 @@ pub enum CommandError {
     InvalidLevelHeight(LevelId),
     /// A map must be between 1 and [`MAX_MAP_CELLS`] cells along each side.
     InvalidMapSize,
+    /// Map content moves only by whole cells, and on hex grids by an even
+    /// number of rows (hex rows) or columns (hex columns), so it stays on
+    /// the grid.
+    InvalidMapShift,
 }
 
 impl fmt::Display for CommandError {
@@ -167,6 +171,10 @@ impl fmt::Display for CommandError {
             Self::InvalidMapSize => {
                 write!(f, "a map must be 1 to {MAX_MAP_CELLS} cells wide and high")
             }
+            Self::InvalidMapShift => write!(
+                f,
+                "map content moves by whole cells (on hex grids by two rows or columns)"
+            ),
             Self::UnknownPortal(id) => write!(f, "portal {:032x} doesn't exist", id.0),
             Self::DuplicatePortal(id) => write!(f, "portal {:032x} already exists", id.0),
             Self::DegeneratePath(id) => {

@@ -15,13 +15,13 @@ use std::{
 
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
 use mapsloth_adapter_file::{
-    FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
+    FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore, SystemSecretStore,
 };
 use mapsloth_application::{
     ports::{AssetImages, AssetLibrary, IdGenerator},
     settings::SettingsStore,
 };
-use mapsloth_export_foundry::FoundryExporter;
+use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
@@ -122,11 +122,15 @@ fn services(dir: &Path) -> Result<Services, String> {
         images: images.clone(),
         open_library,
         recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
-        tools: mapsloth_tools::built_in(Box::new(FilePrefabStore::new(prefab_dir)), images),
+        tools: mapsloth_tools::built_in(Box::new(FilePrefabStore::new(prefab_dir.clone())), images),
+        prefabs: Box::new(FilePrefabStore::new(prefab_dir)),
         services: vec![Box::new(mcp)],
+        themes_dir: Some(config_dir().join("themes")),
         importers: vec![Arc::new(DungeondraftImporter)],
         settings: Box::new(settings_store()),
         exporters,
+        links: vec![Arc::new(FoundryVttLink)],
+        secrets: Some(Arc::new(SystemSecretStore::new(config_dir()))),
     })
 }
 

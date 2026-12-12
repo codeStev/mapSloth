@@ -189,6 +189,8 @@ fn upper_levels_see_the_levels_below_but_not_the_cellar() {
         levels: vec![LevelId(7)],
         style: None,
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     assert_eq!(below_key(&s), key);
@@ -405,6 +407,8 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         levels: Vec::new(),
         style: Some(hash(1)),
         thickness: None,
+        one_way: None,
+        proximity: None,
         opaque: Opaque::default(),
     });
     s.doors.push(Door {
@@ -414,6 +418,9 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         span: (0.5, 0.75),
         kind: DoorKind::Door,
         state: DoorState::Closed,
+        art: None,
+        animation: Default::default(),
+        sound: None,
         opaque: Opaque::default(),
     });
     let b = bake(
@@ -431,6 +438,23 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
     assert_eq!(pixel(&b, 25, 10), BACKGROUND, "the door gap stays open");
     assert_ne!(pixel(&b, 35, 10), BACKGROUND, "wall again after the door");
     assert_eq!(pixel(&b, 25, 2), BACKGROUND, "nothing beside the wall");
+    // With an image, the door fills its gap (ADR-0066).
+    s.doors[0].art = Some(hash(2));
+    let b = bake(
+        &s,
+        &f,
+        &f,
+        BakeOptions {
+            pixels_per_cell: 10,
+        },
+    )
+    .unwrap();
+    assert_eq!(pixel(&b, 25, 10), [128, 0, 0, 255], "the door's image");
+    assert_eq!(
+        pixel(&b, 25, 2),
+        BACKGROUND,
+        "as high as the image (1 cell)"
+    );
 }
 
 #[test]
@@ -547,7 +571,7 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
 /// Each level's id and whether it gets a foreground, as [`export_levels`]
 /// predicts it.
 fn foregrounds(scene: &Scene) -> Vec<(LevelId, bool)> {
-    export_levels(scene)
+    export_levels(scene, false)
         .into_iter()
         .map(|(info, foreground)| (info.id, foreground))
         .collect()
@@ -712,6 +736,28 @@ fn tinted_red_mask_textures_take_the_tint() {
 }
 
 #[test]
+fn tinted_red_objects_take_the_tint_like_fills() {
+    let f = fake();
+    let mut s = scene();
+    // Asset 1 is red on the left, like a colorable pattern placed as an object.
+    let mut o = object(1, 1, 1.0, 1.0);
+    o.transform.scale = Point::new(2.0, 2.0);
+    o.appearance.tint = Some(Color::rgb(0, 0, 255));
+    s.objects.push(o);
+    let b = bake(
+        &s,
+        &f,
+        &f,
+        BakeOptions {
+            pixels_per_cell: 10,
+        },
+    )
+    .unwrap();
+    let p = pixel(&b, 2, 5);
+    assert!(p[2] > 200 && p[0] < 50, "blue, not red times blue: {p:?}");
+}
+
+#[test]
 fn fills_tile_their_texture_inside_the_polygon() {
     let f = fake();
     let mut s = scene();
@@ -779,4 +825,176 @@ fn a_paint_sheet_lies_over_the_object_below_it_and_under_the_one_above() {
     );
     let p = pixel(&b, 14, 6);
     assert!(p[2] < 50, "unpainted stays clear: {p:?}");
+}
+
+#[test]
+fn a_preview_image_takes_the_mask_colour_and_tint_like_the_bake() {
+    // A half-dark red mask pixel, a blue pixel, a see-through red one.
+    let image = DecodedImage {
+        width: 3,
+        height: 1,
+        rgba: vec![128, 0, 0, 255, 0, 0, 255, 255, 255, 0, 0, 0],
+    };
+    let green = Appearance {
+        mask_color: Some(Color::rgb(0, 200, 0)),
+        tint: None,
+    };
+    let out = with_appearance(&image, &green);
+    assert_eq!(
+        &out.rgba[..4],
+        &[0, 100, 0, 255],
+        "mask recoloured, shading kept"
+    );
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255], "other colours stay");
+    assert_eq!(out.rgba[11], 0, "transparent stays transparent");
+    // A tint colours the shading only: red patterns (Dungeondraft's
+    // colorable ones) take the colour instead of mixing with their red.
+    let blue = Appearance {
+        mask_color: None,
+        tint: Some(Color::rgb(0, 0, 255)),
+    };
+    let out = with_appearance(&image, &blue);
+    assert_eq!(&out.rgba[..4], &[0, 0, 128, 255], "red pattern turns blue");
+    assert_eq!(&out.rgba[4..8], &[0, 0, 255, 255]);
+    let faded = Appearance {
+        mask_color: None,
+        tint: Some(Color {
+            a: 128,
+            ..Color::rgb(255, 255, 255)
+        }),
+    };
+    let out = with_appearance(&image, &faded);
+    assert_eq!(
+        &out.rgba[4..8],
+        &[0, 0, 255, 128],
+        "a white tint only fades"
+    );
+    assert_eq!(
+        with_appearance(&image, &Appearance::default()).rgba,
+        image.rgba,
+        "no appearance: unchanged"
+    );
+}
+
+#[test]
+fn objects_on_tile_layers_leave_the_image_and_come_as_tiles() {
+    use crate::tiles::look_key;
+    use mapsloth_domain::color::Color;
+    let mut s = scene();
+    s.layers
+        .push(Layer::new(LayerId(3), "Secrets", LayerKind::Gm));
+    let mut roofs = Layer::new(LayerId(4), "Roofs", LayerKind::Overhead);
+    roofs.tiles = true;
+    s.layers.push(roofs);
+    s.layers[1].tiles = true;
+    s.layers[1].opacity = 0.5;
+    let on = |id, layer, x| PlacedObject {
+        layer: LayerId(layer),
+        ..object(id, 1, x, 0.5)
+    };
+    let mut turned = on(1, 2, 0.5);
+    turned.transform.rotation = 90.0;
+    turned.transform.mirror = true;
+    let mut tinted = on(2, 2, 1.5);
+    tinted.appearance.tint = Some(Color::rgb(255, 0, 0));
+    let mut piece = on(4, 3, 3.5);
+    piece.clip = Some(vec![
+        Point::new(0.0, 0.0),
+        Point::new(1.0, 0.0),
+        Point::new(0.0, 1.0),
+    ]);
+    s.objects = vec![turned, tinted, on(3, 3, 2.5), piece, on(5, 4, 3.5)];
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let drawn = DrawnByVtt {
+        doors: false,
+        tiles: true,
+    };
+    let (levels, art) = for_export(&s, &fake(), &fake(), options, false, drawn).unwrap();
+    let ids: Vec<u128> = art.tiles.iter().map(|t| t.object.0).collect();
+    assert_eq!(
+        ids,
+        [1, 2, 3],
+        "not the broken piece, not the Overhead layer"
+    );
+    let t = &art.tiles[0];
+    assert_eq!(
+        (t.rotation, t.mirror, t.alpha, t.hidden),
+        (90.0, true, 0.5, false)
+    );
+    assert_eq!(
+        (t.center, t.size),
+        (Point::new(0.5, 0.5), Point::new(1.0, 1.0))
+    );
+    assert!(art.tiles[2].hidden, "a GM layer's tile is hidden");
+    assert_eq!(
+        art.tiles.iter().map(|t| t.sort).collect::<Vec<_>>(),
+        [0, 1, 2]
+    );
+    // One image per look: the plain one is shared, the tinted one its own.
+    assert_eq!(art.tile_images.len(), 2);
+    assert_eq!(art.tiles[0].key, art.tiles[2].key);
+    assert_eq!(art.tiles[1].key, look_key(&s.objects[1]));
+    assert_ne!(art.tiles[0].key, art.tiles[1].key);
+    let tinted = art
+        .tile_images
+        .iter()
+        .find(|i| i.key == art.tiles[1].key)
+        .unwrap();
+    assert_eq!(
+        &tinted.image.rgba[8..12],
+        &[255, 0, 0, 255],
+        "tinted blue → red shading"
+    );
+    // The tiles' cells show the background; the piece and the roof stay.
+    let image = &levels[0].baked;
+    for x in [5, 15, 25] {
+        assert_eq!(pixel(image, x, 5), BACKGROUND, "cell at {x}");
+    }
+    assert_ne!(pixel(image, 31, 1), BACKGROUND, "the broken piece is baked");
+    // Without tiles (Universal VTT) everything is baked.
+    let (levels, art) =
+        for_export(&s, &fake(), &fake(), options, false, DrawnByVtt::default()).unwrap();
+    assert!(art.tiles.is_empty());
+    assert_ne!(pixel(&levels[0].baked, 25, 5), BACKGROUND);
+}
+
+#[test]
+fn hidden_or_switched_off_layers_send_no_tiles() {
+    use crate::tiles::tiled;
+    let mut s = scene();
+    s.layers[1].tiles = true;
+    s.objects = vec![object(1, 1, 0.5, 0.5)];
+    s.layers[1].visible = false;
+    assert!(tiled(&s).is_empty(), "a hidden layer");
+    s.layers[1].visible = true;
+    s.layers[1].tiles = false;
+    assert!(tiled(&s).is_empty());
+    assert!(
+        Layer::new(LayerId(9), "GM", LayerKind::Gm).tiles,
+        "GM layers by default"
+    );
+}
+
+#[test]
+fn a_gm_layer_sent_as_tiles_leaves_no_foreground() {
+    let mut s = scene();
+    s.layers.push(Layer::new(LayerId(3), "GM", LayerKind::Gm));
+    s.objects = vec![PlacedObject {
+        layer: LayerId(3),
+        ..object(1, 1, 0.5, 0.5)
+    }];
+    let front = |tiles| export_levels(&s, tiles)[0].1;
+    assert!(front(false), "baked into the foreground without tiles");
+    assert!(!front(true), "a hidden tile instead");
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let drawn = DrawnByVtt {
+        doors: false,
+        tiles: true,
+    };
+    let (levels, _) = for_export(&s, &fake(), &fake(), options, true, drawn).unwrap();
+    assert!(levels[0].foreground.is_none(), "as the summary said");
 }

@@ -86,6 +86,11 @@ pub fn rect(r: Rect) -> Result<Rect, OutOfRange> {
     Ok(r)
 }
 
+/// A light's beam width in degrees, if 1 to 360 (360 = all around).
+pub fn light_beam(value: f64) -> Result<f64, OutOfRange> {
+    within("a light's beam", value, 1.0, 360.0)
+}
+
 /// A light's bright and dim radius, if both are 0 to [`MAX_LIGHT_RADIUS`].
 pub fn light_radius(value: f64) -> Result<f64, OutOfRange> {
     within("a light radius", value, 0.0, MAX_LIGHT_RADIUS)

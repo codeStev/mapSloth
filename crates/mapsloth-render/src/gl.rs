@@ -43,13 +43,15 @@ uniform vec2 u_map_size;
 uniform float u_grid;
 // 0: background; 1: grid lines and border only (drawn above floor fills).
 uniform float u_overlay;
+// Around the map: the UI theme's ground.
+uniform vec3 u_backdrop;
 in vec2 v_world;
 out vec4 o;
 void main() {
     vec2 px = fwidth(v_world);
     bool inside = all(greaterThanEqual(v_world, vec2(0.0))) && all(lessThanEqual(v_world, u_map_size));
     if (u_overlay < 0.5) {
-        o = vec4(inside ? vec3(0.16, 0.20, 0.16) : vec3(0.09, 0.10, 0.11), 1.0);
+        o = vec4(inside ? vec3(0.16, 0.20, 0.16) : u_backdrop, 1.0);
         return;
     }
     if (!inside) discard;
@@ -314,25 +316,43 @@ layout(location = 0) in vec2 world;
 layout(location = 1) in vec2 center;
 layout(location = 2) in vec2 radii;
 layout(location = 3) in vec4 color;
+layout(location = 4) in vec4 anim;
 out vec2 v_world;
 flat out vec2 v_center;
 flat out vec2 v_radii;
 flat out vec4 v_color;
+flat out vec4 v_anim;
 void main() {
     gl_Position = to_clip(world);
     v_world = world;
     v_center = center;
     v_radii = radii;
     v_color = color;
+    v_anim = anim;
 }
 "#;
+// Animated lights (ADR-0082) are MapSloth's own approximations of what
+// each Foundry animation does (flicker, pulse, waves, colour, rotation,
+// sparkles), not Foundry's shaders.
 const LIGHT_FS: &str = r#"
 uniform float u_darkness;
+uniform float u_time;
 in vec2 v_world;
 flat in vec2 v_center;
 flat in vec2 v_radii;
 flat in vec4 v_color;
+flat in vec4 v_anim;
 out vec4 o;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+vec3 hue(float h) {
+    return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+}
 void main() {
     float d = distance(v_world, v_center);
     // Like a VTT: full light inside the bright radius, half up to the dim
@@ -341,9 +361,55 @@ void main() {
     float bright = 1.0 - smoothstep(v_radii.x - edge, v_radii.x, d);
     float dim = 1.0 - smoothstep(v_radii.y - edge, v_radii.y, d);
     float level = max(bright, 0.5 * dim);
+    vec3 tint = mix(vec3(1.0), v_color.rgb, 0.35 * v_color.a);
+    int kind = int(v_anim.x + 0.5);
+    if (kind > 0) {
+        float speed = 0.3 + v_anim.y * 0.35;
+        // Clearly visible from the middle (5) on, full from 6.
+        float k = min(1.0, v_anim.z / 6.0);
+        float t = u_time * speed + v_anim.w;
+        vec2 rel = v_world - v_center;
+        float r = d / max(v_radii.y, 0.01);
+        float a = atan(rel.y, rel.x);
+        float m = 1.0;
+        if (kind == 1) m = 1.0 - k * 0.45 * noise(vec2(t * 2.0, 0.5));
+        else if (kind == 2) m = 1.0 - k * 0.7 * noise(vec2(t * 6.0, 1.5));
+        else if (kind == 3 || kind == 23) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(t * 2.0));
+        else if (kind == 4) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(r * 12.0 - t * 4.0));
+        else if (kind == 5) tint = mix(tint, hue(fract(t * 0.1)), 0.6 * k);
+        else if (kind == 6 || kind == 20)
+            m = 1.0 - k * 0.7 * noise(rel * 0.8 + vec2(t * 0.4, t * 0.3));
+        else if (kind == 7) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 12.0 + t * 1.5));
+        else if (kind == 8)
+            m = 1.0 + k * 1.2 * smoothstep(0.7, 0.95, r) * (0.6 + 0.4 * sin(t * 2.0));
+        else if (kind == 9) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 6.0 + r * 8.0 - t * 2.0));
+        else if (kind == 10) {
+            vec2 g = rel * 2.0;
+            float hx = abs(sin(g.x * 3.0 + t)) * abs(sin((g.x * 0.5 + g.y * 0.866) * 3.0 - t));
+            m = 1.0 - k * 0.6 * hx;
+        }
+        else if (kind == 11) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(t * 1.3)) * noise(rel * 1.5 + t * 0.5);
+        else if (kind == 12) m = 1.0 - k * 0.7 * step(0.6, noise(rel * 3.0 + vec2(t * 3.0, -t * 2.0)));
+        else if (kind == 13) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(a * 4.0 + r * 10.0 - t * 3.0));
+        else if (kind == 14) m = 1.0 - k * 0.6 * (0.5 + 0.5 * sin(r * 10.0 - t * 3.0 + sin(a * 3.0 + t)));
+        else if (kind == 15) tint = mix(tint, hue(fract(a / 6.2832 + t * 0.1)), 0.7 * k);
+        else if (kind == 16) tint = mix(tint, hue(fract(r - t * 0.15)), 0.7 * k);
+        else if (kind == 17 || kind == 19) {
+            float s = noise(rel * 6.0 + vec2(0.0, t));
+            m = 1.0 + k * 1.5 * smoothstep(0.75, 0.9, s) * (0.5 + 0.5 * sin(t * 5.0 + s * 20.0));
+            if (kind == 17) m *= 1.0 - 0.2 * k;
+        }
+        else if (kind == 18) {
+            vec2 g = fract(rel * 1.5 + t * 0.2);
+            float line = 1.0 - smoothstep(0.0, 0.08, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
+            m = 1.0 - k * 0.5 + k * line;
+        }
+        else if (kind == 21) m = mix(1.0, pow(0.5 + 0.5 * cos(a - t * 1.5), 4.0), k);
+        else if (kind == 22) m = mix(1.0, pow(abs(cos(a - t * 2.0)), 6.0), k);
+        level *= max(m, 0.0);
+    }
     // Blended as dst * (1 + src): undoes the darkening (dst * (1 - D)).
     float restore = u_darkness / max(1.0 - u_darkness, 0.05);
-    vec3 tint = mix(vec3(1.0), v_color.rgb, 0.35 * v_color.a);
     o = vec4(tint * restore * level, 0.0);
 }
 "#;
@@ -456,6 +522,9 @@ void main() {
         float m = texture(u_masks, vec3(v_uv, v_layer)).r;
         vec3 masked = v_mask.a > 0.5 ? v_mask.rgb * t.r : vec3(t.r, 0.0, 0.0);
         vec3 rgb = mix(t.rgb, masked, m);
+        // Tinted (colorable) textures are shading only, like fills: grey
+        // ones and red ones alike take the tint's colour.
+        if (any(notEqual(v_color.rgb, vec3(v_color.a)))) rgb = vec3(max(rgb.r, max(rgb.g, rgb.b)));
         rgb *= 1.0 - 0.6 * crack;
         o = vec4(rgb * t.a, t.a) * v_color * fade;
         return;
@@ -527,6 +596,7 @@ pub struct Gpu {
     map_size: Option<glow::UniformLocation>,
     grid_kind: Option<glow::UniformLocation>,
     overlay: Option<glow::UniformLocation>,
+    backdrop: Option<glow::UniformLocation>,
     fills: Program,
     lights: Program,
     terrain: Program,
@@ -559,6 +629,7 @@ pub struct Gpu {
     shade: Program,
     shade_color: Option<glow::UniformLocation>,
     light_darkness: Option<glow::UniformLocation>,
+    light_time: Option<glow::UniformLocation>,
     vision_vao: glow::VertexArray,
     vision_vbo: glow::Buffer,
     vision_count: i32,
@@ -574,6 +645,9 @@ pub struct Gpu {
     ground_layers: usize,
     /// The layer wall art is drawn below.
     walls_before: usize,
+    /// Door and portal images, drawn with the wall art (ADR-0066); made on
+    /// first use.
+    art: Option<LayerBuffers>,
     objects: Program,
     outline: Option<glow::UniformLocation>,
     empty_vao: glow::VertexArray,
@@ -588,10 +662,12 @@ pub struct Gpu {
     pages_uniform: Option<glow::UniformLocation>,
     masks: glow::Texture,
     masks_uniform: Option<glow::UniformLocation>,
-    /// Clip polygons of the layers' objects and of the selection (ADR-0047).
+    /// Clip polygons of the layers' objects, of the selection (ADR-0047)
+    /// and of the door and portal images (a broken door's pieces, ADR-0070).
     clips_uniform: Option<glow::UniformLocation>,
     scene_clips: glow::Texture,
     selection_clips: glow::Texture,
+    art_clips: glow::Texture,
     mips_dirty: bool,
 }
 
@@ -987,10 +1063,12 @@ impl Gpu {
             let map_size = gl.get_uniform_location(ground.id, "u_map_size");
             let grid_kind = gl.get_uniform_location(ground.id, "u_grid");
             let overlay = gl.get_uniform_location(ground.id, "u_overlay");
+            let backdrop = gl.get_uniform_location(ground.id, "u_backdrop");
             let objects = compile(&gl, header, OBJECT_VS, OBJECT_FS)?;
             let fills = compile(&gl, header, FILL_VS, FILL_FS)?;
             let lights = compile(&gl, header, LIGHT_VS, LIGHT_FS)?;
             let light_darkness = gl.get_uniform_location(lights.id, "u_darkness");
+            let light_time = gl.get_uniform_location(lights.id, "u_time");
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
             let path_pages = gl.get_uniform_location(paths.id, "u_pages");
@@ -1058,7 +1136,7 @@ impl Gpu {
             let (light_vao, light_vbo) = attribute_buffer(
                 &gl,
                 FLOATS_PER_LIGHT_VERTEX,
-                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24)],
+                &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24), (4, 4, 40)],
             )?;
             let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
 
@@ -1071,6 +1149,7 @@ impl Gpu {
             let clips_uniform = gl.get_uniform_location(objects.id, "u_clips");
             let scene_clips = clip_texture(&gl)?;
             let selection_clips = clip_texture(&gl)?;
+            let art_clips = clip_texture(&gl)?;
 
             // Asset images (RGBA) and their colorable masks (R8).
             let pages = texture_array(&gl, glow::RGBA8)?;
@@ -1081,6 +1160,7 @@ impl Gpu {
                 map_size,
                 grid_kind,
                 overlay,
+                backdrop,
                 fills,
                 lights,
                 terrain,
@@ -1109,6 +1189,7 @@ impl Gpu {
                 shade,
                 shade_color,
                 light_darkness,
+                light_time,
                 vision_vao,
                 vision_vbo,
                 vision_count: 0,
@@ -1120,6 +1201,7 @@ impl Gpu {
                 layer_count: 0,
                 ground_layers: 0,
                 walls_before: 0,
+                art: None,
                 objects,
                 outline,
                 empty_vao,
@@ -1136,6 +1218,7 @@ impl Gpu {
                 clips_uniform,
                 scene_clips,
                 selection_clips,
+                art_clips,
                 mips_dirty: false,
             })
         }
@@ -1227,19 +1310,65 @@ impl Gpu {
         }
     }
 
-    /// Wall art (ADR-0042).
+    /// Wall art (ADR-0042), then door and portal images (ADR-0066).
     fn draw_walls(&self, frame: &ViewportFrame) {
-        if self.wall_count == 0 {
-            return;
+        if self.wall_count > 0 {
+            let gl = &self.gl;
+            // SAFETY: only called from `draw`, with the context current.
+            unsafe {
+                self.set_camera(&self.paths, frame);
+                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+                gl.bind_vertex_array(Some(self.wall_vao));
+                gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+            }
         }
-        let gl = &self.gl;
-        // SAFETY: only called from `draw`, with the context current.
-        unsafe {
-            self.set_camera(&self.paths, frame);
-            gl.uniform_1_i32(self.path_pages.as_ref(), 0);
-            gl.bind_vertex_array(Some(self.wall_vao));
-            gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
+        if let Some(art) = &self.art {
+            let gl = &self.gl;
+            // SAFETY: only called from `draw`, with the context current.
+            unsafe {
+                gl.active_texture(glow::TEXTURE3);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.art_clips));
+                gl.active_texture(glow::TEXTURE0);
+            }
+            self.draw_objects(frame, art, 0, usize::MAX);
+            // SAFETY: as above; the layers drawn after use theirs.
+            unsafe {
+                gl.active_texture(glow::TEXTURE3);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.scene_clips));
+                gl.active_texture(glow::TEXTURE0);
+            }
         }
+    }
+
+    /// Replaces the door and portal images (object instance layout) and
+    /// their clip polygons.
+    ///
+    /// # Safety
+    /// The GL context must be current.
+    pub unsafe fn upload_art(&mut self, data: &[f32], clips: &[f32]) -> Result<(), String> {
+        // SAFETY: the context is current (caller's contract).
+        unsafe { upload_clips(&self.gl, self.art_clips, clips) };
+        if self.art.is_none() {
+            // SAFETY: the context is current (caller's contract).
+            let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
+            // SAFETY: the context is current (caller's contract).
+            let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
+            self.art = Some(LayerBuffers {
+                fill_vao,
+                fill_vbo,
+                fill_count: 0,
+                object_vao,
+                object_vbo,
+                object_count: 0,
+            });
+        }
+        if let Some(art) = &mut self.art {
+            // SAFETY: the GL context is current (this function's contract); `upload` copies
+            // exactly `data`.
+            unsafe { upload(&self.gl, art.object_vbo, data) };
+            art.object_count = (data.len() / FLOATS_PER_OBJECT) as i32;
+        }
+        Ok(())
     }
 
     /// Replaces the terrain weight map: `weights` has `slots` bytes per
@@ -1571,6 +1700,14 @@ impl Gpu {
             };
             gl.uniform_1_f32(self.grid_kind.as_ref(), grid);
             gl.uniform_1_f32(self.overlay.as_ref(), 0.0);
+            let b = frame.backdrop;
+            let channel = |v: u8| f32::from(v) / 255.0;
+            gl.uniform_3_f32(
+                self.backdrop.as_ref(),
+                channel(b.r),
+                channel(b.g),
+                channel(b.b),
+            );
             gl.bind_vertex_array(Some(self.empty_vao));
             gl.draw_arrays(glow::TRIANGLES, 0, 6);
 
@@ -1676,6 +1813,7 @@ impl Gpu {
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 self.set_camera(&self.lights, frame);
                 gl.uniform_1_f32(self.light_darkness.as_ref(), darkness);
+                gl.uniform_1_f32(self.light_time.as_ref(), self.time);
                 gl.blend_func(glow::DST_COLOR, glow::ONE);
                 gl.bind_vertex_array(Some(self.light_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, self.light_count);
@@ -1701,6 +1839,15 @@ impl Gpu {
                 gl.bind_vertex_array(Some(self.empty_vao));
                 gl.draw_arrays(glow::TRIANGLES, 0, 6);
                 gl.disable(glow::STENCIL_TEST);
+                // The UI on top (FemtoVG) fills and strokes paths through
+                // the stencil buffer and expects it cleared: marks left
+                // here filled the wall draft. Clear our rectangle (the
+                // scissor is still on) and reset what was changed.
+                gl.stencil_func(glow::ALWAYS, 0, 0xff);
+                gl.stencil_op(glow::KEEP, glow::KEEP, glow::KEEP);
+                gl.stencil_mask(0xff);
+                gl.clear_stencil(0);
+                gl.clear(glow::STENCIL_BUFFER_BIT);
             }
 
             gl.disable(glow::SCISSOR_TEST);
@@ -1736,6 +1883,7 @@ impl Gpu {
             gl.delete_texture(self.fluid_mask);
             gl.delete_texture(self.scene_clips);
             gl.delete_texture(self.selection_clips);
+            gl.delete_texture(self.art_clips);
             gl.delete_program(self.underlay.id);
             gl.delete_texture(self.underlay_texture);
             gl.delete_texture(self.weights);
@@ -1747,7 +1895,7 @@ impl Gpu {
             gl.delete_buffer(self.vision_vbo);
             gl.delete_vertex_array(self.light_vao);
             gl.delete_buffer(self.light_vbo);
-            for b in &self.layers {
+            for b in self.layers.iter().chain(&self.art) {
                 gl.delete_vertex_array(b.fill_vao);
                 gl.delete_buffer(b.fill_vbo);
                 gl.delete_vertex_array(b.object_vao);

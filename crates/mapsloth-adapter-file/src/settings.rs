@@ -24,6 +24,16 @@ fn error(e: impl ToString) -> SettingsError {
     SettingsError(e.to_string())
 }
 
+/// An object of strings; anything else is dropped.
+fn strings(v: Option<&Value>) -> BTreeMap<String, String> {
+    let Some(Value::Object(map)) = v else {
+        return BTreeMap::new();
+    };
+    map.iter()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect()
+}
+
 /// Tool options: an object of objects of strings; anything else is dropped.
 fn tools(v: Option<&Value>) -> BTreeMap<String, BTreeMap<String, String>> {
     let Some(Value::Object(tools)) = v else {
@@ -72,8 +82,18 @@ impl SettingsStore for FileSettingsStore {
             browse_open: flag("browseOpen", d.browse_open),
             map_open: flag("mapOpen", d.map_open),
             autosave_seconds: int("autosaveSeconds", d.autosave_seconds),
+            theme: v
+                .get("theme")
+                .and_then(Value::as_str)
+                .map_or(d.theme.clone(), str::to_string),
+            density: v
+                .get("density")
+                .and_then(Value::as_str)
+                .map_or(d.density.clone(), str::to_string),
             tools: tools(v.get("tools")),
             services: tools(v.get("services")),
+            links: tools(v.get("links")),
+            layout: strings(v.get("layout")),
         }
         .sanitized())
     }
@@ -96,8 +116,12 @@ impl SettingsStore for FileSettingsStore {
             "browseOpen": s.browse_open,
             "mapOpen": s.map_open,
             "autosaveSeconds": s.autosave_seconds,
+            "theme": s.theme,
+            "density": s.density,
             "tools": s.tools,
             "services": s.services,
+            "links": s.links,
+            "layout": s.layout,
         });
         if let Value::Object(map) = ours {
             out.extend(map);

@@ -40,6 +40,12 @@ private = { ignore = false }
 # The public GPL builds use it under GPL-3.0 (ADR-0057). Only the
 # royalty-free license is allowed here on purpose: the check then fails if
 # Slint ever stops offering it, the license a closed build would need.
+# Mozilla's root certificates as data (via ureq's platform verifier, for
+# the direct Foundry export over HTTPS, ADR-0073): a permissive data license.
+[[licenses.exceptions]]
+crate = "webpki-root-certs"
+allow = ["CDLA-Permissive-2.0"]
+
 [[licenses.exceptions]]
 crate = "slint"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
@@ -83,6 +89,12 @@ allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 [[licenses.exceptions]]
 crate = "i-slint-renderer-skia"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
+# sloth-ui: its code is MIT, its bundled font files OFL-1.1 (ADR-0060,
+# ADR-0061). OFL is accepted for this crate's fonts only, never for code.
+[[licenses.exceptions]]
+crate = "sloth-ui"
+allow = ["MIT", "OFL-1.1"]
 
 # Our own crates under the GPL (ADR-0057).
 [[licenses.exceptions]]
@@ -159,6 +171,8 @@ deny = [
     # covered by the cargo-pup rules instead: Slint's own renderer depends on it.)
     { name = "slint", wrappers = ["mapsloth-ui-slint"] },
     { name = "rfd", wrappers = ["mapsloth-ui-slint"] },
+    # The suite's components are used by the UI adapter only (ADR-0060).
+    { name = "sloth-ui", wrappers = ["mapsloth-ui-slint"] },
     { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
     # (`image` too: Slint depends on it, so `external-libraries.adl` keeps it to
     # the asset adapter, the exporters and the MCP plugin; ADR-0025.)

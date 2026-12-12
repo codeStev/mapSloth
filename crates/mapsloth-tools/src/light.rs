@@ -1,12 +1,18 @@
 //! The Light tool: click to place a light, drag lights to move them. The
-//! panel sets the radii and colour of new lights, edits the selected
-//! light's radii, switches it on or off, and scales every light on the level.
+//! panel sets the radii, beam and colour of new lights, edits the selected
+//! light's radii and beam, switches it on or off, and scales every light on
+//! the level. Shift/Alt + wheel turn a beam (ADR-0067).
 
 use mapsloth_application::{lights, limits, selection::Element};
-use mapsloth_domain::{color::Color, geometry::Point, id::LightId, light::Light};
+use mapsloth_domain::{
+    color::Color,
+    geometry::Point,
+    id::LightId,
+    light::{FULL_CIRCLE, Light, LightAnimation, LightAnimationKind},
+};
 use mapsloth_plugin_api::{
-    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{half_cell_point, unit};
@@ -43,8 +49,13 @@ pub struct LightTool {
     dim: f64,
     /// Colour of new lights (`None`: a torch's).
     color: Option<Color>,
-    /// A radius slider is moving the selected light (an open transaction).
-    resizing: bool,
+    /// Beam width (degrees, 360 = all around) and direction of new lights.
+    angle: f64,
+    rotation: f64,
+    /// A radius or beam field is changing the selected light (an open transaction).
+    editing: bool,
+    /// How new lights move (ADR-0082); `None`: steady.
+    animation: Option<LightAnimation>,
 }
 
 impl Default for LightTool {
@@ -57,7 +68,10 @@ impl Default for LightTool {
             bright: torch.bright,
             dim: torch.dim,
             color: None,
-            resizing: false,
+            angle: torch.angle,
+            rotation: torch.rotation,
+            editing: false,
+            animation: None,
         }
     }
 }
@@ -76,16 +90,175 @@ fn radius(view: &ToolView, id: &str, label: &str, cells: f64, range: (f64, f64))
     }
 }
 
+/// Degrees Shift + wheel turns a beam by.
+const TURN_STEP: f64 = 45.0;
+
+/// A beam widget in degrees: `angle` (width) or `rotation` (direction).
+fn degrees(id: &str, label: &str, value: f64, unit: &str) -> Widget {
+    Widget::Number {
+        id: id.into(),
+        label: label.into(),
+        min: 0.0,
+        max: 360.0,
+        limit: 360.0,
+        value,
+        scale: 1.0,
+        unit: unit.into(),
+    }
+}
+
+/// The animation menu (`prefix`: `` for new lights, `sel-` for the
+/// selected one), with an animation from the file MapSloth doesn't know
+/// last (`kept`, ADR-0089), and, for an animated light, its speed and
+/// intensity.
+fn animation_widgets(
+    prefix: &str,
+    animation: Option<LightAnimation>,
+    kept: Option<&str>,
+) -> Vec<Widget> {
+    let mut out = vec![Widget::Menu {
+        id: format!("{prefix}anim"),
+        options: std::iter::once("Steady (no animation)".to_string())
+            .chain(
+                LightAnimationKind::ALL
+                    .iter()
+                    .map(|k| format!("Animation: {}", k.label())),
+            )
+            .chain(kept.map(|k| format!("Animation: {k} (from the file)")))
+            .collect(),
+        selected: animation
+            .and_then(|a| LightAnimationKind::ALL.iter().position(|k| *k == a.kind))
+            .map(|i| i + 1)
+            .unwrap_or(if kept.is_some() { KEPT_ANIMATION } else { 0 }),
+    }];
+    if let Some(a) = animation {
+        out.push(Widget::Row(vec![
+            Widget::Slider {
+                id: format!("{prefix}anim-speed"),
+                label: format!("Speed: {}", a.speed),
+                min: 0.0,
+                max: 10.0,
+                value: f64::from(a.speed),
+            },
+            Widget::Slider {
+                id: format!("{prefix}anim-intensity"),
+                label: format!("Intensity: {}", a.intensity),
+                min: 1.0,
+                max: 10.0,
+                value: f64::from(a.intensity),
+            },
+        ]));
+    }
+    out
+}
+
+/// The animation menu's entry for an animation from the file MapSloth
+/// doesn't know.
+const KEPT_ANIMATION: usize = LightAnimationKind::ALL.len() + 1;
+
+/// `animation` after menu entry `index` (0: steady; a new kind keeps the
+/// speed and intensity).
+fn animation_at(animation: Option<LightAnimation>, index: usize) -> Option<LightAnimation> {
+    let kind = *LightAnimationKind::ALL.get(index.checked_sub(1)?)?;
+    Some(match animation {
+        Some(a) => LightAnimation { kind, ..a },
+        None => LightAnimation::new(kind),
+    })
+}
+
+/// `animation` with its speed (or intensity) at slider `value`.
+fn animation_with(
+    animation: Option<LightAnimation>,
+    speed: bool,
+    value: f64,
+) -> Option<LightAnimation> {
+    let mut a = animation?;
+    let v = value.round().clamp(0.0, 10.0) as u8;
+    if speed {
+        a.speed = v;
+    } else {
+        a.intensity = v;
+    }
+    Some(a.clamped())
+}
+
+/// The beam widgets for a light with `angle` and `rotation`: its width and
+/// where it points. Both always show, so the panel doesn't change under a
+/// dragged slider.
+fn beam_widgets(prefix: &str, angle: f64, rotation: f64) -> Vec<Widget> {
+    vec![
+        degrees(
+            &format!("{prefix}angle"),
+            "Beam",
+            angle,
+            if angle < FULL_CIRCLE {
+                "° wide"
+            } else {
+                "° – all around"
+            },
+        ),
+        degrees(
+            &format!("{prefix}rotation"),
+            "Direction",
+            rotation,
+            "° clockwise from down (Shift/Alt + wheel)",
+        ),
+    ]
+}
+
 impl LightTool {
+    /// Turns the selected light's beam, else the new lights' one.
+    fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
+        if let Some(id) = cx.selection.light() {
+            let message = match lights::turn_light(cx.editor, id, degrees) {
+                Ok(()) => match cx.scene().light(id) {
+                    Some(l) if l.directional() => format!("Light direction {:.0}°", l.rotation),
+                    _ => "The light shines all around – narrow its beam to aim it".into(),
+                },
+                Err(e) => format!("Could not turn the light: {e}"),
+            };
+            cx.say(message);
+            return;
+        }
+        let turned = (self.rotation + degrees).rem_euclid(360.0);
+        self.rotation = if (turned - turned.round()).abs() < 1e-6 {
+            turned.round() % 360.0
+        } else {
+            turned
+        };
+        cx.say(if self.angle < FULL_CIRCLE {
+            format!("New lights: direction {:.0}°", self.rotation)
+        } else {
+            "New lights shine all around – narrow their beam to aim them".into()
+        });
+    }
+
+    /// Sets the selected light's beam width or direction (one undo step).
+    fn set_beam(&mut self, cx: &mut ToolContext, angle: bool, value: f64) {
+        let Some(id) = cx.selection.light() else {
+            return;
+        };
+        let result = lights::edit_light(cx.editor, id, |l| {
+            if angle {
+                l.angle = value;
+            } else {
+                l.rotation = value;
+            }
+        });
+        if let Err(e) = result {
+            cx.say(format!("Could not change the light: {e}"));
+        }
+    }
+
     /// Sets the selected light's bright or dim radius to `cells` (one undo
     /// step per drag).
     fn set_radius(&mut self, cx: &mut ToolContext, bright: bool, cells: f64) {
         let Some(id) = cx.selection.light() else {
             return;
         };
-        if !self.resizing {
+        if !self.editing {
             cx.editor.begin_transaction("change light radii");
-            self.resizing = true;
+            self.editing = true;
         }
         let cells = cells.clamp(0.0, RADIUS_LIMIT);
         let result = lights::edit_light(cx.editor, id, |l| {
@@ -102,21 +275,25 @@ impl LightTool {
         }
     }
 
-    fn finish_radius(&mut self, cx: &mut ToolContext) {
-        if std::mem::take(&mut self.resizing) {
+    fn finish_editing(&mut self, cx: &mut ToolContext) {
+        if std::mem::take(&mut self.editing) {
             cx.editor.commit_transaction();
-            cx.say("Light radii changed");
+            cx.say("Light changed");
         }
     }
 
     /// Places a light with the settings for new lights (one undo step).
     fn place(&self, cx: &mut ToolContext, at: Point) {
         cx.editor.begin_transaction("place light");
-        let (bright, dim) = (self.bright, self.dim);
+        let (bright, dim, angle, rotation) = (self.bright, self.dim, self.angle, self.rotation);
+        let animation = self.animation;
         let placed = lights::place_light(cx.editor, cx.ids, at, self.color).and_then(|id| {
             lights::edit_light(cx.editor, id, |l| {
                 l.dim = dim;
                 l.bright = bright.min(dim);
+                l.angle = angle;
+                l.rotation = rotation;
+                l.animation = animation;
             })
             .map(|()| id)
         });
@@ -176,8 +353,12 @@ impl Tool for LightTool {
         "notes"
     }
 
+    fn icon(&self) -> &str {
+        "M12 3a6 6 0 0 0-4 10.5V17h8v-3.5A6 6 0 0 0 12 3zM9 21h6"
+    }
+
     fn hint(&self) -> &str {
-        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). Click a light to select it: [ and ] resize it, O switches it on or off, the palette recolours it."
+        "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). Click a light to select it: [ and ] resize it, O switches it on or off, the palette recolours it, Shift/Alt + wheel turn its beam."
     }
 
     fn cursor(&self) -> Cursor {
@@ -195,7 +376,19 @@ impl Tool for LightTool {
             cx.editor.commit_transaction();
         }
         self.finish_scaling(cx);
-        self.finish_radius(cx);
+        self.finish_editing(cx);
+    }
+
+    fn wheel(&mut self, cx: &mut ToolContext, delta: f64, modifiers: Modifiers) -> Handled {
+        if modifiers.shift {
+            self.turn(cx, if delta > 0.0 { TURN_STEP } else { -TURN_STEP });
+            Handled::Yes
+        } else if modifiers.alt {
+            self.turn(cx, delta / 24.0);
+            Handled::Yes
+        } else {
+            Handled::No
+        }
     }
 
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
@@ -275,20 +468,31 @@ impl Tool for LightTool {
             Widget::Caption("New lights".into()),
             radius(view, "bright", "Bright", self.bright, BRIGHT),
             radius(view, "dim", "Dim", self.dim, DIM),
-            Widget::Hint(match self.color {
-                Some(c) => format!(
-                    "Colour {} – pick another in the palette with no light selected.",
-                    c.to_hex()
-                ),
-                None => "Torch colour – pick another in the palette with no light selected.".into(),
-            }),
         ];
+        let mut widgets = widgets;
+        widgets.extend(beam_widgets("", self.angle, self.rotation));
+        widgets.extend(animation_widgets("", self.animation, None));
+        widgets.push(Widget::Hint(match self.color {
+            Some(c) => format!(
+                "Colour {} – pick another in the palette with no light selected.",
+                c.to_hex()
+            ),
+            None => "Torch colour – pick another in the palette with no light selected.".into(),
+        }));
         let mut panel = Panel::new(widgets);
         if let Some(light) = view.selection.light().and_then(|id| scene.light(id)) {
-            panel.select([
+            let mut selected = vec![
                 Widget::Caption("Selected light".into()),
                 radius(view, "sel-bright", "Bright", light.bright, BRIGHT),
                 radius(view, "sel-dim", "Dim", light.dim, DIM),
+            ];
+            selected.extend(beam_widgets("sel-", light.angle, light.rotation));
+            selected.extend(animation_widgets(
+                "sel-",
+                light.animation,
+                light.opaque.unknown(Light::ANIMATION),
+            ));
+            selected.extend([
                 Widget::Button {
                     id: "toggle".into(),
                     label: if light.on {
@@ -304,6 +508,7 @@ impl Tool for LightTool {
                     light.color.to_hex()
                 )),
             ]);
+            panel.select(selected);
         }
         panel.widgets.push(Widget::Slider {
             id: "scale".into(),
@@ -332,7 +537,23 @@ impl Tool for LightTool {
                 self.set_radius(cx, id == "sel-bright", *value);
             }
             PanelEvent::SliderDone { id } if id == "sel-bright" || id == "sel-dim" => {
-                self.finish_radius(cx);
+                self.finish_editing(cx);
+            }
+            PanelEvent::Slider { id, value } if id == "angle" => {
+                self.angle = value.round().clamp(lights::MIN_BEAM, FULL_CIRCLE);
+            }
+            PanelEvent::Slider { id, value } if id == "rotation" => {
+                self.rotation = value.round().rem_euclid(360.0);
+            }
+            PanelEvent::SliderDone { id } if id == "sel-angle" || id == "sel-rotation" => {
+                self.finish_editing(cx);
+            }
+            PanelEvent::Slider { id, value } if id == "sel-angle" || id == "sel-rotation" => {
+                if !self.editing {
+                    cx.editor.begin_transaction("change light beam");
+                    self.editing = true;
+                }
+                self.set_beam(cx, id == "sel-angle", value.round());
             }
             PanelEvent::Button { id } if id == "toggle" => {
                 if let Some(id) = cx.selection.light() {
@@ -344,6 +565,47 @@ impl Tool for LightTool {
                         Err(e) => format!("Could not change the light: {e}"),
                     });
                 }
+            }
+            PanelEvent::Menu { id, index } if id == "anim" => {
+                self.animation = animation_at(self.animation, *index);
+            }
+            PanelEvent::Slider { id, value } if id == "anim-speed" || id == "anim-intensity" => {
+                self.animation = animation_with(self.animation, id == "anim-speed", *value);
+            }
+            // Any other entry replaces an animation from the file MapSloth
+            // doesn't know (ADR-0089); that one keeps it.
+            PanelEvent::Menu { id, index } if id == "sel-anim" && *index != KEPT_ANIMATION => {
+                if let Some(light) = cx.selection.light() {
+                    let index = *index;
+                    let result = lights::edit_light(cx.editor, light, |l| {
+                        l.set_animation(animation_at(l.animation, index));
+                    });
+                    cx.say(match result {
+                        Ok(()) => "Light changed".to_string(),
+                        Err(e) => format!("Could not change the light: {e}"),
+                    });
+                }
+            }
+            PanelEvent::Slider { id, value }
+                if id == "sel-anim-speed" || id == "sel-anim-intensity" =>
+            {
+                if let Some(light) = cx.selection.light() {
+                    if !self.editing {
+                        cx.editor.begin_transaction("change light animation");
+                        self.editing = true;
+                    }
+                    let (speed, value) = (id == "sel-anim-speed", *value);
+                    if let Err(e) = lights::edit_light(cx.editor, light, |l| {
+                        l.set_animation(animation_with(l.animation, speed, value));
+                    }) {
+                        cx.say(format!("Could not change the light: {e}"));
+                    }
+                }
+            }
+            PanelEvent::SliderDone { id }
+                if id == "sel-anim-speed" || id == "sel-anim-intensity" =>
+            {
+                self.finish_editing(cx);
             }
             PanelEvent::Slider { id, value } if id == "scale" => self.scale_all(cx, *value),
             PanelEvent::SliderDone { id } if id == "scale" => self.finish_scaling(cx),
@@ -376,10 +638,17 @@ impl Tool for LightTool {
         let mut s: ToolSettings = [
             ("bright".to_string(), self.bright.to_string()),
             ("dim".to_string(), self.dim.to_string()),
+            ("angle".to_string(), self.angle.to_string()),
+            ("rotation".to_string(), self.rotation.to_string()),
         ]
         .into();
         if let Some(c) = self.color {
             s.insert("color".into(), c.to_hex());
+        }
+        if let Some(a) = self.animation {
+            s.insert("animation".into(), a.kind.key().into());
+            s.insert("animationSpeed".into(), a.speed.to_string());
+            s.insert("animationIntensity".into(), a.intensity.to_string());
         }
         s
     }
@@ -396,15 +665,83 @@ impl Tool for LightTool {
             self.bright = bright.clamp(0.0, self.dim);
         }
         self.color = settings.get("color").and_then(|c| Color::from_hex(c));
+        if let Some(angle) = get("angle") {
+            self.angle = angle.clamp(lights::MIN_BEAM, FULL_CIRCLE);
+        }
+        if let Some(rotation) = get("rotation") {
+            self.rotation = rotation.rem_euclid(360.0);
+        }
+        self.animation = settings
+            .get("animation")
+            .and_then(|k| LightAnimationKind::from_key(k))
+            .map(|kind| {
+                let level = |key: &str| get(key).map_or(5, |v| v.round().clamp(0.0, 10.0) as u8);
+                LightAnimation {
+                    kind,
+                    speed: level("animationSpeed"),
+                    intensity: level("animationIntensity"),
+                }
+                .clamped()
+            });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::scene::Scene;
+    use mapsloth_domain::{opaque::Opaque, scene::Scene};
 
     use super::*;
     use crate::testing::Harness;
+
+    /// An animation from the file MapSloth doesn't know shows last and
+    /// stays until another is picked (ADR-0089).
+    #[test]
+    fn an_animation_from_the_file_shows_until_another_is_picked() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        h.click(&mut tool, 3.3, 4.8);
+        let (id, _) = only_light(h.scene()).unwrap();
+        lights::edit_light(&mut h.editor, id, |l| {
+            l.opaque = Opaque::new("{}").with_unknown(Light::ANIMATION, "aurora");
+        })
+        .unwrap();
+        h.selection.set_light(Some(id));
+        let shown = |h: &Harness, tool: &LightTool| {
+            h.panel(tool)
+                .widgets
+                .into_iter()
+                .find_map(|w| match w {
+                    Widget::Menu {
+                        id,
+                        options,
+                        selected,
+                    } if id == "sel-anim" => Some(options[selected].clone()),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(shown(&h, &tool), "Animation: aurora (from the file)");
+        let pick = |index| PanelEvent::Menu {
+            id: "sel-anim".into(),
+            index,
+        };
+        h.panel_event(&mut tool, pick(KEPT_ANIMATION));
+        assert_eq!(
+            h.scene()
+                .light(id)
+                .unwrap()
+                .opaque
+                .unknown(Light::ANIMATION),
+            Some("aurora")
+        );
+        h.panel_event(&mut tool, pick(0));
+        let light = h.scene().light(id).unwrap();
+        assert_eq!(
+            (light.animation, light.opaque.unknown(Light::ANIMATION)),
+            (None, None)
+        );
+        assert_eq!(shown(&h, &tool), "Steady (no animation)");
+    }
 
     /// The level's only light and its position.
     fn only_light(scene: &Scene) -> Option<(LightId, Point)> {
@@ -423,6 +760,84 @@ mod tests {
         assert_eq!(h.selection.light(), Some(id));
         assert!(h.editor.undo().unwrap());
         assert!(only_light(h.scene()).is_none());
+    }
+
+    #[test]
+    fn new_lights_get_the_chosen_animation_and_the_selected_one_its_own() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        let index = |k: LightAnimationKind| {
+            LightAnimationKind::ALL
+                .iter()
+                .position(|a| *a == k)
+                .unwrap()
+                + 1
+        };
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "anim".into(),
+                index: index(LightAnimationKind::Flame),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "anim-speed".into(),
+                value: 8.2,
+            },
+        );
+        h.click(&mut tool, 3.3, 4.8);
+        let (id, _) = only_light(h.scene()).unwrap();
+        let light = |h: &Harness| h.scene().light(id).unwrap().animation;
+        assert_eq!(
+            light(&h),
+            Some(LightAnimation {
+                kind: LightAnimationKind::Flame,
+                speed: 8,
+                intensity: 5
+            })
+        );
+        // The selected light: another kind keeps speed and intensity.
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-anim".into(),
+                index: index(LightAnimationKind::Pulse),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "sel-anim-intensity".into(),
+                value: 2.0,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::SliderDone {
+                id: "sel-anim-intensity".into(),
+            },
+        );
+        assert_eq!(
+            light(&h),
+            Some(LightAnimation {
+                kind: LightAnimationKind::Pulse,
+                speed: 8,
+                intensity: 2
+            })
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Menu {
+                id: "sel-anim".into(),
+                index: 0,
+            },
+        );
+        assert_eq!(light(&h), None, "steady again");
+        let mut again = LightTool::default();
+        again.restore(&tool.settings());
+        assert_eq!(again.animation, tool.animation, "kept for next time");
     }
 
     #[test]
@@ -510,6 +925,69 @@ mod tests {
         let mut again = LightTool::default();
         again.restore(&tool.settings());
         assert_eq!((again.dim, again.color), (3.0, Some(blue)));
+    }
+
+    #[test]
+    fn a_beam_is_set_in_the_panel_and_turned_with_the_wheel() {
+        let mut h = Harness::new();
+        let mut tool = LightTool::default();
+        let ids = |panel: &Panel| -> Vec<String> {
+            panel
+                .widgets
+                .iter()
+                .filter_map(|w| match w {
+                    Widget::Number { id, .. } => Some(id.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(
+            ids(&h.panel(&tool)).contains(&"rotation".to_string()),
+            "always there, so a dragged slider stays put"
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "angle".into(),
+                value: 60.0,
+            },
+        );
+        let shift = Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        };
+        assert_eq!(tool.wheel(&mut h.cx(), -120.0, shift), Handled::Yes);
+        h.click(&mut tool, 3.0, 3.0);
+        let id = h.selection.light().unwrap();
+        let light = h.scene().light(id).unwrap().clone();
+        assert_eq!((light.angle, light.rotation), (60.0, 315.0));
+        assert!(ids(&h.panel(&tool)).contains(&"sel-rotation".to_string()));
+        // With a light selected, the wheel turns it, one undo step a turn.
+        tool.wheel(&mut h.cx(), 120.0, shift);
+        assert_eq!(h.scene().light(id).unwrap().rotation, 0.0);
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().light(id).unwrap().rotation, 315.0);
+        for value in [90.0, 120.0] {
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Slider {
+                    id: "sel-angle".into(),
+                    value,
+                },
+            );
+        }
+        h.panel_event(
+            &mut tool,
+            PanelEvent::SliderDone {
+                id: "sel-angle".into(),
+            },
+        );
+        assert_eq!(h.scene().light(id).unwrap().angle, 120.0);
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().light(id).unwrap().angle, 60.0, "one undo step");
+        let mut again = LightTool::default();
+        again.restore(&tool.settings());
+        assert_eq!((again.angle, again.rotation), (60.0, 315.0));
     }
 
     #[test]

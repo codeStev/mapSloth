@@ -1,0 +1,9 @@
+TYPE Structural
+DESCRIPTION The suite's component library depends on nothing of MapSloth, so it can move to a repository of its own unchanged (ADR-0060)
+REQUIRES cargo-pup, rules in xtask/src/rules/suite_ui.rs (ADR-0017)
+PROMPT Based on this pseudo-code, write cargo-pup module lints with restricted imports in Rust
+DEFINE SYSTEM MapSloth AS mapsloth
+DEFINE DOMAIN SuiteUi AS sloth_ui
+DEFINE DOMAIN MapSlothCrates AS mapsloth_*
+DEFINE LIBRARY SlothFormat AS sloth_format
+ASSERT(SuiteUi has NO DEPENDENCY on {MapSlothCrates, SlothFormat})

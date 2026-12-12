@@ -1,6 +1,6 @@
 # 0055. Tool interaction conventions
 
-- Status: Accepted (agreed with the project owner on 2026-11-13)
+- Status: Accepted (agreed with the project owner on 2026-11-13), amended by [0059](0059-workbench-desktop-layout.md) ("Selected …" sections shown in the inspector)
 - Date: 2026-11-13
 - Amends: [0036](0036-tool-interface.md) (adds to the `Tool` interface)
 

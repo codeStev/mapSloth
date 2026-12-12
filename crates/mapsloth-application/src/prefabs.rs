@@ -10,9 +10,10 @@ use mapsloth_domain::{
 };
 
 use crate::{
+    bake::{BakeOptions, bake_transparent},
     document::new_scene,
     editor::SceneEditor,
-    ports::IdGenerator,
+    ports::{AssetImages, AssetLookup, DecodedImage, IdGenerator},
     selection::{self, Selection},
 };
 
@@ -134,6 +135,65 @@ pub fn remove_part(prefab: &mut Scene, asset: Option<&ContentHash>) {
         Some(asset) => prefab.objects.retain(|o| o.asset != *asset),
         None => prefab.lights.clear(),
     }
+}
+
+/// A prefab baked into an image: `origin` is where the prefab's center
+/// (the point that goes under the cursor) lies in it, `size` its extent,
+/// both in cells.
+#[derive(Debug, Clone)]
+pub struct Preview {
+    /// The baked objects (RGBA, transparent around them).
+    pub image: DecodedImage,
+    /// The prefab's center in the image, in cells from its top left.
+    pub origin: Point,
+    /// The image's extent in cells.
+    pub size: Point,
+}
+
+/// Bakes `prefab` (its objects, transparent around them) at about
+/// `side` pixels along its longer side, for previews and thumbnails.
+/// `None` if it has no objects or can't be baked.
+pub fn preview(
+    prefab: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    side: f64,
+) -> Option<Preview> {
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for o in &prefab.objects {
+        let base = assets.base_size(&o.asset);
+        // The circle around the turned object covers it at any angle.
+        let r =
+            (base.x * o.transform.scale.x.abs()).hypot(base.y * o.transform.scale.y.abs()) / 2.0;
+        let p = o.transform.position;
+        min = Point::new(min.x.min(p.x - r), min.y.min(p.y - r));
+        max = Point::new(max.x.max(p.x + r), max.y.max(p.y + r));
+    }
+    if !min.x.is_finite() {
+        return None;
+    }
+    let size = Point::new(max.x - min.x, max.y - min.y);
+    let mut view = prefab.clone();
+    for o in &mut view.objects {
+        o.transform.position = Point::new(
+            o.transform.position.x - min.x,
+            o.transform.position.y - min.y,
+        );
+    }
+    view.size = size;
+    view.terrain = None;
+    view.paints.clear();
+    let ppc = (side / size.x.max(size.y).max(0.1)).clamp(4.0, 96.0) as u32;
+    let options = BakeOptions {
+        pixels_per_cell: ppc,
+    };
+    let baked = bake_transparent(&view, assets, images, options).ok()?;
+    Some(Preview {
+        image: baked.image,
+        origin: Point::new(-min.x, -min.y),
+        size,
+    })
 }
 
 #[cfg(test)]

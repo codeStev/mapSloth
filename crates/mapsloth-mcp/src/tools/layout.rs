@@ -145,16 +145,22 @@ impl MapSlothMcp {
                 },
                 None => None,
             };
-            match layers::add_layer(cx.editor, cx.ids, p.name.trim(), kind, above) {
-                Ok(_) => ok(json!({ "layers": layer_names(cx.editor.scene()) })),
-                Err(e) => fail(e.to_string()),
-            }
+            cx.editor.begin_transaction("add layer");
+            let result =
+                layers::add_layer(cx.editor, cx.ids, p.name.trim(), kind, above).and_then(|id| {
+                    match p.tiles {
+                        Some(tiles) => layers::edit_layer(cx.editor, id, |l| l.tiles = tiles),
+                        None => Ok(()),
+                    }
+                });
+            let names = layer_names(cx.editor.scene());
+            finish(cx, result.map(|()| json!({ "layers": names })))
         })
         .await
     }
 
     #[tool(
-        description = "Change a layer: rename it, set its role, show or hide it, set its opacity, move it up or down, or remove it (its content moves to the layer below). One undo step."
+        description = "Change a layer: rename it, set its role, show or hide it, set its opacity, whether its objects go to Foundry as tiles, move it up or down, or remove it (its content moves to the layer below). One undo step."
     )]
     pub(super) async fn edit_layer(&self, Parameters(p): Parameters<EditLayer>) -> CallToolResult {
         check!(checked(p.opacity, |o| limits::within(
@@ -192,6 +198,9 @@ impl MapSlothMcp {
                 }
                 if let Some(opacity) = p.opacity {
                     l.opacity = opacity;
+                }
+                if let Some(tiles) = p.tiles {
+                    l.tiles = tiles;
                 }
             });
             if let (Some(steps), true) = (p.move_by, result.is_ok()) {

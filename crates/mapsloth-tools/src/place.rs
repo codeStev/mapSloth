@@ -2,10 +2,18 @@
 //! to the grid and to other objects; wall-mounted assets hang on walls. A
 //! preview of the asset follows the cursor where a click would put it;
 //! Shift + wheel turns it by 90°, Alt + wheel freely (like the Stamp tool).
-//! The placed object is selected.
+//! The placed object isn't selected: a palette colour picked next is for
+//! the next object.
 
-use mapsloth_application::{document::place_object, snap};
-use mapsloth_domain::geometry::{Point, Transform};
+use std::{cell::RefCell, sync::Arc};
+
+use mapsloth_application::{
+    bake::with_appearance, document::place_object, ports::DecodedImage, snap,
+};
+use mapsloth_domain::{
+    color::Appearance,
+    geometry::{Point, Transform},
+};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
     PointerPhase, Shape, Tool, ToolContext, ToolView, Widget,
@@ -23,6 +31,17 @@ pub struct PlaceTool {
     cursor: Option<(Point, Modifiers)>,
     /// Clockwise turn of new objects, in degrees.
     rotation: f64,
+    /// The preview in the colour new objects get: the texture it was made
+    /// from and that colour, so it is made again only when they change.
+    preview: RefCell<Option<Preview>>,
+}
+
+/// The picked asset's texture as a new object of it looks.
+#[derive(Debug)]
+struct Preview {
+    texture: Arc<DecodedImage>,
+    appearance: Appearance,
+    picture: Picture,
 }
 
 impl PlaceTool {
@@ -62,10 +81,11 @@ impl PlaceTool {
         cx.say(format!("New objects turned {:.0}°", self.rotation));
     }
 
-    /// Places the picked asset where `event` is and selects it.
+    /// Places the picked asset where `event` is. It isn't selected, so a
+    /// palette colour picked next is for the next object only.
     fn place(&self, cx: &mut ToolContext, event: &PointerEvent) {
         let Some(asset) = cx.picked_asset.cloned() else {
-            cx.say("Pick an asset in the Assets panel first");
+            cx.say("Pick an asset in the library first");
             return;
         };
         let Some(layer) = cx.target_layer else {
@@ -80,13 +100,10 @@ impl PlaceTool {
         let at = transform.position;
         let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
         let message = match result {
-            Ok(id) => {
-                cx.selection.set([id]);
-                format!(
-                    "Placed at x {:.1}, y {:.1} and selected – R turns it, Delete removes it",
-                    at.x, at.y
-                )
-            }
+            Ok(_) => format!(
+                "Placed at x {:.1}, y {:.1} – Ctrl+Z takes it back, Select (1) edits it",
+                at.x, at.y
+            ),
             Err(e) => format!("Could not place object: {e}"),
         };
         cx.say(message);
@@ -108,6 +125,14 @@ impl Tool for PlaceTool {
 
     fn group(&self) -> &str {
         "objects"
+    }
+
+    fn asset_category(&self) -> &str {
+        "objects"
+    }
+
+    fn icon(&self) -> &str {
+        "M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"
     }
 
     fn hint(&self) -> &str {
@@ -138,7 +163,7 @@ impl Tool for PlaceTool {
         let (Some(asset), Some((cursor, modifiers))) = (view.picked_asset, self.cursor) else {
             return Vec::new();
         };
-        let (Some(transform), Some(image)) = (
+        let (Some(transform), Some(texture)) = (
             self.target(view, cursor, modifiers),
             view.assets.texture(asset),
         ) else {
@@ -146,8 +171,24 @@ impl Tool for PlaceTool {
         };
         let base = view.assets.base_size(asset);
         let size = Point::new(base.x * transform.scale.x, base.y * transform.scale.y);
+        // Colorable and tintable assets show the colour they will get.
+        let appearance = view.appearance(asset);
+        let mut preview = self.preview.borrow_mut();
+        let fresh = preview
+            .as_ref()
+            .is_some_and(|p| Arc::ptr_eq(&p.texture, &texture) && p.appearance == appearance);
+        if !fresh {
+            *preview = Some(Preview {
+                picture: Picture(Arc::new(with_appearance(&texture, &appearance))),
+                texture,
+                appearance,
+            });
+        }
+        let Some(picture) = preview.as_ref().map(|p| p.picture.clone()) else {
+            return Vec::new();
+        };
         vec![Shape::Image {
-            picture: Picture(image),
+            picture,
             at: transform.position,
             origin: Point::new(size.x / 2.0, size.y / 2.0),
             size,
@@ -188,6 +229,7 @@ impl Tool for PlaceTool {
                     empty: "Pick one on the right".into(),
                     selected: false,
                     color: view.color,
+                    adds: false,
                 }],
                 empty: String::new(),
                 removable: false,
@@ -225,7 +267,7 @@ impl Tool for PlaceTool {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_domain::{geometry::Point, scene::ContentHash};
+    use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
 
     use super::*;
     use crate::testing::Harness;
@@ -242,7 +284,10 @@ mod tests {
         assert_eq!(objects.len(), 1);
         // A 1 × 1 placeholder fills a cell.
         assert_eq!(objects[0].transform.position, Point::new(3.5, 3.5));
-        assert_eq!(h.selection.ids(), &[objects[0].id], "selected");
+        assert!(
+            h.selection.is_empty(),
+            "not selected: a colour picked next is for the next object"
+        );
         assert!(h.editor.undo().unwrap());
         assert!(h.scene().objects.is_empty());
     }
@@ -276,6 +321,39 @@ mod tests {
             (Point::new(3.5, 3.5), Point::new(1.0, 1.0)),
             "snapped like a click"
         );
+    }
+
+    #[test]
+    fn the_preview_shows_the_colour_new_objects_get() {
+        let mut h = Harness::new();
+        h.colorable = true;
+        h.picked_asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64)));
+        let mut tool = PlaceTool::default();
+        let event = PointerEvent {
+            phase: PointerPhase::Hover,
+            button: mapsloth_plugin_api::Button::Left,
+            world: Point::new(3.3, 3.2),
+            screen: h.at(3.3, 3.2),
+            modifiers: Modifiers::default(),
+        };
+        tool.pointer(&mut h.cx(), &event);
+        let first_pixel = |shapes: &[Shape]| match shapes {
+            [Shape::Image { picture, .. }] => picture.0.rgba[..4].to_vec(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            first_pixel(&h.overlay(&tool)),
+            [255, 0, 0, 255],
+            "no colour: the mask as it is"
+        );
+        h.color = Some(Color::rgb(0, 128, 255));
+        let shapes = h.overlay(&tool);
+        assert_eq!(
+            first_pixel(&shapes),
+            [0, 128, 255, 255],
+            "the palette colour"
+        );
+        assert_eq!(h.overlay(&tool), shapes, "made once, then reused");
     }
 
     #[test]

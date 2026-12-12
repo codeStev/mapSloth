@@ -4,6 +4,78 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.
+
+### Changed
+- The MCP server refuses parameters a tool doesn't know (e.g. `x`/`y` where it takes `position`) instead of ignoring them and reporting a change that didn't happen.
+- Every wall type and door kind has a colour of its own on the map (windows no longer look like invisible walls, secret doors like ethereal walls, gates like portcullises), and walls and doors have a dark edge, so they stay visible on light floors. The map's other marks keep their colours whatever the theme.
+- The Terrain brush's Edge and Strength sliders sit side by side, so the panel is shorter.
+- The Terrain tool's panel is reworked: Paint | Erase on top, then the brush, then the textures as named tiles with the background in a row of its own; where it paints (ground or a sheet) stays at the bottom. A library click adds a texture instead of replacing the chosen one (drop on a texture to replace it). Removing a level's terrain moved to **Map › Remove this level's terrain…**.
+- A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars.
+- The package's third-party licences now also list the bundled fonts.
+- A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
+- Levels and layers are a tree in the right dock: levels top first with their floor height, the current level's layers under it with an eye to show or hide them and how many objects and floors they hold; click to switch levels or pick the layer for new objects, **+** adds levels and layers, their settings are below the tree.
+- Map size moved to **Map › Map size…**.
+- A selected object's position, turn and scale can be typed or dragged in the inspector (Select tool).
+- Library filters: **For this tool** (the kind of asset the active tool uses) and **Recent** (assets picked lately, kept across starts).
+- The asset library has its own dock under the map: as many assets per row as fit, a size slider for the thumbnails, a thin scrollbar; search, Browse, import and the colour palette on its left. It folds to its header and keeps its height.
+- In narrow windows the map keeps its room: the right dock gets narrower or shows only its strip, and opening it folds the tools dock first.
+- What is selected is changed in the new inspector at the top of the right dock (its *Selected …* section), in the tool that made it as well as in the Select tool; the left dock keeps the settings for new things.
+- The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map's levels and layers are in the right dock, the assets in the library under the map. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
+- Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.
+- Prefabs are called stamps everywhere in the app, after the tool that places them.
+- The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
+
+### Added
+- **Objects as Foundry tiles:** a layer's **Send as tiles (Foundry)** sends its objects to Foundry as tiles of their own (move or hide them in play) instead of baking them into the image. GM layers do this by default, as **hidden** tiles you reveal during the session (their objects used to be baked in, where players saw them). Re-sends keep what you did with a tile in Foundry until its object changes. The layer tree marks tile layers, hidden tiles are dimmed on the map, and the export summary says where tile layers go; MCP `add_layer`/`edit_layer` take `tiles`.
+- One-way and proximity walls: a selected wall can **block from one side** (an arrow on the map shows which; **Block from the other side** flips it) and let sight and light **pass up close** (windows, arrow slits) or **from afar**, with a distance; the light and vision previews follow it, Foundry exports take it along. MCP's `edit_wall` takes `one_way` and `proximity`.
+- Light animations: the Light tool's **Animation** (torch, flickering light, pulse, swirling fog, fairy light, revolving light, … 23 in all) with **Speed** and **Intensity**, for new lights and the selected one; the light preview shows them moving (MapSloth's own approximation), Foundry exports take them along. MCP's `add_light`/`edit_light` take `animation`.
+- Door sounds: the Door tool's **Sound** sets the sound a door makes opening and closing in Foundry (wood, stone, metal, jail, magic, futuristic, …), for new doors and the selected one, and **▶ Play the sound** plays it as Foundry does (fetched through your VTT connection); Foundry exports take it along. MCP's `add_door`/`edit_door` take `sound`.
+- **Send to Foundry**: the export dialog can send the map straight into a running Foundry v14 world through the Foundry REST API module and its relay (no files to copy, no *Import Data*); sending again updates the scene and keeps tokens, notes and walls drawn in Foundry. Also from **File › Send to Foundry VTT…** and the command palette; **Forget** removes the kept API key. The dialog's **Scene name** names the scene in Foundry (it renames the map), **Where** shows the world's scene folders with their scenes: a folder takes the scene, a picked scene is updated with the map (also one imported by hand), and **New folder…** creates folders, also nested. **VTT connections** (File menu) holds the relays with their API keys, by name, and checks them (**Check connection**); the export dialog only picks one. API keys are kept in the system's password store (KWallet, GNOME Keyring, Windows Credential Manager), in an owner-only file only where none runs; removing a connection removes its key. **File › Update in Foundry VTT** (Ctrl+Shift+U) sends the map again to the scene it went to, without the dialog. Re-sending keeps the scene's folder, permissions and other settings from Foundry. Images go into the world (`worlds/<world>/scenes/<scene>/`) as lossless WebP (or opaque levels as JPEG with **Smaller images**); only changed ones are uploaded again, and they show without reloading Foundry. Sent scenes get a thumbnail, and the dialog's **Show** options put them in the scene navigation, activate them for the players or start them at the map's current view. MCP's `send_map` sends to the world you last sent to, and nowhere else.
+- The command palette (Ctrl+K) selects objects in ways without a button: **Select objects on this layer**, **Select the same asset** (e.g. every copy of a barrel), **Invert the selection**, **Select nothing**.
+- The map shows the current level and the layer new objects go on at its top left (a click opens the levels and layers); the status bar draws the keys its hints name (Enter, Esc, Shift, …) as key caps; a hint too long for the bar ends in “…”, and hovering it shows all of it.
+- **High Contrast** theme (View › Theme): black and white with bright accents, every text and accent at 7:1 or more.
+- A legend on the map says what the colours of walls and doors mean (only what the current level has); it folds to a button, **View › Legend** switches it off.
+- Paths can be drawn freehand: drag with the Path tool and the stroke becomes a path (a few points, editable like any path).
+- The Door tool previews how a door opens in Foundry: **Preview opening** in *Selected door* (also when you pick another way of opening) plays it on the map. Swinging and sliding doors can be turned round: **Hinge at the other end**, **Swing to the other side**, **Slide to the other end**, taken along to Foundry.
+- The Break tool breaks walls, doors and windows: a click on a door breaks it as if kicked in, a click on a window smashes it in; either stays open for good (a broken window still keeps tokens out), a click or drag on a wall breaks a breach into it: the wall crumbles there, rubble lies in the opening; exports leave a gap. The Door tool repairs them. MCP's `edit_door` takes `broken`.
+- Path ends connect: with the Path tool, click or drag from a path's end to make it longer, end on another path's end to join them (same texture and width: one path), or end where you started to close a loop.
+- Directional lights: a light's **Beam** (360° = all around) and its **Direction** (also Shift/Alt + mouse wheel) in the Light tool, shown in the light preview and kept in the Foundry export; Universal VTT exports them all around (the export summary says so). MCP's `add_light`/`edit_light` take `angle` and `rotation`.
+- Doors and portals can have an image: the Door tool's image (a library click, category *portals*) is drawn in the wall's gap; in Foundry such doors are animated doors that swing, slide, rise, sink or swivel open (single or double), elsewhere the image is drawn in closed. A portal's entrance and target take an image each (stairs, ladders, trapdoors). Dungeondraft maps' door images become the doors' images.
+- The Terrain brush shows what it does: the chosen texture at its ring, or a dashed ring with a minus while it erases (Shift too).
+- The Terrain tool can erase only some textures: **What to erase › Chosen**; the other textures fill in, else the background shows.
+- **View › Density**: Comfortable or Compact (smaller gaps, rows and controls; text and icons unchanged).
+- Themes (**View › Theme**): Moss Dark, Parchment Light, Islands Dark (the docks as rounded cards) and Follow the system; switched right away and kept for the next start. Your own themes are JSON files in `~/.config/mapsloth/themes`.
+- A command palette (**Ctrl+K**, or *Find a tool, command or asset* in the menu bar): tools, menu commands, view switches, grid, darkness, levels, stamps and assets by name.
+- **Export…** shows a summary first: format and resolution, the images it writes, the walls, doors, lights and stairs that reach the VTT (and what the format leaves out), missing assets and the checklist's findings.
+- **Ready for the VTT?** in the menu bar: a checklist of what an export needs on every level (overlapping walls with Fix, narrow doors and portals leading nowhere with Show, stairs, lights against the darkness, missing assets), with the number of things that need a look.
+- Adding slots by drag is easier to see: Terrain's **New slot** and the end of Scatter's list are **+** entries to drop an asset on (Scatter's *Add picked asset* button became that entry), and while an asset is dragged from the library, the lists that take it are outlined.
+- A **Colour** row in the inspector: the selected objects' colour, a click recolours only them (the library's palette stays the colour for new objects).
+- A **Stamps** tab in the library: your saved stamps as pictures; a click picks one in the Stamp tool, ready to place.
+- The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
+- Cells can be added or removed at any side of the map (**Map › Map size…**); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
+
+### Fixed
+- In smaller windows (e.g. 1280 px wide), the map dock on the right no longer gets cut off at the window's edge: its rows fit a narrow dock (the layer's role and opacity on rows of their own, **Remove layer** next to ▲ ▼, **Move selection here** below), and where the library under the map needs the room, the dock folds to its strip.
+- A door sound, light animation or wall setting from the file that MapSloth doesn't know shows in the menu as "… (from the file)". Picking another one, or none, replaces it for good: it no longer comes back on saving.
+- A map with several levels opens on the level it was saved on; older files open on the ground floor instead of the lowest level (e.g. the cellar).
+- With **Levels and layers** folded, the window couldn't grow taller than about 560 px: a maximized window drew only its top part and left the rest empty.
+- In the export dialog, **Ready for the VTT?** (shown when something needs a look) opens the checklist: it did nothing.
+- Foundry export: levels are ordered by their height in Foundry's level list, also when a level's *Floor at* was changed after it was added (the ground could appear above the roofs).
+- Wall art no longer disappears from a whole side of a wall after a sharp corner (e.g. in a narrow triangle); paths with sharp corners were affected too.
+- An asset dropped on a tool's slot is taken again after the panel changed (e.g. after the Door tool's **No image**, a dropped image did nothing; only *Use picked asset* worked).
+- MCP close-up screenshots (`screenshot` with an `area`) of large maps keep their detail: only the area is baked, instead of the whole map at a lower resolution.
+- Double doors with an image are drawn as Foundry draws them: the image in each half of the door, the right one mirrored (it was one image across the door), in the editor and in exports that draw doors in.
+- Paths no longer fold their texture over itself in tight bends (darker, crumpled slivers), and curves are smooth instead of turning in visible corners.
+- The Map menu's grid, darkness and export resolution entries work again (picking one did nothing).
+- With the vision preview on, walls being drawn no longer get a blue block over the area seen from the cursor.
+- Placed objects are no longer selected (Place tool and assets dropped onto the map), so picking a colour for the next object doesn't recolour the one just placed.
+- Stamped copies are no longer selected, like placed objects: picking a colour afterwards doesn't recolour them.
+- The Place tool's preview shows colorable assets in the picked palette colour (and tinted textures tinted), as they will be placed; it showed their red mask.
+- Colorable textures placed as objects (e.g. Dungeondraft's *Colorable* patterns with a red base) take the picked colour in the editor and in exports, like floors do; the colour was mixed with their red.
+- Textures from *colorable* folders (tinted, e.g. patterns) can be recoloured after placing them; picking a colour changed only colorable assets.
+
 ## [0.1.2] - 2026-12-02
 
 ### Fixed
@@ -58,7 +130,8 @@ The first release: a native battlemap editor for Linux and Windows that stays fa
 - The Windows build is built and tested in CI but hasn't been tried on real Windows machines yet.
 - There is no About screen yet.
 
-[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/codeStev/mapSloth/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/codeStev/mapSloth/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codeStev/mapSloth/tree/v0.1.0

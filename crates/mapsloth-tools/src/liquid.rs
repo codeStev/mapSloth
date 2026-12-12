@@ -79,6 +79,10 @@ impl Tool for LiquidTool {
         "ground"
     }
 
+    fn icon(&self) -> &str {
+        "M12 3c-4 6-6 9-6 12a6 6 0 0 0 12 0c0-3-2-6-6-12z"
+    }
+
     fn hint(&self) -> &str {
         "Drag to paint the liquid, or erase in Erase mode (Shift: the other one). [ and ] change the brush size."
     }

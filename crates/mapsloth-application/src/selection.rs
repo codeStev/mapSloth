@@ -10,8 +10,8 @@ use mapsloth_domain::{
         SetAppearanceCommand, SetPaintCommand, TransformObjectCommand,
     },
     geometry::{Point, Rect, Transform, rotate},
-    id::{DoorId, FillId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
-    scene::{PlacedObject, Scene},
+    id::{DoorId, FillId, LayerId, LightId, NoteId, ObjectId, PathId, PortalId, WallId},
+    scene::{ContentHash, PlacedObject, Scene},
     terrain::Paint,
 };
 
@@ -199,6 +199,40 @@ pub fn all_visible(scene: &Scene) -> Vec<ObjectId> {
     scene.visible_objects().map(|o| o.id).collect()
 }
 
+/// Visible objects on layer `layer`, bottom to top.
+pub fn on_layer(scene: &Scene, layer: LayerId) -> Vec<ObjectId> {
+    scene
+        .visible_objects()
+        .filter(|o| o.layer == layer)
+        .map(|o| o.id)
+        .collect()
+}
+
+/// Visible objects showing an asset one of the selected objects shows,
+/// bottom to top (the selected ones among them).
+pub fn same_assets(scene: &Scene, selection: &Selection) -> Vec<ObjectId> {
+    let assets: HashSet<&ContentHash> = scene
+        .objects
+        .iter()
+        .filter(|o| selection.contains(o.id))
+        .map(|o| &o.asset)
+        .collect();
+    scene
+        .visible_objects()
+        .filter(|o| assets.contains(&o.asset))
+        .map(|o| o.id)
+        .collect()
+}
+
+/// Visible objects that aren't selected, bottom to top.
+pub fn inverted(scene: &Scene, selection: &Selection) -> Vec<ObjectId> {
+    scene
+        .visible_objects()
+        .filter(|o| !selection.contains(o.id))
+        .map(|o| o.id)
+        .collect()
+}
+
 fn run(
     editor: &mut SceneEditor,
     label: &'static str,
@@ -337,8 +371,51 @@ pub fn set_transforms(
     run(editor, label, commands)
 }
 
-/// Sets the mask color of the selected colorable objects (`None` = the
-/// asset's original mask). Returns how many objects were recolored.
+/// The colour an object takes from the palette: the mask colour of a
+/// colorable asset, the tint of a tintable texture; `None` if its asset
+/// takes no colour.
+fn palette_color(o: &PlacedObject, assets: &dyn AssetLookup) -> Option<Option<Color>> {
+    if assets.colorable(&o.asset) {
+        Some(o.appearance.mask_color)
+    } else if assets.tintable(&o.asset) {
+        Some(o.appearance.tint)
+    } else {
+        None
+    }
+}
+
+/// The colour of the selected objects that take one from the palette.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionColor {
+    /// No selected object takes a colour.
+    Nothing,
+    /// They have different colours.
+    Mixed,
+    /// All have this one (`None`: the assets' own colours).
+    One(Option<Color>),
+}
+
+/// What [`recolor_selection`] would change, and how it looks now.
+pub fn selection_color(
+    scene: &Scene,
+    selection: &Selection,
+    assets: &dyn AssetLookup,
+) -> SelectionColor {
+    let mut colors = selection
+        .ids()
+        .iter()
+        .filter_map(|id| scene.object(*id))
+        .filter_map(|o| palette_color(o, assets));
+    match colors.next() {
+        None => SelectionColor::Nothing,
+        Some(first) if colors.all(|c| c == first) => SelectionColor::One(first),
+        Some(_) => SelectionColor::Mixed,
+    }
+}
+
+/// Sets the colour of the selected objects that take one: the mask colour
+/// of colorable ones, the tint of tintable textures (`None` = the asset's
+/// own colours). Returns how many objects were recolored.
 pub fn recolor_selection(
     editor: &mut SceneEditor,
     selection: &Selection,
@@ -349,11 +426,18 @@ pub fn recolor_selection(
         .ids()
         .iter()
         .filter_map(|id| editor.scene().object(*id))
-        .filter(|o| assets.colorable(&o.asset) && o.appearance.mask_color != color)
+        .filter(|o| palette_color(o, assets).is_some_and(|c| c != color))
         .map(|o| {
-            let appearance = Appearance {
-                mask_color: color,
-                ..o.appearance
+            let appearance = if assets.colorable(&o.asset) {
+                Appearance {
+                    mask_color: color,
+                    ..o.appearance
+                }
+            } else {
+                Appearance {
+                    tint: color,
+                    ..o.appearance
+                }
             };
             Box::new(SetAppearanceCommand {
                 id: o.id,
@@ -539,6 +623,37 @@ mod tests {
             editor.execute(&PlaceObjectCommand::on_top(object)).unwrap();
         }
         editor
+    }
+
+    #[test]
+    fn objects_are_picked_by_layer_by_asset_and_inverted() {
+        // Objects 1–3 on Objects, 4 on Overhead; 1 and 4 share an asset.
+        let mut editor = editor_with(&[]);
+        for (id, layer, asset) in [
+            (1, OBJECTS, 1),
+            (2, OBJECTS, 2),
+            (3, OBJECTS, 3),
+            (4, OVERHEAD, 1),
+        ] {
+            let object = PlacedObject {
+                id: ObjectId(id),
+                layer,
+                asset: ContentHash::parse(&format!("sha256-{asset:064x}")).unwrap(),
+                transform: Transform::at(Point::new(1.0, 1.0)),
+                appearance: Default::default(),
+                clip: None,
+                opaque: Default::default(),
+            };
+            editor.execute(&PlaceObjectCommand::on_top(object)).unwrap();
+        }
+        let scene = editor.scene();
+        let ids = |v: &[u128]| v.iter().map(|&i| ObjectId(i)).collect::<Vec<_>>();
+        assert_eq!(on_layer(scene, OBJECTS), ids(&[1, 2, 3]));
+        assert_eq!(on_layer(scene, OVERHEAD), ids(&[4]));
+        let picked = selected(&[1]);
+        assert_eq!(same_assets(scene, &picked), ids(&[1, 4]));
+        assert_eq!(inverted(scene, &picked), ids(&[2, 3, 4]));
+        assert!(same_assets(scene, &Selection::default()).is_empty());
     }
 
     #[test]
@@ -751,6 +866,47 @@ mod tests {
         fn colorable(&self, h: &ContentHash) -> bool {
             *h == ContentHash::parse(&format!("sha256-{:064x}", 2)).unwrap()
         }
+        // Asset 3 is a texture to tint.
+        fn tintable(&self, h: &ContentHash) -> bool {
+            *h == ContentHash::parse(&format!("sha256-{:064x}", 3)).unwrap()
+        }
+    }
+
+    #[test]
+    fn tintable_textures_take_the_colour_as_their_tint() {
+        let mut editor = editor_with(&[
+            (1, OBJECTS, 1.0, 1.0),
+            (2, OBJECTS, 2.0, 2.0),
+            (3, OBJECTS, 3.0, 3.0),
+        ]);
+        let all = selected(&[1, 2, 3]);
+        let scene = |e: &SceneEditor| e.scene().clone();
+        assert_eq!(
+            selection_color(&scene(&editor), &selected(&[1]), &OneColorable),
+            SelectionColor::Nothing
+        );
+        assert_eq!(
+            selection_color(&scene(&editor), &all, &OneColorable),
+            SelectionColor::One(None),
+            "own colours"
+        );
+        let blue = Some(Color::rgb(0, 0, 255));
+        assert_eq!(
+            recolor_selection(&mut editor, &all, &OneColorable, blue).unwrap(),
+            2
+        );
+        let o = |e: &SceneEditor, n| e.scene().object(ObjectId(n)).unwrap().appearance;
+        assert_eq!((o(&editor, 2).mask_color, o(&editor, 2).tint), (blue, None));
+        assert_eq!((o(&editor, 3).mask_color, o(&editor, 3).tint), (None, blue));
+        assert_eq!(
+            selection_color(&scene(&editor), &all, &OneColorable),
+            SelectionColor::One(blue)
+        );
+        recolor_selection(&mut editor, &selected(&[3]), &OneColorable, None).unwrap();
+        assert_eq!(
+            selection_color(&scene(&editor), &all, &OneColorable),
+            SelectionColor::Mixed
+        );
     }
 
     #[test]

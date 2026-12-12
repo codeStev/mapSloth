@@ -30,6 +30,7 @@ pub fn add_portal(
         rect,
         facing: 0.0,
         level,
+        art: None,
     };
     let start = anchor(area, None);
     // A target drawn on another level leads there (stairs).

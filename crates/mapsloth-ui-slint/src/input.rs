@@ -64,7 +64,7 @@ impl State {
         self.camera().world_to_screen(p, size)
     }
 
-    /// Snap settings from the toolbar; held Ctrl toggles snapping, like in
+    /// Snap settings from the status bar; held Ctrl toggles snapping, like in
     /// the tools ([`ToolView::snap`]).
     fn snap_settings(&mut self, ui: &MainWindow, keys: Keys) -> SnapSettings {
         let mode = usize::try_from(ui.get_snap_mode())
@@ -274,12 +274,13 @@ fn drop_asset(ui: &MainWindow, s: &mut State) {
         return;
     }
     if let Gesture::DropAsset {
-        placed: Some(id), ..
+        placed: Some(_), ..
     } = std::mem::replace(&mut s.gesture, Gesture::None)
     {
         s.document.editor_mut().commit_transaction();
-        s.selection.set([id]);
-        s.status = "Placed – 1 object selected".into();
+        // Not selected (like the Place tool): a colour picked next is for
+        // the next object, not this one.
+        s.status = "Placed – Ctrl+Z takes it back".into();
     }
 }
 

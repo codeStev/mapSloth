@@ -7,16 +7,20 @@ mod assets;
 mod autosave;
 mod below;
 mod browse;
+mod checklist;
 mod color_wheel;
+mod commands;
 mod door;
 mod edit;
 mod export;
 mod files;
 mod fill;
+mod hints;
 mod hosted;
 mod import;
 mod input;
 mod layers;
+mod legend;
 mod light;
 mod note;
 mod path;
@@ -24,8 +28,14 @@ mod portal;
 mod render;
 mod services;
 mod settings;
+mod sound;
+mod stamps;
+mod theme;
 mod vsync;
+mod vtt;
 mod wall;
+#[cfg(test)]
+mod window_tests;
 
 use std::{
     cell::{Cell, RefCell},
@@ -35,6 +45,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::Instant,
 };
 
 use mapsloth_application::{
@@ -43,9 +54,10 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, RecoveryStore, SceneRepository,
-        Viewport,
+        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
+        SceneRepository, Viewport,
     },
+    secrets::SecretStore,
     selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
@@ -53,10 +65,10 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{LayerId, LevelId},
+    id::{DoorId, LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
-use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool};
+use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool, VttLink};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -100,8 +112,17 @@ pub struct Services {
     pub importers: Vec<Arc<dyn Importer>>,
     /// Tools on the plugin API (ADR-0036).
     pub tools: Vec<Box<dyn PluginTool>>,
+    /// The saved stamps (prefabs), shown in the library's Stamps tab.
+    pub prefabs: Box<dyn PrefabStore>,
     /// Background plugins, e.g. the MCP server (ADR-0038).
     pub services: Vec<Box<dyn Service>>,
+    /// Where the user's own themes are (`<config dir>/themes`, ADR-0063).
+    pub themes_dir: Option<PathBuf>,
+    /// Running VTTs a map can be sent to (ADR-0073).
+    pub links: Vec<Arc<dyn VttLink>>,
+    /// Where the connections' API keys are kept (ADR-0078; `None`: in
+    /// memory only).
+    pub secrets: Option<Arc<dyn SecretStore>>,
 }
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
@@ -154,6 +175,8 @@ struct State {
     overlaps: RefCell<OverlapCache>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
+    /// The door whose opening is being previewed, since when (ADR-0069).
+    door_preview: Option<(DoorId, Instant)>,
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
@@ -169,6 +192,18 @@ struct State {
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
     browse: Rc<browse::FilterTree>,
+    /// The library's Stamps tab.
+    stamps: Rc<stamps::StampShelf>,
+    /// "Ready for the VTT?": the last check.
+    checklist: checklist::Checklist,
+    /// The command palette's shown entries.
+    palette: commands::Palette,
+    /// The UI themes and which is chosen (ADR-0063).
+    themes: theme::Themes,
+    /// Sending the map to a running VTT (ADR-0073).
+    vtt: vtt::Vtt,
+    /// Door sound previews (ADR-0085).
+    sounds: sound::Sounds,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -224,7 +259,24 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         .require_opengl()
         .select()
         .map_err(|e| format!("no OpenGL-capable display backend: {e}"))?;
+    let app = build(services, open)?;
+    render::connect(&app.ui, &app.state)?;
+    let result = app.ui.run().map_err(|e| e.to_string());
+    services::stop_all(&mut app.state.borrow_mut());
+    result
+}
 
+/// The window, wired to its state, before it runs.
+struct App {
+    ui: MainWindow,
+    state: Shared,
+    _autosave: slint::Timer,
+    _checklist: slint::Timer,
+}
+
+/// Makes the window and connects its callbacks: everything but drawing
+/// the map (window tests build it on Slint's testing backend, ADR-0087).
+fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let ui = MainWindow::new().map_err(|e| e.to_string())?;
     let Services {
         repository,
@@ -238,7 +290,11 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         settings,
         importers,
         tools,
+        prefabs,
         services: service_plugins,
+        themes_dir,
+        links,
+        secrets,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -295,6 +351,7 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         service_list: services::hosted(service_plugins),
         selected_asset: None,
         vision_from: None,
+        door_preview: None,
         link_choice: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
@@ -312,6 +369,12 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
         assets,
         grid,
         browse,
+        stamps: Rc::new(stamps::StampShelf::new(prefabs)),
+        checklist: checklist::Checklist::default(),
+        palette: commands::Palette::default(),
+        themes: theme::Themes::default(),
+        vtt: vtt::Vtt::new(links, secrets),
+        sounds: sound::Sounds::default(),
     }));
 
     if library_is_empty {
@@ -322,7 +385,12 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     edit::connect(&ui, &state);
     color_wheel::connect(&ui, &state);
     browse::connect(&ui, &state);
+    stamps::connect(&ui, &state);
+    commands::connect(&ui, &state);
+    theme::connect(&ui, &state);
+    theme::start(&ui, &mut state.borrow_mut(), themes_dir.as_deref());
     export::connect(&ui, &state);
+    vtt::connect(&ui, &state);
     wall::connect(&ui, &state);
     door::connect(&ui, &state);
     light::connect(&ui, &state);
@@ -331,7 +399,6 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     hosted::connect(&ui, &state);
     services::connect(&ui, &state);
     input::connect(&ui, &state);
-    render::connect(&ui, &state)?;
     refresh(&ui, &state.borrow());
     {
         let mut s = state.borrow_mut();
@@ -343,10 +410,14 @@ pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&mut state.borrow_mut());
     refresh(&ui, &state.borrow());
-    let _autosave = autosave::start(&ui, &state);
-    let result = ui.run().map_err(|e| e.to_string());
-    services::stop_all(&mut state.borrow_mut());
-    result
+    let autosave = autosave::start(&ui, &state);
+    let checklist = checklist::connect(&ui, &state);
+    Ok(App {
+        ui,
+        state,
+        _autosave: autosave,
+        _checklist: checklist,
+    })
 }
 
 /// Pushes document state into the UI and requests a redraw.
@@ -355,11 +426,42 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_document_title(state.document.title().into());
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
+    if ui.get_status().as_str() != state.status {
+        let words: Vec<generated::StatusWord> = hints::words(&state.status)
+            .into_iter()
+            .map(|word| {
+                let parts: Vec<generated::StatusPart> = word
+                    .into_iter()
+                    .map(|p| generated::StatusPart {
+                        text: p.text.into(),
+                        key: p.key,
+                    })
+                    .collect();
+                generated::StatusWord {
+                    parts: ModelRc::new(slint::VecModel::from(parts)),
+                }
+            })
+            .collect();
+        ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
+    }
     ui.set_status(state.status.clone().into());
+    let scene = state.document.scene();
+    ui.set_map_level(scene.level.name.clone().into());
+    ui.set_map_layer(
+        state
+            .document
+            .object_layer()
+            .ok()
+            .and_then(|id| scene.layers.iter().find(|l| l.id == id))
+            .map(|l| l.name.clone())
+            .unwrap_or_default()
+            .into(),
+    );
     ui.set_importing(state.importing);
     ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
     color_wheel::show_current(ui, state.color);
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
+    edit::show_selection_color(ui, state);
     ui.set_selected_asset(
         state
             .selected_asset
@@ -378,6 +480,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     });
     note::show(ui, state);
     portal::show(ui, state);
+    legend::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
