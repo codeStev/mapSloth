@@ -53,6 +53,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
+- With **Levels and layers** folded, the window couldn't grow taller than about 560 px: a maximized window drew only its top part and left the rest empty.
 - In the export dialog, **Ready for the VTT?** (shown when something needs a look) opens the checklist: it did nothing.
 - Foundry export: levels are ordered by their height in Foundry's level list, also when a level's *Floor at* was changed after it was added (the ground could appear above the roofs).
 - Wall art no longer disappears from a whole side of a wall after a sharp corner (e.g. in a narrow triangle); paths with sharp corners were affected too.

@@ -32,6 +32,10 @@ use mapsloth_plugin_api::{
     Connection, Destination, ExportError, Exporter, LinkError, SceneState, Sent, VttFolder,
     VttLink, VttStructure, World,
 };
+use slint::{
+    platform::update_timers_and_animations,
+    private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
+};
 
 use super::*;
 
@@ -68,10 +72,20 @@ fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Runs what was handed to the event loop (e.g. a dialog opened later).
+/// Runs what was handed to the event loop (e.g. a dialog opened later)
+/// and the `changed` handlers, as a real event loop turn does before it
+/// draws.
 fn settle() {
     slint::quit_event_loop().expect("the testing backend has an event loop");
     slint::run_event_loop().expect("the queued work runs");
+    update_timers_and_animations();
+}
+
+/// [`settle`], then builds what `if`s and `for`s show, as drawing does:
+/// layouts only count those once built.
+fn settle_drawn(app: &App) {
+    settle();
+    WindowInner::from_pub(app.ui.window()).ensure_tree_instantiated();
 }
 
 /// The window with in-memory ports, one fake VTT and no map file.
@@ -171,6 +185,59 @@ fn check_connection_says_what_to_enter_first() {
             app.ui.get_conn_note()
         );
     });
+}
+
+/// Folding a dock section must not cap the window's height: a column of
+/// fixed-height rows once passed its maximum on to the window (560 px with
+/// *Levels and layers* folded), and a maximized window drew only that much.
+/// (The testing backend doesn't apply the window's limits, so the test asks
+/// the layout for them, as the real backend does.)
+#[test]
+fn folding_a_dock_section_leaves_the_window_free_to_grow() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.show().expect("the window shows");
+        // Wide enough for both docks.
+        app.ui
+            .window()
+            .set_size(slint::LogicalSize::new(1600.0, 900.0));
+        settle_drawn(&app);
+        for (map_open, tool_panel_open, right_folded, bottom_folded) in [
+            (true, true, false, false),
+            (false, true, false, false),
+            (false, false, false, false),
+            (true, false, false, false),
+            (false, true, true, false),
+            (false, true, false, true),
+            (true, false, true, true),
+            (false, false, true, true),
+        ] {
+            app.ui.set_map_open(map_open);
+            app.ui.set_tool_panel_open(tool_panel_open);
+            app.ui.set_right_folded(right_folded);
+            app.ui.set_bottom_folded(bottom_folded);
+            settle_drawn(&app);
+            let (min, max) = limits(&app, Orientation::Vertical);
+            assert!(
+                max >= 10_000.0 && min <= 560.0,
+                "height {min}..{max} with levels and layers open {map_open}, tool panel \
+                 open {tool_panel_open}, right dock folded {right_folded}, library folded \
+                 {bottom_folded}"
+            );
+            let (min, max) = limits(&app, Orientation::Horizontal);
+            assert!(max >= 10_000.0 && min <= 800.0, "width {min}..{max}");
+        }
+    });
+}
+
+/// The window's smallest and largest size along `side`, as the real
+/// backend passes them on to the window manager.
+fn limits(app: &App, side: Orientation) -> (f32, f32) {
+    let component = WindowInner::from_pub(app.ui.window()).component();
+    let info = ItemTreeRc::borrow_pin(&component)
+        .as_ref()
+        .layout_info(side);
+    (info.min, info.max)
 }
 
 fn names(app: &App) -> Vec<String> {

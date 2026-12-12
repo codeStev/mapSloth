@@ -2247,6 +2247,10 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { height: 1px; background: Tokens.line; }
                         }
+                        // Folded, every row here has a fixed height: without
+                        // this the column, and with it the window, couldn't
+                        // grow taller than they add up to.
+                        if !root.map-open: Rectangle { vertical-stretch: 1; }
                     }
                     }
                 }
