@@ -4,12 +4,15 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.
+
 ### Changed
 - The MCP server refuses parameters a tool doesn't know (e.g. `x`/`y` where it takes `position`) instead of ignoring them and reporting a change that didn't happen.
 - Every wall type and door kind has a colour of its own on the map (windows no longer look like invisible walls, secret doors like ethereal walls, gates like portcullises), and walls and doors have a dark edge, so they stay visible on light floors. The map's other marks keep their colours whatever the theme.
 - The Terrain brush's Edge and Strength sliders sit side by side, so the panel is shorter.
 - The Terrain tool's panel is reworked: Paint | Erase on top, then the brush, then the textures as named tiles with the background in a row of its own; where it paints (ground or a sheet) stays at the bottom. A library click adds a texture instead of replacing the chosen one (drop on a texture to replace it). Removing a level's terrain moved to **Map › Remove this level's terrain…**.
-- A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars. Nothing has moved yet.
+- A calmer, consistent look, the first step of the new workbench layout: the suite's typefaces (Inter, Space Grotesk, JetBrains Mono) come with the app, one dark palette where colour means something (green: active, amber: selected, blue: drafts and hints, red: errors), and new buttons, menus, sliders, fields, checkboxes and thin scrollbars.
 - The package's third-party licences now also list the bundled fonts.
 - A menu bar replaces the two toolbar rows: File, Edit (new: undo, redo, cut, copy, paste, delete, select all), View and Map (grid, darkness, export resolution); Export is a button on its right.
 - Levels and layers are a tree in the right dock: levels top first with their floor height, the current level's layers under it with an eye to show or hide them and how many objects and floors they hold; click to switch levels or pick the layer for new objects, **+** adds levels and layers, their settings are below the tree.
@@ -19,7 +22,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The asset library has its own dock under the map: as many assets per row as fit, a size slider for the thumbnails, a thin scrollbar; search, Browse, import and the colour palette on its left. It folds to its header and keeps its height.
 - In narrow windows the map keeps its room: the right dock gets narrower or shows only its strip, and opening it folds the tools dock first.
 - What is selected is changed in the new inspector at the top of the right dock (its *Selected …* section), in the tool that made it as well as in the Select tool; the left dock keeps the settings for new things.
-- The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map, levels, layers and assets are in the right dock. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
+- The tools and the current tool's settings share the left dock: the tools in labelled groups, their settings below. The map's levels and layers are in the right dock, the assets in the library under the map. Both docks fold away (the left one into a column of the tools) and can be made wider or narrower; they keep their layout for the next start.
 - Snapping, darkness, light preview, editor marks, Wall check and the MCP server switch are in the status bar: a click switches them.
 - Prefabs are called stamps everywhere in the app, after the tool that places them.
 - The docks' headers lost their ⋮ button: it did nothing, and panels stay in their docks.
@@ -51,7 +54,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A **Colour** row in the inspector: the selected objects' colour, a click recolours only them (the library's palette stays the colour for new objects).
 - A **Stamps** tab in the library: your saved stamps as pictures; a click picks one in the Stamp tool, ready to place.
 - The picked stamp's name can be edited right in the Stamp tool's panel (applies on Enter or when you leave the field).
-- Cells can be added or removed at any side of the map (Map size in the side panel); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
+- Cells can be added or removed at any side of the map (**Map › Map size…**); at the left and top everything moves along. Removing cells asks first if something would end up outside, and deletes nothing.
 
 ### Fixed
 - In smaller windows (e.g. 1280 px wide), the map dock on the right no longer gets cut off at the window's edge: its rows fit a narrow dock (the layer's role and opacity on rows of their own, **Remove layer** next to ▲ ▼, **Move selection here** below), and where the library under the map needs the room, the dock folds to its strip.
@@ -127,7 +130,8 @@ The first release: a native battlemap editor for Linux and Windows that stays fa
 - The Windows build is built and tested in CI but hasn't been tried on real Windows machines yet.
 - There is no About screen yet.
 
-[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/codeStev/mapSloth/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/codeStev/mapSloth/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/codeStev/mapSloth/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/codeStev/mapSloth/releases/tag/v0.1.1
 [0.1.0]: https://github.com/codeStev/mapSloth/tree/v0.1.0
