@@ -9,7 +9,7 @@ use mapsloth_application::{
     selection::Element,
     snap,
 };
-use mapsloth_domain::{geometry::Point, id::LightId, scene::Scene};
+use mapsloth_domain::{color::Color, geometry::Point, id::LightId, scene::Scene};
 use mapsloth_plugin_api::{
     AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
     PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolView, Widget,
@@ -32,6 +32,9 @@ pub struct StampTool {
     list: Vec<PrefabInfo>,
     /// Index into `list` and the loaded prefab.
     picked: Option<(usize, Scene)>,
+    /// The part of the picked prefab a palette colour recolours (index
+    /// into `prefabs::parts`).
+    part: Option<usize>,
     /// Clockwise turn of new copies, in degrees.
     rotation: f64,
     preview: Option<Preview>,
@@ -66,6 +69,7 @@ impl StampTool {
             images,
             list,
             picked: None,
+            part: None,
             rotation: 0.0,
             preview: None,
             name: String::new(),
@@ -80,6 +84,7 @@ impl StampTool {
             Err(e) => cx.say(format!("Could not read the stamps: {e}")),
         }
         self.picked = None;
+        self.part = None;
         self.preview = None;
     }
 
@@ -92,6 +97,7 @@ impl StampTool {
                 cx.say(format!("Click to stamp “{}”", prefab.name));
                 self.preview = preview(&prefab, cx.assets, self.images.as_ref());
                 self.picked = Some((index, prefab));
+                self.part = None;
             }
             Err(e) => cx.say(format!("Could not open the stamp: {e}")),
         }
@@ -157,6 +163,7 @@ impl StampTool {
         let Some((index, _)) = self.picked.take() else {
             return;
         };
+        self.part = None;
         let Some(info) = self.list.get(index).cloned() else {
             return;
         };
@@ -192,10 +199,62 @@ impl StampTool {
                 if let Some((_, picked)) = self.picked.as_mut() {
                     *picked = prefab;
                 }
+                self.part = None;
                 cx.say(format!("Took {what} out of the stamp"));
             }
             Err(e) => cx.say(format!("Could not save the stamp: {e}")),
         }
+    }
+
+    /// Clicking part `index` of the picked prefab chooses it for the next
+    /// palette colour (again: lets it go); only colourable assets.
+    fn choose_part(&mut self, cx: &mut ToolContext, index: usize) {
+        let Some((_, prefab)) = &self.picked else {
+            return;
+        };
+        if self.part == Some(index) {
+            self.part = None;
+            return;
+        }
+        let Some((hash, _)) = prefabs::parts(prefab).into_iter().nth(index) else {
+            return;
+        };
+        if cx.assets.colorable(&hash) || cx.assets.tintable(&hash) {
+            self.part = Some(index);
+            cx.say("Pick a palette colour to recolour this asset in the stamp");
+        } else {
+            cx.say("This asset can't be coloured");
+        }
+    }
+
+    /// Gives every copy of the chosen part's asset in the picked prefab
+    /// `color` (`None`: its own colours) and stores the prefab again.
+    fn recolor_part(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
+        let (Some(index), Some((_, prefab))) = (self.part, &self.picked) else {
+            return Handled::No;
+        };
+        let Some((hash, _)) = prefabs::parts(prefab).into_iter().nth(index) else {
+            return Handled::No;
+        };
+        let appearance = cx.view().appearance_in(&hash, color);
+        let mut prefab = prefab.clone();
+        for o in prefab.objects.iter_mut().filter(|o| o.asset == hash) {
+            o.appearance = appearance;
+        }
+        match self.store.save(&prefab) {
+            Ok(_) => {
+                self.preview = preview(&prefab, cx.assets, self.images.as_ref());
+                if let Some((_, picked)) = self.picked.as_mut() {
+                    *picked = prefab;
+                }
+                cx.say(match color {
+                    Some(_) => "Recoloured the asset in the stamp",
+                    None => "The asset has its own colours again in the stamp",
+                });
+            }
+            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
+        }
+        Handled::Yes
     }
 
     fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
@@ -278,6 +337,7 @@ impl Tool for StampTool {
             return Handled::No;
         }
         self.picked = None;
+        self.part = None;
         self.preview = None;
         cx.say("No stamp picked");
         Handled::Yes
@@ -345,6 +405,15 @@ impl Tool for StampTool {
         }
     }
 
+    fn color_target(&self, _view: &ToolView) -> Option<String> {
+        self.part
+            .map(|_| "A colour recolours the chosen asset in the stamp".into())
+    }
+
+    fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {
+        self.recolor_part(cx, color)
+    }
+
     fn panel(&self, view: &ToolView) -> Panel {
         let picked = self.picked.as_ref().map(|(i, _)| *i);
         let mut widgets = vec![
@@ -384,10 +453,21 @@ impl Tool for StampTool {
             };
             let mut items: Vec<AssetItem> = prefabs::parts(prefab)
                 .into_iter()
-                .map(|(hash, n)| AssetItem {
-                    asset: Some(hash),
-                    caption: count(n),
-                    ..AssetItem::default()
+                .enumerate()
+                .map(|(i, (hash, n))| {
+                    // The colour its first copy shows.
+                    let color = prefab
+                        .objects
+                        .iter()
+                        .find(|o| o.asset == hash)
+                        .and_then(|o| o.appearance.mask_color.or(o.appearance.tint));
+                    AssetItem {
+                        asset: Some(hash),
+                        caption: count(n),
+                        selected: self.part == Some(i),
+                        color,
+                        ..AssetItem::default()
+                    }
                 })
                 .collect();
             if !prefab.lights.is_empty() {
@@ -417,6 +497,10 @@ impl Tool for StampTool {
                     removable: true,
                     drops: Drops::None,
                 },
+                Widget::Hint(
+                    "Click a colourable asset, then a palette colour to recolour it in the stamp."
+                        .into(),
+                ),
             ]);
         }
         widgets.extend([
@@ -461,6 +545,7 @@ impl Tool for StampTool {
             PanelEvent::Slider { id, value } if id == "turn" => {
                 self.rotation = value.clamp(0.0, 360.0) % 360.0;
             }
+            PanelEvent::ListPick { id, index } if id == "parts" => self.choose_part(cx, *index),
             PanelEvent::Remove { id, index } if id == "parts" => self.remove_part(cx, *index),
             _ => {}
         }
@@ -707,5 +792,46 @@ mod tests {
             },
         );
         assert_eq!(tool.rotation, 0.0);
+    }
+
+    #[test]
+    fn a_colourable_part_is_recoloured_in_the_stored_stamp() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        let pick_part = PanelEvent::ListPick {
+            id: "parts".into(),
+            index: 0,
+        };
+        // Not colourable: it isn't chosen, the palette is the host's.
+        h.panel_event(&mut tool, pick_part.clone());
+        assert_eq!(h.status, "This asset can't be coloured");
+        assert_eq!(tool.color_picked(&mut h.cx(), None), Handled::No);
+
+        h.colorable = true;
+        h.panel_event(&mut tool, pick_part.clone());
+        assert!(tool.color_target(&h.view()).is_some());
+        let blue = Color::rgb(0, 0, 200);
+        assert_eq!(tool.color_picked(&mut h.cx(), Some(blue)), Handled::Yes);
+        let key = store.list().unwrap()[0].key.clone();
+        let stored = store.load(&key).unwrap();
+        assert_eq!(stored.objects[0].appearance.mask_color, Some(blue));
+        let panel = h.panel(&tool);
+        assert!(panel.widgets.iter().any(|w| matches!(
+            w,
+            Widget::Assets { id, items, .. } if id == "parts" && items[0].color == Some(blue)
+        )));
+        // Clicked again: let go.
+        h.panel_event(&mut tool, pick_part);
+        assert_eq!(tool.color_picked(&mut h.cx(), None), Handled::No);
     }
 }

@@ -433,7 +433,12 @@ pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> boo
     let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return false;
     };
-    run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes
+    let used = run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes;
+    // A stamp's part may have been recoloured.
+    if used && s.hosted.tools[index].takes_prefabs() {
+        stamps::refresh_if_shown(ui, s);
+    }
+    used
 }
 
 /// An asset was picked in the browser: `true` if the active tool works
