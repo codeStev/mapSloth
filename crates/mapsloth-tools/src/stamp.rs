@@ -92,8 +92,6 @@ impl StampTool {
                 cx.say(format!("Click to stamp “{}”", prefab.name));
                 self.preview = preview(&prefab, cx.assets, self.images.as_ref());
                 self.picked = Some((index, prefab));
-                // Every pick starts unturned.
-                self.rotation = 0.0;
             }
             Err(e) => cx.say(format!("Could not open the stamp: {e}")),
         }
@@ -281,7 +279,6 @@ impl Tool for StampTool {
         }
         self.picked = None;
         self.preview = None;
-        self.rotation = 0.0;
         cx.say("No stamp picked");
         Handled::Yes
     }
@@ -423,20 +420,17 @@ impl Tool for StampTool {
             ]);
         }
         widgets.extend([
-            Widget::Caption(format!("Turn {:.0}°", self.rotation)),
-            Widget::Button {
-                id: "turn-left".into(),
-                label: "↺ 90°".into(),
-                enabled: true,
+            Widget::Slider {
+                id: "turn".into(),
+                label: format!("Turn: {:.0}°", self.rotation),
+                min: 0.0,
+                max: 360.0,
+                value: self.rotation,
             },
+            Widget::Hint("Shift + wheel turns by 90°, Alt + wheel freely.".into()),
             Widget::Button {
-                id: "turn-right".into(),
-                label: "↻ 90°".into(),
-                enabled: true,
-            },
-            Widget::Button {
-                id: "turn-none".into(),
-                label: "0°".into(),
+                id: "unturn".into(),
+                label: "Don't turn".into(),
                 enabled: self.rotation != 0.0,
             },
             Widget::Button {
@@ -460,12 +454,13 @@ impl Tool for StampTool {
             PanelEvent::TextDone { id, text } if id == "rename" => self.rename(cx, text),
             PanelEvent::Button { id } => match id.as_str() {
                 "save" => self.save(cx),
-                "turn-left" => self.turn(cx, -90.0),
-                "turn-right" => self.turn(cx, 90.0),
-                "turn-none" => self.turn(cx, -self.rotation),
+                "unturn" => self.rotation = 0.0,
                 "delete" => self.delete(cx),
                 _ => {}
             },
+            PanelEvent::Slider { id, value } if id == "turn" => {
+                self.rotation = value.clamp(0.0, 360.0) % 360.0;
+            }
             PanelEvent::Remove { id, index } if id == "parts" => self.remove_part(cx, *index),
             _ => {}
         }
@@ -535,8 +530,9 @@ mod tests {
         );
         h.panel_event(
             &mut tool,
-            PanelEvent::Button {
-                id: "turn-right".into(),
+            PanelEvent::Slider {
+                id: "turn".into(),
+                value: 90.0,
             },
         );
         h.panel_event(
@@ -670,5 +666,46 @@ mod tests {
                 .iter()
                 .any(|w| matches!(w, Widget::List { .. }))
         );
+    }
+
+    #[test]
+    fn the_turn_works_like_the_place_tools_and_outlasts_picks() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "turn".into(),
+                value: 360.0,
+            },
+        );
+        assert_eq!(tool.rotation, 0.0, "a full turn is none");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Slider {
+                id: "turn".into(),
+                value: 45.0,
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        assert_eq!(tool.rotation, 45.0, "picking keeps the turn");
+        assert_eq!(tool.key(&mut h.cx(), ToolKey::Escape), Handled::Yes);
+        assert_eq!(tool.rotation, 45.0, "dropping the pick keeps it too");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "unturn".into(),
+            },
+        );
+        assert_eq!(tool.rotation, 0.0);
     }
 }
