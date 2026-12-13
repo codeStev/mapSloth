@@ -193,32 +193,48 @@ export component AssetBrowser inherits HorizontalLayout {
     }
 }
 
-// The library's Stamps tab: the saved stamps (prefabs, ADR-0034) as tiles;
-// a click stamps the picked one with the Stamp tool. New stamps are saved
-// from the selection in the Stamp tool.
+// The library's Stamps tab: the saved stamps (prefabs, ADR-0034) as tiles,
+// found by name; a click stamps the picked one with the Stamp tool. On the
+// left the search and the colour palette (its child), for recolouring the
+// picked stamp's assets. New stamps are saved from the selection in the
+// Select tool.
 export component StampBrowser inherits HorizontalLayout {
     in property <[AssetRow]> rows;
+    // Stamps found, and stamps in all.
     in property <int> count;
+    in property <int> total;
+    // The search text (kept while the tab is hidden).
+    in-out property <string> query;
     in-out property <length> thumb-size: 80px;
     callback pick(string);
     callback columns(int);
     callback open-tool();
+    callback search(string);
 
     spacing: 0;
-    VerticalLayout {
+    ScrollArea {
+        // Wide enough for the colour palette row.
         width: 300px;
-        padding: Tokens.dense(8px);
-        spacing: Tokens.dense(8px);
-        alignment: start;
-        Text {
-            text: root.count == 0
-                ? "No stamps yet. Select objects (and a light), then save them as a stamp in the Stamp tool."
-                : "Click a stamp, then click the map to place copies. Shift + wheel turns it by 90°. New stamps are saved from the selection in the Stamp tool.";
-            color: Tokens.ink-muted;
-            font-size: 11px;
-            wrap: word-wrap;
+        VerticalLayout {
+            padding: Tokens.dense(8px);
+            spacing: Tokens.dense(6px);
+            LineEdit {
+                placeholder-text: "Search stamps (name)";
+                text <=> root.query;
+                edited(text) => { root.search(text); }
+            }
+            Text {
+                text: root.total == 0
+                    ? "No stamps yet. Select objects (and a light) with the Select tool, then save them as a stamp in its inspector."
+                    : "Click a stamp, then click the map to place copies. Recolouring its assets or taking some out (Stamp tool) makes a variant you can save as a new stamp.";
+                color: Tokens.ink-muted;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout { alignment: start; Button { text: "Stamp tool"; clicked => { root.open-tool(); } } }
+            // The colour palette.
+            @children
         }
-        HorizontalLayout { alignment: start; Button { text: "Stamp tool"; clicked => { root.open-tool(); } } }
     }
     Rectangle { width: 1px; background: Tokens.line; }
     VerticalLayout {
@@ -230,7 +246,11 @@ export component StampBrowser inherits HorizontalLayout {
             spacing: Tokens.dense(8px);
             padding-right: Tokens.dense(10px);
             height: Tokens.dense(28px);
-            Caption { text: root.count == 1 ? "1 stamp" : root.count + " stamps"; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; min-width: 0; }
+            Caption {
+                text: root.count == root.total
+                    ? (root.total == 1 ? "1 stamp" : root.total + " stamps")
+                    : root.count + " of " + root.total + " stamps";
+                vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; min-width: 0; }
             Caption { text: "Size"; vertical-alignment: center; wrap: no-wrap; }
             Slider {
                 min-width: 60px;

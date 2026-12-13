@@ -5,9 +5,11 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
-- Colourable assets in a stamp can be recoloured in the Stamp tool: click one in *In this stamp*, then a palette colour; the stamp is saved with it.
+- Stamp variants: recolour colourable assets of the picked stamp (click one in *In this stamp*, then a palette colour) or take assets out, and stamp the result without changing the saved stamp; **Save as a new stamp** keeps a variant, **Save over “…”** replaces the stamp with it, **Back to the saved stamp** drops it.
+- The library's Stamps tab has a search by name and the colour palette.
 
 ### Changed
+- Stamps are saved from the Select tool (**Save as a stamp** in the inspector, with objects selected); the Stamp tool places them and makes variants.
 - The Stamp tool's panel no longer lists every stamp: stamps are picked in the library's **Stamps** tab, so the panel keeps to saving, the picked stamp and turning.
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 

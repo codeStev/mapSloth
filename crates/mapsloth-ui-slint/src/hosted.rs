@@ -433,12 +433,7 @@ pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> boo
     let Some(index) = s.hosted.index(&ui.get_tool()) else {
         return false;
     };
-    let used = run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes;
-    // A stamp's part may have been recoloured.
-    if used && s.hosted.tools[index].takes_prefabs() {
-        stamps::refresh_if_shown(ui, s);
-    }
-    used
+    run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes
 }
 
 /// An asset was picked in the browser: `true` if the active tool works
@@ -1150,8 +1145,12 @@ fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
     s.hosted.typing = matches!(event, PanelEvent::Text { .. }).then(|| id.clone());
     run(ui, s, index, |tool, cx| tool.panel_event(cx, &event));
     if !matches!(event, PanelEvent::Text { .. }) {
-        // A stamp may have been saved, renamed or deleted.
-        if s.hosted.tools[index].takes_prefabs() {
+        // A stamp may have been saved (Select), renamed or deleted (Stamp):
+        // only buttons and fields do that, not slider drags.
+        if matches!(
+            event,
+            PanelEvent::Button { .. } | PanelEvent::TextDone { .. } | PanelEvent::Remove { .. }
+        ) {
             stamps::refresh_if_shown(ui, s);
         }
         // The user may have left the control showing something the tool

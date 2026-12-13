@@ -51,15 +51,16 @@ use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
 
 /// The built-in tools on the plugin API, in the order the UI lists them and grouped
 /// (view, objects, ground, structure, notes); their shortcuts follow that
-/// order, digits first, then letters. Prefabs are
-/// kept in `prefabs`; their previews decode assets with `images`.
-pub fn built_in(prefabs: Box<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> Vec<Box<dyn Tool>> {
+/// order, digits first, then letters. Prefabs are kept in `prefabs`
+/// (saved by Select, stamped by Stamp); their previews decode assets with
+/// `images`.
+pub fn built_in(prefabs: Arc<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> Vec<Box<dyn Tool>> {
     vec![
-        Box::new(SelectTool::default()),
+        Box::new(SelectTool::saving_stamps_in(prefabs.clone())),
         Box::new(PanTool::default()),
         Box::new(PlaceTool::default()),
         Box::new(ScatterTool::default()),
-        Box::new(StampTool::new(prefabs, images)),
+        Box::new(StampTool::new(Box::new(prefabs), images)),
         Box::new(BreakTool::default()),
         Box::new(FillTool::default()),
         Box::new(TerrainTool::default()),
