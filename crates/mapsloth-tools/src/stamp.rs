@@ -11,7 +11,7 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{geometry::Point, id::LightId, scene::Scene};
 use mapsloth_plugin_api::{
-    AssetItem, Click, Drops, Handled, ListRow, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
+    AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
     PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 
@@ -363,21 +363,14 @@ impl Tool for StampTool {
                 label: "Save the selection as a stamp".into(),
                 enabled: !view.selection.is_empty(),
             },
-            Widget::List {
-                id: "prefabs".into(),
-                rows: self
-                    .list
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| ListRow {
-                        key: String::new(),
-                        label: p.name.clone(),
-                        selected: picked == Some(i),
-                    })
-                    .collect(),
-                empty: "No stamps yet".into(),
-            },
         ];
+        if self.picked.is_none() {
+            widgets.push(Widget::Caption(if self.list.is_empty() {
+                "No stamps yet".into()
+            } else {
+                "Pick a stamp in the library's Stamps tab".into()
+            }));
+        }
         if let Some(p) = &self.preview {
             widgets.push(Widget::Image {
                 picture: p.picture.clone(),
@@ -473,7 +466,6 @@ impl Tool for StampTool {
                 "delete" => self.delete(cx),
                 _ => {}
             },
-            PanelEvent::ListPick { id, index } if id == "prefabs" => self.pick(cx, *index),
             PanelEvent::Remove { id, index } if id == "parts" => self.remove_part(cx, *index),
             _ => {}
         }
@@ -655,5 +647,28 @@ mod tests {
         h.panel_event(&mut tool, PanelEvent::Button { id: "save".into() });
         assert!(tool.list.is_empty());
         assert!(h.status.starts_with("Select the objects"), "{}", h.status);
+    }
+
+    #[test]
+    fn the_panel_leaves_picking_to_the_library() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        h.panel_event(
+            &mut tool,
+            PanelEvent::TextDone {
+                id: "name".into(),
+                text: "Crate".into(),
+            },
+        );
+        let panel = h.panel(&tool);
+        assert!(
+            !panel
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::List { .. }))
+        );
     }
 }
