@@ -6,7 +6,7 @@
 
 ## Context and problem statement
 
-Players at the table want the map on paper, under their miniatures: one square per inch, often as large as A0. Home printers print A4 or Letter, so a large map has to be split into sheets that are glued together. The project owner wants to pick the **result size** (the glued poster, e.g. A0) and the **piece size** (what the printer prints, e.g. A4), with room to glue, numbered edges telling which edges belong together, a double-sided print with one map per side, several levels on one side when they fit, and a proper preview of how the pieces look joined.
+Players at the table want the map on paper, under their miniatures: one square per inch, often as large as A0. Home printers print A4 or Letter, so a large map has to be split into sheets that are glued together. The project owner wants to pick the **result size** (the glued poster, e.g. A0) and the **piece size** (what the printer prints, e.g. A4), with room to glue, numbered edges telling which edges belong together, a double-sided print with one map per side, several levels on one side when they fit, a proper preview of how the pieces look joined, and **overlays**: upper levels and roofs printed as lift-off pieces that cover only what they have to.
 
 MapSloth already bakes maps on the CPU ([0027](0027-cpu-baking-and-exporters.md)), but only whole levels, at most 16384 px a side. An A0 poster at 300 dpi is about 9900 × 14000 px (560 MB as RGBA), and a poster of several levels bigger still. MCP close-ups already bake only an area of the map ([0038](0038-mcp-server-plugin.md) follow-up: `framed`/`crop` in `mapsloth-mcp`).
 
@@ -43,11 +43,18 @@ MapSloth already bakes maps on the CPU ([0027](0027-cpu-baking-and-exporters.md)
 - Front and back never line up exactly (duplex printers shift by 1–3 mm), so the image has **3 mm bleed** past every cut line on both sides, and the back can be **offset** (x/y in mm) to correct a printer that is always off.
 - The cover page's back is a **duplex test** (crosses on both sides, read against the light), which also keeps the pages paired.
 
+### Overlays
+- A level can be printed **as an overlay over** another level, and a level's **roof** (its Overhead layers) as an overlay over the level itself; the level under a roof overlay is then printed without its Overhead layers. Overlays lie on the printed poster and are lifted off in play.
+- An overlay covers **everything drawn** on it (its drawn area, as for Foundry surfaces: `bake::drawn_shapes`), not only where it differs from the level below. Every separate area becomes its own **piece**, its outline smoothed into a **cut line** that scissors can follow, with 1 mm bleed outside it; small holes are filled, large ones (atrium, stairwell) cut out.
+- Pieces smaller than a sheet are **packed** onto as few sheets as possible (turned by 90° when it helps); larger pieces are split like the poster (glue strips, cut lines, seam numbers), printing only the sheets the piece touches.
+- Each piece's cut-off margin names it and where it goes ("Upper floor, piece 2, over Ground floor at column 14, row 6"); its grid continues the base level's. The cover page shows the base levels with every overlay's outline, number and stacking order (ground floor, 1st floor, 2nd floor, roof).
+- The rule that nothing but the map stays visible holds for overlays too: every mark lies outside the piece's cut line.
+
 ### Cover page
 An assembly diagram of the whole poster (both sides when double-sided) with sheet labels and seam numbers, the settings used, "Print at 100 % / actual size, not *fit to page*", a **100 mm bar and a 1-inch square** to check the scale before printing every sheet, and for double-sided posters a paper hint (120–160 g/m², so the back doesn't show through).
 
 ### Structure
-- **`application::print`** (pure, no UI, no PDF) turns the settings into a **page model**: the arrangement of levels on each side, the sheet grid, the duplex mirroring, the seam numbers, and per page the baked areas to place (where, at what size, clipped to what) plus the marks as vector shapes (lines, dashes, hatching, text).
+- **`application::print`** (pure, no UI, no PDF) turns the settings into a **page model**: the arrangement of levels on each side, the sheet grid, the duplex mirroring, the seam numbers, the overlay pieces and their packing, and per page the baked areas to place (where, at what size, clipped to what) plus the marks as vector shapes (lines, dashes, hatching, text).
 - **Baking by area**: each sheet bakes only the part of each level it shows (plus a cell around it, cropped), never the whole poster, so memory stays at one sheet and the result size has no limit. The cut-and-crop of MCP close-ups moves from `mapsloth-mcp` into `application::bake` (`bake_area`) and serves both. A test checks that a sheet's bake equals the same part cut from a whole bake (no seams).
 - A **`PrintWriter`** port in `application::ports` takes the page model; the adapter **`mapsloth-export-pdf`** writes it as PDF ([0092](0092-pdf-writer-for-print-pdfs.md)). The print preview draws the same page model ([0093](0093-print-mode-with-a-preview.md)), so what is shown is what is printed.
 - Text in the PDF uses the standard Helvetica font (no font embedded), so it covers Latin-1 (e.g. umlauts in level names); other characters print as “?”.
