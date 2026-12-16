@@ -67,10 +67,33 @@ pub fn bake_area(
     area: [f64; 4],
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
+    area_on(scene, assets, images, area, options, false)
+}
+
+/// [`bake_area`] onto a transparent image (paper shows where nothing is
+/// drawn).
+pub fn bake_area_transparent(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    area: [f64; 4],
+    options: BakeOptions,
+) -> Result<Baked, BakeError> {
+    area_on(scene, assets, images, area, options, true)
+}
+
+fn area_on(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    area: [f64; 4],
+    options: BakeOptions,
+    transparent: bool,
+) -> Result<Baked, BakeError> {
     let (cut, inner) = framed(scene.clone(), area);
     // Where the cut's corner lay in the whole map.
     let origin = Point::new(area[0] - inner[0], area[1] - inner[1]);
-    let baked = bake_part_of(&cut, assets, images, options, origin)?;
+    let baked = bake_part_of(&cut, assets, images, options, origin, transparent)?;
     Ok(Baked {
         image: crop(&baked.image, inner, options.pixels_per_cell),
         ..baked

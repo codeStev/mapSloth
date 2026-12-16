@@ -126,6 +126,8 @@ pub enum PaperSize {
     A3,
     /// ISO A4, 210 × 297 mm.
     A4,
+    /// ISO A5, 148 × 210 mm.
+    A5,
     /// US Letter, 8.5 × 11 in.
     Letter,
     /// US Legal, 8.5 × 14 in.
@@ -144,7 +146,8 @@ pub enum PaperSize {
 
 impl PaperSize {
     /// Every named size, smallest first within each family.
-    pub const PRESETS: [PaperSize; 11] = [
+    pub const PRESETS: [PaperSize; 12] = [
+        PaperSize::A5,
         PaperSize::A4,
         PaperSize::A3,
         PaperSize::A2,
@@ -167,6 +170,7 @@ impl PaperSize {
             PaperSize::A2 => Paper::new(420.0, 594.0),
             PaperSize::A3 => Paper::new(297.0, 420.0),
             PaperSize::A4 => Paper::new(210.0, 297.0),
+            PaperSize::A5 => Paper::new(148.0, 210.0),
             PaperSize::Letter => Paper::new(8.5 * IN, 11.0 * IN),
             PaperSize::Legal => Paper::new(8.5 * IN, 14.0 * IN),
             PaperSize::Tabloid => Paper::new(11.0 * IN, 17.0 * IN),
@@ -185,6 +189,7 @@ impl PaperSize {
             PaperSize::A2 => "A2".into(),
             PaperSize::A3 => "A3".into(),
             PaperSize::A4 => "A4".into(),
+            PaperSize::A5 => "A5".into(),
             PaperSize::Letter => "Letter".into(),
             PaperSize::Legal => "Legal".into(),
             PaperSize::Tabloid => "Tabloid".into(),

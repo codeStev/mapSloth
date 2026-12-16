@@ -4,6 +4,7 @@
 //! preview only draw what this module decides.
 
 pub mod arrange;
+pub mod bake;
 pub mod layout;
 pub mod model;
 pub mod paper;

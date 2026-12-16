@@ -653,13 +653,19 @@ fn bake_part_of(
     images: &dyn AssetImages,
     options: BakeOptions,
     origin: Point,
+    transparent: bool,
 ) -> Result<Baked, BakeError> {
+    let background = if transparent {
+        [0, 0, 0, 0]
+    } else {
+        BACKGROUND
+    };
     bake_on(
         scene,
         assets,
         images,
         options,
-        BACKGROUND,
+        background,
         Part::All,
         origin,
     )
@@ -1285,7 +1291,7 @@ fn recolor(c: [f32; 4], mask: [f32; 4]) -> [f32; 4] {
 }
 mod area;
 
-pub use area::{bake_area, crop, framed};
+pub use area::{bake_area, bake_area_transparent, crop, framed};
 
 #[cfg(test)]
 mod tests;
