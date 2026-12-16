@@ -13,3 +13,4 @@ rmcp = { path = "../rmcp" }
 ureq = { path = "../ureq" }
 keyring = { path = "../keyring" }
 rodio = { path = "../rodio" }
+pdf_writer = { path = "../pdf_writer" }

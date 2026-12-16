@@ -8,6 +8,7 @@ pub trait Exporter {}
 pub trait Importer {}
 pub trait Service {}
 pub trait VttLink {}
+pub trait PrintWriter {}
 
 /// naming assert_3: a Tool not named *Tool.
 pub struct Pencil;
@@ -28,3 +29,7 @@ impl Service for Server {}
 /// naming assert_11: a VttLink not named *VttLink.
 pub struct Relay;
 impl VttLink for Relay {}
+
+/// naming assert_12: a PrintWriter not named *PrintWriter.
+pub struct Pdf;
+impl PrintWriter for Pdf {}

@@ -1,6 +1,7 @@
-// ADL: docs/architecture/external-libraries.adl sha256=a65f1d75d68fa08971e1d050210dc1b8d4b38b6c2ee0bc881db642b20f99ed1b
+// ADL: docs/architecture/external-libraries.adl sha256=3fecc2df75e1876046db3a0329a77aac9cfba3ed5ee2947f8fb0055012224e1e
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014,
-//! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085).
+//! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085,
+//! ADR-0092).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -86,6 +87,7 @@ pub fn rules(r: &mut Rules) {
                     "mapsloth_export_uvtt",
                     "mapsloth_export_foundry",
                     "mapsloth_export_image",
+                    "mapsloth_export_pdf",
                     "mapsloth_mcp",
                 ],
                 &["image"],
@@ -113,5 +115,8 @@ pub fn rules(r: &mut Rules) {
     );
     r.assert("ASSERT(only UiAdapter DEPENDS ON Audio)", |b, name| {
         only(b, sev, name, &["mapsloth_ui_slint"], &["rodio", "lewton"])
+    });
+    r.assert("ASSERT(only PdfAdapter DEPENDS ON Pdf)", |b, name| {
+        only(b, sev, name, &["mapsloth_export_pdf"], &["pdf_writer"])
     });
 }
