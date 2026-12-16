@@ -7,6 +7,7 @@ pub mod arrange;
 pub mod bake;
 pub mod layout;
 pub mod model;
+pub mod overlay;
 pub mod paper;
 pub mod sheets;
 pub mod tone;

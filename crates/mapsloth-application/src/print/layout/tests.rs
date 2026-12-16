@@ -9,6 +9,15 @@ fn level(key: usize, w: f64, h: f64) -> PrintLevel {
     }
 }
 
+fn job(front: &[PrintLevel], back: &[PrintLevel], grouping: Grouping) -> PrintJob {
+    PrintJob {
+        front: front.to_vec(),
+        back: back.to_vec(),
+        grouping,
+        overlays: Vec::new(),
+    }
+}
+
 fn duplex_settings() -> PrintSettings {
     PrintSettings {
         sheets: SheetSettings {
@@ -467,12 +476,12 @@ mod suggestions_and_posters {
     fn levels_print_together_or_each_on_its_own_poster() {
         let levels = [level(0, 10.0, 8.0), level(1, 12.0, 9.0), level(2, 6.0, 6.0)];
         let s = PrintSettings::default();
-        let together = plan(&levels, &[], Grouping::Together, &s).unwrap();
+        let together = plan(&job(&levels, &[], Grouping::Together), &s).unwrap();
         assert_eq!(together.posters.len(), 1);
         assert_eq!(together.posters[0].front.len(), 3);
         assert_eq!(together.posters[0].number, None);
 
-        let apart = plan(&levels, &[], Grouping::Separately, &s).unwrap();
+        let apart = plan(&job(&levels, &[], Grouping::Separately), &s).unwrap();
         assert_eq!(apart.posters.len(), 3);
         for (i, p) in apart.posters.iter().enumerate() {
             assert_eq!(p.front.len(), 1);
@@ -506,9 +515,7 @@ mod suggestions_and_posters {
         let front = [level(0, 10.0, 8.0), level(1, 12.0, 9.0)];
         let back = [level(10, 10.0, 8.0)];
         let p = plan(
-            &front,
-            &back,
-            Grouping::Separately,
+            &job(&front, &back, Grouping::Separately),
             &PrintSettings::default(),
         )
         .unwrap();
@@ -521,9 +528,7 @@ mod suggestions_and_posters {
     #[test]
     fn only_the_chosen_levels_are_printed() {
         let p = plan(
-            &[level(3, 5.0, 5.0)],
-            &[],
-            Grouping::Together,
+            &job(&[level(3, 5.0, 5.0)], &[], Grouping::Together),
             &PrintSettings::default(),
         )
         .unwrap();
@@ -538,7 +543,10 @@ mod suggestions_and_posters {
             .collect();
         assert!(!keys.is_empty() && keys.iter().all(|&k| k == 3));
         assert_eq!(
-            plan(&[], &[], Grouping::Separately, &PrintSettings::default()),
+            plan(
+                &job(&[], &[], Grouping::Separately),
+                &PrintSettings::default()
+            ),
             Err(PrintError::NothingToPrint)
         );
     }

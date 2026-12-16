@@ -118,6 +118,19 @@ pub struct Frame {
     pub gray: f32,
 }
 
+/// Closed outlines (an overlay piece's cut line, a diagram's shape).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outline {
+    /// The rings, each closed.
+    pub rings: Vec<Vec<PointMm>>,
+    /// Stroke width.
+    pub width: Mm,
+    /// Dash length, or solid.
+    pub dash: Option<Mm>,
+    /// Grey level, 0 black to 1 white.
+    pub gray: f32,
+}
+
 /// Something on a page.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Item {
@@ -133,6 +146,8 @@ pub enum Item {
     Hatch(Hatch),
     /// A rectangle outline (diagrams).
     Frame(Frame),
+    /// Closed outlines (cut lines of overlay pieces, diagrams).
+    Outline(Outline),
 }
 
 impl Item {
@@ -148,6 +163,18 @@ impl Item {
                 RectMm::new(x0 - h, y0 - h, x1 - x0 + l.width, y1 - y0 + l.width)
             }
             Item::Hatch(h) => h.rect,
+            Item::Outline(o) => {
+                let points = || o.rings.iter().flatten();
+                let x0 = points().map(|p| p.x).fold(Mm::INFINITY, Mm::min);
+                let x1 = points().map(|p| p.x).fold(Mm::NEG_INFINITY, Mm::max);
+                let y0 = points().map(|p| p.y).fold(Mm::INFINITY, Mm::min);
+                let y1 = points().map(|p| p.y).fold(Mm::NEG_INFINITY, Mm::max);
+                if x0 > x1 {
+                    return RectMm::default();
+                }
+                let h = o.width / 2.0;
+                RectMm::new(x0 - h, y0 - h, x1 - x0 + o.width, y1 - y0 + o.width)
+            }
             Item::Frame(f) => {
                 let h = f.width / 2.0;
                 RectMm::new(
@@ -214,6 +241,14 @@ impl Item {
                 rect: rect(fr.rect),
                 ..*fr
             }),
+            Item::Outline(o) => Item::Outline(Outline {
+                rings: o
+                    .rings
+                    .iter()
+                    .map(|r| r.iter().map(|p| f(*p)).collect())
+                    .collect(),
+                ..o.clone()
+            }),
         }
     }
 }
@@ -229,6 +264,11 @@ pub enum PageKind {
     Front(usize),
     /// The back of the sheet with this index in the sheet grid.
     Back(usize),
+    /// The cover page of an overlay: where its pieces go.
+    OverlayCover(usize),
+    /// A sheet of overlay pieces (or of a large piece split into sheets),
+    /// numbered from 0 over all overlays.
+    Overlay(usize),
 }
 
 /// One printed page.

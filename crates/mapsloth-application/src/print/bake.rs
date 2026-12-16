@@ -106,7 +106,8 @@ const TONE_SAMPLE_SIDE: f64 = 1024.0;
 
 /// Bakes map parts for printing.
 pub struct PrintBaker<'a> {
-    levels: HashMap<usize, (Scene, Option<Tone>)>,
+    /// Each level, its tones when grey, and whether it is an overlay.
+    levels: HashMap<usize, (Scene, Option<Tone>, bool)>,
     assets: &'a dyn AssetLookup,
     images: &'a dyn AssetImages,
     look: PrintLook,
@@ -132,6 +133,17 @@ impl<'a> PrintBaker<'a> {
     /// [`player_copy`]). Printed grey, its tones are measured here, once,
     /// from a small bake of the whole level.
     pub fn add_level(&mut self, key: usize, scene: Scene) {
+        self.add(key, scene, false);
+    }
+
+    /// An overlay's level (see `overlay::roof_copy`): like
+    /// [`add_level`](Self::add_level), but the grid only where it has art,
+    /// so it doesn't run on across the paper around its pieces.
+    pub fn add_overlay(&mut self, key: usize, scene: Scene) {
+        self.add(key, scene, true);
+    }
+
+    fn add(&mut self, key: usize, scene: Scene, overlay: bool) {
         let tone = self.look.colour.is_grey().then(|| {
             let longest = scene.size.x.max(scene.size.y).max(1.0);
             let ppc = (TONE_SAMPLE_SIDE / longest).clamp(1.0, 8.0) as u32;
@@ -154,7 +166,7 @@ impl<'a> PrintBaker<'a> {
                 ),
             }
         });
-        self.levels.insert(key, (scene, tone));
+        self.levels.insert(key, (scene, tone, overlay));
     }
 
     /// Assets that couldn't be decoded and were left out so far.
@@ -165,7 +177,7 @@ impl<'a> PrintBaker<'a> {
 
 impl PageImages for PrintBaker<'_> {
     fn image(&self, map: &MapImage) -> Result<DecodedImage, PartError> {
-        let (scene, tone) = self
+        let (scene, tone, overlay) = self
             .levels
             .get(&map.level)
             .ok_or(PartError::UnknownLevel(map.level))?;
@@ -185,13 +197,22 @@ impl PageImages for PrintBaker<'_> {
             }
         }
         let mut image = baked.image;
+        // Where something is drawn, before paper fills the rest.
+        let drawn: Option<Vec<bool>> =
+            overlay.then(|| image.rgba.chunks_exact(4).map(|p| p[3] >= 128).collect());
         on_paper(&mut image);
         if let Some(tone) = tone {
             tone.apply(&mut image);
         }
         let origin = Point::new(c.x, c.y);
         if self.look.grid {
-            draw_grid(&mut image, scene.grid.kind, origin, self.look.dpi);
+            draw_grid(
+                &mut image,
+                scene.grid.kind,
+                origin,
+                self.look.dpi,
+                drawn.as_deref(),
+            );
         }
         if self.look.wall_lines {
             draw_walls(&mut image, scene, origin, self.look.dpi);
@@ -226,8 +247,15 @@ fn cell_of(kind: GridKind, p: Point) -> Point {
 
 /// Draws the grid's lines onto `image`, whose top left corner is at
 /// `origin` (cells) of the map: a pixel is on a line when a point half a
-/// line width away lies in another cell.
-fn draw_grid(image: &mut DecodedImage, kind: GridKind, origin: Point, ppc: u32) {
+/// line width away lies in another cell. With `only` (per pixel), only
+/// where it is true.
+fn draw_grid(
+    image: &mut DecodedImage,
+    kind: GridKind,
+    origin: Point,
+    ppc: u32,
+    only: Option<&[bool]>,
+) {
     if kind == GridKind::None {
         return;
     }
@@ -236,6 +264,9 @@ fn draw_grid(image: &mut DecodedImage, kind: GridKind, origin: Point, ppc: u32) 
     let half = (GRID_WIDTH_MM / 2.0 / super::paper::MM_PER_CELL).max(0.51 / ppc);
     for y in 0..image.height {
         for x in 0..image.width {
+            if only.is_some_and(|o| !o[(y * image.width + x) as usize]) {
+                continue;
+            }
             let p = Point::new(
                 origin.x + (f64::from(x) + 0.5) / ppc,
                 origin.y + (f64::from(y) + 0.5) / ppc,
@@ -686,6 +717,21 @@ mod tests {
         assert_eq!(px(&right, 5, 5), px(&whole, 45, 5));
         // Red and green of equal brightness print differently.
         assert!(px(&left, 5, 5)[0].abs_diff(px(&right, 5, 5)[0]) > 40);
+    }
+
+    #[test]
+    fn overlays_get_their_grid_only_where_they_have_art() {
+        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(50, true));
+        b.add_overlay(0, scene(GridKind::Square));
+        let cells = CellRect {
+            x: 1.0,
+            y: 1.0,
+            w: 2.0,
+            h: 2.0,
+        };
+        let i = b.image(&map(0, cells, false)).unwrap();
+        // Nothing is drawn on this empty level: no grid, only paper.
+        assert!(i.rgba.chunks(4).all(|p| p == [255, 255, 255, 255]));
     }
 
     #[test]

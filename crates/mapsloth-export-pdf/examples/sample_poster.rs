@@ -1,6 +1,7 @@
 //! Prints a synthetic map (coloured terrain, no assets) as a poster PDF,
 //! to look at the result: `cargo run -p mapsloth-export-pdf --example
-//! sample_poster -- <out.pdf> [cols rows] [double] [grey|ink] [walls]`.
+//! sample_poster -- <out.pdf> [cols rows] [double] [grey|ink] [walls] [roof]`.
+//! With `roof`, two roofs on an Overhead layer are printed as an overlay.
 
 use std::{env, path::PathBuf};
 
@@ -8,15 +9,17 @@ use mapsloth_application::{
     ports::{AssetError, AssetImages, DecodedImage, NoAssets},
     print::{
         bake::{PrintBaker, PrintLook, player_copy},
-        layout::{Grouping, PrintLevel, PrintSettings, plan},
+        layout::{Grouping, PrintJob, PrintLevel, PrintSettings, plan},
+        overlay::{OverlayLevel, pieces, roof_copy, without_roof},
         tone::ColourMode,
     },
 };
 use mapsloth_domain::{
     color::Color,
     door::{Door, DoorKind, DoorState},
+    fill::Fill,
     geometry::Point,
-    id::{DoorId, LayerId, SceneId, WallId},
+    id::{DoorId, FillId, LayerId, SceneId, WallId},
     opaque::Opaque,
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
     terrain::Terrain,
@@ -25,11 +28,44 @@ use mapsloth_domain::{
 use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_plugin_api::PrintWriter;
 
-struct NoImages;
+/// Every asset is a reddish-brown tile with a darker edge (roof shingles).
+struct Shingles;
 
-impl AssetImages for NoImages {
-    fn decode(&self, h: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
-        Err(AssetError::UnknownAsset(h.clone()))
+impl AssetImages for Shingles {
+    fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+        let (w, h) = (8u32, 8u32);
+        let rgba = (0..w * h)
+            .flat_map(|i| {
+                let edge = i % w == 0 || i / w == 0;
+                if edge {
+                    [90, 40, 30, 255]
+                } else {
+                    [160, 80, 55, 255]
+                }
+            })
+            .collect();
+        Ok(DecodedImage {
+            width: w,
+            height: h,
+            rgba,
+        })
+    }
+}
+
+fn roof_fill(id: u128, x0: f64, y0: f64, x1: f64, y1: f64) -> Fill {
+    Fill {
+        id: FillId(id),
+        layer: LayerId(2),
+        polygon: vec![
+            Point::new(x0, y0),
+            Point::new(x1, y0),
+            Point::new(x1, y1),
+            Point::new(x0, y1),
+        ],
+        texture: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).expect("hash"),
+        scale: 1.0,
+        tint: None,
+        opaque: Opaque::default(),
     }
 }
 
@@ -40,7 +76,10 @@ fn map(w: f64, h: f64, a: Color, b: Color) -> Scene {
         "Sample",
         Grid::default(),
         Point::new(w, h),
-        vec![Layer::new(LayerId(1), "Floor", LayerKind::Raster)],
+        vec![
+            Layer::new(LayerId(1), "Floor", LayerKind::Raster),
+            Layer::new(LayerId(2), "Roofs", LayerKind::Overhead),
+        ],
     );
     let mut t = Terrain::with_slots(s.size, 2);
     t.colors[0] = Some(a);
@@ -109,12 +148,20 @@ fn main() {
         wall_lines: has("walls"),
     };
 
-    let front = map(
+    let mut front = map(
         cols,
         rows,
         Color::rgb(200, 180, 140),
         Color::rgb(120, 150, 110),
     );
+    let roof = has("roof");
+    if roof {
+        // A small roof and one larger than an A4 sheet.
+        front.fills.push(roof_fill(1, 1.0, 1.0, 4.0, 3.0));
+        front
+            .fills
+            .push(roof_fill(2, 6.0, 2.0, cols - 2.0, rows - 2.0));
+    }
     let back = map(
         cols - 4.0,
         rows - 2.0,
@@ -133,15 +180,31 @@ fn main() {
         vec![]
     };
     let settings = PrintSettings::default();
-    let plan = plan(
-        &[level(0, "Front", &front)],
-        &backs,
-        Grouping::Together,
-        &settings,
-    )
-    .expect("laying out");
-    let mut baker = PrintBaker::new(&NoAssets, &NoImages, look);
-    baker.add_level(0, player_copy(&front, front.level.id).expect("front level"));
+    let front_copy = player_copy(&front, front.level.id).expect("front level");
+    let mut overlays = Vec::new();
+    let mut baker = PrintBaker::new(&NoAssets, &Shingles, look);
+    if roof {
+        let roof = roof_copy(&front, front.level.id).expect("roof");
+        overlays.push(OverlayLevel {
+            key: 2,
+            name: "Roof".into(),
+            over: "Front".into(),
+            base_width: cols,
+            base_height: rows,
+            pieces: pieces(&roof, &NoAssets, &Shingles),
+        });
+        baker.add_overlay(2, roof);
+        baker.add_level(0, without_roof(front_copy));
+    } else {
+        baker.add_level(0, front_copy);
+    }
+    let job = PrintJob {
+        front: vec![level(0, "Front", &front)],
+        back: backs,
+        grouping: Grouping::Together,
+        overlays,
+    };
+    let plan = plan(&job, &settings).expect("laying out");
     baker.add_level(1, player_copy(&back, back.level.id).expect("back level"));
     let poster = &plan.posters[0];
     println!(

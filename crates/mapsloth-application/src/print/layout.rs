@@ -7,6 +7,7 @@
 
 use super::arrange::{self, Arrangement, Item as ArrangeItem};
 use super::model::{CellRect, Frame, Hatch, Item, Line, MapImage, Page, PageKind, PointMm, Text};
+use super::overlay::{OverlayLevel, overlay_pages};
 use super::paper::{MM_PER_CELL, Mm, Orientation, Paper, PaperSize, RectMm, cells_to_mm};
 use super::sheets::{self, Edge, Sheet, SheetError, SheetGrid, SheetSettings, mirrored};
 
@@ -344,51 +345,81 @@ pub enum Grouping {
     Separately,
 }
 
-/// One or more posters to print, one after another.
+/// What to print: the chosen levels for each side (only those are
+/// printed), how they are grouped, and overlays.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PrintJob {
+    /// Levels on the front.
+    pub front: Vec<PrintLevel>,
+    /// Levels on the back (double-sided when not empty).
+    pub back: Vec<PrintLevel>,
+    /// Together on one poster or one poster each.
+    pub grouping: Grouping,
+    /// Upper levels and roofs as lift-off pieces.
+    pub overlays: Vec<OverlayLevel>,
+}
+
+/// Posters and overlays to print, one after another.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrintPlan {
     /// The posters.
     pub posters: Vec<PrintLayout>,
+    /// The overlays' pages (covers and pieces), after the posters.
+    pub overlays: Vec<Page>,
 }
 
 impl PrintPlan {
-    /// Every page of every poster, in printing order.
+    /// Every page, in printing order.
     pub fn pages(&self) -> Vec<Page> {
-        self.posters.iter().flat_map(|p| p.pages.clone()).collect()
+        self.posters
+            .iter()
+            .flat_map(|p| p.pages.clone())
+            .chain(self.overlays.iter().cloned())
+            .collect()
     }
 
     /// How many sheets are printed, covers not counted.
     pub fn sheets(&self) -> usize {
-        self.posters.iter().map(|p| p.grid.sheets.len()).sum()
+        let overlay_sheets = self
+            .overlays
+            .iter()
+            .filter(|p| matches!(p.kind, PageKind::Overlay(_)))
+            .count();
+        self.posters
+            .iter()
+            .map(|p| p.grid.sheets.len())
+            .sum::<usize>()
+            + overlay_sheets
     }
 }
 
-/// Lays out the chosen `front` and `back` levels (only those are
-/// printed) on one poster or one per level.
-pub fn plan(
-    front: &[PrintLevel],
-    back: &[PrintLevel],
-    grouping: Grouping,
-    s: &PrintSettings,
-) -> Result<PrintPlan, PrintError> {
-    let posters = match grouping {
-        Grouping::Together => vec![layout(front, back, s)?],
-        Grouping::Separately => {
-            let count = front.len().max(back.len());
-            (0..count)
-                .map(|i| {
-                    let f: Vec<PrintLevel> = front.get(i).cloned().into_iter().collect();
-                    let b: Vec<PrintLevel> = back.get(i).cloned().into_iter().collect();
-                    let number = (count > 1).then_some((i + 1, count));
-                    poster(&f, &b, s, number)
-                })
-                .collect::<Result<_, _>>()?
+/// Lays out `job`: its levels on one poster or one per level, then its
+/// overlays.
+pub fn plan(job: &PrintJob, s: &PrintSettings) -> Result<PrintPlan, PrintError> {
+    let (front, back) = (job.front.as_slice(), job.back.as_slice());
+    let posters = if front.is_empty() && back.is_empty() {
+        Vec::new()
+    } else {
+        match job.grouping {
+            Grouping::Together => vec![layout(front, back, s)?],
+            Grouping::Separately => {
+                let count = front.len().max(back.len());
+                (0..count)
+                    .map(|i| {
+                        let f: Vec<PrintLevel> = front.get(i).cloned().into_iter().collect();
+                        let b: Vec<PrintLevel> = back.get(i).cloned().into_iter().collect();
+                        let number = (count > 1).then_some((i + 1, count));
+                        poster(&f, &b, s, number)
+                    })
+                    .collect::<Result<_, _>>()?
+            }
         }
     };
-    if posters.is_empty() {
+    let overlays = overlay_pages(&job.overlays, s)?;
+    if posters.is_empty() && overlays.is_empty() {
         return Err(PrintError::NothingToPrint);
     }
-    Ok(PrintPlan { posters })
+    Ok(PrintPlan { posters, overlays })
 }
 
 /// Lays out `front` and (double-sided, when not empty) `back` levels.
@@ -654,13 +685,23 @@ fn seam_text(seam: u32, band: &RectMm, side: usize, glued: bool) -> Item {
 
 /// The marks of a sheet of `grid` on `face`, in front coordinates.
 pub fn sheet_marks(grid: &SheetGrid, sheet: &Sheet, face: Face) -> Vec<Item> {
+    marks(grid, sheet, face, true)
+}
+
+/// [`sheet_marks`], with the cut lines of outer edges only if
+/// `outer_cuts` (an overlay piece is cut along its outline instead).
+pub(super) fn marks(grid: &SheetGrid, sheet: &Sheet, face: Face, outer_cuts: bool) -> Vec<Item> {
     let mut items = Vec::new();
     let p = sheet.printed;
     let bands = bands(sheet, grid.cols.overlap, face);
     if face == Face::Front {
         // Cut lines, just outside the cut, across the whole sheet.
         for side in 0..4 {
-            if let Some(cut) = side_edge(sheet, side).cut() {
+            let edge = side_edge(sheet, side);
+            if !outer_cuts && matches!(edge, Edge::Outer { .. }) {
+                continue;
+            }
+            if let Some(cut) = edge.cut() {
                 let out = if side < 2 {
                     -CUT_WIDTH / 2.0
                 } else {

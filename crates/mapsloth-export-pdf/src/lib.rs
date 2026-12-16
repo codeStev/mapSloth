@@ -13,7 +13,7 @@ use mapsloth_application::{
     ports::DecodedImage,
     print::{
         bake::PageImages,
-        model::{Frame, Hatch, Item, Line, Page, Text},
+        model::{Frame, Hatch, Item, Line, Outline, Page, Text},
         paper::{Mm, RectMm},
         tone::is_grey,
     },
@@ -221,6 +221,7 @@ pub fn content(page: &Page) -> String {
             Item::Line(l) => line(&mut c, l),
             Item::Hatch(hatch) => hatched(&mut c, hatch),
             Item::Frame(f) => frame(&mut c, f),
+            Item::Outline(o) => outline(&mut c, o),
         }
     }
     String::from_utf8_lossy(&c.finish().into_vec()).into_owned()
@@ -255,6 +256,21 @@ fn frame(c: &mut Content, f: &Frame) {
     stroke_style(c, f.width, f.dash, f.gray);
     let r = f.rect;
     c.rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32);
+    c.stroke();
+    c.restore_state();
+}
+
+fn outline(c: &mut Content, o: &Outline) {
+    c.save_state();
+    stroke_style(c, o.width, o.dash, o.gray);
+    for ring in &o.rings {
+        let Some(first) = ring.first() else { continue };
+        c.move_to(first.x as f32, first.y as f32);
+        for p in &ring[1..] {
+            c.line_to(p.x as f32, p.y as f32);
+        }
+        c.close_path();
+    }
     c.stroke();
     c.restore_state();
 }
