@@ -98,7 +98,7 @@ Order: the core thesis first (M2). A cheap floor fill (M3) makes maps usable for
   1. **ADRs** (done: 0091 poster PDF, 0092 `pdf-writer`, 0093 print mode).
   2. **`application::print`**: arrangement of levels on each side, sheet grid with auto orientation, duplex mirroring and flip, seam numbering, overlay pieces (drawn area per separate part, smoothed cut line, holes, packing, splitting large pieces), the page model (baked areas + vector marks + texts, in mm); tests, e.g. every seam number appears on exactly the two sheets meeting there, at matching edges, a back sheet lines up with its front, and no mark lies where it would stay visible on the glued poster (only in parts cut off or covered, 3 mm away from a covered edge).
   3. **`bake::bake_area`**: MCP's close-up cut and crop moved into the application, used by MCP and printing; test that a sheet's bake equals the same part of a whole bake.
-  4. **`mapsloth-export-pdf`** behind the `PrintWriter` port (ADL lists and rules files updated).
+  4. **`PrintWriter` plugin trait** and **`PdfPrintWriter`** in `mapsloth-export-pdf` (ADLs: `Adapters`, `ExportAdapters`, `Pdf` library, naming rule; rules files, fixtures, `cargo xtask gen`); golden PDF.
   5. **Print mode** in the UI: settings in the left dock, preview (Assembled / Sheets / Front–Back) in the map area, background baking with progress; another map file read for printing only.
   6. **Docs**: user guide (printing and assembling: lay out by seam numbers, then cut and glue one seam at a time), CHANGELOG.
   Follow-ups: arranging levels by hand in the preview, direct printing, an MCP `print_map` tool, ink saving, *fit to size* for maps not meant at miniature scale.

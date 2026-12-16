@@ -1,6 +1,6 @@
 # 0091. Printing maps as a poster PDF
 
-- Status: Accepted (agreed with the project owner on 2026-12-16)
+- Status: Proposed (agreed with the project owner on 2026-12-16; accepted when merged into `develop`)
 - Date: 2026-12-16
 - Amends: [0054](0054-where-pixels-may-appear.md) (adds paper millimetres as a unit of their own, like pixels)
 
@@ -21,11 +21,11 @@ MapSloth already bakes maps on the CPU ([0027](0027-cpu-baking-and-exporters.md)
 ### Output and scale
 - **File → Print…** writes a **PDF**: one page per sheet at its true paper size, meant to be printed at 100 % ("actual size"). No direct printing for now.
 - **One grid cell is 25.4 mm (1 inch)** on paper, always. The bake's pixels per cell are therefore the print resolution in dpi: 150, 200 or **300** (default).
-- Paper sizes are in **millimetres**. Millimetres exist only in `application::print`, the PDF adapter and the print preview, the way pixels are confined by [0054](0054-where-pixels-may-appear.md); the scene stays in grid units.
+- Paper sizes are in **millimetres**. Millimetres exist only in `application::print`, the print writers (`PrintWriter` implementations) and the print preview in the UI adapter, the way pixels are confined by [0054](0054-where-pixels-may-appear.md); the scene stays in grid units. The pixel/unit rule in `CLAUDE.md` and `docs/architecture/overview.md` says so too.
 
 ### What goes on the paper
 - **Result size**: ISO A0–A4, US Letter, Legal, Tabloid, ANSI C–E, or custom (mm or inches); orientation auto, portrait or landscape; or *Auto: the smallest preset that fits*.
-- **Sides**: a front, and optionally a **back** (double-sided printing). Each side holds one or more **levels**: of the open map, or of **another map file**, read for printing only (it doesn't become the open document).
+- **Sides**: a front, and optionally a **back** (double-sided printing). Each side holds one or more **levels**: of the open map, or of **another map file**, read for printing only through the `SceneRepository` port (wired in `mapsloth-app`; the UI adapter reads no files itself), so it doesn't become the open document.
 - A side's levels are **arranged automatically** on the result area: largest first, in rows, 1 inch apart, turned by 90° when that fits better (can be switched off), each with its name below it. If they don't fit, the dialog says how large the poster would have to be (e.g. "Ground floor is 52 × 40 squares = 1321 × 1016 mm, larger than A0") and offers the next size up. Arranging them by hand comes later.
 - Each level is printed as a **clean player copy**: without GM layers, darkness or lighting, notes or editor marks; the grid can be switched on or off (on by default).
 
@@ -56,7 +56,7 @@ An assembly diagram of the whole poster (both sides when double-sided) with shee
 ### Structure
 - **`application::print`** (pure, no UI, no PDF) turns the settings into a **page model**: the arrangement of levels on each side, the sheet grid, the duplex mirroring, the seam numbers, the overlay pieces and their packing, and per page the baked areas to place (where, at what size, clipped to what) plus the marks as vector shapes (lines, dashes, hatching, text).
 - **Baking by area**: each sheet bakes only the part of each level it shows (plus a cell around it, cropped), never the whole poster, so memory stays at one sheet and the result size has no limit. The cut-and-crop of MCP close-ups moves from `mapsloth-mcp` into `application::bake` (`bake_area`) and serves both. A test checks that a sheet's bake equals the same part cut from a whole bake (no seams).
-- A **`PrintWriter`** port in `application::ports` takes the page model; the adapter **`mapsloth-export-pdf`** writes it as PDF ([0092](0092-pdf-writer-for-print-pdfs.md)). The print preview draws the same page model ([0093](0093-print-mode-with-a-preview.md)), so what is shown is what is printed.
+- A **`PrintWriter` plugin trait** in `mapsloth-plugin-api` takes the page model, like `Exporter` takes `LevelBake` ([0007](0007-plugin-traits-from-day-one.md): output formats are plugin traits, used by the built-in ones, so the API is tried before it is frozen; a mod could add e.g. an SVG cut file for a cutting plotter). Implementors are named `*PrintWriter` (`naming.adl`). The built-in **`PdfPrintWriter`** lives in the adapter **`mapsloth-export-pdf`** ([0092](0092-pdf-writer-for-print-pdfs.md)) and reaches the UI as an injected `Arc<dyn PrintWriter>` from the composition root, as exporters do. The print preview draws the same page model ([0093](0093-print-mode-with-a-preview.md)), so what is shown is what is printed.
 - Text in the PDF uses the standard Helvetica font (no font embedded), so it covers Latin-1 (e.g. umlauts in level names); other characters print as “?”.
 
 ## Consequences
@@ -65,5 +65,10 @@ An assembly diagram of the whole poster (both sides when double-sided) with shee
 - The PDF has to be printed at 100 %; the cover page's calibration bar shows mistakes before every sheet is printed.
 - Two adapters draw the page model (PDF, preview); the model stays the single source.
 - Maps whose squares aren't meant as 1 inch (e.g. a world map) can't be printed to a chosen size yet; *fit to size* could be added as an option later.
-- `mapsloth-export-pdf` joins the adapter lists in `hexagonal.adl` and `external-libraries.adl` (with their rules files) when it is created.
+- Architecture rules, each ADL change with its rules file, fixture and `cargo xtask gen` in the same commit:
+  - `hexagonal.adl`: `mapsloth_export_pdf` joins `Adapters`.
+  - `external-libraries.adl`: it joins `ExportAdapters` (it encodes JPEGs with `image`); a new `LIBRARY Pdf AS pdf_writer` with `ASSERT(only PdfAdapter DEPENDS ON Pdf)`, so the core can't use it.
+  - `naming.adl`: `COMPONENT PrintWriter` with `ASSERT(CLASSES that implement PrintWriter are named *PrintWriter)`.
+- Tests: `application::print` unit tests (incl. the visibility rule and duplex alignment), the area-bake seam test, a golden file of a small PDF (`assert_golden`, ADR-0010), window tests of print mode (ADR-0087).
+- Docs: `overview.md` (crate, `PrintWriter` in the port table, the unit rule), the user guide (printing, assembling, Ctrl+P).
 - Follow-ups: arranging levels by hand in the preview, direct printing, an MCP `print_map` tool, ink saving, fit to size.

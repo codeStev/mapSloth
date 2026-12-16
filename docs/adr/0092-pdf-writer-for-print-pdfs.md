@@ -1,6 +1,6 @@
 # 0092. `pdf-writer` for print PDFs
 
-- Status: Accepted
+- Status: Proposed (accepted when merged into `develop`)
 - Date: 2026-12-16
 
 ## Context
@@ -13,9 +13,9 @@ Printing writes the page model of [0091](0091-printing-maps-as-a-poster-pdf.md) 
 - **Writing PDF by hand**: possible for a small subset, but cross-reference tables, streams and escaping are easy to get subtly wrong.
 
 ## Decision
-`pdf-writer`, only in `mapsloth-export-pdf`. Images are embedded as JPEG (`DCTDecode`, encoded with the already used `image` crate) or deflate-compressed RGB (`FlateDecode`, with `miniz_oxide`/`flate2`, already in the dependency tree); text uses the standard Helvetica font, nothing embedded.
+`pdf-writer`, only in `mapsloth-export-pdf` (`ASSERT(only PdfAdapter DEPENDS ON Pdf)` in `external-libraries.adl`). Images are embedded as JPEG (`DCTDecode`, encoded with the already used `image` crate) or deflate-compressed RGB (`FlateDecode`, with `flate2` 1.x, a stable crate already in the dependency tree; not `miniz_oxide` directly, which is pre-1.0); text uses the standard Helvetica font, nothing embedded.
 
 ## Consequences
-- No new transitive dependencies besides `pdf-writer` itself.
+- No new crates in the tree besides `pdf-writer` itself.
 - The adapter does its own little layout (placing images, drawing marks), which the page model already decides.
 - Upgrades may change its API (pre-1.0); the use is confined to one adapter.

@@ -1,7 +1,8 @@
 # 0093. Print mode with a preview
 
-- Status: Accepted (agreed with the project owner on 2026-12-16)
+- Status: Proposed (agreed with the project owner on 2026-12-16; accepted when merged into `develop`)
 - Date: 2026-12-16
+- Amends: [0059](0059-workbench-desktop-layout.md) (in print mode the left dock shows the print settings instead of the tools; still no floating windows)
 
 ## Context
 Printing a poster ([0091](0091-printing-maps-as-a-poster-pdf.md)) has many settings (result and piece size, sides, levels, margins, overlap, duplex), and their effect — where the cuts run through the maps, how many sheets, what each sheet looks like — is only clear when seen. The project owner wants a proper preview of how the pieces look joined. The workbench layout ([0059](0059-workbench-desktop-layout.md)) has no floating windows, and a dialog is too small to preview an A0 poster.
@@ -13,7 +14,9 @@ Printing a poster ([0091](0091-printing-maps-as-a-poster-pdf.md)) has many setti
   - **Sheets**: every page as it is printed: margins, cut lines, glue strips, seam numbers, bleed, cover page.
   - **Front / Back** (double-sided): the back seen from behind (what you will see) or as printed (mirrored order).
 - The sheet count, poster size and fit messages update while typing; the preview images are baked in the background at low resolution, the PDF at full resolution, with progress, as exports are.
-- The UI adapter draws the **page model** from `application::print` (images, vector marks, texts) with Slint elements; it decides nothing itself.
+- The UI adapter draws the **page model** from `application::print` (images, vector marks, texts) with Slint elements; it decides nothing itself. It gets the print writer as an injected `Arc<dyn PrintWriter>` and reads another map file through the `SceneRepository` port, never directly.
+- Print settings are saved through the `SettingsStore` (`application::settings`).
+- Window tests (ADR-0087): entering and leaving print mode, a changed setting updating the sheet count.
 
 ## Consequences
 - What is shown is what the PDF holds: both come from one page model.
