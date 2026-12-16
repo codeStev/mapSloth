@@ -23,7 +23,8 @@ pub struct SheetSettings {
     pub margin: Mm,
     /// How far neighbouring sheets overlap: the glue strip.
     pub overlap: Mm,
-    /// How far the image runs past a cut line.
+    /// How far the image runs past a cut line; the marks of a cut side
+    /// (seam number, label) are printed there and cut off.
     pub bleed: Mm,
     /// Printed on both sides.
     pub duplex: bool,
@@ -36,7 +37,7 @@ impl Default for SheetSettings {
             orientation: Orientation::Auto,
             margin: 5.0,
             overlap: 10.0,
-            bleed: 3.0,
+            bleed: 6.0,
             duplex: false,
         }
     }
