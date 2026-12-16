@@ -13,7 +13,7 @@ mod objects;
 
 use mapsloth_application::{
     arrange::{self, Arrange},
-    bake::{BakeOptions, bake, for_export},
+    bake::{BakeOptions, bake, crop, for_export, framed},
     breaking,
     document::place_object,
     doors, fills,
@@ -21,7 +21,7 @@ use mapsloth_application::{
     layers, levels, lights,
     limits::{self, OutOfRange},
     notes, paths, portals,
-    ports::{AssetQuery, DecodedImage, FacetCount},
+    ports::{AssetQuery, FacetCount},
     prefabs,
     scatter::{Rng, Scatter, scatter, unscatter},
     selection::{self, Element, Selection},
@@ -33,8 +33,8 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::{Appearance, Color},
     command::{
-        Command, CommandError, MAX_MAP_CELLS, RenameMapCommand, ResizeMapCommand,
-        SetDarknessCommand, SetGridCommand, SetLayerCommand,
+        CommandError, MAX_MAP_CELLS, RenameMapCommand, ResizeMapCommand, SetDarknessCommand,
+        SetGridCommand, SetLayerCommand,
     },
     door::{DoorKind, DoorSound, DoorState},
     fill::rectangle,
@@ -776,53 +776,6 @@ impl MapSlothMcp {
             + Self::layout_router()
             + Self::assets_router()
             + Self::files_router()
-    }
-}
-
-/// `scene` cut down to the whole cells around `area` (cells: x, y, width,
-/// height, within the map), so a close-up bakes only them: content moved
-/// so they start at the map's corner (an even number of rows or columns on
-/// hex grids, which stagger). Returns the scene and where `area` is in it.
-fn framed(mut scene: Scene, area: [f64; 4]) -> (Scene, [f64; 4]) {
-    let size = scene.size;
-    let x0 = area[0].clamp(0.0, size.x).floor();
-    let y0 = area[1].clamp(0.0, size.y).floor();
-    let (x0, y0) = match scene.grid.kind {
-        GridKind::HexColumn => (x0 - x0.rem_euclid(2.0), y0),
-        GridKind::HexRow => (x0, y0 - y0.rem_euclid(2.0)),
-        GridKind::Square | GridKind::None => (x0, y0),
-    };
-    let x1 = (area[0] + area[2]).clamp(0.0, size.x).ceil().max(x0 + 1.0);
-    let y1 = (area[1] + area[3]).clamp(0.0, size.y).ceil().max(y0 + 1.0);
-    let cut = ResizeMapCommand::shifted(Point::new(x1 - x0, y1 - y0), Point::new(-x0, -y0));
-    match cut.apply(&mut scene) {
-        Ok(_) => (scene, [area[0] - x0, area[1] - y0, area[2], area[3]]),
-        // Not expected (whole, even shifts); the whole map then.
-        Err(_) => (scene, area),
-    }
-}
-
-/// The pixels of `area` (cells) of a bake at `ppc` pixels per cell.
-fn crop(image: &DecodedImage, area: [f64; 4], ppc: u32) -> DecodedImage {
-    let px = |v: f64, max: u32| ((v * f64::from(ppc)).round().max(0.0) as u32).min(max);
-    let (x0, y0) = (px(area[0], image.width), px(area[1], image.height));
-    let (x1, y1) = (
-        px(area[0] + area[2], image.width),
-        px(area[1] + area[3], image.height),
-    );
-    let (w, h) = (x1.saturating_sub(x0).max(1), y1.saturating_sub(y0).max(1));
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in y0..(y0 + h).min(image.height) {
-        let start = ((y * image.width + x0) * 4) as usize;
-        let end = start + ((w.min(image.width - x0)) * 4) as usize;
-        rgba.extend_from_slice(&image.rgba[start..end]);
-    }
-    let w = w.min(image.width - x0);
-    let h = (rgba.len() / 4) as u32 / w.max(1);
-    DecodedImage {
-        width: w,
-        height: h,
-        rgba,
     }
 }
 

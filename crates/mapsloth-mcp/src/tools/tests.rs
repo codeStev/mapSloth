@@ -11,13 +11,12 @@ use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     document::{Document, new_scene, new_scene_of},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary, IdGenerator,
-        ImportReport, NoAssets, PackInfo, RepositoryError, SceneRepository, SequentialIdGenerator,
-        TagSet,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
+        DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
+        SceneRepository, SequentialIdGenerator, TagSet,
     },
     testing::MemoryPrefabStore,
 };
-use mapsloth_domain::light::Light;
 use mapsloth_plugin_api::{
     Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, VttScene,
     VttStructure, World,
@@ -1794,24 +1793,6 @@ async fn a_close_up_of_a_large_map_keeps_its_detail() {
         text.starts_with("1000×1000 px, 100 px per cell, top-left at cell (100.5, 100)"),
         "only the area is baked, at the asked detail: {text}"
     );
-}
-
-#[test]
-fn a_close_up_moves_the_map_so_its_cells_start_at_the_corner() {
-    let mut scene = new_scene(&mut SequentialIdGenerator::default());
-    scene.size = Point::new(40.0, 30.0);
-    scene
-        .lights
-        .push(Light::torch(LightId(1), Point::new(12.5, 7.5)));
-    let (cut, area) = framed(scene.clone(), [10.5, 5.25, 4.0, 3.0]);
-    assert_eq!(cut.size, Point::new(5.0, 4.0), "the whole cells around it");
-    assert_eq!(area, [0.5, 0.25, 4.0, 3.0]);
-    assert_eq!(cut.lights[0].position, Point::new(2.5, 2.5));
-    // Hex rows stagger: the cut starts on an even row.
-    scene.grid.kind = GridKind::HexRow;
-    let (cut, area) = framed(scene, [10.5, 5.25, 4.0, 3.0]);
-    assert_eq!(area, [0.5, 1.25, 4.0, 3.0]);
-    assert_eq!(cut.lights[0].position, Point::new(2.5, 3.5));
 }
 
 #[tokio::test]
