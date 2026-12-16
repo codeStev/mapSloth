@@ -110,14 +110,29 @@ fn smallest(
 ) -> Option<Chosen> {
     let mut sorted = sizes.to_vec();
     sorted.sort_by(|a, b| a.paper().area().total_cmp(&b.paper().area()));
-    sorted.iter().find_map(|size| {
-        turns(orientation).into_iter().find_map(|o| {
-            let paper = size.paper().oriented(o);
+    sorted
+        .iter()
+        .find_map(|size| on_paper(front, back, size.paper(), &size.name(), orientation))
+}
+
+/// `paper` turned as allowed so both sides fit, preferring the way that
+/// turns fewer levels (upright when equal).
+fn on_paper(
+    front: &[ArrangeItem],
+    back: &[ArrangeItem],
+    paper: Paper,
+    name: &str,
+    orientation: Orientation,
+) -> Option<Chosen> {
+    turns(orientation)
+        .into_iter()
+        .filter_map(|o| {
+            let paper = paper.oriented(o);
             let f = arrange::arrange(front, paper);
             let b = arrange::arrange(back, paper);
-            (f.fits(paper) && b.fits(paper)).then(|| (paper, size.name(), f, b))
+            (f.fits(paper) && b.fits(paper)).then(|| (paper, name.to_string(), f, b))
         })
-    })
+        .min_by_key(|(_, _, f, b)| f.turned() + b.turned())
 }
 
 /// The result size the settings ask for, with both sides arranged on it.
@@ -128,14 +143,14 @@ fn choose_result(
 ) -> Result<Chosen, PrintError> {
     match &s.result {
         ResultSize::Paper(size, orientation) => {
+            if let Some(chosen) = on_paper(front, back, size.paper(), &size.name(), *orientation) {
+                return Ok(chosen);
+            }
             let mut first_failure = None;
             for o in turns(*orientation) {
                 let paper = size.paper().oriented(o);
                 let f = arrange::arrange(front, paper);
                 let b = arrange::arrange(back, paper);
-                if f.fits(paper) && b.fits(paper) {
-                    return Ok((paper, size.name(), f, b));
-                }
                 if first_failure.is_none() {
                     let (is_back, a) = if f.fits(paper) {
                         (true, &b)
@@ -403,7 +418,17 @@ fn poster(
     let (result, result_name, front_arr, back_arr) = choose_result(&front_items, &back_items, s)?;
 
     let front_placed = placed(front, &front_arr, s.names);
-    let back_placed = placed(back, &back_arr, s.names);
+    let mut back_placed = placed(back, &back_arr, s.names);
+    // Seen from behind, the back's arrangement starts at the right edge,
+    // so it lies behind the front's (which starts at the left): the
+    // fewest sheets carry both.
+    let shift = result.width - back_arr.width;
+    for p in &mut back_placed {
+        p.map.x += shift;
+        if let Some(name) = &mut p.name {
+            name.x += shift;
+        }
+    }
     let occupied = |p: &[Placed]| -> Vec<RectMm> {
         p.iter()
             .flat_map(|p| std::iter::once(p.map).chain(p.name))
@@ -919,7 +944,8 @@ fn cover(l: &PrintLayout, s: &PrintSettings) -> Page {
         items.push(line(x, y - tick, x, y, 0.3));
     }
     items.push(text(x0 + 50.0, y + 4.5, 3.2, "100 mm", false));
-    let sq = RectMm::new(x0 + 115.0, y - MM_PER_CELL / 2.0, MM_PER_CELL, MM_PER_CELL);
+    // Beside the bar, hanging down from it.
+    let sq = RectMm::new(x0 + 115.0, y - 4.0, MM_PER_CELL, MM_PER_CELL);
     if sq.right() < paper.width - m {
         items.push(frame(sq, 0.4, None, 0.0));
         items.push(text(
@@ -930,7 +956,7 @@ fn cover(l: &PrintLayout, s: &PrintSettings) -> Page {
             false,
         ));
     }
-    y += MM_PER_CELL / 2.0 + 10.0;
+    y += MM_PER_CELL + 4.0;
 
     // Assembly diagram(s): the front, and the back seen from behind.
     let sides = if l.duplex() { 2 } else { 1 };

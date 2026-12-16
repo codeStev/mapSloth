@@ -10,7 +10,13 @@ fn level(key: usize, w: f64, h: f64) -> PrintLevel {
 }
 
 fn duplex_settings() -> PrintSettings {
-    PrintSettings::default()
+    PrintSettings {
+        sheets: SheetSettings {
+            orientation: Orientation::Portrait,
+            ..SheetSettings::default()
+        },
+        ..PrintSettings::default()
+    }
 }
 
 fn single() -> PrintLayout {
@@ -192,14 +198,13 @@ fn a_turned_level_maps_its_cells_turned() {
 }
 
 #[test]
-fn a_back_level_in_the_top_left_corner_is_behind_the_right_column() {
+fn a_small_back_level_lies_behind_the_front_s_top_left() {
     let l = layout(
         &[level(0, 30.0, 40.0)],
         &[level(1, 3.0, 3.0)],
         &duplex_settings(),
     )
     .unwrap();
-    let last = l.grid.cols.count - 1;
     let behind: Vec<&Sheet> = l
         .pages
         .iter()
@@ -214,13 +219,9 @@ fn a_back_level_in_the_top_left_corner_is_behind_the_right_column() {
         })
         .map(|(i, _)| &l.grid.sheets[i])
         .collect();
-    // Seen from behind, the left edge is the front's right edge.
-    assert!(behind.iter().any(|s| s.col == last && s.row == 0));
-    assert!(
-        behind.iter().all(|s| s.col + 1 >= last && s.row == 0),
-        "{behind:?}"
-    );
-    // On the front, that sheet shows the front level's right part, not it.
+    // Behind the front's first sheet (A1), nowhere else.
+    assert_eq!(behind.len(), 1, "{behind:?}");
+    assert_eq!((behind[0].col, behind[0].row), (0, 0));
     let fronts_with_back_level = l
         .pages
         .iter()
@@ -541,4 +542,33 @@ mod suggestions_and_posters {
             Err(PrintError::NothingToPrint)
         );
     }
+}
+
+#[test]
+fn levels_are_only_turned_when_that_is_needed() {
+    // 20 × 14 cells fit A2 lying flat: not turned onto upright A2.
+    let l = layout(&[level(0, 20.0, 14.0)], &[], &PrintSettings::default()).unwrap();
+    assert_eq!(l.result_name, "A2");
+    assert!(l.result.is_landscape());
+    assert!(!l.front[0].turned);
+}
+
+#[test]
+fn the_back_lies_behind_the_front() {
+    let l = layout(
+        &[level(0, 20.0, 14.0)],
+        &[level(1, 16.0, 12.0)],
+        &PrintSettings::default(),
+    )
+    .unwrap();
+    // In front coordinates both start at the left edge.
+    let back_in_front = mirrored(l.back[0].map, l.result.width);
+    assert!(
+        (back_in_front.right() - cells_to_mm(16.0)).abs() < 1e-9,
+        "{back_in_front:?}"
+    );
+    assert_eq!(l.front[0].map.x, 0.0);
+    // So the sheets for the front carry the back as well.
+    let single = layout(&[level(0, 20.0, 14.0)], &[], &PrintSettings::default()).unwrap();
+    assert_eq!(l.result_name, single.result_name);
 }

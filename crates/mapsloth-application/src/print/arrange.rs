@@ -44,6 +44,11 @@ pub struct Arrangement {
 }
 
 impl Arrangement {
+    /// How many items are turned.
+    pub fn turned(&self) -> usize {
+        self.placements.iter().filter(|p| p.turned).count()
+    }
+
     /// Whether everything lies within `area`.
     pub fn fits(&self, area: Paper) -> bool {
         const EPS: Mm = 1e-6;
@@ -60,9 +65,10 @@ pub fn arrange(items: &[Item], area: Paper) -> Arrangement {
     let mut consider = |turned: &[bool]| {
         let a = shelves(items, turned, area.width);
         let fits = a.fits(area);
-        // Fitting ones by height, others by the area they'd need.
+        // Fitting ones by how many are turned (only turn when it helps),
+        // then height; others by the area they'd need.
         let score = if fits {
-            a.height + a.width * 1e-6
+            a.turned() as f64 * 1e6 + a.height + a.width * 1e-6
         } else {
             a.width.max(area.width) * a.height.max(area.height)
         };
