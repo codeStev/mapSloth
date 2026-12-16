@@ -15,6 +15,7 @@ use mapsloth_application::{
         bake::PageImages,
         model::{Frame, Hatch, Item, Line, Page, Text},
         paper::{Mm, RectMm},
+        tone::is_grey,
     },
 };
 use mapsloth_plugin_api::{ExportError, PrintWriter};
@@ -97,12 +98,19 @@ fn pdf(
                     .image(map)
                     .map_err(|e| ExportError::Bake(e.to_string()))?;
                 let id = ids.next();
-                let jpeg = jpeg(&image)?;
+                // Grey parts as grey images: smaller, and printed with
+                // black ink only by most printers (ADR-0091).
+                let grey = is_grey(&image);
+                let jpeg = jpeg(&image, grey)?;
                 let mut x = out.image_xobject(id, &jpeg);
                 x.filter(Filter::DctDecode);
                 x.width(image.width as i32);
                 x.height(image.height as i32);
-                x.color_space().device_rgb();
+                if grey {
+                    x.color_space().device_gray();
+                } else {
+                    x.color_space().device_rgb();
+                }
                 x.bits_per_component(8);
                 x.finish();
                 parts.push(id);
@@ -143,15 +151,21 @@ fn image_name(i: usize) -> String {
     format!("Im{i}")
 }
 
-fn jpeg(image: &DecodedImage) -> Result<Vec<u8>, ExportError> {
-    let rgb: Vec<u8> = image
-        .rgba
-        .chunks_exact(4)
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
+fn jpeg(image: &DecodedImage, grey: bool) -> Result<Vec<u8>, ExportError> {
+    let (pixels, kind): (Vec<u8>, _) = if grey {
+        let l = image.rgba.chunks_exact(4).map(|p| p[0]).collect();
+        (l, ExtendedColorType::L8)
+    } else {
+        let rgb = image
+            .rgba
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        (rgb, ExtendedColorType::Rgb8)
+    };
     let mut buf = Vec::new();
     JpegEncoder::new_with_quality(&mut buf, JPEG_QUALITY)
-        .encode(&rgb, image.width, image.height, ExtendedColorType::Rgb8)
+        .encode(&pixels, image.width, image.height, kind)
         .map_err(|e| ExportError::Encode(e.to_string()))?;
     Ok(buf)
 }

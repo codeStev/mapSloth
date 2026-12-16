@@ -103,3 +103,36 @@ fn backs_are_turned_and_moved_as_asked() {
     assert!(c.contains("-1 0 0 -1 "), "{c}");
     assert!(c.contains("1 0 0 1 1.5 0 cm"), "{c}");
 }
+
+/// Plain grey or plain red parts.
+struct Flat([u8; 3]);
+
+impl PageImages for Flat {
+    fn image(&self, map: &MapImage) -> Result<DecodedImage, PartError> {
+        let (w, h) = (
+            ((map.cells.w * 4.0).ceil() as u32).max(1),
+            ((map.cells.h * 4.0).ceil() as u32).max(1),
+        );
+        let [r, g, b] = self.0;
+        Ok(DecodedImage {
+            width: w,
+            height: h,
+            rgba: [r, g, b, 255].repeat((w * h) as usize),
+        })
+    }
+}
+
+#[test]
+fn grey_parts_are_grey_images_colour_parts_colour_ones() {
+    let pages = small_print(false);
+    let dir = tempfile::tempdir().unwrap();
+    for (colour, grey) in [([128, 128, 128], true), ([200, 40, 40], false)] {
+        let path = dir.path().join("poster.pdf");
+        PdfPrintWriter
+            .write(&pages, &Flat(colour), &path, &mut |_, _| {})
+            .unwrap();
+        let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
+        assert_eq!(text.contains("/DeviceGray"), grey);
+        assert_eq!(text.contains("/DeviceRGB"), !grey);
+    }
+}

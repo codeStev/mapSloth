@@ -31,6 +31,11 @@ MapSloth already bakes maps on the CPU ([0027](0027-cpu-baking-and-exporters.md)
 - A side's levels are **arranged automatically** on the result area: largest first, in rows, 1 inch apart, turned by 90° when that fits better (can be switched off), each with its name below it. If they don't fit, the dialog says how large the poster would have to be (e.g. "Ground floor is 52 × 40 squares = 1321 × 1016 mm, larger than A0") and offers the next size up. Arranging them by hand comes later.
 - Each level is printed as a **clean player copy**: without GM layers, darkness or lighting, notes or editor marks; the grid can be switched on or off (on by default).
 
+### Black and white
+- **Colour**: *colour* (default), *greyscale* or *greyscale, ink saving*. Plain greyscale merges colours of equal brightness (red blood on green grass), so the greyscale modes keep brightness and add a share of each level's main colour contrast (the principal axis of its colours apart from brightness, turned so light stays light), then stretch the tones (by at most 2.5×) between 25 % grey and nearly white, so black lines (grid, walls) stay visible on the darkest tone. Tones are measured once per level from a small whole-level bake, never per sheet, so neighbouring sheets match at their seams. *Ink saving* keeps the darkest tone at 45 % grey, so a dark dungeon isn't a black slab; lines stay black.
+- **Walls as lines** (any colour mode): walls that block movement are drawn as clear black lines with a thin white casing over their art, doors and windows as thin lines across their opening; secret doors as wall (players mustn't see them), broken doors and breaches open.
+- Greyscale map parts are embedded as grey images (`DeviceGray`): smaller files, and most printers then print them with black ink only.
+
 ### Sheets
 - **Piece size**: A4, A3, Letter, Legal or custom; orientation auto (whichever needs fewer sheets) or fixed; **printer margin** (default 5 mm) that the printer can't print on; **overlap** (default 10 mm).
 - The sheet grid starts at the result's top left corner; columns are lettered, rows numbered (**C2**). Sheets with nothing printed on them are left out (double-sided: only if both sides are empty).

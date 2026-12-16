@@ -1,22 +1,26 @@
 //! Prints a synthetic map (coloured terrain, no assets) as a poster PDF,
 //! to look at the result: `cargo run -p mapsloth-export-pdf --example
-//! sample_poster -- <out.pdf> [cols rows] [double]`.
+//! sample_poster -- <out.pdf> [cols rows] [double] [grey|ink] [walls]`.
 
 use std::{env, path::PathBuf};
 
 use mapsloth_application::{
     ports::{AssetError, AssetImages, DecodedImage, NoAssets},
     print::{
-        bake::{PrintBaker, player_copy},
+        bake::{PrintBaker, PrintLook, player_copy},
         layout::{Grouping, PrintLevel, PrintSettings, plan},
+        tone::ColourMode,
     },
 };
 use mapsloth_domain::{
     color::Color,
+    door::{Door, DoorKind, DoorState},
     geometry::Point,
-    id::{LayerId, SceneId},
+    id::{DoorId, LayerId, SceneId, WallId},
+    opaque::Opaque,
     scene::{ContentHash, Grid, Layer, LayerKind, Scene},
     terrain::Terrain,
+    wall::{Blocking, Wall},
 };
 use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_plugin_api::PrintWriter;
@@ -50,6 +54,38 @@ fn map(w: f64, h: f64, a: Color, b: Color) -> Scene {
         }
     }
     s.terrain = Some(t);
+    // A room with a door in its bottom wall.
+    let (x0, y0, x1, y1) = (2.0, 2.0, w - 3.0, h - 3.0);
+    s.walls.push(Wall {
+        id: WallId(1),
+        points: vec![
+            Point::new(x0, y1),
+            Point::new(x0, y0),
+            Point::new(x1, y0),
+            Point::new(x1, y1),
+            Point::new(x0, y1),
+        ],
+        blocks: Blocking::WALL,
+        levels: Vec::new(),
+        style: None,
+        thickness: None,
+        one_way: None,
+        proximity: None,
+        opaque: Opaque::default(),
+    });
+    let bottom = x1 - x0;
+    s.doors.push(Door {
+        id: DoorId(1),
+        wall: WallId(1),
+        segment: 3,
+        span: (0.5 - 1.0 / bottom, 0.5),
+        kind: DoorKind::Door,
+        state: DoorState::Closed,
+        art: None,
+        animation: Default::default(),
+        sound: None,
+        opaque: Opaque::default(),
+    });
     s
 }
 
@@ -58,7 +94,20 @@ fn main() {
     let out = PathBuf::from(args.get(1).map_or("sample.pdf", String::as_str));
     let cols: f64 = args.get(2).and_then(|a| a.parse().ok()).unwrap_or(20.0);
     let rows: f64 = args.get(3).and_then(|a| a.parse().ok()).unwrap_or(14.0);
-    let double = args.iter().any(|a| a == "double");
+    let has = |flag: &str| args.iter().any(|a| a == flag);
+    let double = has("double");
+    let look = PrintLook {
+        dpi: 150,
+        grid: true,
+        colour: if has("ink") {
+            ColourMode::InkSaving
+        } else if has("grey") {
+            ColourMode::Greyscale
+        } else {
+            ColourMode::Colour
+        },
+        wall_lines: has("walls"),
+    };
 
     let front = map(
         cols,
@@ -91,7 +140,7 @@ fn main() {
         &settings,
     )
     .expect("laying out");
-    let mut baker = PrintBaker::new(&NoAssets, &NoImages, 150, true);
+    let mut baker = PrintBaker::new(&NoAssets, &NoImages, look);
     baker.add_level(0, player_copy(&front, front.level.id).expect("front level"));
     baker.add_level(1, player_copy(&back, back.level.id).expect("back level"));
     let poster = &plan.posters[0];
