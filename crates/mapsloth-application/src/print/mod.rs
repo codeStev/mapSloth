@@ -5,6 +5,7 @@
 
 pub mod arrange;
 pub mod bake;
+pub mod job;
 pub mod layout;
 pub mod model;
 pub mod overlay;
