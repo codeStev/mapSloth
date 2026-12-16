@@ -44,6 +44,11 @@ pub struct PrintLevel {
 /// The size of the glued poster.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResultSize {
+    /// The smallest size of the piece's family (A sizes for A pieces, US
+    /// sizes for US ones) on which everything fits; beyond the largest, a
+    /// custom size rounded up to whole centimetres. The default: a map
+    /// that doesn't fill A0 isn't printed on A0.
+    Suggested(Orientation),
     /// This paper, turned as given (auto: upright when it fits).
     Paper(PaperSize, Orientation),
     /// The smallest of these on which everything fits.
@@ -52,7 +57,133 @@ pub enum ResultSize {
 
 impl Default for ResultSize {
     fn default() -> Self {
-        ResultSize::Paper(PaperSize::A0, Orientation::Auto)
+        ResultSize::Suggested(Orientation::Auto)
+    }
+}
+
+/// The sizes a result is suggested from, for pieces of `piece`: A sizes
+/// unless the piece is a US size.
+pub fn suggested_sizes(piece: Paper) -> Vec<PaperSize> {
+    let p = piece.portrait();
+    let us = [PaperSize::Letter, PaperSize::Legal, PaperSize::Tabloid]
+        .iter()
+        .any(|s| {
+            let q = s.paper();
+            (q.width - p.width).abs() < 1.0 && (q.height - p.height).abs() < 1.0
+        });
+    if us {
+        vec![
+            PaperSize::Letter,
+            PaperSize::Tabloid,
+            PaperSize::AnsiC,
+            PaperSize::AnsiD,
+            PaperSize::AnsiE,
+        ]
+    } else {
+        vec![
+            PaperSize::A5,
+            PaperSize::A4,
+            PaperSize::A3,
+            PaperSize::A2,
+            PaperSize::A1,
+            PaperSize::A0,
+        ]
+    }
+}
+
+/// The turns `orientation` allows.
+fn turns(orientation: Orientation) -> Vec<Orientation> {
+    match orientation {
+        Orientation::Auto => vec![Orientation::Portrait, Orientation::Landscape],
+        o => vec![o],
+    }
+}
+
+type Chosen = (Paper, String, Arrangement, Arrangement);
+
+/// The smallest of `sizes` (each turned as allowed) on which both sides fit.
+fn smallest(
+    front: &[ArrangeItem],
+    back: &[ArrangeItem],
+    sizes: &[PaperSize],
+    orientation: Orientation,
+) -> Option<Chosen> {
+    let mut sorted = sizes.to_vec();
+    sorted.sort_by(|a, b| a.paper().area().total_cmp(&b.paper().area()));
+    sorted.iter().find_map(|size| {
+        turns(orientation).into_iter().find_map(|o| {
+            let paper = size.paper().oriented(o);
+            let f = arrange::arrange(front, paper);
+            let b = arrange::arrange(back, paper);
+            (f.fits(paper) && b.fits(paper)).then(|| (paper, size.name(), f, b))
+        })
+    })
+}
+
+/// The result size the settings ask for, with both sides arranged on it.
+fn choose_result(
+    front: &[ArrangeItem],
+    back: &[ArrangeItem],
+    s: &PrintSettings,
+) -> Result<Chosen, PrintError> {
+    match &s.result {
+        ResultSize::Paper(size, orientation) => {
+            let mut first_failure = None;
+            for o in turns(*orientation) {
+                let paper = size.paper().oriented(o);
+                let f = arrange::arrange(front, paper);
+                let b = arrange::arrange(back, paper);
+                if f.fits(paper) && b.fits(paper) {
+                    return Ok((paper, size.name(), f, b));
+                }
+                if first_failure.is_none() {
+                    let (is_back, a) = if f.fits(paper) {
+                        (true, &b)
+                    } else {
+                        (false, &f)
+                    };
+                    first_failure = Some(PrintError::DoesNotFit {
+                        back: is_back,
+                        needed: Paper::new(a.width.max(paper.width), a.height.max(paper.height)),
+                    });
+                }
+            }
+            Err(first_failure.unwrap_or(PrintError::NoPaperFits))
+        }
+        ResultSize::Smallest(sizes, orientation) => {
+            smallest(front, back, sizes, *orientation).ok_or(PrintError::NoPaperFits)
+        }
+        ResultSize::Suggested(orientation) => {
+            let sizes = suggested_sizes(s.sheets.piece);
+            if let Some(chosen) = smallest(front, back, &sizes, *orientation) {
+                return Ok(chosen);
+            }
+            // Larger than every size: as large as needed, in whole cm, on
+            // the largest size's width (turned as allowed), the smaller.
+            let largest = sizes
+                .iter()
+                .map(|p| p.paper())
+                .max_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or(PaperSize::A0.paper());
+            let round = |v: Mm| (v / 10.0).ceil() * 10.0;
+            let custom = turns(*orientation)
+                .into_iter()
+                .map(|o| {
+                    let width = largest.oriented(o).width;
+                    let f = arrange::arrange(front, Paper::new(width, Mm::INFINITY));
+                    let b = arrange::arrange(back, Paper::new(width, Mm::INFINITY));
+                    Paper::new(
+                        round(f.width.max(b.width).max(1.0)),
+                        round(f.height.max(b.height).max(1.0)),
+                    )
+                })
+                .min_by(|a, b| a.area().total_cmp(&b.area()))
+                .unwrap_or(largest);
+            let f = arrange::arrange(front, custom);
+            let b = arrange::arrange(back, custom);
+            let name = PaperSize::Custom(custom).name();
+            Ok((custom, name, f, b))
+        }
     }
 }
 
@@ -154,6 +285,10 @@ pub struct Placed {
 pub struct PrintLayout {
     /// The glued poster's size, turned as used.
     pub result: Paper,
+    /// Its name, e.g. `A2` (or its size, when custom).
+    pub result_name: String,
+    /// Which poster of how many, when printed as several.
+    pub number: Option<(usize, usize)>,
     /// The levels on the front.
     pub front: Vec<Placed>,
     /// The levels on the back (seen from behind); empty single-sided.
@@ -183,11 +318,80 @@ fn items_for(levels: &[PrintLevel], s: &PrintSettings) -> Vec<ArrangeItem> {
         .collect()
 }
 
+/// How the chosen levels are spread over posters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Grouping {
+    /// All on one poster (per side), arranged together.
+    #[default]
+    Together,
+    /// One poster per level, each with its own size, sheets and cover;
+    /// double-sided, the `n`th back level goes behind the `n`th front one.
+    Separately,
+}
+
+/// One or more posters to print, one after another.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrintPlan {
+    /// The posters.
+    pub posters: Vec<PrintLayout>,
+}
+
+impl PrintPlan {
+    /// Every page of every poster, in printing order.
+    pub fn pages(&self) -> Vec<Page> {
+        self.posters.iter().flat_map(|p| p.pages.clone()).collect()
+    }
+
+    /// How many sheets are printed, covers not counted.
+    pub fn sheets(&self) -> usize {
+        self.posters.iter().map(|p| p.grid.sheets.len()).sum()
+    }
+}
+
+/// Lays out the chosen `front` and `back` levels (only those are
+/// printed) on one poster or one per level.
+pub fn plan(
+    front: &[PrintLevel],
+    back: &[PrintLevel],
+    grouping: Grouping,
+    s: &PrintSettings,
+) -> Result<PrintPlan, PrintError> {
+    let posters = match grouping {
+        Grouping::Together => vec![layout(front, back, s)?],
+        Grouping::Separately => {
+            let count = front.len().max(back.len());
+            (0..count)
+                .map(|i| {
+                    let f: Vec<PrintLevel> = front.get(i).cloned().into_iter().collect();
+                    let b: Vec<PrintLevel> = back.get(i).cloned().into_iter().collect();
+                    let number = (count > 1).then_some((i + 1, count));
+                    poster(&f, &b, s, number)
+                })
+                .collect::<Result<_, _>>()?
+        }
+    };
+    if posters.is_empty() {
+        return Err(PrintError::NothingToPrint);
+    }
+    Ok(PrintPlan { posters })
+}
+
 /// Lays out `front` and (double-sided, when not empty) `back` levels.
 pub fn layout(
     front: &[PrintLevel],
     back: &[PrintLevel],
     s: &PrintSettings,
+) -> Result<PrintLayout, PrintError> {
+    poster(front, back, s, None)
+}
+
+/// One poster; `number` (n of m) prefixes its sheet labels (`2-C3`) and
+/// names it on its cover.
+fn poster(
+    front: &[PrintLevel],
+    back: &[PrintLevel],
+    s: &PrintSettings,
+    number: Option<(usize, usize)>,
 ) -> Result<PrintLayout, PrintError> {
     if front.is_empty() && back.is_empty() {
         return Err(PrintError::NothingToPrint);
@@ -196,57 +400,7 @@ pub fn layout(
     let front_items = items_for(front, s);
     let back_items = items_for(back, s);
 
-    let (result, front_arr, back_arr) = match &s.result {
-        ResultSize::Paper(size, orientation) => {
-            let turns = match orientation {
-                Orientation::Auto => vec![Orientation::Portrait, Orientation::Landscape],
-                o => vec![*o],
-            };
-            let mut first_failure = None;
-            let mut found = None;
-            for o in turns {
-                let paper = size.paper().oriented(o);
-                let f = arrange::arrange(&front_items, paper);
-                let b = arrange::arrange(&back_items, paper);
-                if f.fits(paper) && b.fits(paper) {
-                    found = Some((paper, f, b));
-                    break;
-                }
-                if first_failure.is_none() {
-                    let (back, a) = if f.fits(paper) {
-                        (true, &b)
-                    } else {
-                        (false, &f)
-                    };
-                    first_failure = Some(PrintError::DoesNotFit {
-                        back,
-                        needed: Paper::new(a.width.max(paper.width), a.height.max(paper.height)),
-                    });
-                }
-            }
-            match found {
-                Some(x) => x,
-                None => return Err(first_failure.unwrap_or(PrintError::NoPaperFits)),
-            }
-        }
-        ResultSize::Smallest(sizes, orientation) => {
-            let mut sorted: Vec<Paper> = sizes.iter().map(|p| p.paper()).collect();
-            sorted.sort_by(|a, b| a.area().total_cmp(&b.area()));
-            let turns = match orientation {
-                Orientation::Auto => vec![Orientation::Portrait, Orientation::Landscape],
-                o => vec![*o],
-            };
-            sorted
-                .iter()
-                .flat_map(|p| turns.iter().map(move |o| p.oriented(*o)))
-                .find_map(|paper| {
-                    let f = arrange::arrange(&front_items, paper);
-                    let b = arrange::arrange(&back_items, paper);
-                    (f.fits(paper) && b.fits(paper)).then_some((paper, f, b))
-                })
-                .ok_or(PrintError::NoPaperFits)?
-        }
-    };
+    let (result, result_name, front_arr, back_arr) = choose_result(&front_items, &back_items, s)?;
 
     let front_placed = placed(front, &front_arr, s.names);
     let back_placed = placed(back, &back_arr, s.names);
@@ -267,9 +421,17 @@ pub fn layout(
         &sheet_settings,
     )
     .map_err(PrintError::Sheets)?;
+    let mut grid = grid;
+    if let Some((n, _)) = number {
+        for sheet in &mut grid.sheets {
+            sheet.label = format!("{n}-{}", sheet.label);
+        }
+    }
 
     let mut layout = PrintLayout {
+        number,
         result,
+        result_name,
         front: front_placed,
         back: back_placed,
         grid,
@@ -695,20 +857,37 @@ fn cover(l: &PrintLayout, s: &PrintSettings) -> Page {
     let mut items = Vec::new();
     let cx = paper.width / 2.0;
     let mut y = m + 6.0;
-    items.push(text(cx, y, 7.0, "MapSloth poster", true));
+    let title = match l.number {
+        Some((n, of)) => format!("MapSloth poster {n} of {of}"),
+        None => "MapSloth poster".to_string(),
+    };
+    items.push(text(cx, y, 7.0, title, true));
     y += 9.0;
     items.push(text(
         cx,
         y,
-        3.0,
+        3.2,
         format!(
-            "Result {:.0} × {:.0} mm · {} sheets {:.0} × {:.0} mm · 1 square = 25.4 mm{}",
-            l.result.width,
-            l.result.height,
+            "Result {} ({:.0} × {:.0} mm) · 1 square = 25.4 mm",
+            l.result_name, l.result.width, l.result.height,
+        ),
+        false,
+    ));
+    y += 5.0;
+    items.push(text(
+        cx,
+        y,
+        3.2,
+        format!(
+            "{} sheets of {:.0} × {:.0} mm{}",
             l.grid.sheets.len(),
             paper.width,
             paper.height,
-            if l.duplex() { " · double-sided" } else { "" }
+            if l.duplex() {
+                ", printed on both sides"
+            } else {
+                ""
+            }
         ),
         false,
     ));

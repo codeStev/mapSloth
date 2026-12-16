@@ -282,7 +282,11 @@ fn backs_turn_by_how_the_printer_flips() {
 
 #[test]
 fn levels_too_large_for_the_result_say_what_they_need() {
-    let r = layout(&[level(0, 60.0, 60.0)], &[], &PrintSettings::default());
+    let a0 = PrintSettings {
+        result: ResultSize::Paper(PaperSize::A0, Orientation::Auto),
+        ..PrintSettings::default()
+    };
+    let r = layout(&[level(0, 60.0, 60.0)], &[], &a0);
     match r {
         Err(PrintError::DoesNotFit {
             back: false,
@@ -403,5 +407,138 @@ mod properties {
                 Err(e) => prop_assert!(false, "{e}"),
             }
         }
+    }
+}
+
+mod suggestions_and_posters {
+    use super::*;
+
+    #[test]
+    fn a_small_map_is_not_printed_on_a0() {
+        // 10 × 8 cells = 254 × 203 mm (+ name): A3 is the smallest fitting.
+        let l = layout(&[level(0, 10.0, 8.0)], &[], &PrintSettings::default()).unwrap();
+        assert_eq!(l.result_name, "A3");
+        // A tiny one fits A5, which a single A4 sheet holds.
+        let tiny = layout(&[level(0, 4.0, 4.0)], &[], &PrintSettings::default()).unwrap();
+        assert_eq!(tiny.result_name, "A5");
+        assert_eq!(tiny.grid.sheets.len(), 1);
+    }
+
+    #[test]
+    fn both_sides_decide_the_suggestion() {
+        let l = layout(
+            &[level(0, 4.0, 4.0)],
+            &[level(1, 20.0, 25.0)],
+            &PrintSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(l.result_name, "A1");
+    }
+
+    #[test]
+    fn us_pieces_suggest_us_sizes() {
+        let s = PrintSettings {
+            sheets: SheetSettings {
+                piece: PaperSize::Letter.paper(),
+                ..SheetSettings::default()
+            },
+            ..PrintSettings::default()
+        };
+        // 10 × 8 cells fit Letter on its side; 12 × 9 need Tabloid.
+        assert_eq!(
+            layout(&[level(0, 10.0, 8.0)], &[], &s).unwrap().result_name,
+            "Letter"
+        );
+        let l = layout(&[level(0, 12.0, 9.0)], &[], &s).unwrap();
+        assert_eq!(l.result_name, "Tabloid");
+    }
+
+    #[test]
+    fn beyond_a0_a_custom_size_in_whole_centimetres() {
+        let l = layout(&[level(0, 60.0, 40.0)], &[], &PrintSettings::default()).unwrap();
+        let (w, h) = (l.result.width, l.result.height);
+        assert_eq!((w % 10.0, h % 10.0), (0.0, 0.0));
+        assert!(w * h >= cells_to_mm(60.0) * cells_to_mm(40.0));
+        assert!(l.front[0].map.right() <= w && l.front[0].name.unwrap().bottom() <= h);
+    }
+
+    #[test]
+    fn levels_print_together_or_each_on_its_own_poster() {
+        let levels = [level(0, 10.0, 8.0), level(1, 12.0, 9.0), level(2, 6.0, 6.0)];
+        let s = PrintSettings::default();
+        let together = plan(&levels, &[], Grouping::Together, &s).unwrap();
+        assert_eq!(together.posters.len(), 1);
+        assert_eq!(together.posters[0].front.len(), 3);
+        assert_eq!(together.posters[0].number, None);
+
+        let apart = plan(&levels, &[], Grouping::Separately, &s).unwrap();
+        assert_eq!(apart.posters.len(), 3);
+        for (i, p) in apart.posters.iter().enumerate() {
+            assert_eq!(p.front.len(), 1);
+            assert_eq!(p.front[0].level.key, i);
+            assert_eq!(p.number, Some((i + 1, 3)));
+            assert!(
+                p.grid
+                    .sheets
+                    .iter()
+                    .all(|s| s.label.starts_with(&format!("{}-", i + 1)))
+            );
+        }
+        // Each its own suggested size: the small one on a smaller paper.
+        assert_eq!(apart.posters[2].result_name, "A4");
+        assert_eq!(
+            apart.pages().len(),
+            apart.posters.iter().map(|p| p.pages.len()).sum::<usize>()
+        );
+        assert_eq!(
+            apart.sheets(),
+            apart
+                .posters
+                .iter()
+                .map(|p| p.grid.sheets.len())
+                .sum::<usize>()
+        );
+    }
+
+    #[test]
+    fn separate_double_sided_posters_pair_levels_in_order() {
+        let front = [level(0, 10.0, 8.0), level(1, 12.0, 9.0)];
+        let back = [level(10, 10.0, 8.0)];
+        let p = plan(
+            &front,
+            &back,
+            Grouping::Separately,
+            &PrintSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(p.posters.len(), 2);
+        assert_eq!(p.posters[0].back[0].level.key, 10);
+        assert!(p.posters[0].duplex());
+        assert!(!p.posters[1].duplex());
+    }
+
+    #[test]
+    fn only_the_chosen_levels_are_printed() {
+        let p = plan(
+            &[level(3, 5.0, 5.0)],
+            &[],
+            Grouping::Together,
+            &PrintSettings::default(),
+        )
+        .unwrap();
+        let keys: Vec<usize> = p
+            .pages()
+            .iter()
+            .flat_map(|pg| pg.items.clone())
+            .filter_map(|it| match it {
+                Item::Map(m) => Some(m.level),
+                _ => None,
+            })
+            .collect();
+        assert!(!keys.is_empty() && keys.iter().all(|&k| k == 3));
+        assert_eq!(
+            plan(&[], &[], Grouping::Separately, &PrintSettings::default()),
+            Err(PrintError::NothingToPrint)
+        );
     }
 }
