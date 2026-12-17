@@ -1,6 +1,6 @@
 # 0092. `pdf-writer` for print PDFs
 
-- Status: Proposed (accepted when merged into `develop`)
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context

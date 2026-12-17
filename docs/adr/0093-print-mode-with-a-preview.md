@@ -1,6 +1,6 @@
 # 0093. Print mode with a preview
 
-- Status: Proposed (agreed with the project owner on 2026-12-16; accepted when merged into `develop`)
+- Status: Accepted
 - Date: 2026-12-16
 - Amends: [0059](0059-workbench-desktop-layout.md) (in print mode the left dock shows the print settings instead of the tools; still no floating windows)
 

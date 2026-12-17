@@ -1,6 +1,6 @@
 # 0091. Printing maps as a poster PDF
 
-- Status: Proposed (agreed with the project owner on 2026-12-16; accepted when merged into `develop`)
+- Status: Accepted
 - Date: 2026-12-16
 - Amends: [0054](0054-where-pixels-may-appear.md) (adds paper millimetres as a unit of their own, like pixels)
 

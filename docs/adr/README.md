@@ -102,6 +102,6 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0088](0088-maps-open-on-the-level-they-were-saved-on.md) | Maps open on the level they were saved on | Accepted |
 | [0089](0089-values-from-the-file-mapsloth-does-not-know.md) | Values from the file MapSloth doesn't know | Accepted |
 | [0090](0090-stamps-saved-in-select-and-variants-in-the-stamp-tool.md) | Stamps saved in the Select tool, variants in the Stamp tool | Accepted |
-| [0091](0091-printing-maps-as-a-poster-pdf.md) | Printing maps as a poster PDF | Proposed |
-| [0092](0092-pdf-writer-for-print-pdfs.md) | `pdf-writer` for print PDFs | Proposed |
-| [0093](0093-print-mode-with-a-preview.md) | Print mode with a preview | Proposed |
+| [0091](0091-printing-maps-as-a-poster-pdf.md) | Printing maps as a poster PDF | Accepted |
+| [0092](0092-pdf-writer-for-print-pdfs.md) | `pdf-writer` for print PDFs | Accepted |
+| [0093](0093-print-mode-with-a-preview.md) | Print mode with a preview | Accepted |
