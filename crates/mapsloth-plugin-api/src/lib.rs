@@ -1,14 +1,17 @@
-//! Published plugin surface of MapSloth: Tool, Service, Exporter, VttLink, Importer (AssetSource to come).
+//! Published plugin surface of MapSloth: Tool, Service, Exporter, PrintWriter, VttLink, Importer
+//! (AssetSource to come).
 //!
 //! Built-in features implement these traits too (ADR-0007). Implementors are
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
 mod link;
+mod print;
 mod service;
 mod tool;
 
 pub use link::*;
+pub use print::*;
 pub use service::*;
 pub use tool::*;
 
@@ -30,6 +33,8 @@ pub enum ExportError {
     Io(String),
     /// Encoding the image or data failed.
     Encode(String),
+    /// Baking a part of the map failed.
+    Bake(String),
 }
 
 impl fmt::Display for ExportError {
@@ -37,6 +42,7 @@ impl fmt::Display for ExportError {
         match self {
             Self::Io(e) => write!(f, "could not write the export: {e}"),
             Self::Encode(e) => write!(f, "could not encode the export: {e}"),
+            Self::Bake(e) => write!(f, "could not bake the map: {e}"),
         }
     }
 }

@@ -3289,6 +3289,7 @@ dependencies = [
  "mapsloth-domain",
  "mapsloth-export-foundry",
  "mapsloth-export-image",
+ "mapsloth-export-pdf",
  "mapsloth-export-uvtt",
  "mapsloth-import-dungeondraft",
  "mapsloth-mcp",
@@ -3337,6 +3338,19 @@ dependencies = [
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",
+ "tempfile",
+]
+
+[[package]]
+name = "mapsloth-export-pdf"
+version = "0.2.0"
+dependencies = [
+ "flate2",
+ "image",
+ "mapsloth-application",
+ "mapsloth-domain",
+ "mapsloth-plugin-api",
+ "pdf-writer",
  "tempfile",
 ]
 
@@ -4277,6 +4291,18 @@ name = "pastey"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
+
+[[package]]
+name = "pdf-writer"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ebae694e2aa3805ba367e04697e9b41ebe8954ef86ae32b69534f4829899f3d"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
+]
 
 [[package]]
 name = "percent-encoding"

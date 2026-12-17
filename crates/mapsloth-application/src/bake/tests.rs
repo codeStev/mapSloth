@@ -7,7 +7,7 @@ use mapsloth_domain::{
     geometry::Transform,
     id::{FillId, FluidId, LayerId, ObjectId, PaintId, PathId, SceneId, WallId},
     opaque::Opaque,
-    scene::{Grid, Layer, LayerKind},
+    scene::{Grid, GridKind, Layer, LayerKind},
     terrain::Paint,
 };
 
@@ -997,4 +997,141 @@ fn a_gm_layer_sent_as_tiles_leaves_no_foreground() {
     };
     let (levels, _) = for_export(&s, &fake(), &fake(), options, true, drawn).unwrap();
     assert!(levels[0].foreground.is_none(), "as the summary said");
+}
+
+#[test]
+fn an_area_bakes_the_same_pixels_as_the_whole_map() {
+    let f = fake();
+    let mut s = scene();
+    s.size = Point::new(8.0, 6.0);
+    // Objects across cell borders, turned, and at the edge of the area.
+    s.objects.push(object(1, 1, 2.5, 1.75));
+    s.objects.push(object(2, 3, 3.0, 3.0));
+    s.objects.push(object(3, 1, 6.2, 4.4));
+    let mut turned = object(4, 1, 4.9, 2.1);
+    turned.transform.rotation = 30.0;
+    s.objects.push(turned);
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let whole = bake(&s, &f, &f, options).unwrap();
+    for area in [
+        [2.5, 1.25, 4.0, 3.0],
+        [0.0, 0.0, 3.0, 2.0],
+        [5.0, 3.5, 3.0, 2.5],
+    ] {
+        let part = bake_area(&s, &f, &f, area, options).unwrap();
+        assert_eq!(part.image, crop(&whole.image, area, 10), "area {area:?}");
+    }
+}
+
+#[test]
+fn a_framed_area_starts_at_the_corner_on_whole_cells() {
+    let mut s = scene();
+    s.size = Point::new(40.0, 30.0);
+    s.objects.push(object(1, 1, 12.5, 7.5));
+    let (cut, area) = framed(s.clone(), [10.5, 5.25, 4.0, 3.0]);
+    assert_eq!(cut.size, Point::new(5.0, 4.0), "the whole cells around it");
+    assert_eq!(area, [0.5, 0.25, 4.0, 3.0]);
+    assert_eq!(cut.objects[0].transform.position, Point::new(2.5, 2.5));
+    // Hex rows stagger: the cut starts on an even row.
+    s.grid.kind = GridKind::HexRow;
+    let (cut, area) = framed(s, [10.5, 5.25, 4.0, 3.0]);
+    assert_eq!(area, [0.5, 1.25, 4.0, 3.0]);
+    assert_eq!(cut.objects[0].transform.position, Point::new(2.5, 3.5));
+}
+
+#[test]
+fn an_area_bakes_tiled_floors_and_terrain_without_seams() {
+    use mapsloth_domain::{fill::Fill, id::FillId};
+    let f = fake();
+    let mut s = scene();
+    s.size = Point::new(8.0, 6.0);
+    // A floor tiled at 1.5 cells, so a whole-cell shift would move its
+    // pattern if it were anchored to the cut.
+    s.fills.push(Fill {
+        id: FillId(1),
+        layer: LayerId(1),
+        polygon: vec![
+            Point::new(0.5, 0.5),
+            Point::new(7.5, 0.5),
+            Point::new(7.5, 5.5),
+            Point::new(0.5, 5.5),
+        ],
+        texture: hash(1),
+        scale: 1.5,
+        tint: None,
+        opaque: Opaque::default(),
+    });
+    let mut t = Terrain::with_slots(s.size, 2);
+    t.slots[0] = Some(hash(1));
+    t.slots[1] = Some(hash(2));
+    for y in 0..t.height {
+        for x in 0..t.width {
+            let i = t.index(x, y);
+            let w = ((x * 37 + y * 11) % 256) as u8;
+            t.sample_mut(i).copy_from_slice(&[255 - w, w]);
+        }
+    }
+    s.terrain = Some(t);
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let whole = bake(&s, &f, &f, options).unwrap();
+    for area in [
+        [2.5, 1.25, 4.0, 3.0],
+        [1.0, 1.0, 3.0, 3.0],
+        [5.0, 3.5, 3.0, 2.5],
+    ] {
+        let part = bake_area(&s, &f, &f, area, options).unwrap();
+        assert_eq!(part.image, crop(&whole.image, area, 10), "area {area:?}");
+    }
+}
+
+#[test]
+fn an_area_bakes_liquids_and_paths_without_seams() {
+    let f = fake();
+    let mut s = scene();
+    s.size = Point::new(8.0, 6.0);
+    s.fluids.push(Fluid {
+        id: FluidId(1),
+        kind: FluidKind::Water,
+        polygon: vec![
+            Point::new(1.3, 0.7),
+            Point::new(6.6, 1.2),
+            Point::new(5.9, 4.8),
+            Point::new(1.1, 4.2),
+        ],
+        holes: Vec::new(),
+        depth: 1.0,
+        flow: None,
+        gameplay: Vec::new(),
+        opaque: Opaque::default(),
+    });
+    s.paths.push(Path {
+        id: PathId(1),
+        points: vec![
+            Point::new(0.2, 5.1),
+            Point::new(3.7, 2.4),
+            Point::new(7.8, 3.3),
+        ],
+        width: 1.0,
+        texture: hash(1),
+        closed: false,
+        smooth: true,
+        fade: 0.5,
+        opaque: Opaque::default(),
+    });
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let whole = bake(&s, &f, &f, options).unwrap();
+    for area in [
+        [2.5, 1.25, 4.0, 3.0],
+        [1.0, 1.0, 3.0, 3.0],
+        [5.0, 3.5, 3.0, 2.5],
+    ] {
+        let part = bake_area(&s, &f, &f, area, options).unwrap();
+        assert_eq!(part.image, crop(&whole.image, area, 10), "area {area:?}");
+    }
 }

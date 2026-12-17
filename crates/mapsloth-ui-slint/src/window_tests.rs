@@ -23,21 +23,24 @@ use mapsloth_application::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
         ImportReport, PackInfo, SequentialIdGenerator, Viewport, ViewportError, ViewportFrame,
     },
+    print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
     testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
 use mapsloth_plugin_api::{
-    Connection, Destination, ExportError, Exporter, LinkError, SceneState, Sent, VttFolder,
-    VttLink, VttStructure, World,
+    Connection, Destination, ExportError, Exporter, LinkError, PrintWriter, SceneState, Sent,
+    VttFolder, VttLink, VttStructure, World,
 };
 use slint::{
+    Model,
     platform::update_timers_and_animations,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
 use super::*;
+use crate::generated::PrintState;
 
 type Job = Box<dyn FnOnce() + Send>;
 /// A test's body and where its outcome goes.
@@ -111,6 +114,7 @@ fn services() -> Services {
         themes_dir: None,
         links: vec![Arc::new(FakeVtt)],
         secrets: Some(Arc::new(MemorySecretStore::default())),
+        printer: Arc::new(NoPrintWriter),
     }
 }
 
@@ -335,6 +339,44 @@ fn names(app: &App) -> Vec<String> {
 
 /// Runs the event loop's work until `done` (work from other threads, such
 /// as a connection check, arrives a moment later).
+/// The print panel's summary lines.
+fn print_summary(app: &App) -> Vec<String> {
+    let p = app.ui.global::<PrintState>();
+    (0..p.get_summary().row_count())
+        .filter_map(|i| p.get_summary().row_data(i))
+        .map(|s| s.to_string())
+        .collect()
+}
+
+#[test]
+fn print_mode_lays_out_the_map_and_follows_its_settings() {
+    on_ui_thread(|| {
+        let app = window();
+        let p = app.ui.global::<PrintState>();
+        p.invoke_enter();
+        settle();
+        assert!(p.get_active());
+        // The level being edited goes on the front.
+        let levels = p.get_levels();
+        assert_eq!(levels.row_count(), 1);
+        assert_eq!(levels.row_data(0).unwrap().role, 1);
+        settle_until(|| !print_summary(&app).is_empty() || !p.get_error().is_empty());
+        assert_eq!(p.get_error(), "");
+        let first = print_summary(&app);
+        assert!(first[0].contains("poster"), "{first:?}");
+        assert!(p.get_sheets().row_count() > 0, "the sheets are previewed");
+        assert!(p.get_assembled().row_count() > 0, "the joined poster too");
+        // Larger pieces: fewer pages.
+        p.set_piece(1);
+        p.invoke_changed();
+        settle_until(|| print_summary(&app) != first);
+        assert_ne!(print_summary(&app), first);
+        p.invoke_leave();
+        settle();
+        assert!(!p.get_active());
+    });
+}
+
 fn settle_until(done: impl Fn() -> bool) {
     for _ in 0..200 {
         settle();
@@ -426,6 +468,27 @@ impl Exporter for NoExporter {
         "txt"
     }
     fn export(&self, _: &Scene, _: &[LevelBake], _: &Path) -> Result<(), ExportError> {
+        Ok(())
+    }
+}
+
+/// Writes nothing.
+struct NoPrintWriter;
+
+impl PrintWriter for NoPrintWriter {
+    fn name(&self) -> &str {
+        "Nothing"
+    }
+    fn extension(&self) -> &str {
+        "pdf"
+    }
+    fn write(
+        &self,
+        _: &[Page],
+        _: &dyn PageImages,
+        _: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), ExportError> {
         Ok(())
     }
 }

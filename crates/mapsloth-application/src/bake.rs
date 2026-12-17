@@ -100,6 +100,10 @@ struct Canvas {
     width: u32,
     height: u32,
     rgba: Vec<u8>,
+    /// Where the canvas's corner lies in the whole map (cells): an area
+    /// bake ([`bake_area`]) moves the map, but tiled textures keep the
+    /// whole map's pattern.
+    origin: Point,
 }
 
 impl Canvas {
@@ -119,6 +123,7 @@ impl Canvas {
             width: w as u32,
             height: h as u32,
             rgba: background.repeat((w * h) as usize),
+            origin: Point::default(),
         })
     }
 
@@ -463,7 +468,15 @@ pub fn bake_levels_split(
             // others are see-through where nothing is drawn (ADR-0052).
             let base = levels::is_base(&scene.levels(), &view.level);
             let background = if base { BACKGROUND } else { [0, 0, 0, 0] };
-            let baked = bake_on(&view, assets, images, options, background, Part::Below)?;
+            let baked = bake_on(
+                &view,
+                assets,
+                images,
+                options,
+                background,
+                Part::Below,
+                Point::default(),
+            )?;
             let foreground = if has_overhead_art(&view) {
                 Some(bake_on(
                     &view,
@@ -472,6 +485,7 @@ pub fn bake_levels_split(
                     options,
                     [0, 0, 0, 0],
                     Part::Above,
+                    Point::default(),
                 )?)
             } else {
                 None
@@ -620,7 +634,41 @@ pub fn bake(
     images: &dyn AssetImages,
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
-    bake_on(scene, assets, images, options, BACKGROUND, Part::All)
+    bake_on(
+        scene,
+        assets,
+        images,
+        options,
+        BACKGROUND,
+        Part::All,
+        Point::default(),
+    )
+}
+
+/// Bakes `scene`, a part of a larger map whose corner lay at `origin`
+/// (cells) in it, so tiled textures continue the larger map's pattern.
+fn bake_part_of(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+    origin: Point,
+    transparent: bool,
+) -> Result<Baked, BakeError> {
+    let background = if transparent {
+        [0, 0, 0, 0]
+    } else {
+        BACKGROUND
+    };
+    bake_on(
+        scene,
+        assets,
+        images,
+        options,
+        background,
+        Part::All,
+        origin,
+    )
 }
 
 /// Bakes `scene` onto a transparent image (previews such as prefabs).
@@ -630,7 +678,15 @@ pub fn bake_transparent(
     images: &dyn AssetImages,
     options: BakeOptions,
 ) -> Result<Baked, BakeError> {
-    bake_on(scene, assets, images, options, [0, 0, 0, 0], Part::All)
+    bake_on(
+        scene,
+        assets,
+        images,
+        options,
+        [0, 0, 0, 0],
+        Part::All,
+        Point::default(),
+    )
 }
 
 fn bake_on(
@@ -640,9 +696,11 @@ fn bake_on(
     options: BakeOptions,
     background: [u8; 4],
     part: Part,
+    origin: Point,
 ) -> Result<Baked, BakeError> {
     let ppc = options.pixels_per_cell.max(1) as f64;
     let mut canvas = Canvas::for_map(scene.size, ppc, background)?;
+    canvas.origin = origin;
     let mut images = Images {
         source: images,
         cache: HashMap::new(),
@@ -798,10 +856,13 @@ fn draw_terrain(
             )
         }
     };
+    let origin = canvas.origin;
     for y in 0..canvas.height {
         for x in 0..canvas.width {
             let world = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
             terrain::weights_into(t, world, &mut weights);
+            // Textures tile from the whole map's corner.
+            let in_map = Point::new(world.x + origin.x, world.y + origin.y);
             let mut sum = [0.0f32; 4];
             // The base slot shows through where another slot's texture is
             // transparent (as in the editor).
@@ -812,7 +873,7 @@ fn draw_terrain(
                     continue;
                 }
                 let c = match (slot, colors.get(i).copied().flatten()) {
-                    (Some(slot), _) => at(slot, world),
+                    (Some(slot), _) => at(slot, in_map),
                     (None, Some(color)) => color,
                     (None, None) => continue,
                 };
@@ -1026,7 +1087,8 @@ fn draw_fill(
             let x1 = ((to - 0.5).floor() + 1.0).min(canvas.width as f64).max(0.0) as u32;
             for x in x0..x1 {
                 let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
-                let mut c = sample(&texture, wx / tile.x, wy / tile.y, true);
+                let (tx, ty) = (wx + canvas.origin.x, wy + canvas.origin.y);
+                let mut c = sample(&texture, tx / tile.x, ty / tile.y, true);
                 if tinted {
                     c = shading(c);
                 }
@@ -1227,5 +1289,9 @@ fn recolor(c: [f32; 4], mask: [f32; 4]) -> [f32; 4] {
     let shade = c[0];
     [mask[0] * shade, mask[1] * shade, mask[2] * shade, c[3]]
 }
+mod area;
+
+pub use area::{bake_area, bake_area_transparent, crop, framed};
+
 #[cfg(test)]
 mod tests;

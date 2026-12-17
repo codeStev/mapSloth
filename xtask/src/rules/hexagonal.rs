@@ -1,4 +1,4 @@
-// ADL: docs/architecture/hexagonal.adl sha256=4b583faa69702951889b9f408bfa221b2fc4b8db18baa526283f9b35541ec739
+// ADL: docs/architecture/hexagonal.adl sha256=ff79e21c30844b76db8d58b3d048d6703436da2a2a2a706a29793083f5e09743
 //! Hexagonal dependency rule (ADR-0002).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
@@ -12,6 +12,7 @@ const ADAPTERS: &[&str] = &[
     "mapsloth_export_uvtt",
     "mapsloth_export_foundry",
     "mapsloth_export_image",
+    "mapsloth_export_pdf",
     "mapsloth_import_dungeondraft",
     "mapsloth_ui_slint",
     "mapsloth_tools",

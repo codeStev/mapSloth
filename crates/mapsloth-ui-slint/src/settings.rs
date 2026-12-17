@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
-use crate::{MainWindow, State, hosted, services, stamps, theme, vtt};
+use crate::{MainWindow, State, hosted, print, services, stamps, theme, vtt};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -23,6 +23,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
+    print::restore_settings(ui, &settings.layout);
     stamps::refresh_if_shown(ui, s);
     // The library's filters and what was picked lately.
     s.grid.set_for_tool(ui.get_library_for_tool());
@@ -64,6 +65,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
             let recent = s.grid.recent();
             let recent: Vec<&str> = recent.iter().map(ContentHash::as_str).collect();
             layout.insert(RECENT.to_string(), recent.join(" "));
+            print::store_settings(ui, &mut layout);
             layout
         },
     }

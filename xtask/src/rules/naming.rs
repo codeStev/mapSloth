@@ -1,6 +1,6 @@
-// ADL: docs/architecture/naming.adl sha256=5ee67bb6e11bc1820a08fd420a6c2827e03f3338d25d8c96ccc4a720a6c1e013
+// ADL: docs/architecture/naming.adl sha256=42123170c40122edbd2b5a139ba443c1c8ca86e3e3c230e2304354e8bf86b5ed
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007,
-//! ADR-0029, ADR-0034, ADR-0073).
+//! ADR-0029, ADR-0034, ADR-0073, ADR-0091).
 
 use cargo_pup_lint_config::{LintBuilder, Severity, StructLintExt};
 
@@ -84,6 +84,12 @@ pub fn rules(r: &mut Rules) {
             "ASSERT(CLASSES that implement VttLink are named *VttLink)",
             "mapsloth_plugin_api::VttLink",
             "VttLink",
+        ),
+        (
+            "ASSERT(CLASSES that implement PrintWriter are named *PrintWriter)",
+            // Re-exported from a submodule, like Tool and Service.
+            "mapsloth_plugin_api::(.*::)?PrintWriter",
+            "PrintWriter",
         ),
     ] {
         r.assert(quote, |b, n| named_after(b, sev, n, trait_path, suffix));

@@ -7,8 +7,10 @@ import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
 import { Palette } from "std-widgets.slint";
+import { PrintPanel, PrintPreview, PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText } from "print.slint";
 
 // The Rust side builds these (`generated::…`).
+export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
 export { Tokens, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
@@ -190,6 +192,7 @@ export component MainWindow inherits Window {
         else if name == "save" { root.save-map(); }
         else if name == "save-as" { root.save-map-as(); }
         else if name == "export" { root.open-export(); }
+        else if name == "print" { PrintState.enter(); }
         else if name == "vtt-update" { root.vtt-quick-send(); }
         else if name == "vtt-connections" { root.open-connections(false); }
         else if name == "check" { root.check-opened(); check-popup.show(); }
@@ -1074,10 +1077,19 @@ export component MainWindow inherits Window {
                 if (event.text == "n") { new-map-popup.show(); return accept; }
                 if (event.text == "U" || (event.text == "u" && event.modifiers.shift)) { root.vtt-quick-send(); return accept; }
                 if (event.text == "k") { root.open-palette(); return accept; }
+                if (event.text == "p") {
+                    if PrintState.active { PrintState.leave(); } else { PrintState.enter(); }
+                    return accept;
+                }
                 if (event.text == "a") { root.select-all(); return accept; }
                 if (event.text == "c") { root.copy-selection(false); return accept; }
                 if (event.text == "x") { root.copy-selection(true); return accept; }
                 if (event.text == "v") { root.paste(); return accept; }
+                return reject;
+            }
+            // Print mode (ADR-0093): no tools; Esc goes back to the map.
+            if (PrintState.active) {
+                if (event.text == Key.Escape) { PrintState.leave(); return accept; }
                 return reject;
             }
             if (root.tool-shortcut(event.text)) { return accept; }
@@ -1137,6 +1149,7 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
                                 MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
                                 MenuLine { }
+                                MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }
                                 MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
                                 MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); root.vtt-quick-send(); } }
                                 MenuEntry { text: "VTT connections…"; activated => { file-menu.close(); root.open-connections(false); } }
@@ -1347,7 +1360,18 @@ export component MainWindow inherits Window {
                     background: Tokens.panel;
                     border-radius: root.dock-radius;
                     clip: root.islands;
-                    VerticalLayout {
+                    // Print mode (ADR-0093): the print settings instead of the tools.
+                    if PrintState.active: VerticalLayout {
+                        DockHeader {
+                            title: "PRINT";
+                            fold => { root.tool-panel-open = false; keys.focus(); }
+                        }
+                        PrintPanel {
+                            vertical-stretch: 1;
+                            focus-map => { keys.focus(); }
+                        }
+                    }
+                    if !PrintState.active: VerticalLayout {
                         DockHeader {
                             title: "TOOLS";
                             fold => { root.tool-panel-open = false; keys.focus(); }
@@ -1878,6 +1902,11 @@ export component MainWindow inherits Window {
                             drop-shadow-color: #0000008c;
                             legend-button := Text { text: "Legend ▴"; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
                             TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = false; keys.focus(); } }
+                        }
+                        // Print mode (ADR-0093): the preview covers the map.
+                        if PrintState.active: PrintPreview {
+                            width: parent.width;
+                            height: parent.height;
                         }
                     }
                     if !root.bottom-folded: DockDivider {

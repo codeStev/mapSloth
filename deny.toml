@@ -126,6 +126,10 @@ crate = "mapsloth-export-image"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-export-pdf"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-export-uvtt"
 allow = ["GPL-3.0-or-later"]
 
@@ -174,6 +178,8 @@ deny = [
     # The suite's components are used by the UI adapter only (ADR-0060).
     { name = "sloth-ui", wrappers = ["mapsloth-ui-slint"] },
     { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
+    # Print PDFs only in their adapter (ADR-0092).
+    { name = "pdf-writer", wrappers = ["mapsloth-export-pdf"] },
     # (`image` too: Slint depends on it, so `external-libraries.adl` keeps it to
     # the asset adapter, the exporters and the MCP plugin; ADR-0025.)
     # The MCP stack lives in its plugin crate only (ADR-0038, ADR-0039).
@@ -188,6 +194,7 @@ deny = [
     { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-export-image", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-export-pdf", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-tools", wrappers = ["mapsloth-app"] },
     { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },

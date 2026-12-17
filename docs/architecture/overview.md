@@ -20,7 +20,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
- mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, VttLink, Importer; AssetSource to come)
+ mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, PrintWriter, VttLink, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
@@ -43,6 +43,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-app`); `SequentialIdGenerator` in tests |
 | `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
 | `VttLink` (plugin API) | `FoundryVttLink`: sends a map into a running Foundry world through the REST API relay (ADR-0073) |
+| `PrintWriter` (plugin API) | `PdfPrintWriter` (`mapsloth-export-pdf`, ADR-0091) |
 | `Importer` (plugin API) | `DungeondraftImporter` |
 | `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
 
@@ -53,7 +54,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | Every scene mutation is an invertible `Command`. | [0006](../adr/0006-command-based-editing.md) |
 | Built-in features are implemented through plugin traits: exporters, importers and all tools (`mapsloth-tools`); the UI only routes input to the active tool and draws its overlay and panel. | [0007](../adr/0007-plugin-traits-from-day-one.md), [0036](../adr/0036-tool-interface.md) |
 | Map files reference assets by hash + pack id/version; no bundling. | [0008](../adr/0008-no-asset-bundling.md) |
-| The scene is in grid-unit floats; pixels only in `mapsloth-render`, the CPU bake (`application::bake`) and the exporters, the `Viewport` frame, the plugin API's pointer input and pick distances, and asset images. | [0002](../adr/0002-hexagonal-architecture.md), [0054](../adr/0054-where-pixels-may-appear.md) |
+| The scene is in grid-unit floats; pixels only in `mapsloth-render`, the CPU bake (`application::bake`) and the exporters, the `Viewport` frame, the plugin API's pointer input and pick distances, and asset images. Paper millimetres only in `application::print`, the print writers and the print preview. | [0002](../adr/0002-hexagonal-architecture.md), [0054](../adr/0054-where-pixels-may-appear.md), [0091](../adr/0091-printing-maps-as-a-poster-pdf.md) |
 | Rendering sits behind the `Viewport` port: our own instanced OpenGL renderer, drawn as underlay of the Slint UI. | [0014](../adr/0014-own-gpu-renderer-in-native-toolkit.md), [0015](../adr/0015-ui-toolkit.md) |
 | Exports are baked on the CPU (`application::bake`) and written by `Exporter` adapters. | [0027](../adr/0027-cpu-baking-and-exporters.md) |
 
