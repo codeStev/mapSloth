@@ -89,7 +89,9 @@ export component AssetTile inherits Rectangle {
         }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) { root.drop(); }
-            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+            // On release: opened on press, the release outside the popup
+            // would close it again at once.
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
                 root.locate(cell.hash, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
@@ -163,9 +165,10 @@ component PathLine inherits HorizontalLayout {
         border-width: 1px;
         border-color: Tokens.line;
         clip: true;
+        // Too long to show whole: shifted so its end (the file name) shows.
         field := TextInput {
-            x: 6px;
-            width: parent.width - 12px;
+            width: max(parent.width - 12px, self.preferred-width);
+            x: min(6px, parent.width - 6px - self.width);
             height: parent.height;
             text: root.text;
             read-only: true;

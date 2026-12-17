@@ -161,6 +161,7 @@ export component MainWindow inherits Window {
     in property <[AssetPlace]> inspector-places;
     in property <string> located-name;
     in property <[AssetPlace]> located-places;
+    in-out property <bool> located-shown;
     callback locate-asset(string);
     callback reveal-file(string);
     property <length> locate-x;
@@ -630,30 +631,6 @@ export component MainWindow inherits Window {
         root.window-width = self.width;
     }
 
-    // Where a right-clicked library asset is stored, above the pointer.
-    locate-popup := PopupWindow {
-        x: max(8px, min(root.locate-x, root.width - self.width - 8px));
-        y: max(8px, root.locate-y - self.height - 4px);
-        width: 440px;
-        close-policy: close-on-click-outside;
-        MenuSurface {
-            VerticalLayout {
-                padding: Tokens.dense(10px);
-                spacing: Tokens.dense(8px);
-                Text { text: root.located-name; color: Tokens.ink; font-size: 13px; font-weight: 600; overflow: elide; }
-                if root.located-places.length == 0: Text {
-                    text: "Not in the asset library any more.";
-                    color: Tokens.ink-muted;
-                    font-size: 12px;
-                }
-                FilePlaces {
-                    places: root.located-places;
-                    reveal(file) => { root.reveal-file(file); }
-                }
-            }
-        }
-    }
-
     // The command palette: a search field over the rows found, grouped
     // (Commands, Stamps, Assets); arrows move, Enter runs, Esc closes.
     command-popup := PopupWindow {
@@ -1102,6 +1079,10 @@ export component MainWindow inherits Window {
 
     keys := FocusScope {
         key-pressed(event) => {
+            if (event.text == Key.Escape && root.located-shown) {
+                root.located-shown = false;
+                return accept;
+            }
             if (event.modifiers.control) {
                 if (event.text == "z" && !event.modifiers.shift) { root.undo(); return accept; }
                 if (event.text == "y" || event.text == "Z" || (event.text == "z" && event.modifiers.shift)) { root.redo(); return accept; }
@@ -2046,10 +2027,12 @@ export component MainWindow inherits Window {
                                 drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
                                 drop => { root.asset-dropped(); }
                                 locate(hash, x, y) => {
-                                    root.locate-asset(hash);
+                                    // Position first: the Rust side rebuilds
+                                    // the grid this tile is in (nothing after
+                                    // that runs) and shows the card.
                                     root.locate-x = x;
                                     root.locate-y = y;
-                                    locate-popup.show();
+                                    root.locate-asset(hash);
                                 }
                                 ColorPalette {
                                     colors: root.palette;
@@ -2522,6 +2505,45 @@ export component MainWindow inherits Window {
                         on: svc.on;
                         clicked => { root.service-toggled(svc.id); keys.focus(); }
                     }
+                }
+            }
+        }
+    }
+
+    // Where a right-clicked library asset is stored: a card above the
+    // pointer over everything; a click anywhere else closes it.
+    if root.located-shown: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        TouchArea {
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    root.located-shown = false;
+                    keys.focus();
+                }
+            }
+        }
+        locate-card := MenuSurface {
+            width: 440px;
+            height: locate-body.preferred-height;
+            x: max(8px, min(root.locate-x, root.width - self.width - 8px));
+            y: max(8px, root.locate-y - self.height - 4px);
+            // Clicks on the card stay on it.
+            TouchArea { }
+            locate-body := VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+                Text { text: root.located-name; color: Tokens.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+                if root.located-places.length == 0: Text {
+                    text: "Not in the asset library any more.";
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                }
+                FilePlaces {
+                    places: root.located-places;
+                    reveal(file) => { root.reveal-file(file); }
                 }
             }
         }

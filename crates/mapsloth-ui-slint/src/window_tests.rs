@@ -335,6 +335,7 @@ fn a_right_clicked_asset_shows_where_it_is_stored() {
         let app = window();
         app.ui
             .invoke_locate_asset(format!("sha256-{}", "a".repeat(64)).into());
+        assert!(app.ui.get_located_shown(), "the card opens");
         let places: Vec<(String, String, String)> = {
             use slint::Model;
             app.ui

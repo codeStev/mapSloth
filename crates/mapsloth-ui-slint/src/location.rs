@@ -21,6 +21,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         };
         ui.set_located_name(s.assets.name(&hash).into());
         ui.set_located_places(places(s, &hash));
+        ui.set_located_shown(true);
     }));
     ui.on_reveal_file(with_state(ui, state, |_, s, file: SharedString| {
         let file = PathBuf::from(file.as_str());
