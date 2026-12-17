@@ -391,6 +391,49 @@ mod packing {
     }
 
     #[test]
+    fn a_cover_holds_up_to_four_diagrams_each_as_large_as_it_can() {
+        let frames = |n: usize| -> Vec<(usize, Vec<RectMm>)> {
+            let overlays: Vec<OverlayLevel> = (0..n)
+                .map(|i| OverlayLevel {
+                    key: i,
+                    ..overlay(vec![rect_piece(1.0, 1.0, 2.0, 2.0)])
+                })
+                .collect();
+            overlay_pages(&overlays, &PrintSettings::default())
+                .unwrap()
+                .iter()
+                .filter_map(|p| match p.kind {
+                    PageKind::OverlayCover(i) => Some((
+                        i,
+                        p.items
+                            .iter()
+                            .filter_map(|it| match it {
+                                Item::Frame(f) => Some(f.rect),
+                                _ => None,
+                            })
+                            .collect(),
+                    )),
+                    _ => None,
+                })
+                .collect()
+        };
+        // One overlay: its diagram fills the page's width.
+        let one = frames(1);
+        assert_eq!(one.len(), 1);
+        assert!(one[0].1[0].w > 150.0, "{:?}", one[0].1[0]);
+        // Two: one page, still full width.
+        let two = frames(2);
+        assert_eq!(two.len(), 1);
+        assert!(two[0].1.iter().all(|f| f.w > 150.0));
+        // Five: four on the first page, one on the second.
+        let five = frames(5);
+        assert_eq!(
+            five.iter().map(|(i, f)| (*i, f.len())).collect::<Vec<_>>(),
+            vec![(0, 4), (1, 1)]
+        );
+    }
+
+    #[test]
     fn a_small_piece_fills_room_left_in_an_earlier_row() {
         // Upright A4: the first row holds the tallest piece with room
         // beside it; the second piece is too wide for that room and opens

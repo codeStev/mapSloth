@@ -575,11 +575,12 @@ fn covers(overlays: &[OverlayLevel], paper: Paper, margin: Mm) -> Vec<Page> {
     ];
     let top = m + 26.0;
     let room = RectMm::new(m, top, paper.width - 2.0 * m, paper.height - top - m);
-    // Diagrams per page, as columns × rows: the most that stay large.
-    let shapes: [(usize, usize); 3] = if paper.is_landscape() {
-        [(2, 2), (2, 1), (1, 1)]
+    // Diagrams per page, as columns × rows: the fewest pages whose
+    // diagrams stay large, and of those the largest diagrams.
+    let shapes = if paper.is_landscape() {
+        [(1, 1), (2, 1), (2, 2)]
     } else {
-        [(2, 2), (1, 2), (1, 1)]
+        [(1, 1), (1, 2), (2, 2)]
     };
     let cell_of = |(c, r): (usize, usize)| (room.w / c as f64, room.h / r as f64);
     let diagram_size = |overlay: &OverlayLevel, (cw, ch): (Mm, Mm)| {
@@ -590,12 +591,21 @@ fn covers(overlays: &[OverlayLevel], paper: Paper, margin: Mm) -> Vec<Page> {
         let scale = ((cw - 4.0) / bw).min((ch - 12.0) / bh);
         bw.max(bh) * scale
     };
+    let pages = |(c, r): (usize, usize)| overlays.len().div_ceil(c * r);
     let (cols, rows) = shapes
         .into_iter()
-        .find(|&shape| {
+        .filter(|&shape| {
             overlays
                 .iter()
                 .all(|o| diagram_size(o, cell_of(shape)) >= DIAGRAM_MIN)
+        })
+        // The first of equals wins: larger diagrams come first.
+        .reduce(|best, shape| {
+            if pages(shape) < pages(best) {
+                shape
+            } else {
+                best
+            }
         })
         .unwrap_or((1, 1));
     let per_page = cols * rows;
