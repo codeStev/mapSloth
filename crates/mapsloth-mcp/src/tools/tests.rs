@@ -320,6 +320,7 @@ fn every_tool_is_registered() {
             "add_note",
             "add_portal",
             "arrange_objects",
+            "asset_location",
             "asset_overview",
             "break_object",
             "check_walls",
@@ -1282,6 +1283,38 @@ async fn assets_are_previewed_as_named_thumbnails() {
         }))
         .await;
     assert_eq!(none.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn an_asset_s_file_is_located() {
+    let t = tools();
+    let places = json_of(
+        &t.asset_location(Parameters(LocateAsset {
+            asset: hash().as_str().into(),
+        }))
+        .await,
+    );
+    assert_eq!(
+        places,
+        json!([{
+            "pack": "test",
+            "pack_name": "Test Pack",
+            "file": "/packs/test.dungeondraft_pack",
+            "inside": "textures/objects/Barrel.png",
+        }])
+    );
+    let unknown = t
+        .asset_location(Parameters(LocateAsset {
+            asset: sconce().as_str().into(),
+        }))
+        .await;
+    assert_eq!(unknown.is_error, Some(true));
+    let junk = t
+        .asset_location(Parameters(LocateAsset {
+            asset: "barrel".into(),
+        }))
+        .await;
+    assert_eq!(junk.is_error, Some(true));
 }
 
 #[tokio::test]

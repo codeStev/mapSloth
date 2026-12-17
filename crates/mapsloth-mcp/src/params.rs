@@ -319,6 +319,13 @@ pub struct PreviewAssets {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct LocateAsset {
+    /// The asset's hash (from search_assets, or an object's asset in get_map).
+    pub asset: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct AssetOverview {
     /// Only count assets matching these search words; empty = the whole library.
     pub query: Option<String>,
