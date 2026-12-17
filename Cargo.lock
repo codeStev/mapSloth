@@ -3289,6 +3289,7 @@ dependencies = [
  "mapsloth-domain",
  "mapsloth-export-foundry",
  "mapsloth-export-image",
+ "mapsloth-export-pdf",
  "mapsloth-export-uvtt",
  "mapsloth-import-dungeondraft",
  "mapsloth-mcp",

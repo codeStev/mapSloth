@@ -4,6 +4,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **Printing** (File › Print…, Ctrl+P): the map as a poster PDF at one square per inch, split into sheets your printer prints (e.g. A0 from A4) with glue strips, cut lines and numbered seams, so the sheets fit together and nothing but the map is left once glued. The poster size is suggested to fit the map (or chosen), the chosen levels go together on one poster or one each, a second map or level can go on the back (double-sided, with a duplex test page), upper levels and roofs can be printed as lift-off overlays cut to their shape, and greyscale or ink-saving greyscale keep the map readable in black and white; walls can be printed as lines. A preview shows the joined poster and every sheet before saving.
+
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.
 

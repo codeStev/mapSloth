@@ -25,6 +25,7 @@ mod light;
 mod note;
 mod path;
 mod portal;
+mod print;
 mod render;
 mod services;
 mod settings;
@@ -68,7 +69,7 @@ use mapsloth_domain::{
     id::{DoorId, LayerId, LevelId},
     scene::{ContentHash, GridKind, Scene},
 };
-use mapsloth_plugin_api::{Exporter, Importer, Service, Tool as PluginTool, VttLink};
+use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -120,6 +121,8 @@ pub struct Services {
     pub themes_dir: Option<PathBuf>,
     /// Running VTTs a map can be sent to (ADR-0073).
     pub links: Vec<Arc<dyn VttLink>>,
+    /// Writes printed posters (ADR-0091), e.g. as PDF.
+    pub printer: Arc<dyn PrintWriter>,
     /// Where the connections' API keys are kept (ADR-0078; `None`: in
     /// memory only).
     pub secrets: Option<Arc<dyn SecretStore>>,
@@ -136,6 +139,7 @@ struct Ports {
     recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
     importers: Vec<Arc<dyn Importer>>,
+    printer: Arc<dyn PrintWriter>,
 }
 
 /// Overlapping walls and the (generation, revision, level) they were found for.
@@ -204,6 +208,8 @@ struct State {
     vtt: vtt::Vtt,
     /// Door sound previews (ADR-0085).
     sounds: sound::Sounds,
+    /// Print mode (ADR-0093).
+    print: print::PrintMode,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -295,6 +301,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         themes_dir,
         links,
         secrets,
+        printer,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -324,6 +331,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         recovery,
         settings,
         importers,
+        printer,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let document = match open {
@@ -375,6 +383,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         themes: theme::Themes::default(),
         vtt: vtt::Vtt::new(links, secrets),
         sounds: sound::Sounds::default(),
+        print: print::PrintMode::default(),
     }));
 
     if library_is_empty {
@@ -396,6 +405,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
     portal::connect(&ui, &state);
+    print::connect(&ui, &state);
     hosted::connect(&ui, &state);
     services::connect(&ui, &state);
     input::connect(&ui, &state);

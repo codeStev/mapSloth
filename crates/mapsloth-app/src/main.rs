@@ -23,6 +23,7 @@ use mapsloth_application::{
 };
 use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
 use mapsloth_export_image::PngExporter;
+use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
 use mapsloth_mcp::{McpService, Ports, SERVICE_ID, configured_url, run_stdio_bridge};
@@ -131,6 +132,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         exporters,
         links: vec![Arc::new(FoundryVttLink)],
         secrets: Some(Arc::new(SystemSecretStore::new(config_dir()))),
+        printer: Arc::new(PdfPrintWriter),
     })
 }
 

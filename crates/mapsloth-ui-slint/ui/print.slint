@@ -1,0 +1,390 @@
+// Print mode (ADR-0093): the print settings in the left dock, the preview
+// in the map area. The Rust side (`src/print.rs`) lays the print out and
+// fills the preview; this only shows it.
+
+import { Button, Caption, CheckBox, ScrollArea, SectionTitle, Select, Tab, TextField, Tokens } from "@sloth-ui/components.slint";
+
+// A level in the print panel: what happens to it.
+export struct PrintLevelRow {
+    name: string,
+    // Index into `roles`: not printed, front, back, overlay on the level below.
+    role: int,
+    roles: [string],
+    // Its roof (Overhead layers) as an overlay of its own.
+    roof: bool,
+    has-roof: bool,
+}
+
+// Lines of one width and grey, as path commands in page millimetres.
+export struct PreviewStroke {
+    commands: string,
+    width: float,
+    gray: float,
+}
+
+// A text centred on (x, y), in page millimetres.
+export struct PreviewText {
+    x: float,
+    y: float,
+    size: float,
+    text: string,
+    bold: bool,
+    gray: float,
+}
+
+// A page (or the joined poster) of the preview, sizes in millimetres.
+export struct PreviewPage {
+    title: string,
+    image: image,
+    width: float,
+    height: float,
+    strokes: [PreviewStroke],
+    texts: [PreviewText],
+}
+
+export global PrintState {
+    in-out property <bool> active;
+    in-out property <[PrintLevelRow]> levels;
+    // The other map whose levels may go on the back, or empty.
+    in property <string> other-map;
+    in-out property <int> grouping;
+    in property <[string]> results;
+    in-out property <int> result;
+    in-out property <int> result-turn;
+    in-out property <string> result-width: "841";
+    in-out property <string> result-height: "1189";
+    in property <[string]> pieces;
+    in-out property <int> piece;
+    in-out property <int> piece-turn;
+    in-out property <string> piece-width: "210";
+    in-out property <string> piece-height: "297";
+    in-out property <string> margin: "5";
+    in-out property <string> overlap: "10";
+    in-out property <int> colour;
+    in-out property <int> dpi: 2;
+    in-out property <bool> grid: true;
+    in-out property <bool> walls;
+    in-out property <bool> names: true;
+    in-out property <bool> turn-levels: true;
+    in-out property <int> flip;
+    in-out property <string> offset-x: "0";
+    in-out property <string> offset-y: "0";
+    // From the layout: printed on both sides; what it holds; why not.
+    in property <bool> duplex;
+    in property <[string]> summary;
+    in property <string> error;
+    in property <bool> busy;
+    in property <bool> saving;
+    // The preview: 0 joined poster, 1 sheets; 0 front, 1 back.
+    in-out property <int> view;
+    in-out property <int> side;
+    in property <[PreviewPage]> assembled;
+    in property <[PreviewPage]> assembled-back;
+    in property <[PreviewPage]> sheets;
+    callback enter();
+    callback leave();
+    // A setting changed: lay out again.
+    callback changed();
+    callback role(int, int);
+    callback roof(int, bool);
+    callback pick-other();
+    callback drop-other();
+    callback save();
+    // A message for the status bar (progress, done).
+    callback report(string);
+}
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    spacing: Tokens.dense(8px);
+    Text {
+        text: root.label;
+        color: Tokens.ink-muted;
+        font-size: 12px;
+        vertical-alignment: center;
+        width: 76px;
+    }
+    @children
+}
+
+// A number field that applies on Enter and on leaving (ADR-0055).
+component Number inherits TextField {
+    callback apply();
+    input-type: InputType.decimal;
+    accepted => { root.apply(); }
+    changed has-focus => { if !self.has-focus { root.apply(); } }
+}
+
+export component PrintPanel inherits Rectangle {
+    callback focus-map();
+    VerticalLayout {
+        ScrollArea {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+
+                SectionTitle { text: "LEVELS"; }
+                for row[i] in PrintState.levels: VerticalLayout {
+                    spacing: Tokens.dense(4px);
+                    Row {
+                        label: row.name;
+                        Select {
+                            model: row.roles;
+                            current-index: row.role;
+                            selected => { PrintState.role(i, self.current-index); }
+                        }
+                    }
+                    if row.has-roof && row.role > 0: CheckBox {
+                        text: "Roof as an overlay";
+                        checked: row.roof;
+                        toggled => { PrintState.roof(i, self.checked); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Tokens.dense(6px);
+                    if PrintState.other-map == "": Button {
+                        text: "Levels of another map…";
+                        clicked => { PrintState.pick-other(); }
+                    }
+                    if PrintState.other-map != "": Caption {
+                        text: "Also: " + PrintState.other-map;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    if PrintState.other-map != "": Button {
+                        text: "Remove";
+                        clicked => { PrintState.drop-other(); }
+                    }
+                }
+                Row {
+                    label: "Posters";
+                    Select {
+                        model: ["All together", "One per level"];
+                        current-index <=> PrintState.grouping;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+
+                SectionTitle { text: "POSTER SIZE"; }
+                Row {
+                    label: "Size";
+                    Select {
+                        model: PrintState.results;
+                        current-index <=> PrintState.result;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                if PrintState.result == PrintState.results.length - 1: Row {
+                    label: "mm";
+                    Number { text <=> PrintState.result-width; apply => { PrintState.changed(); } }
+                    Text { text: "×"; color: Tokens.ink-muted; vertical-alignment: center; }
+                    Number { text <=> PrintState.result-height; apply => { PrintState.changed(); } }
+                }
+                Row {
+                    label: "Turned";
+                    Select {
+                        model: ["Whichever fits", "Upright", "On its side"];
+                        current-index <=> PrintState.result-turn;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+
+                SectionTitle { text: "PIECES (WHAT THE PRINTER PRINTS)"; }
+                Row {
+                    label: "Paper";
+                    Select {
+                        model: PrintState.pieces;
+                        current-index <=> PrintState.piece;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                if PrintState.piece == PrintState.pieces.length - 1: Row {
+                    label: "mm";
+                    Number { text <=> PrintState.piece-width; apply => { PrintState.changed(); } }
+                    Text { text: "×"; color: Tokens.ink-muted; vertical-alignment: center; }
+                    Number { text <=> PrintState.piece-height; apply => { PrintState.changed(); } }
+                }
+                Row {
+                    label: "Turned";
+                    Select {
+                        model: ["Fewest sheets", "Upright", "On its side"];
+                        current-index <=> PrintState.piece-turn;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                Row {
+                    label: "Margin mm";
+                    Number { text <=> PrintState.margin; apply => { PrintState.changed(); } }
+                }
+                Row {
+                    label: "Glue mm";
+                    Number { text <=> PrintState.overlap; apply => { PrintState.changed(); } }
+                }
+
+                SectionTitle { text: "LOOK"; }
+                Row {
+                    label: "Colour";
+                    Select {
+                        model: ["Colour", "Greyscale", "Greyscale, ink saving"];
+                        current-index <=> PrintState.colour;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                Row {
+                    label: "Detail";
+                    Select {
+                        model: ["150 dpi", "200 dpi", "300 dpi"];
+                        current-index <=> PrintState.dpi;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                CheckBox { text: "Grid"; checked <=> PrintState.grid; toggled => { PrintState.changed(); } }
+                CheckBox { text: "Walls as lines"; checked <=> PrintState.walls; toggled => { PrintState.changed(); } }
+                CheckBox { text: "Level names"; checked <=> PrintState.names; toggled => { PrintState.changed(); } }
+                CheckBox { text: "Turn levels to fit"; checked <=> PrintState.turn-levels; toggled => { PrintState.changed(); } }
+
+                if PrintState.duplex: SectionTitle { text: "BOTH SIDES"; }
+                if PrintState.duplex: Row {
+                    label: "Printer flips";
+                    Select {
+                        model: ["On the long edge", "On the short edge"];
+                        current-index <=> PrintState.flip;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                if PrintState.duplex: Row {
+                    label: "Back by mm";
+                    Number { text <=> PrintState.offset-x; apply => { PrintState.changed(); } }
+                    Number { text <=> PrintState.offset-y; apply => { PrintState.changed(); } }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Tokens.line; }
+        VerticalLayout {
+            padding: Tokens.dense(10px);
+            spacing: Tokens.dense(6px);
+            if PrintState.error != "": Text {
+                text: PrintState.error;
+                color: Tokens.torch;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            for line in PrintState.summary: Text {
+                text: line;
+                color: Tokens.ink;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Button {
+                    text: "Back to map";
+                    clicked => { PrintState.leave(); root.focus-map(); }
+                }
+                Button {
+                    text: PrintState.saving ? "Saving…" : "Save PDF…";
+                    primary: true;
+                    enabled: PrintState.error == "" && !PrintState.saving && PrintState.summary.length > 0;
+                    clicked => { PrintState.save(); }
+                }
+            }
+        }
+    }
+}
+
+// One page drawn from its parts, `scale` per millimetre.
+component PageView inherits Rectangle {
+    in property <PreviewPage> page;
+    in property <length> scale;
+    width: root.page.width * root.scale;
+    height: root.page.height * root.scale;
+    background: white;
+    drop-shadow-blur: 6px;
+    drop-shadow-color: #00000040;
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.page.image;
+        image-fit: fill;
+    }
+    for s in root.page.strokes: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: root.page.width;
+        viewbox-height: root.page.height;
+        commands: s.commands;
+        stroke: rgb(s.gray * 255, s.gray * 255, s.gray * 255);
+        stroke-width: max(0.5px, s.width * root.scale);
+    }
+    for t in root.page.texts: Text {
+        x: (t.x - 100) * root.scale;
+        y: (t.y - t.size * 0.7) * root.scale;
+        width: 200 * root.scale;
+        height: t.size * 1.4 * root.scale;
+        text: t.text;
+        font-size: max(1px, t.size * root.scale);
+        font-weight: t.bold ? 700 : 400;
+        color: rgb(t.gray * 255, t.gray * 255, t.gray * 255);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component PrintPreview inherits Rectangle {
+    background: Tokens.ground;
+    // Takes all pointer input: the map underneath isn't edited.
+    TouchArea { }
+    property <[PreviewPage]> joined: PrintState.side == 1 ? PrintState.assembled-back : PrintState.assembled;
+    property <length> thumb: 220px;
+    property <int> columns: max(1, floor((root.width - 32px) / (root.thumb + 24px)));
+    VerticalLayout {
+        HorizontalLayout {
+            padding: Tokens.dense(8px);
+            spacing: Tokens.dense(4px);
+            alignment: start;
+            Tab { text: "Joined"; active: PrintState.view == 0; clicked => { PrintState.view = 0; } }
+            Tab { text: "Sheets"; active: PrintState.view == 1; clicked => { PrintState.view = 1; } }
+            if PrintState.duplex && PrintState.view == 0: Rectangle { width: 16px; }
+            if PrintState.duplex && PrintState.view == 0: Tab { text: "Front"; active: PrintState.side == 0; clicked => { PrintState.side = 0; } }
+            if PrintState.duplex && PrintState.view == 0: Tab { text: "Back (from behind)"; active: PrintState.side == 1; clicked => { PrintState.side = 1; } }
+            if PrintState.busy: Caption { text: "Updating the preview…"; vertical-alignment: center; }
+        }
+        ScrollArea {
+            vertical-stretch: 1;
+            if PrintState.view == 0: VerticalLayout {
+                padding: 16px;
+                spacing: 24px;
+                alignment: start;
+                for p in root.joined: VerticalLayout {
+                    spacing: 6px;
+                    Caption { text: p.title; }
+                    HorizontalLayout {
+                        alignment: start;
+                        PageView {
+                            page: p;
+                            scale: min((root.width - 48px) / p.width, (root.height - 120px) / p.height);
+                        }
+                    }
+                }
+            }
+            if PrintState.view == 1: Rectangle {
+                height: (ceil(PrintState.sheets.length / root.columns) * (root.thumb * 1.5 + 40px)) + 32px;
+                for p[i] in PrintState.sheets: VerticalLayout {
+                    x: 16px + mod(i, root.columns) * (root.thumb + 24px);
+                    y: 16px + floor(i / root.columns) * (root.thumb * 1.5 + 40px);
+                    width: root.thumb;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: center;
+                        PageView {
+                            page: p;
+                            scale: min(root.thumb / p.width, root.thumb * 1.5 / p.height);
+                        }
+                    }
+                    Caption { text: p.title; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+}

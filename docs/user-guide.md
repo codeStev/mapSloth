@@ -61,6 +61,7 @@ Snapping (status bar): grid snapping (off, cells, half cells, centers; a click o
 | Ctrl+K | Command palette: find a tool, command, stamp or asset by name |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | New, open, save, save as |
 | Ctrl+Shift+U | Update in Foundry VTT (send the map again where it went last) |
+| Ctrl+P | Print mode: print the map as a poster (again, or Esc: back to the map) |
 | Ctrl+A | Select everything visible |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut the selected objects; paste them at the cursor (also into another map) |
 | Click a selected object again | Select the object under it (again: the next one, round the stack) |
@@ -112,6 +113,18 @@ In the export dialog, pick the connection in **Send to**, give the scene a name 
 **Lights in VTTs:** Foundry and other VTTs only show lights where the scene is dark. Set the map's darkness in the Map menu or the status bar (*Daylight*, *Dusk*, *Night*, *Pitch dark*); it is saved with the map and exported as Foundry's darkness level and Universal VTT's ambient light. In Daylight, exported lights exist but barely show.
 
 **Map › Export resolution** sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
+
+## Printing
+**File › Print…** (Ctrl+P) prints the map as a **poster at one square per inch**, so miniatures fit: a PDF of sheets your printer prints (e.g. A4) that you glue together into a large map (e.g. A0). The print settings replace the tools in the left dock and a preview covers the map; **Back to map** or Esc leaves print mode, and the settings are kept for next time.
+
+- **Levels:** for each level choose **Front**, **Back** (a second side, printed double-sided), **Overlay on <the level below>** or **Not printed**; only the chosen levels are printed. **Levels of another map…** adds the levels of another map file (it isn't opened), e.g. a second map for the back. **Roof as an overlay** (levels with Overhead layers) prints the roof as a lift-off piece and the level without it. **Posters:** *All together* arranges the chosen levels on one poster (side by side, an inch apart, turned when that fits better unless *Turn levels to fit* is off), *One per level* makes a poster for each, with its own size and sheets (sheet labels then start with the poster's number, `2-C3`).
+- **Poster size:** *Suggested* takes the smallest paper size on which the levels fit (A sizes for A pieces, US sizes for US pieces; larger maps get a custom size); or pick A0–A4, Letter, Tabloid, ANSI C–E or a custom size in mm.
+- **Pieces:** the paper your printer prints (A4, A3, A5, Letter, Legal, Tabloid or custom), turned for the fewest sheets unless you choose; **Margin** is the border your printer can't print (5 mm suits most), **Glue** how far neighbouring sheets overlap (10 mm).
+- **Look:** *Colour*, *Greyscale* (colours that are equally bright still look different, contrast stretched, the darkest grey kept light enough for lines to show) or *Greyscale, ink saving* (dark areas printed as mid grey). **Detail** 150–300 dpi. **Grid**, **Walls as lines** (black lines with a white edge, doors as thin lines; secret doors print as wall, so players don't find them), **Level names**. The print is a player copy: GM layers, darkness, lights and notes are left out.
+- **Both sides:** set **Printer flips** as in your printer's dialog (long or short edge); if the back comes out shifted, enter the shift in **Back by mm** (the duplex test page shows it). Use 120–160 g/m² paper so the back doesn't show through.
+- The **preview** shows the poster **Joined** (the sheets' edges dashed, their names and seam numbers; double-sided also the **Back (from behind)**; overlays on their level) and every **Sheet** as it prints, in the chosen colours. The panel's foot says the size, the number of sheets and pages. **Save PDF…** writes it in the background.
+
+**Printing and gluing:** print the PDF at **100 % / actual size**, never *fit to page*; the cover page has a 100 mm bar and a 1-inch square to check that first. Each seam between two sheets has a number, printed on both sheets at that edge: **lay the sheets out by their numbers first**, then cut and glue one seam at a time. A sheet's left and top edges (double-sided: every edge) have a dashed **cut line**; the hatched **glue strip** of the neighbouring sheet goes under it. Nothing but the map is left once glued: numbers, labels and hatching are cut off or covered. **Overlays** (upper levels, roofs) come after the poster: each piece is cut along its dashed outline; its label says where it lies ("on Ground floor at 14 right, 6 down": squares from that level's top left corner), and the overlay's cover page shows all pieces in place. Pieces larger than a sheet are split into sheets like the poster.
 
 ## AI assistants (MCP)
 MapSloth can let an AI assistant such as Claude look at and edit the open map through the Model Context Protocol. Switch on **MCP server** in the status bar; the status bar shows the address (`http://127.0.0.1:7350/mcp`). It only accepts connections from this computer and stays on across restarts until you switch it off. In Claude Code:

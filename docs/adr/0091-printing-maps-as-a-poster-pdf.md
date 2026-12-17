@@ -77,6 +77,7 @@ An assembly diagram of the whole poster (both sides when double-sided) with shee
   - `hexagonal.adl`: `mapsloth_export_pdf` joins `Adapters`.
   - `external-libraries.adl`: it joins `ExportAdapters` (it encodes JPEGs with `image`); a new `LIBRARY Pdf AS pdf_writer` with `ASSERT(only PdfAdapter DEPENDS ON Pdf)`, so the core can't use it.
   - `naming.adl`: `COMPONENT PrintWriter` with `ASSERT(CLASSES that implement PrintWriter are named *PrintWriter)`.
+  - `deny.toml`: the crate's licence exception, `mapsloth-export-pdf` wrapped by `mapsloth-app` only, `pdf-writer` by `mapsloth-export-pdf` only.
 - Tests: `application::print` unit tests (incl. the visibility rule and duplex alignment), the area-bake seam test, a golden file of a small PDF (`assert_golden`, ADR-0010), window tests of print mode (ADR-0087).
 - Docs: `overview.md` (crate, `PrintWriter` in the port table, the unit rule), the user guide (printing, assembling, Ctrl+P).
 - Follow-ups: arranging levels by hand in the preview, direct printing, an MCP `print_map` tool, ink saving, fit to size.
