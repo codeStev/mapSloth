@@ -437,6 +437,12 @@ impl AssetLibrary for EmptyLibrary {
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
         Err(AssetError::Io("no assets in window tests".into()))
     }
+    fn locations(
+        &self,
+        _: &ContentHash,
+    ) -> Result<Vec<mapsloth_application::ports::AssetLocation>, AssetError> {
+        Ok(Vec::new())
+    }
 }
 
 struct NoImages;

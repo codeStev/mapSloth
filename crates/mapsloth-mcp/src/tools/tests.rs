@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, mpsc},
     thread,
 };
@@ -11,8 +11,8 @@ use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     document::{Document, new_scene, new_scene_of},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
-        DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetLookup,
+        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
         SceneRepository, SequentialIdGenerator, TagSet,
     },
     testing::MemoryPrefabStore,
@@ -87,6 +87,18 @@ impl AssetLibrary for OneAssetLibrary {
     }
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
         unimplemented!()
+    }
+    fn locations(&self, h: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(if *h == hash() {
+            vec![AssetLocation {
+                pack: "test".into(),
+                pack_name: "Test Pack".into(),
+                file: PathBuf::from("/packs/test.dungeondraft_pack"),
+                inside: Some("textures/objects/Barrel.png".into()),
+            }]
+        } else {
+            Vec::new()
+        })
     }
 }
 

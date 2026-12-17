@@ -403,8 +403,21 @@ pub fn asset_library_contract(
         ("Big Oak", pack.as_str(), 32, 16)
     );
     assert_eq!(library.read(&hash), Ok(big_oak), "read back byte for byte");
+    let locations = library.locations(&hash).expect("locating");
+    assert_eq!(locations.len(), 1);
+    let on_disk = std::fs::canonicalize(folder.join("Trees/Big_Oak.png")).expect("the image");
+    assert_eq!(
+        (
+            locations[0].pack.as_str(),
+            locations[0].file.as_path(),
+            locations[0].inside.as_deref()
+        ),
+        (pack.as_str(), on_disk.as_path(), None),
+        "a folder's image is its own file"
+    );
     let unknown = ContentHash::parse(&format!("sha256-{}", "d".repeat(64))).expect("a valid hash");
     assert_eq!(library.asset(&unknown), Ok(None));
+    assert_eq!(library.locations(&unknown), Ok(Vec::new()));
     assert!(matches!(
         library.read(&unknown),
         Err(AssetError::UnknownAsset(_))
