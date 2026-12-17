@@ -1,5 +1,7 @@
 //! Arranging a side's levels on the result area (ADR-0091): largest first,
-//! in rows, one inch apart, turned by 90° when that fits better.
+//! in rows, one inch apart, turned by 90° when that fits better. Layout
+//! picks among the [`candidates`] the one needing the fewest sheets
+//! (ADR-0094).
 
 use super::paper::{MM_PER_CELL, Mm, Orientation, Paper, RectMm};
 
@@ -10,7 +12,8 @@ pub const GAP: Mm = MM_PER_CELL;
 /// above it, an item is only turned when it is too wide otherwise.
 const EXHAUSTIVE: usize = 10;
 
-/// Something to place: a level (with its name below it) of `w` × `h`.
+/// Something to place: a level's map of `w` × `h` (its name goes in the
+/// gap around it).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Item {
     /// Width.
@@ -60,13 +63,9 @@ impl Arrangement {
 /// height, or, if none fits, the one that overflows least (its size then
 /// says how large the area would have to be). Empty for no items.
 pub fn arrange(items: &[Item], area: Paper) -> Arrangement {
-    let turnable: Vec<usize> = (0..items.len()).filter(|&i| items[i].turnable).collect();
     let mut best: Option<(Arrangement, bool, Mm)> = None;
-    let mut consider = |turned: &[bool]| {
-        let a = shelves(items, turned, area.width);
+    for a in candidates(items, area) {
         let fits = a.fits(area);
-        // Fitting ones by how many are turned (only turn when it helps),
-        // then height; others by the area they'd need.
         let score = if fits {
             a.turned() as f64 * 1e6 + a.height + a.width * 1e-6
         } else {
@@ -81,27 +80,36 @@ pub fn arrange(items: &[Item], area: Paper) -> Arrangement {
         if better {
             best = Some((a, fits, score));
         }
-    };
-    if turnable.len() <= EXHAUSTIVE {
-        for mask in 0u32..(1 << turnable.len()) {
-            let mut turned = vec![false; items.len()];
-            for (bit, &i) in turnable.iter().enumerate() {
-                turned[i] = mask & (1 << bit) != 0;
-            }
-            consider(&turned);
-        }
-    } else {
-        let turned: Vec<bool> = items
-            .iter()
-            .map(|it| it.turnable && it.w > area.width && it.h <= area.width)
-            .collect();
-        consider(&turned);
     }
     best.map(|(a, _, _)| a).unwrap_or(Arrangement {
         placements: Vec::new(),
         width: 0.0,
         height: 0.0,
     })
+}
+
+/// Every arrangement of `items` on `area`'s width worth considering, one
+/// per combination of turns (up to [`EXHAUSTIVE`] turnable items; above,
+/// only items too wide otherwise are turned), fitting or not.
+pub fn candidates(items: &[Item], area: Paper) -> Vec<Arrangement> {
+    let turnable: Vec<usize> = (0..items.len()).filter(|&i| items[i].turnable).collect();
+    if turnable.len() <= EXHAUSTIVE {
+        (0u32..(1 << turnable.len()))
+            .map(|mask| {
+                let mut turned = vec![false; items.len()];
+                for (bit, &i) in turnable.iter().enumerate() {
+                    turned[i] = mask & (1 << bit) != 0;
+                }
+                shelves(items, &turned, area.width)
+            })
+            .collect()
+    } else {
+        let turned: Vec<bool> = items
+            .iter()
+            .map(|it| it.turnable && it.w > area.width && it.h <= area.width)
+            .collect();
+        vec![shelves(items, &turned, area.width)]
+    }
 }
 
 /// Shelf packing: tallest first, left to right, a new row when the next

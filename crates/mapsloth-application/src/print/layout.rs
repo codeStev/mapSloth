@@ -16,7 +16,7 @@ pub const CLEAR_CUT: Mm = 1.5;
 /// How far marks in a glue strip keep from the edge lying on it, for a
 /// sheet glued a little off.
 pub const CLEAR_COVER: Mm = 3.0;
-/// The room below a level for its name.
+/// The room for a level's name, below or above it in the gap.
 pub const NAME_HEIGHT: Mm = 10.0;
 /// The size of a level's name.
 const NAME_SIZE: Mm = 6.0;
@@ -102,38 +102,122 @@ fn turns(orientation: Orientation) -> Vec<Orientation> {
 
 type Chosen = (Paper, String, Arrangement, Arrangement);
 
-/// The smallest of `sizes` (each turned as allowed) on which both sides fit.
-fn smallest(
-    front: &[ArrangeItem],
-    back: &[ArrangeItem],
-    sizes: &[PaperSize],
-    orientation: Orientation,
-) -> Option<Chosen> {
-    let mut sorted = sizes.to_vec();
-    sorted.sort_by(|a, b| a.paper().area().total_cmp(&b.paper().area()));
-    sorted
+/// What `arr`'s levels cover (in its own coordinates), each with a strip
+/// `name_room` high below it for its name.
+fn occupied(arr: &Arrangement, name_room: Mm) -> Vec<RectMm> {
+    arr.placements
         .iter()
-        .find_map(|size| on_paper(front, back, size.paper(), &size.name(), orientation))
+        .map(|p| RectMm::new(p.rect.x, p.rect.y, p.rect.w, p.rect.h + name_room))
+        .collect()
 }
 
-/// `paper` turned as allowed so both sides fit, preferring the way that
-/// turns fewer levels (upright when equal).
-fn on_paper(
+/// `rects` of the back's arrangement (`back_width` wide) in front
+/// coordinates: seen from behind, the back's arrangement starts at the
+/// right edge of a result `width` wide, so it lies behind the front's
+/// (which starts at the left) and the fewest sheets carry both.
+fn back_in_front(rects: Vec<RectMm>, back_width: Mm, width: Mm) -> Vec<RectMm> {
+    let shift = width - back_width;
+    rects
+        .into_iter()
+        .map(|r| mirrored(RectMm::new(r.x + shift, r.y, r.w, r.h), width))
+        .collect()
+}
+
+/// Both sides laid on a paper, and how many sheets that takes.
+struct Candidate {
+    chosen: Chosen,
+    sheets: usize,
+    /// Every name has room below its level on a printed sheet.
+    names_kept: bool,
+}
+
+/// Both sides arranged on `paper` (as turned) with the fewest sheets
+/// (then the fewest turns, then the lowest), if both fit, leaving
+/// `name_room` below each level for its name. The front is chosen first,
+/// then the back that adds the fewest sheets behind it.
+fn best_on(
     front: &[ArrangeItem],
     back: &[ArrangeItem],
     paper: Paper,
     name: &str,
+    sheets: &SheetSettings,
+    name_room: Mm,
+) -> Option<Candidate> {
+    let area = Paper::new(paper.width, paper.height - name_room);
+    if area.height <= 0.0 {
+        return None;
+    }
+    let count = |f: &[RectMm], b: &[RectMm]| sheets::sheet_count(paper, f, b, sheets).ok();
+    let pick = |items: &[ArrangeItem], cost: &dyn Fn(&Arrangement) -> Option<usize>| {
+        arrange::candidates(items, area)
+            .into_iter()
+            .filter(|a| a.fits(area))
+            .filter_map(|a| cost(&a).map(|n| (n, a)))
+            .min_by(|(n, a), (m, b)| {
+                n.cmp(m)
+                    .then(a.turned().cmp(&b.turned()))
+                    .then(a.height.total_cmp(&b.height))
+            })
+    };
+    let (_, f) = pick(front, &|f| count(&occupied(f, name_room), &[]))?;
+    let f_rects = occupied(&f, name_room);
+    let (n, b) = pick(back, &|b| {
+        count(
+            &f_rects,
+            &back_in_front(occupied(b, name_room), b.width, paper.width),
+        )
+    })?;
+    Some(Candidate {
+        chosen: (paper, name.to_string(), f, b),
+        sheets: n,
+        names_kept: name_room > 0.0,
+    })
+}
+
+/// Of `sizes` (each turned as allowed), the one on which both sides need
+/// the fewest sheets (ADR-0094); then the one that keeps every name below
+/// its level, then fewer turns, then the smaller paper (upright when
+/// equal). Names (when printed) get room below their levels unless
+/// leaving it out saves sheets.
+fn fewest_sheets(
+    front: &[ArrangeItem],
+    back: &[ArrangeItem],
+    sizes: &[PaperSize],
     orientation: Orientation,
+    s: &PrintSettings,
 ) -> Option<Chosen> {
-    turns(orientation)
+    let mut sorted = sizes.to_vec();
+    sorted.sort_by(|a, b| a.paper().area().total_cmp(&b.paper().area()));
+    let rooms: &[Mm] = if s.names { &[NAME_HEIGHT, 0.0] } else { &[0.0] };
+    let mut options = Vec::new();
+    for size in &sorted {
+        for o in turns(orientation) {
+            for &room in rooms {
+                options.extend(best_on(
+                    front,
+                    back,
+                    size.paper().oriented(o),
+                    &size.name(),
+                    &s.sheets,
+                    room,
+                ));
+            }
+        }
+    }
+    let turned = |c: &Candidate| c.chosen.2.turned() + c.chosen.3.turned();
+    // The first of equals wins: smaller papers and upright come first.
+    options
         .into_iter()
-        .filter_map(|o| {
-            let paper = paper.oriented(o);
-            let f = arrange::arrange(front, paper);
-            let b = arrange::arrange(back, paper);
-            (f.fits(paper) && b.fits(paper)).then(|| (paper, name.to_string(), f, b))
+        .reduce(|best, c| {
+            let order = c
+                .sheets
+                .cmp(&best.sheets)
+                .then(best.names_kept.cmp(&c.names_kept))
+                .then(turned(&c).cmp(&turned(&best)))
+                .then(c.chosen.0.area().total_cmp(&best.chosen.0.area()));
+            if order.is_lt() { c } else { best }
         })
-        .min_by_key(|(_, _, f, b)| f.turned() + b.turned())
+        .map(|c| c.chosen)
 }
 
 /// The result size the settings ask for, with both sides arranged on it.
@@ -144,7 +228,7 @@ fn choose_result(
 ) -> Result<Chosen, PrintError> {
     match &s.result {
         ResultSize::Paper(size, orientation) => {
-            if let Some(chosen) = on_paper(front, back, size.paper(), &size.name(), *orientation) {
+            if let Some(chosen) = fewest_sheets(front, back, &[*size], *orientation, s) {
                 return Ok(chosen);
             }
             let mut first_failure = None;
@@ -167,11 +251,11 @@ fn choose_result(
             Err(first_failure.unwrap_or(PrintError::NoPaperFits))
         }
         ResultSize::Smallest(sizes, orientation) => {
-            smallest(front, back, sizes, *orientation).ok_or(PrintError::NoPaperFits)
+            fewest_sheets(front, back, sizes, *orientation, s).ok_or(PrintError::NoPaperFits)
         }
         ResultSize::Suggested(orientation) => {
             let sizes = suggested_sizes(s.sheets.piece);
-            if let Some(chosen) = smallest(front, back, &sizes, *orientation) {
+            if let Some(chosen) = fewest_sheets(front, back, &sizes, *orientation, s) {
                 return Ok(chosen);
             }
             // Larger than every size: as large as needed, in whole cm, on
@@ -182,6 +266,7 @@ fn choose_result(
                 .max_by(|a, b| a.area().total_cmp(&b.area()))
                 .unwrap_or(PaperSize::A0.paper());
             let round = |v: Mm| (v / 10.0).ceil() * 10.0;
+            let name_room = if s.names { NAME_HEIGHT } else { 0.0 };
             let custom = turns(*orientation)
                 .into_iter()
                 .map(|o| {
@@ -190,7 +275,7 @@ fn choose_result(
                     let b = arrange::arrange(back, Paper::new(width, Mm::INFINITY));
                     Paper::new(
                         round(f.width.max(b.width).max(1.0)),
-                        round(f.height.max(b.height).max(1.0)),
+                        round(f.height.max(b.height).max(1.0) + name_room),
                     )
                 })
                 .min_by(|a, b| a.area().total_cmp(&b.area()))
@@ -292,7 +377,9 @@ pub struct Placed {
     pub map: RectMm,
     /// Turned by 90° clockwise.
     pub turned: bool,
-    /// Where its name goes, if names are printed.
+    /// Where its name goes: below the map, else above it, wherever a
+    /// printed sheet shows it; none when names are off or it would only
+    /// fit on a sheet that isn't printed (the cover still names it).
     pub name: Option<RectMm>,
 }
 
@@ -328,7 +415,7 @@ fn items_for(levels: &[PrintLevel], s: &PrintSettings) -> Vec<ArrangeItem> {
         .iter()
         .map(|l| ArrangeItem {
             w: cells_to_mm(l.width),
-            h: cells_to_mm(l.height) + if s.names { NAME_HEIGHT } else { 0.0 },
+            h: cells_to_mm(l.height),
             turnable: s.turn_levels,
         })
         .collect()
@@ -448,35 +535,26 @@ fn poster(
 
     let (result, result_name, front_arr, back_arr) = choose_result(&front_items, &back_items, s)?;
 
-    let front_placed = placed(front, &front_arr, s.names);
-    let mut back_placed = placed(back, &back_arr, s.names);
-    // Seen from behind, the back's arrangement starts at the right edge,
-    // so it lies behind the front's (which starts at the left): the
-    // fewest sheets carry both.
+    let mut front_placed = placed(front, &front_arr);
+    let mut back_placed = placed(back, &back_arr);
     let shift = result.width - back_arr.width;
     for p in &mut back_placed {
         p.map.x += shift;
-        if let Some(name) = &mut p.name {
-            name.x += shift;
-        }
     }
-    let occupied = |p: &[Placed]| -> Vec<RectMm> {
-        p.iter()
-            .flat_map(|p| std::iter::once(p.map).chain(p.name))
-            .collect()
-    };
-    let back_in_front: Vec<RectMm> = occupied(&back_placed)
-        .into_iter()
-        .map(|r| mirrored(r, result.width))
-        .collect();
     let sheet_settings = SheetSettings { duplex, ..s.sheets };
     let grid = sheets::sheet_grid(
         result,
-        &occupied(&front_placed),
-        &back_in_front,
+        &occupied(&front_arr, 0.0),
+        &back_in_front(occupied(&back_arr, 0.0), back_arr.width, result.width),
         &sheet_settings,
     )
     .map_err(PrintError::Sheets)?;
+    if s.names {
+        place_names(&mut front_placed, |r| shown(&grid, r, Face::Front));
+        place_names(&mut back_placed, |r| {
+            shown(&grid, mirrored(r, result.width), Face::Back)
+        });
+    }
     let mut grid = grid;
     if let Some((n, _)) = number {
         for sheet in &mut grid.sheets {
@@ -497,22 +575,54 @@ fn poster(
     Ok(layout)
 }
 
-fn placed(levels: &[PrintLevel], arr: &Arrangement, names: bool) -> Vec<Placed> {
+fn placed(levels: &[PrintLevel], arr: &Arrangement) -> Vec<Placed> {
     arr.placements
         .iter()
         .map(|p| {
             let l = &levels[p.item];
             let (w, h) = (cells_to_mm(l.width), cells_to_mm(l.height));
             let (mw, mh) = if p.turned { (h, w) } else { (w, h) };
-            let map = RectMm::new(p.rect.x, p.rect.y, mw, mh);
             Placed {
                 level: l.clone(),
-                map,
+                map: RectMm::new(p.rect.x, p.rect.y, mw, mh),
                 turned: p.turned,
-                name: names.then(|| RectMm::new(map.x, map.bottom(), mw, NAME_HEIGHT)),
+                name: None,
             }
         })
         .collect()
+}
+
+/// Each level's name below its map, else above it (in the gap to the
+/// row above; never above the first row), where `shows` it.
+fn place_names(placed: &mut [Placed], shows: impl Fn(RectMm) -> bool) {
+    for p in placed {
+        let m = p.map;
+        let below = RectMm::new(m.x, m.bottom(), m.w, NAME_HEIGHT);
+        let above =
+            (m.y >= NAME_HEIGHT).then(|| RectMm::new(m.x, m.y - NAME_HEIGHT, m.w, NAME_HEIGHT));
+        p.name = std::iter::once(below).chain(above).find(|r| shows(*r));
+    }
+}
+
+/// Whether all of `r` (front coordinates) lies on the result and shows
+/// on printed sheets' `face`.
+fn shown(grid: &SheetGrid, r: RectMm, face: Face) -> bool {
+    const EPS: Mm = 1e-6;
+    let (cols, rows) = (&grid.cols, &grid.rows);
+    if r.x < -EPS || r.y < -EPS || r.right() > cols.extent + EPS || r.bottom() > rows.extent + EPS {
+        return false;
+    }
+    let visible = |axis: &sheets::Axis, i: usize| match face {
+        Face::Front => axis.visible_front(i),
+        Face::Back => axis.visible_back(i),
+    };
+    (0..rows.count).all(|row| {
+        (0..cols.count).all(|col| {
+            let (x0, x1) = visible(cols, col);
+            let (y0, y1) = visible(rows, row);
+            !RectMm::new(x0, y0, x1 - x0, y1 - y0).overlaps(&r) || grid.sheet(col, row).is_some()
+        })
+    })
 }
 
 /// The overlap of two rectangles, if they share an area.

@@ -580,3 +580,110 @@ fn the_back_lies_behind_the_front() {
     let single = layout(&[level(0, 20.0, 14.0)], &[], &PrintSettings::default()).unwrap();
     assert_eq!(l.result_name, single.result_name);
 }
+
+mod fewer_sheets {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// How the layout chose before ADR-0094: the arrangement with the
+    /// fewest turns (then the lowest) on the paper turned as fits.
+    fn old_sheets(levels: &[PrintLevel], paper: PaperSize, s: &PrintSettings) -> Option<usize> {
+        let items = items_for(levels, s);
+        turns(Orientation::Auto)
+            .into_iter()
+            .filter_map(|o| {
+                let p = paper.paper().oriented(o);
+                let a = arrange::arrange(&items, p);
+                a.fits(p).then(|| {
+                    let n = sheets::sheet_count(p, &occupied(&a, 0.0), &[], &s.sheets).unwrap();
+                    (a.turned(), n)
+                })
+            })
+            .min_by_key(|(turned, _)| *turned)
+            .map(|(_, n)| n)
+    }
+
+    fn on(paper: PaperSize, names: bool) -> PrintSettings {
+        PrintSettings {
+            result: ResultSize::Paper(paper, Orientation::Auto),
+            names,
+            ..PrintSettings::default()
+        }
+    }
+
+    #[test]
+    fn levels_are_laid_out_to_need_the_fewest_sheets() {
+        // Side by side they are 279 mm wide and cross a cut line: two
+        // sheets. Laid otherwise, one A4 sheet holds both.
+        let levels = [level(0, 4.0, 4.0), level(1, 6.0, 4.0)];
+        let s = on(PaperSize::A2, false);
+        assert_eq!(old_sheets(&levels, PaperSize::A2, &s), Some(2));
+        let l = layout(&levels, &[], &s).unwrap();
+        assert_eq!(l.grid.sheets.len(), 1);
+        assert!(!l.front[0].map.overlaps(&l.front[1].map));
+    }
+
+    #[test]
+    fn a_name_that_would_cost_a_sheet_row_is_left_off() {
+        // Upright A4 pieces: the second row starts 271 mm down. The map
+        // ends at 265 mm, its name below would reach 275 mm.
+        let mut s = on(PaperSize::A2, true);
+        s.result = ResultSize::Paper(PaperSize::A2, Orientation::Portrait);
+        s.turn_levels = false;
+        s.sheets.orientation = Orientation::Portrait;
+        let l = layout(&[level(0, 7.0, 265.0 / MM_PER_CELL)], &[], &s).unwrap();
+        assert_eq!(l.grid.sheets.len(), 1);
+        assert_eq!(l.front[0].name, None);
+        // With room on the sheet, the name stays below its map.
+        let l = layout(&[level(0, 7.0, 8.0)], &[], &s).unwrap();
+        assert_eq!(l.grid.sheets.len(), 1);
+        let map = l.front[0].map;
+        assert_eq!(
+            l.front[0].name,
+            Some(RectMm::new(map.x, map.bottom(), map.w, NAME_HEIGHT))
+        );
+    }
+
+    #[test]
+    fn a_name_goes_above_its_map_when_below_it_does_not_show() {
+        let map = RectMm::new(0.0, 50.0, 100.0, 100.0);
+        let mut placed = vec![Placed {
+            level: level(0, 1.0, 1.0),
+            map,
+            turned: false,
+            name: None,
+        }];
+        place_names(&mut placed, |r| r.bottom() <= map.bottom());
+        assert_eq!(
+            placed[0].name,
+            Some(RectMm::new(0.0, 40.0, 100.0, NAME_HEIGHT))
+        );
+        // Never above the first row.
+        placed[0].map.y = 0.0;
+        place_names(&mut placed, |r| r.bottom() <= 100.0);
+        assert_eq!(placed[0].name, None);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        /// Never more sheets than before, and names never lie on a map.
+        #[test]
+        fn never_more_sheets_than_before(
+            sizes in prop::collection::vec((3.0..30.0_f64, 3.0..30.0_f64), 1..5),
+            names in any::<bool>(),
+        ) {
+            let levels: Vec<PrintLevel> =
+                sizes.iter().enumerate().map(|(i, &(w, h))| level(i, w, h)).collect();
+            let s = on(PaperSize::A0, names);
+            if let (Ok(l), Some(old)) = (layout(&levels, &[], &s), old_sheets(&levels, PaperSize::A0, &on(PaperSize::A0, false))) {
+                prop_assert!(l.grid.sheets.len() <= old);
+                for p in &l.front {
+                    if let Some(name) = p.name {
+                        prop_assert!(l.front.iter().all(|q| !q.map.overlaps(&name)));
+                    }
+                }
+            }
+        }
+    }
+}

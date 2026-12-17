@@ -311,6 +311,59 @@ pub fn sheet_grid(
     }
 }
 
+/// Which sheets print something, row by row: those where something of
+/// `front` shows (or, `duplex`, of `back`, in front coordinates).
+fn printed(
+    cols: &Axis,
+    rows: &Axis,
+    front: &[RectMm],
+    back: &[RectMm],
+    duplex: bool,
+) -> Vec<Vec<bool>> {
+    let rect = |(x0, x1): (Mm, Mm), (y0, y1): (Mm, Mm)| RectMm::new(x0, y0, x1 - x0, y1 - y0);
+    let shows = |r: &RectMm, on: &[RectMm]| on.iter().any(|o| o.overlaps(r));
+    (0..rows.count)
+        .map(|row| {
+            (0..cols.count)
+                .map(|col| {
+                    shows(
+                        &rect(cols.visible_front(col), rows.visible_front(row)),
+                        front,
+                    ) || (duplex
+                        && shows(&rect(cols.visible_back(col), rows.visible_back(row)), back))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// How many sheets [`sheet_grid`] prints for the same arguments, without
+/// laying them out: cheap enough to compare many arrangements.
+pub fn sheet_count(
+    result: Paper,
+    front: &[RectMm],
+    back: &[RectMm],
+    s: &SheetSettings,
+) -> Result<usize, SheetError> {
+    let count = |paper: Paper| -> Result<usize, SheetError> {
+        let cols = Axis::new(result.width, paper.width, s)?;
+        let rows = Axis::new(result.height, paper.height, s)?;
+        Ok(printed(&cols, &rows, front, back, s.duplex)
+            .iter()
+            .flatten()
+            .filter(|&&p| p)
+            .count())
+    };
+    match s.orientation {
+        Orientation::Auto => match (count(s.piece.portrait()), count(s.piece.landscape())) {
+            (Ok(u), Ok(l)) => Ok(u.min(l)),
+            (Ok(n), Err(_)) | (Err(_), Ok(n)) => Ok(n),
+            (Err(e), Err(_)) => Err(e),
+        },
+        o => count(s.piece.oriented(o)),
+    }
+}
+
 fn grid(
     result: Paper,
     paper: Paper,
@@ -320,21 +373,8 @@ fn grid(
 ) -> Result<SheetGrid, SheetError> {
     let cols = Axis::new(result.width, paper.width, s)?;
     let rows = Axis::new(result.height, paper.height, s)?;
+    let printed = printed(&cols, &rows, front, back, s.duplex);
     let rect = |(x0, x1): (Mm, Mm), (y0, y1): (Mm, Mm)| RectMm::new(x0, y0, x1 - x0, y1 - y0);
-    let shows = |r: &RectMm, on: &[RectMm]| on.iter().any(|o| o.overlaps(r));
-    let printed: Vec<Vec<bool>> = (0..rows.count)
-        .map(|row| {
-            (0..cols.count)
-                .map(|col| {
-                    shows(
-                        &rect(cols.visible_front(col), rows.visible_front(row)),
-                        front,
-                    ) || (s.duplex
-                        && shows(&rect(cols.visible_back(col), rows.visible_back(row)), back))
-                })
-                .collect()
-        })
-        .collect();
     let is = |col: usize, row: usize| row < rows.count && col < cols.count && printed[row][col];
 
     // Seams numbered sheet by sheet, row by row: right, then bottom.
