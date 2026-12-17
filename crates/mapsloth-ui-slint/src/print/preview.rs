@@ -287,7 +287,7 @@ pub fn title(page: &Page, sheet_labels: &[String]) -> String {
         PageKind::DuplexTest => "Duplex test".into(),
         PageKind::Front(i) => sheet_labels.get(i).cloned().unwrap_or_default(),
         PageKind::Back(i) => format!("{} back", sheet_labels.get(i).cloned().unwrap_or_default()),
-        PageKind::OverlayCover(i) => format!("Overlay {} cover", i + 1),
+        PageKind::OverlayCover(i) => format!("Overlay cover {}", i + 1),
         PageKind::Overlay(i) => format!("Overlay sheet {}", i + 1),
     }
 }

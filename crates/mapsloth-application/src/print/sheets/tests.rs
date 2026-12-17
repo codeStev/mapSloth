@@ -239,3 +239,39 @@ fn mirroring_twice_gives_the_rect_back() {
     assert_eq!(mirrored(r, 100.0), RectMm::new(60.0, 20.0, 30.0, 40.0));
     assert_eq!(mirrored(mirrored(r, 100.0), 100.0), r);
 }
+
+mod counting {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn rect() -> impl Strategy<Value = RectMm> {
+        (
+            0.0..900.0_f64,
+            0.0..900.0_f64,
+            1.0..400.0_f64,
+            1.0..400.0_f64,
+        )
+            .prop_map(|(x, y, w, h)| RectMm::new(x, y, w, h))
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn the_count_is_the_grid_s(
+            front in prop::collection::vec(rect(), 0..4),
+            back in prop::collection::vec(rect(), 0..4),
+            duplex in any::<bool>(),
+            orientation in prop_oneof![
+                Just(Orientation::Auto),
+                Just(Orientation::Portrait),
+                Just(Orientation::Landscape),
+            ],
+        ) {
+            let result = PaperSize::A1.paper();
+            let s = SheetSettings { duplex, orientation, ..SheetSettings::default() };
+            let grid = sheet_grid(result, &front, &back, &s).unwrap();
+            prop_assert_eq!(sheet_count(result, &front, &back, &s).unwrap(), grid.sheets.len());
+        }
+    }
+}

@@ -240,6 +240,29 @@ fn duplicates_across_packs_are_one_asset() {
     assert_eq!(lib.import(&b, &mut no_progress()).unwrap().new_assets, 0);
     assert_eq!(lib.count(&query("")).unwrap(), 1);
 
+    // Where it is stored: in both packs, by pack name.
+    let places: Vec<(String, PathBuf, Option<String>)> = lib
+        .locations(&hash_of(&same))
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.pack, l.file, l.inside))
+        .collect();
+    assert_eq!(
+        places,
+        vec![
+            (
+                "PACKAAAA".to_string(),
+                std::fs::canonicalize(&a).unwrap(),
+                Some("textures/objects/Crate.png".to_string())
+            ),
+            (
+                "PACKBBBB".to_string(),
+                std::fs::canonicalize(&b).unwrap(),
+                Some("textures/objects/Box.png".to_string())
+            ),
+        ]
+    );
+
     std::fs::remove_file(&a).unwrap();
     assert_eq!(
         lib.read(&hash_of(&same)).unwrap(),

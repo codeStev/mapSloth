@@ -20,6 +20,8 @@ export component TileGrid inherits Rectangle {
     callback pick(string);
     callback drag(string, length, length, bool);
     callback drop();
+    // Right-clicked: where it is stored (window position).
+    callback locate(string, length, length);
     // The width changed: this many tiles fit in a row.
     callback columns(int);
 
@@ -44,6 +46,7 @@ export component TileGrid inherits Rectangle {
                 pick(hash) => { root.pick(hash); }
                 drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
                 drop => { root.drop(); }
+                locate(hash, x, y) => { root.locate(hash, x, y); }
             }
         }
     }
@@ -95,6 +98,8 @@ export component AssetBrowser inherits HorizontalLayout {
     // A tile is dragged: window position while dragging, then released.
     callback drag(string, length, length, bool);
     callback drop();
+    // An asset was right-clicked: where it is stored (window position).
+    callback locate(string, length, length);
     // The grid's width changed: this many assets fit in a row.
     callback columns(int);
     // "For this tool": the active tool's library category ("" = it takes
@@ -189,6 +194,7 @@ export component AssetBrowser inherits HorizontalLayout {
             pick(hash) => { root.pick(hash); }
             drag(hash, x, y, ctrl) => { root.drag(hash, x, y, ctrl); }
             drop => { root.drop(); }
+            locate(hash, x, y) => { root.locate(hash, x, y); }
         }
     }
 }

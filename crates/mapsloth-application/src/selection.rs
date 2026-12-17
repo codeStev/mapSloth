@@ -413,6 +413,18 @@ pub fn selection_color(
     }
 }
 
+/// The asset all selected objects show, if they show one and the same
+/// (one object, or copies of one asset); `None` for none or mixed.
+pub fn selection_asset(scene: &Scene, selection: &Selection) -> Option<ContentHash> {
+    let mut assets = selection
+        .ids()
+        .iter()
+        .filter_map(|id| scene.object(*id))
+        .map(|o| &o.asset);
+    let first = assets.next()?;
+    assets.all(|a| a == first).then(|| first.clone())
+}
+
 /// Sets the colour of the selected objects that take one: the mask colour
 /// of colorable ones, the tint of tintable textures (`None` = the asset's
 /// own colours). Returns how many objects were recolored.
@@ -654,6 +666,12 @@ mod tests {
         assert_eq!(same_assets(scene, &picked), ids(&[1, 4]));
         assert_eq!(inverted(scene, &picked), ids(&[2, 3, 4]));
         assert!(same_assets(scene, &Selection::default()).is_empty());
+        // One asset for the inspector's File row: one object or copies.
+        let asset = |n: u128| Some(ContentHash::parse(&format!("sha256-{n:064x}")).unwrap());
+        assert_eq!(selection_asset(scene, &selected(&[1])), asset(1));
+        assert_eq!(selection_asset(scene, &selected(&[1, 4])), asset(1));
+        assert_eq!(selection_asset(scene, &selected(&[1, 2])), None);
+        assert_eq!(selection_asset(scene, &Selection::default()), None);
     }
 
     #[test]

@@ -22,6 +22,7 @@ mod input;
 mod layers;
 mod legend;
 mod light;
+mod location;
 mod note;
 mod path;
 mod portal;
@@ -163,6 +164,9 @@ struct State {
     service_list: Vec<services::Hosted>,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
+    /// The asset the inspector's File row was last built for (`None`:
+    /// never built), so the library is asked only when it changes.
+    located: RefCell<Option<Option<ContentHash>>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
@@ -358,6 +362,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hosted: hosted::Hosted::new(tools),
         service_list: services::hosted(service_plugins),
         selected_asset: None,
+        located: RefCell::new(None),
         vision_from: None,
         door_preview: None,
         link_choice: None,
@@ -392,6 +397,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
+    location::connect(&ui, &state);
     color_wheel::connect(&ui, &state);
     browse::connect(&ui, &state);
     stamps::connect(&ui, &state);
@@ -472,6 +478,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     color_wheel::show_current(ui, state.color);
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
+    location::show_selection_file(ui, state);
     ui.set_selected_asset(
         state
             .selected_asset

@@ -95,6 +95,9 @@ export struct LevelRow { index: int, name: string, meta: string, current: bool }
 export struct NoteMarker { x: length, y: length, key: string, selected: bool }
 
 export struct AssetCell { valid: bool, hash: string, name: string, image: image, size: string }
+// Where an asset is stored: its pack's name, the file on disk and, for an
+// asset inside a pack file, its path in there ("" for a plain image file).
+export struct AssetPlace { pack: string, file: string, inside: string }
 // A row of the asset grid: as many cells as fit the library's width.
 export struct AssetRow { cells: [AssetCell] }
 // One visible row of the browse tree (sections, categories, packs, tag sets, tags).

@@ -3,7 +3,7 @@
 use std::{collections::HashSet, path::PathBuf};
 
 use mapsloth_application::ports::{
-    AssetError, AssetFacets, AssetQuery, AssetSummary, FacetCount, PackInfo, TagSet,
+    AssetError, AssetFacets, AssetLocation, AssetQuery, AssetSummary, FacetCount, PackInfo, TagSet,
 };
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
@@ -546,6 +546,36 @@ pub fn locations(
                 size: r.get::<_, i64>(3)? as u64,
             },
         ))
+    })
+    .map_err(db)?
+    .collect::<Result<_, _>>()
+    .map_err(db)
+}
+
+/// Where `hash` is stored, per pack: the pack's name, the file and, for a
+/// pack file, the asset's path in it. Paths are made absolute where the
+/// file still exists.
+pub fn file_locations(
+    conn: &Connection,
+    hash: &ContentHash,
+) -> Result<Vec<AssetLocation>, AssetError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT l.pack, p.name, l.file, l.path, l.offset FROM locations l \
+             JOIN packs p ON p.id = l.pack WHERE l.hash = ?1 ORDER BY p.name, l.path",
+        )
+        .map_err(db)?;
+    stmt.query_map([hash.as_str()], |r| {
+        let file = PathBuf::from(r.get::<_, String>(2)?);
+        Ok(AssetLocation {
+            pack: r.get(0)?,
+            pack_name: r.get(1)?,
+            file: std::fs::canonicalize(&file).unwrap_or(file),
+            inside: r
+                .get::<_, Option<i64>>(4)?
+                .map(|_| r.get::<_, String>(3))
+                .transpose()?,
+        })
     })
     .map_err(db)?
     .collect::<Result<_, _>>()

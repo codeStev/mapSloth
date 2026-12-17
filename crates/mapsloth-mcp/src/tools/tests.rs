@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, mpsc},
     thread,
 };
@@ -11,8 +11,8 @@ use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     document::{Document, new_scene, new_scene_of},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
-        DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetLookup,
+        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
         SceneRepository, SequentialIdGenerator, TagSet,
     },
     testing::MemoryPrefabStore,
@@ -87,6 +87,18 @@ impl AssetLibrary for OneAssetLibrary {
     }
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
         unimplemented!()
+    }
+    fn locations(&self, h: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(if *h == hash() {
+            vec![AssetLocation {
+                pack: "test".into(),
+                pack_name: "Test Pack".into(),
+                file: PathBuf::from("/packs/test.dungeondraft_pack"),
+                inside: Some("textures/objects/Barrel.png".into()),
+            }]
+        } else {
+            Vec::new()
+        })
     }
 }
 
@@ -188,6 +200,10 @@ impl Exporter for TextExporter {
     }
     fn files(&self, _: &Scene, path: &Path) -> Vec<PathBuf> {
         vec![path.to_path_buf(), path.with_extension("png")]
+    }
+    /// The map beside it, like a Foundry export (ADR-0096).
+    fn map_copy(&self, path: &Path) -> Option<PathBuf> {
+        Some(path.with_extension("slothmap"))
     }
 }
 
@@ -308,6 +324,7 @@ fn every_tool_is_registered() {
             "add_note",
             "add_portal",
             "arrange_objects",
+            "asset_location",
             "asset_overview",
             "break_object",
             "check_walls",
@@ -1273,6 +1290,38 @@ async fn assets_are_previewed_as_named_thumbnails() {
 }
 
 #[tokio::test]
+async fn an_asset_s_file_is_located() {
+    let t = tools();
+    let places = json_of(
+        &t.asset_location(Parameters(LocateAsset {
+            asset: hash().as_str().into(),
+        }))
+        .await,
+    );
+    assert_eq!(
+        places,
+        json!([{
+            "pack": "test",
+            "pack_name": "Test Pack",
+            "file": "/packs/test.dungeondraft_pack",
+            "inside": "textures/objects/Barrel.png",
+        }])
+    );
+    let unknown = t
+        .asset_location(Parameters(LocateAsset {
+            asset: sconce().as_str().into(),
+        }))
+        .await;
+    assert_eq!(unknown.is_error, Some(true));
+    let junk = t
+        .asset_location(Parameters(LocateAsset {
+            asset: "barrel".into(),
+        }))
+        .await;
+    assert_eq!(junk.is_error, Some(true));
+}
+
+#[tokio::test]
 async fn the_library_is_summarized() {
     let t = tools();
     let overview = json_of(
@@ -1638,11 +1687,19 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
     let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
     // Into a folder of its own.
     let written = folder.join("map.txt");
+    // The map it was made from is saved beside it.
+    let copy = folder.join("map.slothmap");
     assert_eq!(
         exported["files"],
-        json!([image.display().to_string(), written.display().to_string()])
+        json!([
+            image.display().to_string(),
+            copy.display().to_string(),
+            written.display().to_string()
+        ])
     );
     assert_eq!(std::fs::read_to_string(&written).unwrap(), "1");
+    assert_eq!(exported["map_file"], json!(copy.display().to_string()));
+    assert!(t.ports.maps.load(&copy).is_ok(), "saved");
     let again = t.export_map(Parameters(export(out.clone(), None))).await;
     assert_eq!(again.is_error, Some(true), "exists");
     json_of(&t.export_map(Parameters(export(out, Some(true)))).await);

@@ -1,7 +1,7 @@
 // Small widgets of the main window.
-import { Tokens } from "@sloth-ui/components.slint";
+import { Button, Tokens } from "@sloth-ui/components.slint";
 
-import { AssetCell, FilterRow } from "types.slint";
+import { AssetCell, AssetPlace, FilterRow } from "types.slint";
 
 export component FilterItem inherits Rectangle {
     in property <FilterRow> item;
@@ -65,6 +65,8 @@ export component AssetTile inherits Rectangle {
     // Dragged out of the tile: window position, Ctrl held.
     callback drag(string, length, length, bool);
     callback drop();
+    // Right-clicked: window position (to show where it is stored).
+    callback locate(string, length, length);
     visible: cell.valid;
     width: root.size + 8px;
     border-radius: 4px;
@@ -87,6 +89,11 @@ export component AssetTile inherits Rectangle {
         }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) { root.drop(); }
+            // On release: opened on press, the release outside the popup
+            // would close it again at once.
+            if (event.kind == PointerEventKind.up && event.button == PointerEventButton.right) {
+                root.locate(cell.hash, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
         }
     }
 }
@@ -144,4 +151,61 @@ export component MenuEntry inherits Rectangle {
 export component MenuLine inherits Rectangle {
     height: 1px;
     background: Tokens.raised;
+}
+
+// A path that can be selected and copied, but not edited.
+component PathLine inherits HorizontalLayout {
+    in property <string> text;
+    spacing: Tokens.dense(4px);
+    Rectangle {
+        horizontal-stretch: 1;
+        min-width: 60px;
+        height: Tokens.control-h;
+        border-radius: Tokens.radius-md;
+        border-width: 1px;
+        border-color: Tokens.line;
+        clip: true;
+        // Too long to show whole: shifted so its end (the file name) shows.
+        field := TextInput {
+            width: max(parent.width - 12px, self.preferred-width);
+            x: min(6px, parent.width - 6px - self.width);
+            height: parent.height;
+            text: root.text;
+            read-only: true;
+            single-line: true;
+            vertical-alignment: center;
+            color: Tokens.ink;
+            font-size: 11px;
+            selection-background-color: Tokens.moss-wash;
+            selection-foreground-color: Tokens.ink;
+        }
+    }
+    Button {
+        text: "Copy";
+        clicked => {
+            field.select-all();
+            field.copy();
+            field.clear-selection();
+        }
+    }
+}
+
+// Where an asset is stored on disk (ADR-0095): per pack it is in, the
+// file and, for an asset inside a pack file, its path in there; each can
+// be copied, and Show in folder opens the file manager at the file.
+export component FilePlaces inherits VerticalLayout {
+    in property <[AssetPlace]> places;
+    callback reveal(string);
+    spacing: Tokens.dense(8px);
+    for place in root.places: VerticalLayout {
+        spacing: Tokens.dense(3px);
+        HorizontalLayout {
+            spacing: Tokens.dense(4px);
+            Text { text: place.pack; color: Tokens.ink-muted; font-size: 11px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+            Button { text: "Show in folder"; clicked => { root.reveal(place.file); } }
+        }
+        PathLine { text: place.file; }
+        if place.inside != "": Text { text: "Inside the pack file:"; color: Tokens.ink-muted; font-size: 11px; }
+        if place.inside != "": PathLine { text: place.inside; }
+    }
 }

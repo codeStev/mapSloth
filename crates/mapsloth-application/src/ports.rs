@@ -302,6 +302,21 @@ pub struct AssetSummary {
     pub tintable: bool,
 }
 
+/// Where an asset is stored on disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetLocation {
+    /// Id of the pack it is in.
+    pub pack: String,
+    /// The pack's display name.
+    pub pack_name: String,
+    /// The file on disk (absolute where it can be resolved): the image
+    /// itself for a folder of images, the pack file for a packed one.
+    pub file: PathBuf,
+    /// For an asset inside a pack file: its path in there, e.g.
+    /// `textures/objects/Barrel.webp`.
+    pub inside: Option<String>,
+}
+
 /// What to list: all words of `text` must occur in the name, path or tags.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AssetQuery {
@@ -447,6 +462,10 @@ pub trait AssetLibrary {
 
     /// The asset's file content (PNG, WebP or JPEG bytes).
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError>;
+
+    /// Where the asset is stored on disk: one entry per pack it is in
+    /// (the same image may come with several), none if it isn't imported.
+    fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError>;
 }
 
 /// Decoded pixels: RGBA with straight alpha, row by row.
