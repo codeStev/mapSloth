@@ -52,7 +52,7 @@ fn luma(c: [f64; 3]) -> f64 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
-fn unit(px: &[u8]) -> [f64; 3] {
+fn unit(px: &[u8; 4]) -> [f64; 3] {
     [
         f64::from(px[0]) / 255.0,
         f64::from(px[1]) / 255.0,
@@ -60,7 +60,7 @@ fn unit(px: &[u8]) -> [f64; 3] {
     ]
 }
 
-fn is_paper(px: &[u8]) -> bool {
+fn is_paper(px: &[u8; 4]) -> bool {
     px[0] == 255 && px[1] == 255 && px[2] == 255
 }
 
@@ -70,8 +70,10 @@ impl Tone {
     pub fn of(sample: &DecodedImage, mode: ColourMode) -> Self {
         let colours: Vec<[f64; 3]> = sample
             .rgba
-            .chunks_exact(4)
-            .filter(|px| !is_paper(px))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|&px| !is_paper(px))
             .map(unit)
             .collect();
         let chroma = |c: [f64; 3]| {
@@ -158,7 +160,7 @@ impl Tone {
 
     /// `image` (on paper, opaque) turned grey; paper stays white.
     pub fn apply(&self, image: &mut DecodedImage) {
-        for px in image.rgba.chunks_exact_mut(4) {
+        for px in image.rgba.as_chunks_mut::<4>().0 {
             if is_paper(px) {
                 continue;
             }
@@ -174,7 +176,9 @@ impl Tone {
 pub fn is_grey(image: &DecodedImage) -> bool {
     image
         .rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .all(|p| p[0] == p[1] && p[1] == p[2])
 }
 

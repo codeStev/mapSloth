@@ -153,12 +153,14 @@ fn image_name(i: usize) -> String {
 
 fn jpeg(image: &DecodedImage, grey: bool) -> Result<Vec<u8>, ExportError> {
     let (pixels, kind): (Vec<u8>, _) = if grey {
-        let l = image.rgba.chunks_exact(4).map(|p| p[0]).collect();
+        let l = image.rgba.as_chunks::<4>().0.iter().map(|p| p[0]).collect();
         (l, ExtendedColorType::L8)
     } else {
         let rgb = image
             .rgba
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .flat_map(|p| [p[0], p[1], p[2]])
             .collect();
         (rgb, ExtendedColorType::Rgb8)

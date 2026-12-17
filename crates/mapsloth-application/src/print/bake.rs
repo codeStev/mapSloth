@@ -198,8 +198,15 @@ impl PageImages for PrintBaker<'_> {
         }
         let mut image = baked.image;
         // Where something is drawn, before paper fills the rest.
-        let drawn: Option<Vec<bool>> =
-            overlay.then(|| image.rgba.chunks_exact(4).map(|p| p[3] >= 128).collect());
+        let drawn: Option<Vec<bool>> = overlay.then(|| {
+            image
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|p| p[3] >= 128)
+                .collect()
+        });
         on_paper(&mut image);
         if let Some(tone) = tone {
             tone.apply(&mut image);
@@ -228,7 +235,7 @@ impl PageImages for PrintBaker<'_> {
 /// `image` laid on white paper: what isn't drawn stays paper-white, and
 /// nothing is see-through any more.
 fn on_paper(image: &mut DecodedImage) {
-    for px in image.rgba.chunks_exact_mut(4) {
+    for px in image.rgba.as_chunks_mut::<4>().0 {
         let a = u32::from(px[3]);
         for c in &mut px[..3] {
             *c = ((u32::from(*c) * a + 255 * (255 - a) + 127) / 255) as u8;
