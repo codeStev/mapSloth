@@ -27,7 +27,7 @@ ADR-0091 also contradicts itself on overlay pieces. It says they are "turned by 
   - **Turning:** a piece is turned by 90° clockwise where only that fits, including a piece that would otherwise be split. Its label then ends in "(turned)". This supersedes ADR-0091's "Pieces aren't turned". A turned piece's grid still lines up once it is turned back and laid on its level.
   - **Sheet orientation:** with automatic piece orientation, sheets lie on their side when that needs fewer of them.
   - **Large pieces** are split as before.
-- **One cover for all overlays:** the instructions once, then each overlay's diagram (title, base level, numbered outlines). Up to four diagrams go on a page, as many as keep each diagram's longer side at least 80 mm. `PageKind::OverlayCover(n)` counts cover pages.
+- **One cover for all overlays:** the instructions once, then each overlay's diagram (title, base level, numbered outlines). One, two or four diagrams go on a page: the fewest cover pages on which each diagram's longer side stays at least 80 mm, then the largest diagrams. `PageKind::OverlayCover(n)` counts cover pages.
 
 ## Consequences
 - The same maps print on fewer sheets, never on more. A property test checks this against the old choice.
