@@ -88,6 +88,26 @@ pub trait PrefabStore {
     fn remove(&self, key: &str) -> Result<(), RepositoryError>;
 }
 
+/// One store shared by several users (e.g. the tools that save and that
+/// stamp prefabs).
+impl<T: PrefabStore + ?Sized> PrefabStore for std::sync::Arc<T> {
+    fn save(&self, prefab: &Scene) -> Result<String, RepositoryError> {
+        (**self).save(prefab)
+    }
+
+    fn list(&self) -> Result<Vec<PrefabInfo>, RepositoryError> {
+        (**self).list()
+    }
+
+    fn load(&self, key: &str) -> Result<Scene, RepositoryError> {
+        (**self).load(key)
+    }
+
+    fn remove(&self, key: &str) -> Result<(), RepositoryError> {
+        (**self).remove(key)
+    }
+}
+
 /// Why a scene could not be loaded or saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepositoryError {

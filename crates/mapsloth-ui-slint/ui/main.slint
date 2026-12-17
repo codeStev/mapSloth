@@ -58,6 +58,9 @@ export component MainWindow inherits Window {
     callback library-tab-changed(int);
     in property <[AssetRow]> stamp-rows;
     in property <int> stamp-count;
+    in property <int> stamp-total;
+    in-out property <string> stamp-query;
+    callback search-stamps(string);
     callback stamp-columns(int);
     callback pick-stamp(string);
     callback open-stamp-tool();
@@ -1925,10 +1928,31 @@ export component MainWindow inherits Window {
                                 vertical-stretch: 1;
                                 rows: root.stamp-rows;
                                 count: root.stamp-count;
+                                total: root.stamp-total;
+                                query <=> root.stamp-query;
                                 thumb-size <=> root.thumb-size;
                                 columns(n) => { root.stamp-columns(n); }
                                 pick(key) => { root.pick-stamp(key); keys.focus(); }
                                 open-tool => { root.open-stamp-tool(); keys.focus(); }
+                                search(text) => { root.search-stamps(text); }
+                                ColorPalette {
+                                    colors: root.palette;
+                                    current: root.current-color;
+                                    custom-current: root.custom-current;
+                                    custom-fill: root.custom-fill;
+                                    hint: root.palette-hint;
+                                    wheel-image: root.wheel-image;
+                                    hue: root.picker-hue;
+                                    saturation: root.picker-saturation;
+                                    value <=> root.picker-value;
+                                    hex <=> root.picker-hex;
+                                    picked: root.picker-color;
+                                    pick(hex) => { root.pick-color(hex); }
+                                    opened => { root.picker-opened(); }
+                                    wheel-moved(x, y, size) => { root.picker-wheel(x, y, size); }
+                                    value-changed(v) => { root.picker-value-changed(v); }
+                                    hex-entered(text) => { root.picker-hex-entered(text); }
+                                }
                             }
                             if !root.bottom-folded && root.library-tab == 0: VerticalLayout {
                                 vertical-stretch: 1;
