@@ -105,3 +105,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0091](0091-printing-maps-as-a-poster-pdf.md) | Printing maps as a poster PDF | Accepted |
 | [0092](0092-pdf-writer-for-print-pdfs.md) | `pdf-writer` for print PDFs | Accepted |
 | [0093](0093-print-mode-with-a-preview.md) | Print mode with a preview | Accepted |
+| [0096](0096-foundry-exports-keep-the-map-file.md) | Foundry exports keep the map file | Accepted |

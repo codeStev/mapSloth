@@ -270,6 +270,26 @@ fn export(ui: &MainWindow, s: &mut State) {
         s.status = "Export cancelled".into();
         return;
     }
+    // The map it was made from goes along (ADR-0096), saved here: the
+    // repository stays on this thread.
+    if let Some(copy) = exporter.map_copy(&path) {
+        let saved = copy
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_err(|e| e.to_string())
+            .and_then(|()| {
+                s.services
+                    .repository
+                    .save(&scene, &copy)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(e) = saved {
+            let e = format!("could not save the map to {}: {e}", copy.display());
+            error_dialog("Export failed", &e);
+            s.status = format!("Export failed: {e}");
+            return;
+        }
+    }
     let open_library = s.services.open_library.clone();
     let images = Arc::clone(&s.services.images);
     let weak = ui.as_weak();

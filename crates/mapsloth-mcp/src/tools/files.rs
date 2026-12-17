@@ -183,7 +183,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Everything goes into a folder named like the file next to it (exports/village.json → exports/village/village.json; not nested again inside such a folder); levels go to one file each where the format needs it. The result lists the files written. Never replaces an existing file (any of the files it writes) unless overwrite is true; ask the user first."
+        description = "Export the map for a VTT or as an image (absolute path; the extension picks the format, e.g. .dd2vtt for Universal VTT/Roll20). Everything goes into a folder named like the file next to it (exports/village.json → exports/village/village.json; not nested again inside such a folder); levels go to one file each where the format needs it. The result lists the files written; formats keeping the map along (Foundry VTT) also save a copy of the map file in the folder (map_file). Never replaces an existing file (any of the files it writes) unless overwrite is true; ask the user first."
     )]
     pub(super) async fn export_map(&self, Parameters(p): Parameters<ExportMap>) -> CallToolResult {
         let formats: Vec<String> = self
@@ -257,6 +257,13 @@ impl MapSlothMcp {
                 if let Err(e) = exporter.export_separate(&scene, &levels, &art, &path) {
                     return fail(e.to_string());
                 }
+                // The map it was made from goes along (ADR-0096).
+                let copy = exporter.map_copy(&path);
+                if let Some(copy) = &copy
+                    && let Err(e) = ports.maps.save(&scene, copy)
+                {
+                    return fail(format!("could not save the map to {}: {e}", copy.display()));
+                }
                 let files = written_since(&path, started);
                 let mut missing: Vec<&str> = levels
                     .iter()
@@ -268,6 +275,7 @@ impl MapSlothMcp {
                     "format": exporter.name(),
                     "pixels_per_cell": ppc,
                     "files": files,
+                    "map_file": copy,
                     "missing_assets": missing,
                 }))
             },

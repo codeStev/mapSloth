@@ -189,6 +189,10 @@ impl Exporter for TextExporter {
     fn files(&self, _: &Scene, path: &Path) -> Vec<PathBuf> {
         vec![path.to_path_buf(), path.with_extension("png")]
     }
+    /// The map beside it, like a Foundry export (ADR-0096).
+    fn map_copy(&self, path: &Path) -> Option<PathBuf> {
+        Some(path.with_extension("slothmap"))
+    }
 }
 
 /// The file actions of the stand-in app.
@@ -1638,11 +1642,19 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
     let exported = json_of(&t.export_map(Parameters(export(out.clone(), None))).await);
     // Into a folder of its own.
     let written = folder.join("map.txt");
+    // The map it was made from is saved beside it.
+    let copy = folder.join("map.slothmap");
     assert_eq!(
         exported["files"],
-        json!([image.display().to_string(), written.display().to_string()])
+        json!([
+            image.display().to_string(),
+            copy.display().to_string(),
+            written.display().to_string()
+        ])
     );
     assert_eq!(std::fs::read_to_string(&written).unwrap(), "1");
+    assert_eq!(exported["map_file"], json!(copy.display().to_string()));
+    assert!(t.ports.maps.load(&copy).is_ok(), "saved");
     let again = t.export_map(Parameters(export(out.clone(), None))).await;
     assert_eq!(again.is_error, Some(true), "exists");
     json_of(&t.export_map(Parameters(export(out, Some(true)))).await);

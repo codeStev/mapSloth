@@ -974,3 +974,24 @@ fn tiles_are_written_with_their_images() {
     );
     assert!(FoundryExporter.takes_tiles() && FoundryExporter.vtt_data().tiles);
 }
+
+#[test]
+fn the_map_file_goes_beside_the_scene_and_is_asked_about() {
+    let root = std::env::temp_dir().join(format!("mapsloth-foundry-copy-{}", std::process::id()));
+    let path = root.join("crypt").join("crypt.json");
+    let copy = root.join("crypt").join("crypt.slothmap");
+    assert_eq!(FoundryExporter.map_copy(&path), Some(copy.clone()));
+    let s = scene();
+    assert!(
+        !FoundryExporter.files(&s, &path).contains(&copy),
+        "the exporter doesn't write it itself"
+    );
+    std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    std::fs::write(&copy, "earlier").unwrap();
+    assert_eq!(
+        mapsloth_plugin_api::existing_export_files(&FoundryExporter, &s, &path),
+        vec![copy],
+        "an earlier copy is replaced only after asking"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
