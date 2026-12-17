@@ -124,6 +124,11 @@ impl Exporter for FoundryExporter {
     fn split_overhead(&self) -> bool {
         true
     }
+
+    /// The map file beside the scene's JSON, of its name (ADR-0096).
+    fn map_copy(&self, path: &Path) -> Option<PathBuf> {
+        Some(path.with_extension("slothmap"))
+    }
 }
 
 /// An export in memory: the scene data and every image with the file it

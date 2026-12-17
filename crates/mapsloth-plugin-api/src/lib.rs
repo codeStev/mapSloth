@@ -88,6 +88,14 @@ pub trait Exporter: Send + Sync {
         vec![path.to_path_buf()]
     }
 
+    /// Where a copy of the map file goes beside an export to `path`, so
+    /// the exported scene always comes with the map it was made from
+    /// (ADR-0096); `None` (the default): no copy. The exporter doesn't
+    /// write it: whoever exports saves the map there.
+    fn map_copy(&self, _path: &Path) -> Option<PathBuf> {
+        None
+    }
+
     /// Whether the format wants each level split into a background and a
     /// foreground (layers from the first Overhead/GM one on), levels above
     /// the ground transparent (ADR-0044); else one opaque image per level.
@@ -172,13 +180,14 @@ pub fn level_paths(path: &Path, scene: &Scene) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The files `exporter` would write for `scene` at `path` that exist
-/// already, sorted, so the user can be asked once before an export
-/// replaces any of them.
+/// The files `exporter` would write for `scene` at `path` (with the map's
+/// copy, [`Exporter::map_copy`]) that exist already, sorted, so the user
+/// can be asked once before an export replaces any of them.
 pub fn existing_export_files(exporter: &dyn Exporter, scene: &Scene, path: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = exporter
         .files(scene, path)
         .into_iter()
+        .chain(exporter.map_copy(path))
         .filter(|f| f.exists())
         .collect();
     files.sort();

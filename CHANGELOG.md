@@ -9,6 +9,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Stamp variants: recolour colourable assets of the picked stamp (click one in *In this stamp*, then a palette colour) or take assets out, and stamp the result without changing the saved stamp; **Save as a new stamp** keeps a variant, **Save over “…”** replaces the stamp with it, **Back to the saved stamp** drops it.
 - The library's Stamps tab has a search by name and the colour palette.
 - Where an asset is stored: right-click an asset in the library, or select objects of one asset (the inspector's **File** row), to see its pack, the file on disk and its path inside a pack file, copy them, or open the folder in your file manager (**Show in folder**). The assistant can ask too (MCP `asset_location`).
+- A Foundry VTT export puts a copy of the map (`<name>.slothmap`) into its folder, next to the scene's JSON and images, so each exported scene keeps the map it was made from.
 
 ### Changed
 - Stamps are saved from the Select tool (**Save as a stamp** in the inspector, with objects selected); the Stamp tool places them and makes variants.
