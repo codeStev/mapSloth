@@ -8,7 +8,7 @@
 //! ([`on_ui_thread`]); the tests themselves stay separate.
 
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
         mpsc::{self, Sender},
@@ -20,8 +20,9 @@ use i_slint_backend_testing::ElementHandle;
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
-        ImportReport, PackInfo, SequentialIdGenerator, Viewport, ViewportError, ViewportFrame,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
+        AssetSummary, DecodedImage, ImportReport, PackInfo, SequentialIdGenerator, Viewport,
+        ViewportError, ViewportFrame,
     },
     print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
@@ -328,6 +329,41 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
     });
 }
 
+#[test]
+fn a_right_clicked_asset_shows_where_it_is_stored() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui
+            .invoke_locate_asset(format!("sha256-{}", "a".repeat(64)).into());
+        let places: Vec<(String, String, String)> = {
+            use slint::Model;
+            app.ui
+                .get_located_places()
+                .iter()
+                .map(|p| (p.pack.to_string(), p.file.to_string(), p.inside.to_string()))
+                .collect()
+        };
+        assert_eq!(
+            places,
+            vec![(
+                "Test Pack".to_string(),
+                "/nowhere/test.dungeondraft_pack".to_string(),
+                "textures/objects/Barrel.png".to_string()
+            )]
+        );
+        // A file that isn't there any more is said so, not opened.
+        app.ui
+            .invoke_reveal_file("/nowhere/test.dungeondraft_pack".into());
+        assert!(
+            app.ui
+                .get_status()
+                .starts_with("Could not open the file manager"),
+            "{}",
+            app.ui.get_status()
+        );
+    });
+}
+
 fn names(app: &App) -> Vec<String> {
     use slint::Model;
     app.ui
@@ -437,11 +473,14 @@ impl AssetLibrary for EmptyLibrary {
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
         Err(AssetError::Io("no assets in window tests".into()))
     }
-    fn locations(
-        &self,
-        _: &ContentHash,
-    ) -> Result<Vec<mapsloth_application::ports::AssetLocation>, AssetError> {
-        Ok(Vec::new())
+    /// Every asset is in one pack file, which doesn't exist.
+    fn locations(&self, _: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(vec![AssetLocation {
+            pack: "test".into(),
+            pack_name: "Test Pack".into(),
+            file: PathBuf::from("/nowhere/test.dungeondraft_pack"),
+            inside: Some("textures/objects/Barrel.png".into()),
+        }])
     }
 }
 

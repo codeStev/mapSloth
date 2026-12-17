@@ -1,8 +1,8 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
-import { MenuEntry, MenuLine, Swatch } from "widgets.slint";
+import { AssetPlace, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
+import { FilePlaces, MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
@@ -155,6 +155,16 @@ export component MainWindow inherits Window {
     in property <bool> inspector-color-shown;
     in property <string> inspector-color;
     callback recolor-selected(string);
+    // Where the selected objects' asset is stored (all of one asset), and
+    // where a right-clicked library asset is (ADR-0095); `reveal-file`
+    // opens the file manager at a file.
+    in property <[AssetPlace]> inspector-places;
+    in property <string> located-name;
+    in property <[AssetPlace]> located-places;
+    callback locate-asset(string);
+    callback reveal-file(string);
+    property <length> locate-x;
+    property <length> locate-y;
     // "Ready for the VTT?" (UI5): its rows and how many need a look;
     // opening it checks again, a row's Fix/Show runs its action.
     // The command palette (Ctrl+K, UI6): rows found for the text, the
@@ -618,6 +628,30 @@ export component MainWindow inherits Window {
     init => {
         keys.focus();
         root.window-width = self.width;
+    }
+
+    // Where a right-clicked library asset is stored, above the pointer.
+    locate-popup := PopupWindow {
+        x: max(8px, min(root.locate-x, root.width - self.width - 8px));
+        y: max(8px, root.locate-y - self.height - 4px);
+        width: 440px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+                Text { text: root.located-name; color: Tokens.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+                if root.located-places.length == 0: Text {
+                    text: "Not in the asset library any more.";
+                    color: Tokens.ink-muted;
+                    font-size: 12px;
+                }
+                FilePlaces {
+                    places: root.located-places;
+                    reveal(file) => { root.reveal-file(file); }
+                }
+            }
+        }
     }
 
     // The command palette: a search field over the rows found, grouped
@@ -2011,6 +2045,12 @@ export component MainWindow inherits Window {
                                 pick(hash) => { root.pick-asset(hash); }
                                 drag(hash, x, y, ctrl) => { root.asset-dragged(hash, x, y, ctrl); }
                                 drop => { root.asset-dropped(); }
+                                locate(hash, x, y) => {
+                                    root.locate-asset(hash);
+                                    root.locate-x = x;
+                                    root.locate-y = y;
+                                    locate-popup.show();
+                                }
                                 ColorPalette {
                                     colors: root.palette;
                                     current: root.current-color;
@@ -2106,6 +2146,18 @@ export component MainWindow inherits Window {
                                 pick(hex) => { root.recolor-selected(hex); keys.focus(); }
                             }
                             Rectangle { horizontal-stretch: 1; }
+                        }
+                        // Where the selected objects' asset is stored.
+                        if root.inspector-places.length > 0: VerticalLayout {
+                            padding-left: Tokens.dense(12px);
+                            padding-right: Tokens.dense(12px);
+                            padding-bottom: Tokens.dense(8px);
+                            spacing: Tokens.dense(4px);
+                            Text { text: "File"; color: Tokens.ink-muted; font-size: 12px; }
+                            FilePlaces {
+                                places: root.inspector-places;
+                                reveal(file) => { root.reveal-file(file); keys.focus(); }
+                            }
                         }
                         Rectangle { height: 1px; background: Tokens.line; }
                       }
