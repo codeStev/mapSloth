@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, mpsc},
     thread,
 };
@@ -11,8 +11,8 @@ use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     document::{Document, new_scene, new_scene_of},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetSummary,
-        DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetLookup,
+        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
         SceneRepository, SequentialIdGenerator, TagSet,
     },
     testing::MemoryPrefabStore,
@@ -87,6 +87,18 @@ impl AssetLibrary for OneAssetLibrary {
     }
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
         unimplemented!()
+    }
+    fn locations(&self, h: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(if *h == hash() {
+            vec![AssetLocation {
+                pack: "test".into(),
+                pack_name: "Test Pack".into(),
+                file: PathBuf::from("/packs/test.dungeondraft_pack"),
+                inside: Some("textures/objects/Barrel.png".into()),
+            }]
+        } else {
+            Vec::new()
+        })
     }
 }
 
@@ -308,6 +320,7 @@ fn every_tool_is_registered() {
             "add_note",
             "add_portal",
             "arrange_objects",
+            "asset_location",
             "asset_overview",
             "break_object",
             "check_walls",
@@ -1270,6 +1283,38 @@ async fn assets_are_previewed_as_named_thumbnails() {
         }))
         .await;
     assert_eq!(none.is_error, Some(true));
+}
+
+#[tokio::test]
+async fn an_asset_s_file_is_located() {
+    let t = tools();
+    let places = json_of(
+        &t.asset_location(Parameters(LocateAsset {
+            asset: hash().as_str().into(),
+        }))
+        .await,
+    );
+    assert_eq!(
+        places,
+        json!([{
+            "pack": "test",
+            "pack_name": "Test Pack",
+            "file": "/packs/test.dungeondraft_pack",
+            "inside": "textures/objects/Barrel.png",
+        }])
+    );
+    let unknown = t
+        .asset_location(Parameters(LocateAsset {
+            asset: sconce().as_str().into(),
+        }))
+        .await;
+    assert_eq!(unknown.is_error, Some(true));
+    let junk = t
+        .asset_location(Parameters(LocateAsset {
+            asset: "barrel".into(),
+        }))
+        .await;
+    assert_eq!(junk.is_error, Some(true));
 }
 
 #[tokio::test]

@@ -46,6 +46,36 @@ impl MapSlothMcp {
     }
 
     #[tool(
+        description = "Where an asset is stored on disk: per pack it is in, the pack (id and name), the file and, for an asset inside a pack file (e.g. a .dungeondraft_pack), its path in there."
+    )]
+    pub(super) async fn asset_location(
+        &self,
+        Parameters(p): Parameters<LocateAsset>,
+    ) -> CallToolResult {
+        let Some(hash) = ContentHash::parse(&p.asset) else {
+            return fail(format!("not an asset hash: {}", p.asset));
+        };
+        self.on_main(move |cx| match cx.library.locations(&hash) {
+            Ok(places) if places.is_empty() => {
+                fail(format!("{} isn't in the asset library", hash.as_str()))
+            }
+            Ok(places) => ok(json!(
+                places
+                    .iter()
+                    .map(|l| json!({
+                        "pack": l.pack,
+                        "pack_name": l.pack_name,
+                        "file": l.file.to_string_lossy(),
+                        "inside": l.inside,
+                    }))
+                    .collect::<Vec<_>>()
+            )),
+            Err(e) => fail(e.to_string()),
+        })
+        .await
+    }
+
+    #[tool(
         description = "Look at assets before using them: a small thumbnail per asset hash (at most 12), each after a line with its name."
     )]
     pub(super) async fn preview_assets(

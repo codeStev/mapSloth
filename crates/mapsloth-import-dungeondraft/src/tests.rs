@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use mapsloth_application::ports::{
-    AssetError, AssetFacets, AssetQuery, AssetSummary, ImportReport, PackInfo,
+    AssetError, AssetFacets, AssetLocation, AssetQuery, AssetSummary, ImportReport, PackInfo,
     SequentialIdGenerator,
 };
 use serde_json::json;
@@ -74,6 +74,9 @@ impl AssetLibrary for OneAssetLibrary {
         })
     }
     fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        unimplemented!()
+    }
+    fn locations(&self, _: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
         unimplemented!()
     }
 }

@@ -15,8 +15,8 @@ use std::{
 };
 
 use mapsloth_application::ports::{
-    AssetError, AssetFacets, AssetImages, AssetLibrary, AssetQuery, AssetSummary, DecodedImage,
-    ImportReport, PackInfo,
+    AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
+    DecodedImage, ImportReport, PackInfo,
 };
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::Connection;
@@ -197,6 +197,10 @@ impl AssetLibrary for SqliteAssetLibrary {
 
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
         read_asset(&index::locations(&self.conn, hash)?, hash)
+    }
+
+    fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        index::file_locations(&self.conn, hash)
     }
 }
 
