@@ -1,7 +1,9 @@
 //! Overlays (ADR-0091): an upper level, or a level's roof (its Overhead
 //! layers), printed as lift-off pieces cut to what is drawn on it. Small
-//! pieces are packed onto few sheets; a piece larger than a sheet is split
-//! into sheets like a poster, cut along its outline.
+//! pieces of all overlays are packed together onto few sheets, turned by
+//! 90° when that helps (ADR-0094); a piece larger than a sheet is split
+//! into sheets like a poster, cut along its outline. One cover explains
+//! them all.
 
 use mapsloth_domain::{
     geometry::Point,
@@ -192,95 +194,200 @@ fn label_width(text: &str) -> Mm {
     LABEL_SIZE * 0.62 * text.chars().count() as f64
 }
 
-/// The pages of `overlays`: per overlay a cover page, then its pieces;
-/// page kinds count overlay sheets from `first_sheet`.
+/// A small piece in its box: label band on top, the piece below.
+#[derive(Debug, Clone)]
+struct Boxed {
+    oi: usize,
+    pi: usize,
+    turned: bool,
+    w: Mm,
+    h: Mm,
+    title: String,
+    place: String,
+}
+
+/// `overlay`'s piece `pi` boxed, turned or not.
+fn boxed(overlay: &OverlayLevel, oi: usize, pi: usize, turned: bool) -> Boxed {
+    let b = overlay.pieces[pi].bounds;
+    let (pw, ph) = if turned { (b.h, b.w) } else { (b.w, b.h) };
+    let title = format!("{} {}", overlay.name, pi + 1);
+    let place = format!(
+        "on {} at {}{}",
+        overlay.over,
+        position(&overlay.pieces[pi]),
+        if turned { " (turned)" } else { "" }
+    );
+    Boxed {
+        oi,
+        pi,
+        turned,
+        w: (cells_to_mm(pw) + 2.0 * PAD)
+            .max(label_width(&title))
+            .max(label_width(&place)),
+        h: cells_to_mm(ph) + 2.0 * PAD + LABEL_BAND,
+        title,
+        place,
+    }
+}
+
+/// A row of boxes on a packed page.
+struct Shelf {
+    y: Mm,
+    h: Mm,
+    /// Where the next box goes.
+    x: Mm,
+}
+
+/// A page being packed.
+#[derive(Default)]
+struct Packed {
+    shelves: Vec<Shelf>,
+    boxes: Vec<(Boxed, Mm, Mm)>,
+}
+
+/// `pieces` (each upright, then turned) packed into `area`: tallest
+/// first, each into the first page and row it fits, upright if it can,
+/// turned if only that fits there; a new row, then a new page, when none
+/// holds it.
+fn pack(pieces: Vec<[Boxed; 2]>, area: RectMm) -> Vec<Packed> {
+    let fits = |b: &Boxed| b.w <= area.w + 1e-9 && b.h <= area.h + 1e-9;
+    let mut pieces = pieces;
+    pieces.sort_by(|a, b| {
+        b[0].h
+            .total_cmp(&a[0].h)
+            .then((a[0].oi, a[0].pi).cmp(&(b[0].oi, b[0].pi)))
+    });
+    let mut pages: Vec<Packed> = Vec::new();
+    for variants in pieces {
+        let ways: Vec<&Boxed> = variants.iter().filter(|b| fits(b)).collect();
+        let mut done = false;
+        'pages: for page in &mut pages {
+            // Into a row already there.
+            for shelf in &mut page.shelves {
+                for b in &ways {
+                    if b.h <= shelf.h + 1e-9 && shelf.x + b.w <= area.right() + 1e-9 {
+                        page.boxes.push(((*b).clone(), shelf.x, shelf.y));
+                        shelf.x += b.w + SPACE;
+                        done = true;
+                        break 'pages;
+                    }
+                }
+            }
+            // Into a new row below the others.
+            let y = page.shelves.last().map_or(area.y, |s| s.y + s.h + SPACE);
+            for b in &ways {
+                if y + b.h <= area.bottom() + 1e-9 {
+                    page.shelves.push(Shelf {
+                        y,
+                        h: b.h,
+                        x: area.x + b.w + SPACE,
+                    });
+                    page.boxes.push(((*b).clone(), area.x, y));
+                    done = true;
+                    break 'pages;
+                }
+            }
+        }
+        if !done && let Some(b) = ways.first() {
+            pages.push(Packed {
+                shelves: vec![Shelf {
+                    y: area.y,
+                    h: b.h,
+                    x: area.x + b.w + SPACE,
+                }],
+                boxes: vec![((*b).clone(), area.x, area.y)],
+            });
+        }
+    }
+    pages
+}
+
+/// The pages of `overlays`: one cover for all of them, then their small
+/// pieces packed together, then the sheets of large pieces split like a
+/// poster. With [`Orientation::Auto`] the sheets are turned whichever way
+/// needs fewer of them (upright when equal).
 pub fn overlay_pages(
     overlays: &[OverlayLevel],
     s: &PrintSettings,
 ) -> Result<Vec<Page>, PrintError> {
-    let paper = match s.sheets.orientation {
-        Orientation::Auto => s.sheets.piece.portrait(),
-        o => s.sheets.piece.oriented(o),
+    if overlays.is_empty() {
+        return Ok(Vec::new());
+    }
+    let papers = match s.sheets.orientation {
+        Orientation::Auto => vec![s.sheets.piece.portrait(), s.sheets.piece.landscape()],
+        o => vec![s.sheets.piece.oriented(o)],
     };
+    let mut best: Option<Vec<Page>> = None;
+    for paper in papers {
+        let pages = overlay_pages_on(overlays, s, paper)?;
+        let sheets = |p: &[Page]| {
+            p.iter()
+                .filter(|p| matches!(p.kind, PageKind::Overlay(_)))
+                .count()
+        };
+        if best.as_ref().is_none_or(|b| sheets(&pages) < sheets(b)) {
+            best = Some(pages);
+        }
+    }
+    Ok(best.unwrap_or_default())
+}
+
+/// [`overlay_pages`] with small pieces packed on `paper` (as turned).
+fn overlay_pages_on(
+    overlays: &[OverlayLevel],
+    s: &PrintSettings,
+    paper: Paper,
+) -> Result<Vec<Page>, PrintError> {
     let m = s.sheets.margin;
     let area = RectMm::new(m, m, paper.width - 2.0 * m, paper.height - 2.0 * m);
-    let mut pages = Vec::new();
-    let mut sheet_no = 0;
+    let fits = |b: &Boxed| b.w <= area.w + 1e-9 && b.h <= area.h + 1e-9;
+    let mut small = Vec::new();
+    let mut large = Vec::new();
     for (oi, overlay) in overlays.iter().enumerate() {
-        pages.push(cover(overlay, oi, paper, m));
-        // Small pieces packed, large ones split.
-        let mut small = Vec::new();
-        for (pi, piece) in overlay.pieces.iter().enumerate() {
-            let title = format!("{} {}", overlay.name, pi + 1);
-            let place = format!("on {} at {}", overlay.over, position(piece));
-            let w = (cells_to_mm(piece.bounds.w) + 2.0 * PAD)
-                .max(label_width(&title))
-                .max(label_width(&place));
-            let h = cells_to_mm(piece.bounds.h) + 2.0 * PAD + LABEL_BAND;
-            if w <= area.w && h <= area.h {
-                small.push((pi, w, h, title, place));
+        for pi in 0..overlay.pieces.len() {
+            let variants = [boxed(overlay, oi, pi, false), boxed(overlay, oi, pi, true)];
+            if variants.iter().any(fits) {
+                small.push(variants);
             } else {
-                for page in split(overlay, oi, pi, s)? {
-                    pages.push(Page {
-                        kind: PageKind::Overlay(sheet_no),
-                        ..page
-                    });
-                    sheet_no += 1;
-                }
+                large.push((oi, pi));
             }
         }
-        small.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
-        let mut page: Vec<Item> = Vec::new();
-        let (mut x, mut y, mut row) = (area.x, area.y, 0.0_f64);
-        let mut flush = |items: &mut Vec<Item>, pages: &mut Vec<Page>| {
-            if !items.is_empty() {
-                pages.push(Page {
-                    paper,
-                    kind: PageKind::Overlay(sheet_no),
-                    upside_down: false,
-                    offset: PointMm::default(),
-                    items: std::mem::take(items),
-                });
-                sheet_no += 1;
-            }
-        };
-        for (pi, w, h, title, place) in small {
-            if x > area.x && x + w > area.right() + 1e-9 {
-                x = area.x;
-                y += row + SPACE;
-                row = 0.0;
-            }
-            if y > area.y && y + h > area.bottom() + 1e-9 {
-                flush(&mut page, &mut pages);
-                x = area.x;
-                y = area.y;
-                row = 0.0;
-            }
-            page.extend(piece_items(overlay, pi, x, y, w, &title, &place));
-            x += w + SPACE;
-            row = row.max(h);
+    }
+    let mut pages = covers(overlays, paper, m);
+    let mut sheet_no = 0;
+    for packed in pack(small, area) {
+        let items = packed
+            .boxes
+            .iter()
+            .flat_map(|(b, x, y)| piece_items(&overlays[b.oi], b, *x, *y))
+            .collect();
+        pages.push(Page {
+            paper,
+            kind: PageKind::Overlay(sheet_no),
+            upside_down: false,
+            offset: PointMm::default(),
+            items,
+        });
+        sheet_no += 1;
+    }
+    for (oi, pi) in large {
+        for page in split(&overlays[oi], oi, pi, s)? {
+            pages.push(Page {
+                kind: PageKind::Overlay(sheet_no),
+                ..page
+            });
+            sheet_no += 1;
         }
-        flush(&mut page, &mut pages);
     }
     Ok(pages)
 }
 
-/// A small piece in a box at `x`, `y` (`w` wide): label on top, image
-/// with bleed, cut line along the outline.
-fn piece_items(
-    overlay: &OverlayLevel,
-    pi: usize,
-    x: Mm,
-    y: Mm,
-    w: Mm,
-    title: &str,
-    place: &str,
-) -> Vec<Item> {
-    let piece = &overlay.pieces[pi];
+/// A small piece in its box at `x`, `y`: label on top, image with
+/// bleed (turned clockwise if the box is), cut line along the outline.
+fn piece_items(overlay: &OverlayLevel, boxed: &Boxed, x: Mm, y: Mm) -> Vec<Item> {
+    let (w, title, place) = (boxed.w, boxed.title.as_str(), boxed.place.as_str());
+    let piece = &overlay.pieces[boxed.pi];
     let b = piece.bounds;
-    // The piece's top left corner on the page.
-    let ox = x + (w - cells_to_mm(b.w)) / 2.0;
-    let oy = y + LABEL_BAND + PAD;
     let pad = PAD / MM_PER_CELL;
     let cells = CellRect {
         x: b.x - pad,
@@ -288,14 +395,27 @@ fn piece_items(
         w: b.w + 2.0 * pad,
         h: b.h + 2.0 * pad,
     };
-    let rect = RectMm::new(
-        ox - PAD,
-        oy - PAD,
-        cells_to_mm(cells.w),
-        cells_to_mm(cells.h),
-    );
-    let to_page =
-        |p: &Point| PointMm::new(ox + cells_to_mm(p.x - b.x), oy + cells_to_mm(p.y - b.y));
+    let (pw, cw, ch) = if boxed.turned {
+        (b.h, cells.h, cells.w)
+    } else {
+        (b.w, cells.w, cells.h)
+    };
+    // The piece's top left corner on the page (as turned).
+    let ox = x + (w - cells_to_mm(pw)) / 2.0;
+    let oy = y + LABEL_BAND + PAD;
+    let rect = RectMm::new(ox - PAD, oy - PAD, cells_to_mm(cw), cells_to_mm(ch));
+    // Turned clockwise: the map's x runs down, its y runs left.
+    let turned = boxed.turned;
+    let to_page = |p: &Point| {
+        if turned {
+            PointMm::new(
+                ox + cells_to_mm(b.y + b.h - p.y),
+                oy + cells_to_mm(p.x - b.x),
+            )
+        } else {
+            PointMm::new(ox + cells_to_mm(p.x - b.x), oy + cells_to_mm(p.y - b.y))
+        }
+    };
     let label = |dy: Mm, text: &str, bold: bool| {
         Item::Text(Text {
             center: PointMm::new(x + w / 2.0, y + dy),
@@ -310,7 +430,7 @@ fn piece_items(
         Item::Map(MapImage {
             level: overlay.key,
             cells,
-            turned: false,
+            turned,
             rect,
             clip: rect,
         }),
@@ -418,52 +538,113 @@ fn split(
         .collect())
 }
 
-/// An overlay's cover page: the base level with every piece's outline
-/// and number.
-fn cover(overlay: &OverlayLevel, oi: usize, paper: Paper, margin: Mm) -> Page {
+/// The least size of a cover diagram's longer side, so its piece numbers
+/// stay readable.
+const DIAGRAM_MIN: Mm = 80.0;
+
+/// The cover pages of `overlays`: how to use the pieces once, then each
+/// overlay's diagram (its base level with every piece's outline and
+/// number), as many to a page as stay [`DIAGRAM_MIN`] large.
+fn covers(overlays: &[OverlayLevel], paper: Paper, margin: Mm) -> Vec<Page> {
     let m = margin + 8.0;
     let cx = paper.width / 2.0;
-    let text = |y: Mm, size: Mm, t: String, bold: bool| {
+    let text = |y: Mm, size: Mm, t: &str, bold: bool| {
         Item::Text(Text {
             center: PointMm::new(cx, y),
             size,
-            text: t,
+            text: t.to_string(),
             gray: 0.0,
             bold,
             clip: None,
         })
     };
-    let mut items = vec![
-        text(
-            m + 4.0,
-            6.0,
-            format!("Overlay {}: {} on {}", oi + 1, overlay.name, overlay.over),
-            true,
-        ),
+    let header = vec![
+        text(m + 4.0, 6.0, "Overlays", true),
         text(
             m + 12.0,
             3.2,
-            "Cut each piece along its dashed outline and lay it on the printed level.".into(),
+            "Cut each piece along its dashed outline and lay it on its level; turn a turned piece back.",
             false,
         ),
         text(
             m + 17.0,
             3.2,
-            format!(
-                "Positions count squares from {}'s top left corner: right, then down.",
-                overlay.over
-            ),
+            "Positions count squares from the level's top left corner: right, then down.",
             false,
         ),
     ];
     let top = m + 26.0;
-    let (aw, ah) = (paper.width - 2.0 * m, paper.height - top - m);
+    let room = RectMm::new(m, top, paper.width - 2.0 * m, paper.height - top - m);
+    // Diagrams per page, as columns × rows: the most that stay large.
+    let shapes: [(usize, usize); 3] = if paper.is_landscape() {
+        [(2, 2), (2, 1), (1, 1)]
+    } else {
+        [(2, 2), (1, 2), (1, 1)]
+    };
+    let cell_of = |(c, r): (usize, usize)| (room.w / c as f64, room.h / r as f64);
+    let diagram_size = |overlay: &OverlayLevel, (cw, ch): (Mm, Mm)| {
+        let (bw, bh) = (
+            cells_to_mm(overlay.base_width),
+            cells_to_mm(overlay.base_height),
+        );
+        let scale = ((cw - 4.0) / bw).min((ch - 12.0) / bh);
+        bw.max(bh) * scale
+    };
+    let (cols, rows) = shapes
+        .into_iter()
+        .find(|&shape| {
+            overlays
+                .iter()
+                .all(|o| diagram_size(o, cell_of(shape)) >= DIAGRAM_MIN)
+        })
+        .unwrap_or((1, 1));
+    let per_page = cols * rows;
+    let (cw, ch) = cell_of((cols, rows));
+    overlays
+        .chunks(per_page)
+        .enumerate()
+        .map(|(page_no, chunk)| {
+            let mut items = header.clone();
+            for (i, overlay) in chunk.iter().enumerate() {
+                let oi = page_no * per_page + i;
+                let cell = RectMm::new(
+                    room.x + (i % cols) as f64 * cw,
+                    room.y + (i / cols) as f64 * ch,
+                    cw,
+                    ch,
+                );
+                items.extend(diagram(overlay, oi, cell));
+            }
+            Page {
+                paper,
+                kind: PageKind::OverlayCover(page_no),
+                upside_down: false,
+                offset: PointMm::default(),
+                items,
+            }
+        })
+        .collect()
+}
+
+/// `overlay`'s diagram in `cell`: its title, then its base level with
+/// every piece's outline and number.
+fn diagram(overlay: &OverlayLevel, oi: usize, cell: RectMm) -> Vec<Item> {
+    let mut items = vec![Item::Text(Text {
+        center: PointMm::new(cell.x + cell.w / 2.0, cell.y + 4.0),
+        size: 4.0,
+        text: format!("Overlay {}: {} on {}", oi + 1, overlay.name, overlay.over),
+        gray: 0.0,
+        bold: true,
+        clip: None,
+    })];
+    let top = cell.y + 10.0;
+    let (aw, ah) = (cell.w - 4.0, cell.bottom() - top - 2.0);
     let (bw, bh) = (
         cells_to_mm(overlay.base_width),
         cells_to_mm(overlay.base_height),
     );
     let scale = (aw / bw).min(ah / bh);
-    let dx = (paper.width - bw * scale) / 2.0;
+    let dx = cell.x + (cell.w - bw * scale) / 2.0;
     let to = |p: &Point| {
         PointMm::new(
             dx + cells_to_mm(p.x) * scale,
@@ -500,13 +681,7 @@ fn cover(overlay: &OverlayLevel, oi: usize, paper: Paper, margin: Mm) -> Page {
             clip: None,
         }));
     }
-    Page {
-        paper,
-        kind: PageKind::OverlayCover(oi),
-        upside_down: false,
-        offset: PointMm::default(),
-        items,
-    }
+    items
 }
 
 #[cfg(test)]

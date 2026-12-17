@@ -267,3 +267,168 @@ fn positions_read_in_whole_or_half_squares() {
     assert_eq!(cells_text(14.02), "14");
     assert_eq!(cells_text(6.48), "6.5");
 }
+
+mod packing {
+    use super::*;
+    use crate::print::sheets::SheetSettings;
+
+    /// A rectangular piece at `x`, `y`, `w` × `h` cells.
+    fn rect_piece(x: f64, y: f64, w: f64, h: f64) -> Piece {
+        Piece {
+            rings: vec![vec![
+                Point::new(x, y),
+                Point::new(x + w, y),
+                Point::new(x + w, y + h),
+                Point::new(x, y + h),
+            ]],
+            bounds: CellRect { x, y, w, h },
+        }
+    }
+
+    fn sheets_of(pages: &[Page]) -> Vec<&Page> {
+        pages
+            .iter()
+            .filter(|p| matches!(p.kind, PageKind::Overlay(_)))
+            .collect()
+    }
+
+    fn pieces_on(orientation: Orientation) -> PrintSettings {
+        PrintSettings {
+            sheets: SheetSettings {
+                orientation,
+                ..SheetSettings::default()
+            },
+            ..PrintSettings::default()
+        }
+    }
+
+    #[test]
+    fn a_piece_that_only_fits_turned_is_turned_not_split() {
+        // 254 mm long: too wide for an upright A4 sheet, fine turned.
+        let o = overlay(vec![rect_piece(2.0, 3.0, 10.0, 1.5)]);
+        let pages = overlay_pages(&[o], &pieces_on(Orientation::Portrait)).unwrap();
+        let sheets = sheets_of(&pages);
+        assert_eq!(sheets.len(), 1);
+        let items = &sheets[0].items;
+        assert!(
+            !items
+                .iter()
+                .any(|i| matches!(i, Item::Text(t) if t.text.starts_with("O1.")))
+        );
+        let Some(Item::Map(map)) = items.iter().find(|i| matches!(i, Item::Map(_))) else {
+            panic!("no image");
+        };
+        assert!(map.turned);
+        assert!(map.rect.h > map.rect.w);
+        // The cut line runs PAD inside the image all round (its bounds
+        // include half its 0.25 mm stroke).
+        let outline = items
+            .iter()
+            .find(|i| matches!(i, Item::Outline(_)))
+            .unwrap()
+            .bounds();
+        let inner = RectMm::new(
+            map.rect.x + PAD,
+            map.rect.y + PAD,
+            map.rect.w - 2.0 * PAD,
+            map.rect.h - 2.0 * PAD,
+        );
+        for (a, b) in [
+            (outline.x, inner.x),
+            (outline.y, inner.y),
+            (outline.w, inner.w),
+            (outline.h, inner.h),
+        ] {
+            assert!((a - b).abs() <= 0.25 + 1e-6, "{outline:?} vs {inner:?}");
+        }
+        assert!(
+            items
+                .iter()
+                .any(|i| matches!(i, Item::Text(t) if t.text.ends_with("(turned)")))
+        );
+    }
+
+    #[test]
+    fn overlays_share_sheets_and_one_cover() {
+        let roof = overlay(vec![rect_piece(1.0, 1.0, 2.0, 2.0)]);
+        let upper = OverlayLevel {
+            key: 6,
+            name: "Upper floor".into(),
+            ..overlay(vec![rect_piece(5.0, 1.0, 3.0, 2.0)])
+        };
+        let pages = overlay_pages(&[roof, upper], &PrintSettings::default()).unwrap();
+        let covers: Vec<&Page> = pages
+            .iter()
+            .filter(|p| matches!(p.kind, PageKind::OverlayCover(_)))
+            .collect();
+        assert_eq!(covers.len(), 1);
+        let titles = |p: &Page| -> Vec<String> {
+            p.items
+                .iter()
+                .filter_map(|i| match i {
+                    Item::Text(t) if t.text.starts_with("Overlay ") => Some(t.text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(
+            titles(covers[0]),
+            vec![
+                "Overlay 1: Roof on Tavern",
+                "Overlay 2: Upper floor on Tavern"
+            ]
+        );
+        let sheets = sheets_of(&pages);
+        assert_eq!(sheets.len(), 1, "both pieces on one sheet");
+        for name in ["Roof 1", "Upper floor 1"] {
+            assert!(
+                sheets[0]
+                    .items
+                    .iter()
+                    .any(|i| matches!(i, Item::Text(t) if t.text == name))
+            );
+        }
+    }
+
+    #[test]
+    fn a_small_piece_fills_room_left_in_an_earlier_row() {
+        // Upright A4: the first row holds the tallest piece with room
+        // beside it; the second piece is too wide for that room and opens
+        // a row; the third fits beside the first.
+        let o = overlay(vec![
+            rect_piece(0.0, 0.0, 5.0, 4.0),
+            rect_piece(0.0, 5.0, 7.2, 3.0),
+            rect_piece(9.0, 9.0, 1.0, 1.0),
+        ]);
+        let pages = overlay_pages(&[o], &pieces_on(Orientation::Portrait)).unwrap();
+        let sheets = sheets_of(&pages);
+        assert_eq!(sheets.len(), 1);
+        let y_of = |title: &str| {
+            sheets[0]
+                .items
+                .iter()
+                .find_map(|i| match i {
+                    Item::Text(t) if t.text == title => Some(t.center.y),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(y_of("Roof 3"), y_of("Roof 1"));
+        assert!(y_of("Roof 2") > y_of("Roof 1"));
+    }
+
+    #[test]
+    fn sheets_lie_on_their_side_when_that_needs_fewer() {
+        // 279 mm long: upright they'd be split even turned; lying, both fit
+        // one sheet.
+        let o = overlay(vec![
+            rect_piece(0.0, 0.0, 11.0, 3.0),
+            rect_piece(0.0, 4.0, 11.0, 3.0),
+        ]);
+        let pages = overlay_pages(&[o], &PrintSettings::default()).unwrap();
+        let sheets = sheets_of(&pages);
+        assert_eq!(sheets.len(), 1);
+        assert!(sheets[0].paper.is_landscape());
+        assert!(pages.iter().all(|p| p.paper.is_landscape()));
+    }
+}
