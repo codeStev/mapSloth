@@ -1,10 +1,15 @@
 //! The Select tool: select objects, walls, doors, lights, notes, paths,
 //! portals and floor fills; move objects (snapped, with alignment guides);
 //! box-select; scale and rotate with the selection's handles; drag wall
-//! points, path points, door ends, notes and lights.
+//! points, path points, door ends, notes and lights; save the selected
+//! objects as a stamp (a prefab, ADR-0034; placed with the Stamp tool).
+
+use std::{fmt, sync::Arc};
 
 use mapsloth_application::{
     arrange, doors, fills, lights, notes, paths, portals,
+    ports::PrefabStore,
+    prefabs,
     selection::{self, Element, Selection},
     snap::{self, Guide},
     walls,
@@ -78,9 +83,23 @@ enum Gesture {
     Idle,
 }
 
+/// Where the Select tool saves stamps.
+#[derive(Clone)]
+struct StampStore(Arc<dyn PrefabStore>);
+
+impl fmt::Debug for StampStore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("StampStore")
+    }
+}
+
 /// Selects and edits what is on the map.
 #[derive(Debug, Default)]
 pub struct SelectTool {
+    /// Where the selection is saved as a stamp (`None`: it isn't offered).
+    stamps: Option<StampStore>,
+    /// The name typed for a new stamp.
+    stamp_name: String,
     gesture: Option<Gesture>,
     /// The selection box being dragged.
     rect: Option<Rect>,
@@ -149,6 +168,69 @@ fn handle_at(cx: &mut ToolContext, p: Point, world: Point) -> Option<Gesture> {
         corner,
         originals,
     })
+}
+
+impl SelectTool {
+    /// A Select tool that saves the selection as a stamp in `store`.
+    pub fn saving_stamps_in(store: Arc<dyn PrefabStore>) -> Self {
+        Self {
+            stamps: Some(StampStore(store)),
+            ..Self::default()
+        }
+    }
+
+    /// Saves the selected objects (and a selected light) as a stamp.
+    fn save_stamp(&mut self, cx: &mut ToolContext) {
+        let Some(StampStore(store)) = &self.stamps else {
+            return;
+        };
+        let name = self.stamp_name.trim();
+        let name = if name.is_empty() { "Stamp" } else { name }.to_string();
+        // Only a light the user selected comes along, never ones lying nearby.
+        let lights: Vec<LightId> = cx.selection.light().into_iter().collect();
+        let Some(prefab) =
+            prefabs::capture(cx.editor.scene(), cx.selection, &lights, &name, cx.ids)
+        else {
+            cx.say("Select the objects for the stamp first");
+            return;
+        };
+        match store.save(&prefab) {
+            Ok(_) => {
+                self.stamp_name.clear();
+                cx.say(format!(
+                    "Saved stamp “{name}” ({} objects, {} lights) – pick it in the library's Stamps tab to place it",
+                    prefab.objects.len(),
+                    prefab.lights.len()
+                ));
+            }
+            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
+        }
+    }
+
+    /// The selection section's end: saving the selection as a stamp.
+    fn stamp_widgets(&self) -> Vec<Widget> {
+        if self.stamps.is_none() {
+            return Vec::new();
+        }
+        vec![
+            Widget::Caption("Save as a stamp".into()),
+            Widget::TextField {
+                id: "stamp-name".into(),
+                label: String::new(),
+                value: self.stamp_name.clone(),
+                placeholder: "Stamp name".into(),
+                multiline: false,
+            },
+            Widget::Button {
+                id: "stamp-save".into(),
+                label: "Save the selection as a stamp".into(),
+                enabled: true,
+            },
+            Widget::Hint(
+                "A selected light comes along. Stamps are placed with the Stamp tool.".into(),
+            ),
+        ]
+    }
 }
 
 impl SelectTool {
@@ -705,6 +787,9 @@ impl Tool for SelectTool {
                 ),
             ]),
         }
+        if panel.selected_from.is_some() {
+            panel.widgets.extend(self.stamp_widgets());
+        }
         panel
     }
 
@@ -712,6 +797,14 @@ impl Tool for SelectTool {
         match event {
             PanelEvent::Slider { id, value } => self.set_field(cx, id, *value),
             PanelEvent::SliderDone { .. } => self.finish_field(cx),
+            PanelEvent::Text { id, text } if id == "stamp-name" => {
+                self.stamp_name = text.clone();
+            }
+            PanelEvent::TextDone { id, text } if id == "stamp-name" => {
+                self.stamp_name = text.clone();
+                self.save_stamp(cx);
+            }
+            PanelEvent::Button { id } if id == "stamp-save" => self.save_stamp(cx),
             _ => {}
         }
     }
@@ -911,5 +1004,55 @@ mod tests {
             h.scene().object(id).unwrap().transform.scale,
             Point::new(1.0, 1.0)
         );
+    }
+
+    #[test]
+    fn the_selection_is_saved_as_a_stamp_from_the_inspector() {
+        use mapsloth_application::testing::MemoryPrefabStore;
+
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = SelectTool::saving_stamps_in(Arc::new(store.clone()));
+        let has_save = |tool: &SelectTool, h: &Harness| {
+            let panel = h.panel(tool).inspected();
+            panel
+                .widgets
+                .iter()
+                .any(|w| matches!(w, Widget::Button { id, .. } if id == "stamp-save"))
+        };
+        assert!(!has_save(&tool, &h), "nothing selected, nothing to save");
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "stamp-save".into(),
+            },
+        );
+        assert!(store.list().unwrap().is_empty());
+        assert!(h.status.starts_with("Select the objects"), "{}", h.status);
+
+        let a = object(&mut h, 2.5, 2.5);
+        let b = object(&mut h, 3.5, 2.5);
+        h.selection.set([a, b]);
+        assert!(has_save(&tool, &h));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Text {
+                id: "stamp-name".into(),
+                text: "Crates".into(),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "stamp-save".into(),
+            },
+        );
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Crates");
+        assert_eq!(store.load(&list[0].key).unwrap().objects.len(), 2);
+        assert_eq!(h.selection.ids(), &[a, b], "the selection stays");
+        // Without a store (e.g. a plugin host without one) it isn't offered.
+        assert!(!has_save(&SelectTool::default(), &h));
     }
 }

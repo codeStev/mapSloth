@@ -45,7 +45,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0031](0031-pack-reading-wishes-are-informational.md) | Pack authors' reading wishes are shown, not enforced | Accepted |
 | [0032](0032-levels.md) | Levels: per-level art, map-wide VTT elements with level sets | Accepted |
 | [0033](0033-portals-between-levels.md) | Portals between levels and their Foundry v14 regions | Accepted |
-| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Accepted |
+| [0034](0034-prefabs.md) | Prefabs as small scenes in the map format | Accepted (UI superseded by 0090) |
 | [0035](0035-parser-fuzzing-after-v0-1.md) | Parser fuzzing after v0.1 | Accepted |
 | [0036](0036-tool-interface.md) | The `Tool` interface: built-in tools as plugins | Accepted |
 | [0037](0037-release-packaging.md) | Release packages and publishing | Accepted |
@@ -101,6 +101,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0087](0087-window-tests-on-slints-testing-backend.md) | Window tests on Slint's testing backend | Accepted |
 | [0088](0088-maps-open-on-the-level-they-were-saved-on.md) | Maps open on the level they were saved on | Accepted |
 | [0089](0089-values-from-the-file-mapsloth-does-not-know.md) | Values from the file MapSloth doesn't know | Accepted |
+| [0090](0090-stamps-saved-in-select-and-variants-in-the-stamp-tool.md) | Stamps saved in the Select tool, variants in the Stamp tool | Accepted |
 | [0091](0091-printing-maps-as-a-poster-pdf.md) | Printing maps as a poster PDF | Proposed |
 | [0092](0092-pdf-writer-for-print-pdfs.md) | `pdf-writer` for print PDFs | Proposed |
 | [0093](0093-print-mode-with-a-preview.md) | Print mode with a preview | Proposed |
