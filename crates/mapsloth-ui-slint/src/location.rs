@@ -1,5 +1,5 @@
 //! Where assets are stored on disk (ADR-0095): the inspector's File row
-//! for the selected objects' asset, the library's right-click popup, and
+//! for the selected objects' asset (or the Place tool's picked one), the library's right-click popup, and
 //! opening the system's file manager at a file.
 
 use std::{
@@ -12,7 +12,7 @@ use mapsloth_application::{ports::AssetLocation, selection};
 use mapsloth_domain::scene::ContentHash;
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::AssetPlace, with_state};
+use crate::{MainWindow, Shared, State, generated::AssetPlace, hosted, with_state};
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_locate_asset(with_state(ui, state, |ui, s, hash: SharedString| {
@@ -32,18 +32,32 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 }
 
 /// The inspector's File row: where the selected objects' asset is stored,
-/// when they all show one.
+/// when they all show one; else, with the Place tool, where the asset
+/// picked in the library is.
 pub fn show_selection_file(ui: &MainWindow, s: &State) {
-    let asset = selection::selection_asset(s.document.scene(), &s.selection);
-    if s.located.borrow().as_ref() == Some(&asset) {
+    let selected = selection::selection_asset(s.document.scene(), &s.selection);
+    let picked = selected.is_none() && ui.get_tool().as_str() == hosted::PLACE;
+    let asset = if picked {
+        s.selected_asset.clone()
+    } else {
+        selected
+    };
+    let shown = (asset, picked);
+    if s.located.borrow().as_ref() == Some(&shown) {
         return;
     }
-    let shown = match &asset {
-        Some(hash) => places(s, hash),
-        None => ModelRc::default(),
+    let (asset, picked) = &shown;
+    let (places, title) = match asset {
+        Some(hash) if *picked => (
+            places(s, hash),
+            format!("Picked asset: {}", s.assets.name(hash)),
+        ),
+        Some(hash) => (places(s, hash), "File".to_string()),
+        None => (ModelRc::default(), String::new()),
     };
-    ui.set_inspector_places(shown);
-    *s.located.borrow_mut() = Some(asset);
+    ui.set_inspector_places(places);
+    ui.set_inspector_places_title(title.into());
+    *s.located.borrow_mut() = Some(shown);
 }
 
 /// Where `hash` is stored, as rows for [`AssetPlace`] lists.

@@ -164,9 +164,10 @@ struct State {
     service_list: Vec<services::Hosted>,
     /// Asset placed by the Place tool.
     selected_asset: Option<ContentHash>,
-    /// The asset the inspector's File row was last built for (`None`:
-    /// never built), so the library is asked only when it changes.
-    located: RefCell<Option<Option<ContentHash>>>,
+    /// The asset the inspector's File row was last built for and whether
+    /// it was the Place tool's picked one (`None`: never built), so the
+    /// library is asked only when it changes.
+    located: RefCell<Option<(Option<ContentHash>, bool)>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.

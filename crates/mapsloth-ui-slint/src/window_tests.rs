@@ -330,6 +330,37 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
 }
 
 #[test]
+fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
+    on_ui_thread(|| {
+        let app = window();
+        assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+        app.ui
+            .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
+        settle();
+        assert_eq!(app.ui.get_tool().as_str(), "mapsloth.place");
+        let files: Vec<String> = app
+            .ui
+            .get_inspector_places()
+            .iter()
+            .map(|p| p.file.to_string())
+            .collect();
+        assert_eq!(files, vec!["/nowhere/test.dungeondraft_pack".to_string()]);
+        assert!(
+            app.ui
+                .get_inspector_places_title()
+                .starts_with("Picked asset"),
+            "{}",
+            app.ui.get_inspector_places_title()
+        );
+        // Another tool: the picked asset isn't the inspector's any more.
+        app.ui.set_tool("mapsloth.select".into());
+        app.ui.invoke_tool_changed();
+        settle();
+        assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+    });
+}
+
+#[test]
 fn a_right_clicked_asset_shows_where_it_is_stored() {
     on_ui_thread(|| {
         let app = window();
