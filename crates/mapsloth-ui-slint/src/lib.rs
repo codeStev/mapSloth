@@ -264,7 +264,9 @@ pub fn startup_error(message: &str) {
 
 /// Runs the application window until it's closed. Opens `open` if given.
 pub fn run(services: Services, open: Option<PathBuf>) -> Result<(), String> {
-    // The map underlay needs an OpenGL context (ADR-0021).
+    // The map underlay needs an OpenGL context (ADR-0021). On Android the
+    // platform is set up by `slint::android::init` (Skia on OpenGL ES).
+    #[cfg(not(target_os = "android"))]
     BackendSelector::new()
         .renderer_name("femtovg".into())
         .require_opengl()

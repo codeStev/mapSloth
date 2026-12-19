@@ -1,0 +1,12 @@
+# rfd's API for the Android spike: rfd has no Android backend. Pickers
+# answer from the shared folder, message dialogs go to the log.
+[package]
+name = "rfd"
+version = "0.18.999"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+
+[dependencies]
+log = "0.4"

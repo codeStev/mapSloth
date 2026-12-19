@@ -18,6 +18,20 @@ crate-type = ["cdylib"]
 hello = []
 
 [dependencies]
+mapsloth-domain = { path = "../../crates/mapsloth-domain" }
+mapsloth-application = { path = "../../crates/mapsloth-application" }
+mapsloth-plugin-api = { path = "../../crates/mapsloth-plugin-api" }
+mapsloth-adapter-file = { path = "../../crates/mapsloth-adapter-file" }
+mapsloth-adapter-assets = { path = "../../crates/mapsloth-adapter-assets" }
+mapsloth-render = { path = "../../crates/mapsloth-render" }
+mapsloth-export-foundry = { path = "../../crates/mapsloth-export-foundry" }
+mapsloth-export-uvtt = { path = "../../crates/mapsloth-export-uvtt" }
+mapsloth-export-image = { path = "../../crates/mapsloth-export-image" }
+mapsloth-export-pdf = { path = "../../crates/mapsloth-export-pdf" }
+mapsloth-import-dungeondraft = { path = "../../crates/mapsloth-import-dungeondraft" }
+mapsloth-tools = { path = "../../crates/mapsloth-tools" }
+mapsloth-ui-slint = { path = "../../crates/mapsloth-ui-slint" }
+uuid = { version = "1", features = ["v4"] }
 slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-femtovg"] }
 log = "0.4"
 android_logger = "0.15"
@@ -43,3 +57,7 @@ name = "android.permission.MANAGE_EXTERNAL_STORAGE"
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.INTERNET"
+
+# rfd has no Android backend: the spike builds against a stand-in.
+[patch.crates-io]
+rfd = { path = "rfd-stub" }
