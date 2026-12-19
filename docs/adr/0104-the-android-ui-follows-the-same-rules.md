@@ -1,6 +1,6 @@
 # 0104. The Android UI follows the same rules
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 
 ## Context
