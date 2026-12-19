@@ -1,0 +1,287 @@
+//! The app's behaviour, shared by its UIs (ADR-0098).
+//!
+//! A UI sends [`Intent`]s and shows what the session asks for through
+//! [`Event`]s: a question is answered with [`Intent::Answer`]. The
+//! session owns the open map ([`Document`]) and decides what happens; the
+//! UI only draws it and asks the user. Both the desktop (Slint) and the
+//! Android (Compose) UI use the same session, which keeps them behaving the
+//! same (ADR-0099).
+//!
+//! Behaviour moves here from `mapsloth-ui-slint` step by step (ADR-0098's
+//! order). Until then, [`Session::document`] and [`Session::document_mut`]
+//! let the not-yet-moved UI code reach the map; [`Context`] lends the
+//! session what the UI still owns.
+
+mod files;
+
+use std::{collections::VecDeque, path::PathBuf, sync::Arc};
+
+use mapsloth_application::{
+    autosave::Autosave,
+    document::Document,
+    ports::{AssetLibrary, IdGenerator, Recovery, RecoveryStore, SceneRepository},
+};
+use mapsloth_domain::geometry::Point;
+use mapsloth_plugin_api::Importer;
+
+/// Something the user wants done.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Intent {
+    /// Start a new map of this size in cells (asks to save the open one
+    /// first if it has changes).
+    NewMap(Point),
+    /// Open a map file (asks to save the open one first, then for the file).
+    OpenMap,
+    /// Save the map (asks for a file if it was never saved).
+    SaveMap,
+    /// Save the map to a new file (asks for it).
+    SaveMapAs,
+    /// The open map is about to be closed: the app quits, or another map
+    /// replaces it (asks to save it first); [`Session::take_close_allowed`]
+    /// says whether it may.
+    Close,
+    /// Offer the recovery copies left by an earlier run, one after another.
+    OfferRecoveries,
+    /// The autosave timer fired (ADR-0029).
+    AutosaveTick,
+    /// The answer to the question asked last.
+    Answer(Answer),
+}
+
+/// An answer to a question the session asked through an [`Event`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// To [`Event::AskSaveChanges`].
+    SaveChanges(SaveChoice),
+    /// To [`Event::AskPath`]: the file picked, `None` if cancelled.
+    Path(Option<PathBuf>),
+    /// To [`Event::AskRestore`]: restore the copy (`true`) or delete it.
+    Restore(bool),
+}
+
+/// What to do with unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveChoice {
+    /// Save them first.
+    Save,
+    /// Drop them.
+    Discard,
+    /// Don't go on.
+    Cancel,
+}
+
+/// Something the UI shows, or asks the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// Ask whether to save the changes to map `map` first; answer with
+    /// [`Answer::SaveChanges`].
+    AskSaveChanges {
+        /// The map's name.
+        map: String,
+    },
+    /// Ask for a file; answer with [`Answer::Path`].
+    AskPath(PathRequest),
+    /// Offer a recovery copy left by an earlier run; answer with
+    /// [`Answer::Restore`].
+    AskRestore {
+        /// The map's name.
+        map: String,
+        /// The file it belongs to, if it was saved before.
+        file: Option<PathBuf>,
+        /// When it was autosaved, in words ("a minute ago").
+        saved: String,
+    },
+    /// Something failed; tell the user.
+    Error {
+        /// What was tried ("Could not save map").
+        title: String,
+        /// What went wrong.
+        message: String,
+    },
+}
+
+/// The file a question asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PathRequest {
+    /// A map to open, of one of these kinds.
+    Open {
+        /// The kinds of file that open.
+        filters: Vec<FileFilter>,
+    },
+    /// Where to save the map.
+    Save {
+        /// The file name suggested.
+        suggested: String,
+        /// The kind of file written.
+        filter: FileFilter,
+    },
+}
+
+/// A kind of file, for a file picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFilter {
+    /// Its name ("MapSloth map").
+    pub name: String,
+    /// Its extensions, without the dot.
+    pub extensions: Vec<String>,
+}
+
+/// The ports the session works with, from the composition root.
+pub struct SessionPorts {
+    /// Reads and writes map files (shared with UI code that reads other
+    /// maps, until it moves here).
+    pub repository: Arc<dyn SceneRepository>,
+    /// Keeps recovery copies (ADR-0029).
+    pub recovery: Box<dyn RecoveryStore>,
+    /// Maps of other tools that open as new maps.
+    pub importers: Vec<Arc<dyn Importer>>,
+}
+
+/// What the UI still owns and lends the session for one intent, until its
+/// step of ADR-0098 moves it here.
+pub struct Context<'a> {
+    /// New ids (a new map, an imported one).
+    pub ids: &'a mut dyn IdGenerator,
+    /// The asset library (importers look assets up in it).
+    pub library: &'a dyn AssetLibrary,
+}
+
+/// What the session is waiting for an answer to.
+enum Pending {
+    /// Whether to save the changes, then go on with `then`.
+    SaveChanges(After),
+    /// Where to save, then go on with `then`.
+    SavePath(After),
+    /// The map to open.
+    OpenPath,
+    /// Whether to restore the first of these copies.
+    Restore(VecDeque<Recovery>),
+}
+
+/// What comes after the open map's changes are dealt with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum After {
+    Nothing,
+    NewMap(Point),
+    Open,
+    Close,
+}
+
+/// The open map and what happens to it.
+pub struct Session {
+    ports: SessionPorts,
+    document: Document,
+    autosave: Autosave,
+    pending: Option<Pending>,
+    events: VecDeque<Event>,
+    status: Option<String>,
+    close_allowed: bool,
+}
+
+impl Session {
+    /// A session on `document`.
+    pub fn new(ports: SessionPorts, document: Document) -> Self {
+        Self {
+            ports,
+            document,
+            autosave: Autosave::default(),
+            pending: None,
+            events: VecDeque::new(),
+            status: None,
+            close_allowed: false,
+        }
+    }
+
+    /// Does what `intent` asks; questions and messages come out of
+    /// [`next_event`](Self::next_event).
+    pub fn dispatch(&mut self, intent: Intent, cx: &mut Context) {
+        match intent {
+            Intent::NewMap(size) => self.confirm(After::NewMap(size), cx),
+            Intent::OpenMap => self.confirm(After::Open, cx),
+            Intent::Close => self.confirm(After::Close, cx),
+            Intent::SaveMap => self.save(false, After::Nothing, cx),
+            Intent::SaveMapAs => self.save(true, After::Nothing, cx),
+            Intent::OfferRecoveries => self.offer_recoveries(),
+            Intent::AutosaveTick => self.autosave_tick(),
+            Intent::Answer(answer) => self.answer(answer, cx),
+        }
+    }
+
+    /// The next thing to show or ask, oldest first.
+    pub fn next_event(&mut self) -> Option<Event> {
+        self.events.pop_front()
+    }
+
+    /// The status line set since the last call, if any.
+    pub fn take_status(&mut self) -> Option<String> {
+        self.status.take()
+    }
+
+    /// Whether an [`Intent::Close`] went through (once).
+    pub fn take_close_allowed(&mut self) -> bool {
+        std::mem::take(&mut self.close_allowed)
+    }
+
+    /// The open map. Transitional (ADR-0098): for UI code whose behaviour
+    /// hasn't moved into the session yet.
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
+    /// The open map, to change. Transitional, like [`document`](Self::document).
+    pub fn document_mut(&mut self) -> &mut Document {
+        &mut self.document
+    }
+
+    /// Replaces the open map without asking (after an [`Intent::Close`]
+    /// went through). Transitional, like [`document`](Self::document): for
+    /// following a portal into another map until portals move here.
+    pub fn replace_document(&mut self, document: Document) {
+        self.document = document;
+    }
+
+    fn set_status(&mut self, status: String) {
+        self.status = Some(status);
+    }
+
+    fn ask(&mut self, event: Event, pending: Pending) {
+        self.events.push_back(event);
+        self.pending = Some(pending);
+    }
+
+    fn fail(&mut self, title: &str, message: String) {
+        self.events.push_back(Event::Error {
+            title: title.into(),
+            message,
+        });
+    }
+
+    fn answer(&mut self, answer: Answer, cx: &mut Context) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        match (pending, answer) {
+            (Pending::SaveChanges(then), Answer::SaveChanges(choice)) => match choice {
+                SaveChoice::Save => self.save(false, then, cx),
+                SaveChoice::Discard => self.go_on(then, cx),
+                SaveChoice::Cancel => {}
+            },
+            (Pending::SavePath(then), Answer::Path(Some(path))) => {
+                self.save_and_go_on(Some(files::with_map_extension(path)), then, cx);
+            }
+            (Pending::OpenPath, Answer::Path(Some(path))) => {
+                if let Err(e) = self.open(&path, cx) {
+                    self.fail("Could not open map", e.to_string());
+                }
+            }
+            (Pending::Restore(queue), Answer::Restore(restore)) => {
+                self.restore_answered(queue, restore);
+            }
+            // Cancelled, or an answer to another question: nothing happens.
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

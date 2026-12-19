@@ -146,6 +146,10 @@ crate = "mapsloth-render"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-session"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-tools"
 allow = ["GPL-3.0-or-later"]
 

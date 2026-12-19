@@ -15,6 +15,7 @@ members = [
     "crates/mapsloth-import-dungeondraft",
     "crates/mapsloth-tools",
     "crates/mapsloth-mcp",
+    "crates/mapsloth-session",
     "crates/mapsloth-ui-slint",
     "crates/sloth-ui",
     "crates/mapsloth-app",
@@ -53,6 +54,7 @@ mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
 sloth-ui = { path = "crates/sloth-ui" }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
+mapsloth-session = { path = "crates/mapsloth-session" }
 
 # File format (ADR-0020).
 serde = { version = "1.0", features = ["derive"] }

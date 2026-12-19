@@ -1,5 +1,5 @@
-// ADL: docs/architecture/external-libraries.adl sha256=3fecc2df75e1876046db3a0329a77aac9cfba3ed5ee2947f8fb0055012224e1e
-//! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0014,
+// ADL: docs/architecture/external-libraries.adl sha256=7c592d13cbee092ecfdaed0c3409ef04ab223e0b4342c171a10b9d4fafac5aaa
+//! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0098, ADR-0014,
 //! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085,
 //! ADR-0092).
 
@@ -12,6 +12,7 @@ const CORE: &[&str] = &[
     "mapsloth_application",
     "mapsloth_plugin_api",
     "mapsloth_tools",
+    "mapsloth_session",
 ];
 
 /// All MapSloth crates except `allowed` may not import any of `libraries`.
