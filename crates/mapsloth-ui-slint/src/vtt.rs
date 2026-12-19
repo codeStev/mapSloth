@@ -232,7 +232,7 @@ impl Vtt {
 /// How a connection shows sent scenes; the start view is the map view's.
 fn scene_options(s: &State, id: &str) -> SceneOptions {
     let start_view = (s.vtt.option(id, START_VIEW) == "1")
-        .then_some(s.camera.as_ref())
+        .then_some(s.session.camera().as_ref())
         .flatten()
         .map(|c| (c.center, c.zoom));
     SceneOptions {

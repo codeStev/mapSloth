@@ -166,7 +166,7 @@ impl Session {
                 error,
             }
         })?;
-        self.document = document;
+        self.set_document(document);
         let status = format!("Opened {}", path.display());
         self.set_status(status.clone());
         Ok(status)
@@ -187,7 +187,7 @@ impl Session {
                     path: path.to_path_buf(),
                     error,
                 })?;
-        self.document = Document::recovered(imported.scene, None);
+        self.set_document(Document::recovered(imported.scene, None));
         let notes = if imported.warnings.is_empty() {
             String::new()
         } else {
@@ -200,7 +200,7 @@ impl Session {
 
     /// Starts a new map of `size` cells without asking about the open one.
     pub fn new_map(&mut self, size: Point, cx: &mut Context) {
-        self.document = Document::new(new_scene_of(cx.ids, size));
+        self.set_document(Document::new(new_scene_of(cx.ids, size)));
         self.set_status(format!("New map, {} × {} cells", size.x, size.y));
     }
 
@@ -251,7 +251,7 @@ impl Session {
         }
         match autosave::restore(self.ports.recovery.as_ref(), &recovery) {
             Ok(document) => {
-                self.document = document;
+                self.set_document(document);
                 self.set_status(format!("Restored “{}” – save to keep it", recovery.name));
             }
             Err(e) => {

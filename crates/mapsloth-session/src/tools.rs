@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mapsloth_application::{camera::Camera, document::Document};
+use mapsloth_application::camera::Camera;
 use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
     Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase,
@@ -122,23 +122,23 @@ pub fn drops(w: &Widget) -> Drops {
     }
 }
 
-/// A read-only view of the state the tools see (none before the first
-/// frame, when the view's size is unknown).
-fn tool_view<'a>(document: &'a Document, cx: &'a ViewContext<'a>) -> Option<ToolView<'a>> {
-    Some(ToolView {
-        scene: document.scene(),
-        selection: cx.selection,
-        camera: cx.camera?,
-        view_size: cx.view_size,
-        snap: cx.snap,
-        assets: cx.assets,
-        picked_asset: cx.picked_asset,
-        color: cx.color,
-        target_layer: document.object_layer().ok(),
-    })
-}
-
 impl Session {
+    /// A read-only view of the state the tools see (none before the first
+    /// frame, when the view's size is unknown).
+    fn view<'a>(&'a self, cx: &'a ViewContext<'a>) -> Option<ToolView<'a>> {
+        Some(ToolView {
+            scene: self.document.scene(),
+            selection: &self.selection,
+            camera: self.camera?,
+            view_size: cx.view_size,
+            snap: cx.snap,
+            assets: cx.assets,
+            picked_asset: cx.picked_asset,
+            color: self.color,
+            target_layer: self.document.object_layer().ok(),
+        })
+    }
+
     /// The tools, in the order they were given.
     pub fn tools(&self) -> Vec<ToolInfo> {
         (0..self.tools.list.len()).map(|i| self.info(i)).collect()
@@ -176,7 +176,7 @@ impl Session {
     /// What the tools see, for drawing their overlay (none before the
     /// first frame).
     pub fn tool_view<'a>(&'a self, cx: &'a ViewContext<'a>) -> Option<ToolView<'a>> {
-        tool_view(&self.document, cx)
+        self.view(cx)
     }
 
     /// The active tool's overlay.
@@ -191,7 +191,7 @@ impl Session {
     /// Select tool) the panel of the tool editing the selected element.
     /// None before the first frame.
     pub fn panel(&self, cx: &ViewContext) -> Option<ToolPanel> {
-        let view = tool_view(&self.document, cx)?;
+        let view = self.view(cx)?;
         let active = self.tools.active?;
         let own = self.tools.list[active].panel(&view);
         if !own.is_empty() {
@@ -214,16 +214,16 @@ impl Session {
     /// palette.
     pub fn palette_hint(&self, cx: &ViewContext) -> String {
         let own = self.tools.active.and_then(|i| {
-            let view = tool_view(&self.document, cx)?;
+            let view = self.view(cx)?;
             self.tools.list[i].color_target(&view)
         });
         if let Some(text) = own {
             return text;
         }
-        if cx.selection.light().is_some() {
+        if self.selection.light().is_some() {
             return "A colour recolours the selected light".into();
         }
-        match cx.selection.ids().len() {
+        match self.selection.ids().len() {
             0 => "A colour is for new objects".into(),
             1 => "A colour recolours the selected object and new ones".into(),
             n => format!("A colour recolours the {n} selected objects and new ones"),
@@ -278,20 +278,20 @@ impl Session {
     ) -> R {
         // Before the first frame the view's size is unknown: tools get a
         // stand-in camera, and the first frame fits the map as usual.
-        let fitted = cx.camera.is_some();
-        let mut camera = cx.camera.unwrap_or_default();
+        let fitted = self.camera.is_some();
+        let mut camera = self.camera.unwrap_or_default();
         let target_layer = self.document.object_layer().ok();
         let (mut status, mut door, mut sound) = (String::new(), None, None);
         let mut tcx = ToolContext {
             editor: self.document.editor_mut(),
-            selection: cx.selection,
+            selection: &mut self.selection,
             camera: &mut camera,
             ids: cx.ids,
             view_size: cx.view_size,
             snap: cx.snap,
             assets: cx.assets,
             picked_asset: cx.picked_asset,
-            color: cx.color,
+            color: self.color,
             target_layer,
             status: &mut status,
             preview_door: &mut door,
@@ -299,7 +299,7 @@ impl Session {
         };
         let result = f(self.tools.list[index].as_mut(), &mut tcx);
         if fitted || camera != Camera::default() {
-            *cx.camera = Some(camera);
+            self.camera = Some(camera);
         }
         if !status.is_empty() {
             self.set_status(status);
@@ -331,7 +331,7 @@ impl Session {
             self.run(i, cx, |tool, tcx| tool.activate(tcx));
         }
         self.tools.active = new;
-        self.keep_selection(cx);
+        self.keep_selection();
         // How the tool works, until it says something itself.
         if let Some(i) = new {
             let hint = self.tools.list[i].hint().to_string();
@@ -342,18 +342,18 @@ impl Session {
 
     /// After switching tools: what was selected only stays where the new
     /// tool works on it (objects for Select and Stamp, a wall for Wall, …).
-    fn keep_selection(&self, cx: &mut Context) {
+    fn keep_selection(&mut self) {
         let tool = self.tools.active.map(|i| self.tools.list[i].as_ref());
         let keep_objects = tool.is_some_and(|t| t.keeps_objects());
-        let keep_element = cx
+        let keep_element = self
             .selection
             .element()
             .is_some_and(|e| tool.is_some_and(|t| t.keeps(e)));
         if !keep_objects {
-            cx.selection.clear();
+            self.selection.clear();
         }
         if !keep_element {
-            cx.selection.clear_element();
+            self.selection.clear_element();
         }
     }
 
@@ -416,10 +416,7 @@ impl Session {
             // The tool editing the selection finishes what is open (typing).
             self.run(tool, cx, |tool, tcx| tool.deactivate(tcx));
         }
-        let scene_size = self.document.scene().size;
-        let camera = *cx
-            .camera
-            .get_or_insert_with(|| Camera::fit(scene_size, cx.view_size));
+        let camera = *self.fitted_camera(cx.view_size);
         let event = PointerEvent {
             phase: input.phase,
             button: Button::Left,
@@ -493,7 +490,7 @@ impl Session {
             return Handled::Yes;
         }
         let look = cx.look();
-        let takes_drops = tool_view(&self.document, &look).is_some_and(|v| {
+        let takes_drops = self.view(&look).is_some_and(|v| {
             self.tools.list[index]
                 .panel(&v)
                 .widgets

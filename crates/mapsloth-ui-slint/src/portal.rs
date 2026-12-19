@@ -29,27 +29,6 @@ pub struct LinkChoice {
     anchors: Vec<(AnchorId, String)>,
 }
 
-/// Forgets a selected portal that no longer exists (e.g. after undo).
-pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selection.portal()
-        && s.session.document().scene().portal(id).is_none()
-    {
-        s.selection.set_portal(None);
-    }
-}
-
-/// Removes the selected portal. Returns `false` if none is selected.
-pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selection.take_portal() else {
-        return false;
-    };
-    s.status = match portals::remove_portal(s.session.document_mut().editor_mut(), id) {
-        Ok(()) => "Portal deleted".into(),
-        Err(e) => format!("Could not delete the portal: {e}"),
-    };
-    true
-}
-
 fn describe(scene: &Scene, target: &Target) -> String {
     match target {
         Target::None => "Not linked".into(),
@@ -74,7 +53,7 @@ fn describe(scene: &Scene, target: &Target) -> String {
 
 /// Pushes portal outlines, same-map link lines and the panel.
 pub fn show(ui: &MainWindow, s: &State) {
-    let Some(camera) = s.camera else {
+    let Some(camera) = s.session.camera() else {
         return;
     };
     let screen = |p: Point| camera.world_to_screen(p, s.map_size);
@@ -95,7 +74,7 @@ pub fn show(ui: &MainWindow, s: &State) {
     let scene = s.session.document().scene();
     let level = scene.level.id;
     for p in scene.level_portals() {
-        let selected = s.selection.portal() == Some(p.id);
+        let selected = s.session.selection().portal() == Some(p.id);
         let start_here = on_level(&p.levels, level);
         if start_here {
             marker(p.anchor.rect, &p.label, selected);
@@ -118,7 +97,8 @@ pub fn show(ui: &MainWindow, s: &State) {
     ui.set_portal_links(links.into());
 
     let portal = s
-        .selection
+        .session
+        .selection()
         .portal()
         .and_then(|id| s.session.document().scene().portal(id));
     ui.set_portal_selected(portal.is_some());
@@ -176,7 +156,7 @@ fn choose_map(s: &mut State) {
 }
 
 fn link(s: &mut State, index: i32) {
-    let (Some(id), Some(choice)) = (s.selection.portal(), s.link_choice.take()) else {
+    let (Some(id), Some(choice)) = (s.session.selection().portal(), s.link_choice.take()) else {
         return;
     };
     let Some((anchor, _)) = usize::try_from(index)
@@ -199,20 +179,21 @@ fn link(s: &mut State, index: i32) {
 
 /// Centers the view on `rect` and selects the portal there.
 fn show_area(s: &mut State, rect: Rect, portal: Option<PortalId>) {
-    let zoom = s.camera.map_or(32.0, |c| c.zoom);
-    s.camera = Some(Camera {
+    let zoom = s.session.camera().map_or(32.0, |c| c.zoom);
+    *s.session.camera_mut() = Some(Camera {
         center: Point::new(
             (rect.min.x + rect.max.x) / 2.0,
             (rect.min.y + rect.max.y) / 2.0,
         ),
         zoom,
     });
-    s.selection.set_portal(portal);
+    s.session.selection_mut().set_portal(portal);
 }
 
 fn follow(ui: &MainWindow, s: &mut State) {
     let Some(portal) = s
-        .selection
+        .session
+        .selection()
         .portal()
         .and_then(|id| s.session.document().scene().portal(id))
         .cloned()

@@ -125,12 +125,6 @@ pub fn prefab_picked(ui: &MainWindow, s: &mut State, key: &str) -> bool {
     send(ui, s, Intent::PickPrefab(key.into())) == Handled::Yes
 }
 
-/// Esc with nothing to cancel: back to the Select tool. Returns `false` if
-/// it is active already.
-pub fn leave(ui: &MainWindow, s: &mut State) -> bool {
-    send(ui, s, Intent::LeaveTool) == Handled::Yes
-}
-
 /// Every tool's id, name and key (for the command palette).
 pub fn tool_list(s: &State) -> Vec<(String, String, String)> {
     s.session
@@ -146,16 +140,6 @@ pub fn tool_list(s: &State) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Whether the Select tool is active.
-pub fn in_select(s: &State) -> bool {
-    s.session.in_select()
-}
-
-/// The active tool's name, e.g. `Wall`.
-pub fn tool_name(s: &State) -> String {
-    s.session.active_tool().map(|t| t.name).unwrap_or_default()
-}
-
 /// What picking a palette colour does now, for the line under the palette.
 pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
     look(ui, s, |session, cx| session.palette_hint(cx))
@@ -164,11 +148,6 @@ pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
 /// Whether the active tool's pointer is a brush.
 pub fn is_brush(s: &State) -> bool {
     s.session.active_tool().is_some_and(|t| t.is_brush)
-}
-
-/// A palette colour was picked: `true` if the active tool used it.
-pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> bool {
-    send(ui, s, Intent::PickColor(color)) == Handled::Yes
 }
 
 /// An asset was picked in the browser: `true` if the active tool works

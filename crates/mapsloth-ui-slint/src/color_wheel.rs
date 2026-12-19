@@ -67,7 +67,7 @@ pub fn show_current(ui: &MainWindow, color: Option<Color>) {
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.set_wheel_image(wheel_image());
     ui.on_picker_opened(action(ui, state, |ui, s: &mut State| {
-        let (h, sat, v) = s.color.unwrap_or(FALLBACK).to_hsv();
+        let (h, sat, v) = s.session.color().unwrap_or(FALLBACK).to_hsv();
         show(ui, h, sat, v);
     }));
     let weak = ui.as_weak();

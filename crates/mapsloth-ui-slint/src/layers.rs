@@ -162,14 +162,14 @@ fn target(s: &State) -> Option<(LayerId, String)> {
 
 /// After switching levels: what was selected lives on the old level.
 pub fn forget_selection(s: &mut State) {
-    s.selection.clear();
-    s.selection.set_fill(None);
-    s.selection.set_wall(None);
-    s.selection.set_door(None);
-    s.selection.set_light(None);
-    s.selection.set_note(None);
-    s.selection.set_path(None);
-    s.selection.set_portal(None);
+    s.session.selection_mut().clear();
+    s.session.selection_mut().set_fill(None);
+    s.session.selection_mut().set_wall(None);
+    s.session.selection_mut().set_door(None);
+    s.session.selection_mut().set_light(None);
+    s.session.selection_mut().set_note(None);
+    s.session.selection_mut().set_path(None);
+    s.session.selection_mut().set_portal(None);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
@@ -219,11 +219,11 @@ fn connect_levels(ui: &MainWindow, state: &Shared) {
             return;
         };
         let what = levels::Moving {
-            objects: s.selection.ids().to_vec(),
-            fills: s.selection.fill().into_iter().collect(),
-            paths: s.selection.path().into_iter().collect(),
-            walls: s.selection.wall().into_iter().collect(),
-            lights: s.selection.light().into_iter().collect(),
+            objects: s.session.selection().ids().to_vec(),
+            fills: s.session.selection().fill().into_iter().collect(),
+            paths: s.session.selection().path().into_iter().collect(),
+            walls: s.session.selection().wall().into_iter().collect(),
+            lights: s.session.selection().light().into_iter().collect(),
         };
         if what == levels::Moving::default() {
             s.status = "Select objects, a floor, path, wall or light first".into();
@@ -234,13 +234,11 @@ fn connect_levels(ui: &MainWindow, state: &Shared) {
             return;
         }
         let State {
-            services,
-            session,
-            selection,
-            ..
+            services, session, ..
         } = s;
+        let (document, selection) = session.document_and_selection_mut();
         s.status = match levels::move_to_level(
-            session.document_mut().editor_mut(),
+            document.editor_mut(),
             services.ids.as_mut(),
             &what,
             level.id,
@@ -360,7 +358,7 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
             Err(e) => format!("Could not change the layer: {e}"),
         };
         let scene = s.session.document().scene().clone();
-        s.selection.retain_visible(&scene);
+        s.session.selection_mut().retain_visible(&scene);
     }));
     ui.on_layer_added(action(ui, state, |_, s| {
         let above = target(s).map(|(id, _)| id);
@@ -459,8 +457,8 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
     }));
     ui.on_selection_to_layer(action(ui, state, |_, s| {
         let Some((id, name)) = target(s) else { return };
-        let objects = s.selection.ids().to_vec();
-        let fills: Vec<_> = s.selection.fill().into_iter().collect();
+        let objects = s.session.selection().ids().to_vec();
+        let fills: Vec<_> = s.session.selection().fill().into_iter().collect();
         if objects.is_empty() && fills.is_empty() {
             s.status = "Select objects or a floor first".into();
             return;

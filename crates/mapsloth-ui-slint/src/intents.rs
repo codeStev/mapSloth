@@ -32,16 +32,13 @@ pub fn with_session<R>(
     s: &mut State,
     f: impl FnOnce(&mut Session, &mut Context) -> R,
 ) -> R {
-    let snap = snap(ui, s.camera.unwrap_or_default().zoom);
+    let snap = snap(ui, s.session.camera().unwrap_or_default().zoom);
     let State {
         session,
         services,
         assets,
-        selection,
-        camera,
         map_size,
         selected_asset,
-        color,
         ..
     } = s;
     let library = assets.library.borrow();
@@ -49,12 +46,9 @@ pub fn with_session<R>(
         ids: services.ids.as_mut(),
         library: library.as_ref(),
         assets: assets.as_ref(),
-        selection,
-        camera,
         view_size: *map_size,
         snap,
         picked_asset: selected_asset.as_ref(),
-        color: *color,
     };
     f(session, &mut cx)
 }
@@ -63,12 +57,9 @@ pub fn with_session<R>(
 pub fn look<R>(ui: &MainWindow, s: &State, f: impl FnOnce(&Session, &ViewContext) -> R) -> R {
     let view = ViewContext {
         assets: s.assets.as_ref(),
-        selection: &s.selection,
-        camera: s.camera,
         view_size: s.map_size,
-        snap: snap(ui, s.camera.unwrap_or_default().zoom),
+        snap: snap(ui, s.session.camera().unwrap_or_default().zoom),
         picked_asset: s.selected_asset.as_ref(),
-        color: s.color,
     };
     f(&s.session, &view)
 }

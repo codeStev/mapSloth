@@ -448,18 +448,18 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
                     .object_layer()
                     .map(|l| selection::on_layer(scene, l))
                     .unwrap_or_default(),
-                Pick::SameAsset => selection::same_assets(scene, &s.selection),
-                Pick::Invert => selection::inverted(scene, &s.selection),
+                Pick::SameAsset => selection::same_assets(scene, s.session.selection()),
+                Pick::Invert => selection::inverted(scene, s.session.selection()),
                 Pick::Nothing => Vec::new(),
             };
-            if pick == Pick::SameAsset && s.selection.ids().is_empty() {
+            if pick == Pick::SameAsset && s.session.selection().ids().is_empty() {
                 s.status = "Select an object first; this selects every one like it".into();
             } else {
                 if pick != Pick::Invert {
-                    s.selection.clear_element();
+                    s.session.selection_mut().clear_element();
                 }
-                s.selection.set(ids);
-                s.status = s.selection_status();
+                s.session.selection_mut().set(ids);
+                s.status = s.session.selection_status();
             }
             refresh(ui, &s);
         }

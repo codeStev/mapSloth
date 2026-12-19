@@ -7,11 +7,12 @@ use mapsloth_domain::{
     color::Color,
     door::DoorSound,
     geometry::Point,
-    id::{DoorId, LightId},
+    id::{DoorId, LightId, ObjectId},
+    scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext, ToolKey,
-    ToolView, Widget,
+    Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
+    ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{Event, Intent, PointerInput, SELECT_TOOL, tests::Fixture};
@@ -28,6 +29,14 @@ struct Probe {
     /// Its panel edits selected lights (it inspects them).
     lights: bool,
     prefabs: bool,
+    /// Works with assets picked in the library.
+    takes_assets: bool,
+    /// Its panel takes assets dropped from the library.
+    drops: bool,
+    /// Says what a palette colour does in it.
+    colors: bool,
+    /// Options it keeps in the settings file.
+    kept: ToolSettings,
 }
 
 impl Probe {
@@ -39,6 +48,10 @@ impl Probe {
             panel: false,
             lights: false,
             prefabs: false,
+            takes_assets: false,
+            drops: false,
+            colors: false,
+            kept: ToolSettings::new(),
         }
     }
 
@@ -78,6 +91,11 @@ impl Tool for Probe {
     }
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
         self.note(format!("{key:?}"));
+        // The Wall tool cancels its draft.
+        if key == ToolKey::Escape && self.panel {
+            cx.say("Draft dropped");
+            return Handled::Yes;
+        }
         if key == ToolKey::Enter {
             *cx.preview_door = Some(DoorId(7));
             *cx.preview_sound = Some(DoorSound::SlidingWood);
@@ -100,7 +118,33 @@ impl Tool for Probe {
                 unit: String::new(),
             });
         }
+        if self.drops {
+            panel.widgets.push(Widget::Assets {
+                id: "slots".into(),
+                items: Vec::new(),
+                empty: String::new(),
+                removable: false,
+                drops: Drops::Widget,
+            });
+        }
         panel
+    }
+    fn color_target(&self, _: &ToolView) -> Option<String> {
+        self.colors.then(|| "A colour tints the wall".into())
+    }
+    fn asset_picked(&mut self, _: &mut ToolContext, _: &ContentHash) -> Handled {
+        self.note("asset");
+        if self.takes_assets {
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    }
+    fn settings(&self) -> ToolSettings {
+        self.kept.clone()
+    }
+    fn restore(&mut self, settings: &ToolSettings) {
+        self.kept = settings.clone();
     }
     fn panel_event(&mut self, _: &mut ToolContext, event: &PanelEvent) {
         self.note(format!("{event:?}"));
@@ -115,11 +159,18 @@ impl Tool for Probe {
 }
 
 /// Select (1), Wall (2) with a panel, Light (3) inspecting lights, Stamp
-/// (4) taking prefabs; the Select tool active.
+/// (4) taking prefabs, Place (5) taking assets, Scatter (6) taking drops;
+/// the Select tool active.
 fn fixture() -> (Fixture, Log) {
     let log = Log::default();
     let mut wall = Probe::new("mapsloth.wall", '2', &log);
     wall.panel = true;
+    wall.colors = true;
+    wall.kept = ToolSettings::from([("thickness".to_string(), "2".to_string())]);
+    let mut place = Probe::new("mapsloth.place", '5', &log);
+    place.takes_assets = true;
+    let mut scatter = Probe::new("mapsloth.scatter", '6', &log);
+    scatter.drops = true;
     let mut light = Probe::new("mapsloth.light", '3', &log);
     light.lights = true;
     let mut stamp = Probe::new("mapsloth.stamp", '4', &log);
@@ -129,6 +180,8 @@ fn fixture() -> (Fixture, Log) {
         Box::new(wall),
         Box::new(light),
         Box::new(stamp),
+        Box::new(place),
+        Box::new(scatter),
     ];
     let mut f = Fixture::with_tools(tools);
     f.send(Intent::SelectTool(SELECT_TOOL.into()));
@@ -161,15 +214,17 @@ fn switching_deactivates_the_old_tool_and_activates_the_new_one() {
 #[test]
 fn switching_keeps_only_the_selection_the_new_tool_works_on() {
     let (mut f, _) = fixture();
-    f.selection.select_element(Element::Light(LightId(3)));
+    f.session
+        .selection_mut()
+        .select_element(Element::Light(LightId(3)));
     f.send(Intent::SelectTool("mapsloth.light".into()));
     assert_eq!(
-        f.selection.light(),
+        f.session.selection_mut().light(),
         Some(LightId(3)),
         "the Light tool edits it"
     );
     f.send(Intent::SelectTool("mapsloth.wall".into()));
-    assert_eq!(f.selection.element(), None);
+    assert_eq!(f.session.selection_mut().element(), None);
 }
 
 #[test]
@@ -182,7 +237,7 @@ fn the_pointer_reaches_the_active_tool_in_grid_units() {
         ctrl: false,
     };
     f.send(Intent::Pointer(input));
-    let camera = f.camera.expect("the first event fits the view");
+    let camera = f.session.camera().expect("the first event fits the view");
     let world = camera.screen_to_world(input.screen, Point::new(640.0, 480.0));
     assert_eq!(
         taken(&log),
@@ -211,8 +266,10 @@ fn keys_the_tool_uses_can_preview_doors_and_sounds() {
 #[test]
 fn the_select_tool_shows_the_panel_of_the_tool_editing_the_selection() {
     let (mut f, log) = fixture();
-    f.camera = Some(Default::default());
-    f.selection.select_element(Element::Light(LightId(3)));
+    *f.session.camera_mut() = Some(Default::default());
+    f.session
+        .selection_mut()
+        .select_element(Element::Light(LightId(3)));
     let (handled, _) = f.dispatch(Intent::Panel(PanelEvent::Button { id: "b".into() }));
     assert_eq!(handled, Handled::Yes);
     assert_eq!(
@@ -233,7 +290,7 @@ fn the_select_tool_shows_the_panel_of_the_tool_editing_the_selection() {
 #[test]
 fn typed_numbers_reach_the_tool_as_a_finished_slider_drag() {
     let (mut f, log) = fixture();
-    f.camera = Some(Default::default());
+    *f.session.camera_mut() = Some(Default::default());
     f.send(Intent::SelectTool("mapsloth.wall".into()));
     taken(&log);
     let typed = Intent::PanelNumber {
@@ -270,14 +327,20 @@ fn a_picked_stamp_switches_to_the_tool_that_stamps() {
 }
 
 #[test]
-fn colours_and_wheels_the_tool_does_not_take_go_back_to_the_ui() {
-    let (mut f, _) = fixture();
-    assert_eq!(f.dispatch(Intent::PickColor(None)).0, Handled::No);
+fn colours_and_wheels_the_tool_does_not_take_go_elsewhere() {
+    let (mut f, log) = fixture();
+    let red = Color::from_hex("#ff0000");
+    f.send(Intent::PickColor(red));
+    assert_eq!(
+        taken(&log),
+        ["mapsloth.select:Some(Color { r: 255, g: 0, b: 0, a: 255 })"]
+    );
+    assert_eq!(f.session.color(), red, "for new objects");
     let wheel = Intent::ToolWheel {
         delta: 1.0,
         modifiers: Modifiers::default(),
     };
-    assert_eq!(f.dispatch(wheel).0, Handled::No);
+    assert_eq!(f.dispatch(wheel).0, Handled::No, "the UI zooms");
 }
 
 #[test]
@@ -288,7 +351,141 @@ fn another_map_drops_the_tools_drafts() {
     let log = taken(&log);
     assert_eq!(
         log.iter().filter(|l| l.ends_with(":deactivate")).count(),
-        4,
+        6,
         "every tool: {log:?}"
     );
+}
+
+#[test]
+fn undo_lets_the_tools_finish_an_open_edit_first() {
+    let (mut f, log) = fixture();
+    *f.session.camera_mut() = Some(Default::default());
+    f.session
+        .selection_mut()
+        .select_element(Element::Light(LightId(3)));
+    f.send(Intent::Undo);
+    assert!(taken(&log).is_empty(), "nothing open: drafts stay");
+    // (Undo dropped the light from the selection: it isn't on the map.)
+    f.session
+        .selection_mut()
+        .select_element(Element::Light(LightId(3)));
+    f.session
+        .document_mut()
+        .editor_mut()
+        .begin_transaction("typing");
+    f.send(Intent::Undo);
+    assert_eq!(
+        taken(&log),
+        ["mapsloth.select:deactivate", "mapsloth.light:deactivate"],
+        "the active tool and the one editing the selection"
+    );
+}
+
+#[test]
+fn a_picked_asset_stays_with_a_tool_that_uses_it_or_takes_drops() {
+    let (mut f, log) = fixture();
+    *f.session.camera_mut() = Some(Default::default());
+    let asset = ContentHash::parse(&format!("sha256-{}", "b".repeat(64))).unwrap();
+    let pick = |f: &mut Fixture| f.dispatch(Intent::PickAsset(asset.clone())).0;
+    assert_eq!(pick(&mut f), Handled::No, "the UI switches to placing it");
+    f.send(Intent::SelectTool("mapsloth.place".into()));
+    assert_eq!(pick(&mut f), Handled::Yes);
+    f.send(Intent::SelectTool("mapsloth.scatter".into()));
+    taken(&log);
+    assert_eq!(pick(&mut f), Handled::Yes, "to be dragged onto its panel");
+    assert_eq!(taken(&log), ["mapsloth.scatter:asset"]);
+}
+
+#[test]
+fn the_palette_line_says_what_a_colour_does_now() {
+    let (mut f, _) = fixture();
+    *f.session.camera_mut() = Some(Default::default());
+    let hint = |f: &Fixture| f.look(|session, view| session.palette_hint(view));
+    assert_eq!(hint(&f), "A colour is for new objects");
+    f.session.selection_mut().set([ObjectId(1)]);
+    assert_eq!(
+        hint(&f),
+        "A colour recolours the selected object and new ones"
+    );
+    f.session.selection_mut().set([ObjectId(1), ObjectId(2)]);
+    assert_eq!(
+        hint(&f),
+        "A colour recolours the 2 selected objects and new ones"
+    );
+    f.session
+        .selection_mut()
+        .select_element(Element::Light(LightId(3)));
+    assert_eq!(hint(&f), "A colour recolours the selected light");
+    f.send(Intent::SelectTool("mapsloth.wall".into()));
+    assert_eq!(hint(&f), "A colour tints the wall", "the tool's own");
+}
+
+#[test]
+fn tool_options_go_to_the_settings_file_and_come_back() {
+    let (mut f, _) = fixture();
+    let saved = f.session.tool_settings();
+    assert_eq!(
+        saved.keys().collect::<Vec<_>>(),
+        ["mapsloth.wall"],
+        "only tools with options"
+    );
+    let mut changed = saved.clone();
+    changed
+        .get_mut("mapsloth.wall")
+        .unwrap()
+        .insert("thickness".into(), "5".into());
+    f.session.restore_tool_settings(&changed);
+    assert_eq!(f.session.tool_settings(), changed);
+}
+
+#[test]
+fn a_stamp_picked_in_the_stamp_tool_stays_there() {
+    let (mut f, log) = fixture();
+    f.send(Intent::PickPrefab("cart".into()));
+    taken(&log);
+    f.send(Intent::PickPrefab("barrel".into()));
+    assert_eq!(
+        taken(&log),
+        ["mapsloth.stamp:prefab barrel"],
+        "not switched to again"
+    );
+}
+
+#[test]
+fn without_an_active_tool_input_goes_back_to_the_ui() {
+    let mut f = Fixture::new();
+    let pointer = PointerInput {
+        phase: PointerPhase::Press,
+        screen: Point::new(1.0, 1.0),
+        shift: false,
+        ctrl: false,
+    };
+    for intent in [
+        Intent::Pointer(pointer),
+        Intent::ToolKey(ToolKey::Enter),
+        Intent::LeaveTool,
+        Intent::OpenPrefabTool,
+        Intent::PickPrefab("cart".into()),
+        Intent::Panel(PanelEvent::Button { id: "b".into() }),
+    ] {
+        assert_eq!(f.dispatch(intent.clone()).0, Handled::No, "{intent:?}");
+    }
+    f.send(Intent::Cancel);
+    assert_eq!(f.session.take_status().as_deref(), Some("Nothing selected"));
+}
+
+#[test]
+fn esc_a_tool_uses_tells_how_to_leave_it() {
+    let (mut f, _) = fixture();
+    f.send(Intent::SelectTool("mapsloth.wall".into()));
+    assert_eq!(
+        f.dispatch(Intent::Cancel).0,
+        Handled::Yes,
+        "the draft first"
+    );
+    assert_eq!(
+        f.session.take_status().as_deref(),
+        Some("Draft dropped – Esc again leaves the mapsloth.wall tool")
+    );
+    assert_eq!(f.session.active_tool().unwrap().id, "mapsloth.wall");
 }

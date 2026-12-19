@@ -8,15 +8,19 @@
 //! same (ADR-0099).
 //!
 //! Behaviour moves here from `mapsloth-ui-slint` step by step (ADR-0098's
-//! order). Until then, [`Session::document`] and [`Session::document_mut`]
-//! let the not-yet-moved UI code reach the map; [`Context`] lends the
+//! order). Until then, [`Session::document`], [`Session::document_mut`],
+//! [`Session::selection_mut`] and [`Session::camera_mut`] let the
+//! not-yet-moved UI code reach the map and its view; [`Context`] lends the
 //! session what the UI still owns.
 
+mod editing;
 mod files;
 mod tools;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
+pub use editing::{DARKNESS, darkness_index};
+pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
     autosave::Autosave,
     camera::Camera,
@@ -26,7 +30,11 @@ use mapsloth_application::{
     snap::SnapSettings,
 };
 use mapsloth_domain::{
-    color::Color, door::DoorSound, geometry::Point, id::DoorId, scene::ContentHash,
+    color::Color,
+    door::DoorSound,
+    geometry::Point,
+    id::DoorId,
+    scene::{ContentHash, GridKind},
 };
 use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
@@ -75,9 +83,12 @@ pub enum Intent {
     },
     /// Finish open edits (typing in a panel, a drag) before undo or panning.
     Settle,
-    /// A palette colour was picked (`Handled::No`: the active tool didn't
-    /// take it).
+    /// A palette colour was picked: for the active tool if it takes it,
+    /// else for the selected light, else for new objects and the selected
+    /// ones (`None`: assets' own colours).
     PickColor(Option<Color>),
+    /// Recolour only the selected objects (the inspector's Colour row).
+    RecolorSelection(Option<Color>),
     /// An asset was picked in the library (`Handled::No`: the active tool
     /// doesn't work with it).
     PickAsset(ContentHash),
@@ -94,6 +105,62 @@ pub enum Intent {
         /// What was typed.
         text: String,
     },
+    /// Undo the last edit.
+    Undo,
+    /// Redo the last undone edit.
+    Redo,
+    /// Esc: cancels the active tool's draft, else an open edit, else leaves
+    /// the tool, else deselects (`Handled::Yes`: the active tool used it).
+    Cancel,
+    /// Select every visible object.
+    SelectAll,
+    /// Delete the selected objects, else the selected element (the active
+    /// tool first, e.g. taking back a point).
+    Delete,
+    /// Turn the selected objects by this many degrees.
+    Rotate(f64),
+    /// Scale the selected objects by this factor.
+    Scale(f64),
+    /// Move the selected objects by this many cells.
+    Nudge(Point),
+    /// Move the selected objects back or forward among overlapping ones.
+    Arrange(Arrange),
+    /// Copy the selected objects (`true`: cut them).
+    Copy {
+        /// Delete them too.
+        cut: bool,
+    },
+    /// Paste what was copied at the cursor over the map (logical pixels of
+    /// the map area), else a cell off where it came from.
+    Paste(Option<Point>),
+    /// Switch the selected light on or off, else open or close the
+    /// selected door.
+    ToggleSelected,
+    /// Grow or shrink the selected light's radius by this factor.
+    ResizeLight(f64),
+    /// Change the grid's kind.
+    SetGridKind(GridKind),
+    /// Change the map's darkness (0 daylight … 1 pitch dark).
+    SetDarkness(f64),
+    /// Add (`cells` > 0) or remove cells at a side of the map (asks first
+    /// if something would end up outside it).
+    ResizeMap {
+        /// Where.
+        side: Side,
+        /// How many rows or columns.
+        cells: i32,
+    },
+    /// Fit the whole map into the view.
+    FitView,
+    /// Pan the view by this many logical pixels.
+    Pan(Point),
+    /// Zoom the view by `factor`, keeping `at` (logical pixels) in place.
+    Zoom {
+        /// The point that stays.
+        at: Point,
+        /// More than 1 zooms in.
+        factor: f64,
+    },
 }
 
 /// An answer to a question the session asked through an [`Event`].
@@ -105,6 +172,8 @@ pub enum Answer {
     Path(Option<PathBuf>),
     /// To [`Event::AskRestore`]: restore the copy (`true`) or delete it.
     Restore(bool),
+    /// To [`Event::AskShrinkMap`]: remove the cells anyway (`true`).
+    ShrinkMap(bool),
 }
 
 /// What to do with unsaved changes.
@@ -138,6 +207,12 @@ pub enum Event {
         file: Option<PathBuf>,
         /// When it was autosaved, in words ("a minute ago").
         saved: String,
+    },
+    /// Ask whether to remove cells that leave things outside the map;
+    /// answer with [`Answer::ShrinkMap`].
+    AskShrinkMap {
+        /// What ends up outside ("4 objects and 1 wall").
+        lost: String,
     },
     /// Play this door's opening and closing in the map view (ADR-0069).
     PreviewDoor(DoorId),
@@ -200,18 +275,12 @@ pub struct Context<'a> {
     pub library: &'a dyn AssetLibrary,
     /// Asset sizes and properties, for the tools.
     pub assets: &'a dyn AssetLookup,
-    /// Selected objects and element.
-    pub selection: &'a mut Selection,
-    /// The view; `None` until the first frame knows the view's size.
-    pub camera: &'a mut Option<Camera>,
     /// The map area's size in logical pixels.
     pub view_size: Point,
     /// Snapping as set, without Ctrl.
     pub snap: SnapSettings,
     /// The asset picked in the library.
     pub picked_asset: Option<&'a ContentHash>,
-    /// The palette colour; `None` keeps assets' own colours.
-    pub color: Option<Color>,
 }
 
 impl Context<'_> {
@@ -219,12 +288,9 @@ impl Context<'_> {
     pub fn look(&self) -> ViewContext<'_> {
         ViewContext {
             assets: self.assets,
-            selection: self.selection,
-            camera: *self.camera,
             view_size: self.view_size,
             snap: self.snap,
             picked_asset: self.picked_asset,
-            color: self.color,
         }
     }
 }
@@ -234,18 +300,12 @@ impl Context<'_> {
 pub struct ViewContext<'a> {
     /// Asset sizes and properties.
     pub assets: &'a dyn AssetLookup,
-    /// Selected objects and element.
-    pub selection: &'a Selection,
-    /// The view; `None` until the first frame knows the view's size.
-    pub camera: Option<Camera>,
     /// The map area's size in logical pixels.
     pub view_size: Point,
     /// Snapping as set, without Ctrl.
     pub snap: SnapSettings,
     /// The asset picked in the library.
     pub picked_asset: Option<&'a ContentHash>,
-    /// The palette colour.
-    pub color: Option<Color>,
 }
 
 /// What the session is waiting for an answer to.
@@ -258,6 +318,8 @@ enum Pending {
     OpenPath,
     /// Whether to restore the first of these copies.
     Restore(VecDeque<Recovery>),
+    /// Whether to remove cells anyway.
+    ShrinkMap(editing::Shrink),
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -275,6 +337,11 @@ pub struct Session {
     document: Document,
     autosave: Autosave,
     tools: tools::Tools,
+    selection: Selection,
+    /// `None` until the first frame knows the view's size (then fitted).
+    camera: Option<Camera>,
+    color: Option<Color>,
+    clipboard: Option<editing::Clipboard>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
     status: Option<String>,
@@ -289,6 +356,10 @@ impl Session {
             ports,
             tools,
             document,
+            selection: Selection::default(),
+            camera: None,
+            color: None,
+            clipboard: None,
             autosave: Autosave::default(),
             pending: None,
             events: VecDeque::new(),
@@ -323,11 +394,31 @@ impl Session {
             Intent::ToolKey(key) => return self.tool_key(key, cx),
             Intent::ToolWheel { delta, modifiers } => return self.tool_wheel(delta, modifiers, cx),
             Intent::Settle => self.settle(cx),
-            Intent::PickColor(color) => return self.color_picked(color, cx),
+            Intent::PickColor(color) => self.pick_color(color, cx),
+            Intent::RecolorSelection(color) => self.recolor_selection(color, cx),
             Intent::PickAsset(asset) => return self.asset_picked(&asset, cx),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
+            Intent::Undo => self.history_step(false, cx),
+            Intent::Redo => self.history_step(true, cx),
+            Intent::Cancel => return self.cancel(cx),
+            Intent::SelectAll => self.select_all(),
+            Intent::Delete => self.delete(cx),
+            Intent::Rotate(degrees) => self.rotate(degrees),
+            Intent::Scale(factor) => self.scale(factor),
+            Intent::Nudge(by) => self.nudge(by),
+            Intent::Arrange(how) => self.arrange(how, cx),
+            Intent::Copy { cut } => self.copy(cut, cx),
+            Intent::Paste(at) => self.paste(at, cx),
+            Intent::ToggleSelected => self.toggle_selected(),
+            Intent::ResizeLight(factor) => self.resize_light(factor),
+            Intent::SetGridKind(kind) => self.set_grid_kind(kind),
+            Intent::SetDarkness(darkness) => self.set_darkness(darkness),
+            Intent::ResizeMap { side, cells } => self.resize_map(side, cells),
+            Intent::FitView => self.camera = None,
+            Intent::Pan(by) => self.pan(by, cx),
+            Intent::Zoom { at, factor } => self.zoom(at, factor, cx),
         }
         Handled::Yes
     }
@@ -362,7 +453,14 @@ impl Session {
     /// went through). Transitional, like [`document`](Self::document): for
     /// following a portal into another map until portals move here.
     pub fn replace_document(&mut self, document: Document) {
+        self.set_document(document);
+    }
+
+    /// Opens `document` in place of the open map: what was selected and
+    /// the view belong to the old one.
+    fn set_document(&mut self, document: Document) {
         self.document = document;
+        self.forget_view();
     }
 
     fn set_status(&mut self, status: String) {
@@ -402,12 +500,17 @@ impl Session {
             (Pending::Restore(queue), Answer::Restore(restore)) => {
                 self.restore_answered(queue, restore);
             }
+            (Pending::ShrinkMap(shrink), Answer::ShrinkMap(agreed)) => {
+                self.shrink_answered(shrink, agreed);
+            }
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
     }
 }
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -35,7 +35,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 /// when they all show one; else, with the Place tool, where the asset
 /// picked in the library is.
 pub fn show_selection_file(ui: &MainWindow, s: &State) {
-    let selected = selection::selection_asset(s.session.document().scene(), &s.selection);
+    let selected = selection::selection_asset(s.session.document().scene(), s.session.selection());
     let picked = selected.is_none() && ui.get_tool().as_str() == hosted::PLACE;
     let asset = if picked {
         s.selected_asset.clone()

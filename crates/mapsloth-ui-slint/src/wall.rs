@@ -4,10 +4,7 @@
 use std::cell::Ref;
 
 use mapsloth_application::camera::Camera;
-use mapsloth_application::{
-    wall_check::{self, Overlap},
-    walls::{self},
-};
+use mapsloth_application::wall_check::{self, Overlap};
 use mapsloth_domain::geometry::Point;
 use mapsloth_domain::scene::DistanceUnit;
 use slint::{ModelRc, SharedString, VecModel};
@@ -18,30 +15,9 @@ use crate::{
     MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
 };
 
-/// Forgets a selected wall that no longer exists (e.g. after undo).
-pub fn retain_selected(s: &mut State) {
-    if let Some(id) = s.selection.wall()
-        && s.session.document().scene().wall(id).is_none()
-    {
-        s.selection.set_wall(None);
-    }
-}
-
-/// Removes the selected wall. Returns `false` if none is selected.
-pub fn delete_selected(s: &mut State) -> bool {
-    let Some(id) = s.selection.take_wall() else {
-        return false;
-    };
-    s.status = match walls::remove_wall(s.session.document_mut().editor_mut(), id) {
-        Ok(()) => "Wall deleted".into(),
-        Err(e) => format!("Could not delete the wall: {e}"),
-    };
-    true
-}
-
 /// Dots of `radius` logical pixels at `points` (path commands).
 fn dots(s: &State, points: &[Point], radius: f64) -> String {
-    let Some(camera) = s.camera else {
+    let Some(camera) = s.session.camera() else {
         return String::new();
     };
     points
@@ -76,9 +52,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
         light
     } else if let Some(door) = door::highlight(s) {
         door
-    } else if let Some(wall) = s.selection.wall().and_then(|id| scene.wall(id)) {
+    } else if let Some(wall) = s.session.selection().wall().and_then(|id| scene.wall(id)) {
         fill::path(s, &wall.points, false)
-    } else if let Some(f) = s.selection.fill().and_then(|id| scene.fill(id)) {
+    } else if let Some(f) = s.session.selection().fill().and_then(|id| scene.fill(id)) {
         fill::path(s, &f.polygon, true)
     } else {
         String::new()
@@ -145,7 +121,8 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
     let scene = s.session.document().scene();
     let unit = unit_label(&scene.grid.unit);
     let badges: Vec<IssueBadge> = s
-        .camera
+        .session
+        .camera()
         .map(|camera| {
             narrow
                 .iter()
@@ -199,8 +176,8 @@ fn next_issue(s: &mut State) {
         .and_then(|p| spots.iter().position(|(q, _)| *q == p))
         .map_or(0, |i| (i + 1) % spots.len());
     let (at, what) = &spots[index];
-    let zoom = s.camera.map_or(48.0, |c| c.zoom.max(48.0));
-    s.camera = Some(Camera { center: *at, zoom });
+    let zoom = s.session.camera().map_or(48.0, |c| c.zoom.max(48.0));
+    *s.session.camera_mut() = Some(Camera { center: *at, zoom });
     s.wall_issue = Some(*at);
     s.status = format!("Issue {} of {}: {what}", index + 1, spots.len());
 }
@@ -221,7 +198,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             ),
             Err(e) => format!("Could not fix the walls: {e}"),
         };
-        s.selection.set_wall(None);
+        s.session.selection_mut().set_wall(None);
     }));
     ui.on_confirm(action(ui, state, |ui, s| {
         hosted::key(ui, s, ToolKey::Enter);
