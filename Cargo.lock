@@ -3411,6 +3411,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth-session"
+version = "0.2.0"
+dependencies = [
+ "mapsloth-application",
+ "mapsloth-domain",
+ "mapsloth-plugin-api",
+]
+
+[[package]]
 name = "mapsloth-tools"
 version = "0.2.0"
 dependencies = [
@@ -3428,6 +3437,7 @@ dependencies = [
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",
+ "mapsloth-session",
  "raw-window-handle",
  "rfd",
  "rodio",

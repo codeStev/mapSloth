@@ -9,7 +9,7 @@ use crate::{MainWindow, State, generated::NoteMarker};
 /// Forgets a selected note that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.note()
-        && s.document.scene().note(id).is_none()
+        && s.session.document().scene().note(id).is_none()
     {
         s.selection.set_note(None);
     }
@@ -20,7 +20,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_note() else {
         return false;
     };
-    s.status = match notes::remove_note(s.document.editor_mut(), id) {
+    s.status = match notes::remove_note(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Note deleted".into(),
         Err(e) => format!("Could not delete the note: {e}"),
     };
@@ -33,7 +33,8 @@ pub fn show(ui: &MainWindow, s: &State) {
         return;
     };
     let markers: Vec<NoteMarker> = s
-        .document
+        .session
+        .document()
         .scene()
         .level_notes()
         .map(|n| {

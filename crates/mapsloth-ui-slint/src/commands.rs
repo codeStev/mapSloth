@@ -189,10 +189,18 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
         ));
     }
     let layer = s
-        .document
+        .session
+        .document()
         .object_layer()
         .ok()
-        .and_then(|id| s.document.scene().layers.iter().find(|l| l.id == id))
+        .and_then(|id| {
+            s.session
+                .document()
+                .scene()
+                .layers
+                .iter()
+                .find(|l| l.id == id)
+        })
         .map(|l| l.name.clone())
         .unwrap_or_default();
     let picks = [
@@ -247,7 +255,7 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
             Action::Darkness(i),
         ));
     }
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     for (i, l) in scene.levels().iter().enumerate() {
         let current = if l.id == scene.level.id {
             "current"
@@ -417,10 +425,10 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
         Action::FixWalls => {
             let mut s = state.borrow_mut();
             let State {
-                document, services, ..
+                session, services, ..
             } = &mut *s;
             let status = match wall_check::fix_overlaps_on_every_level(
-                document.editor_mut(),
+                session.document_mut().editor_mut(),
                 services.ids.as_mut(),
             ) {
                 Ok(0) => "No overlapping walls to fix".into(),
@@ -432,10 +440,11 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
         }
         Action::Select(pick) => {
             let mut s = state.borrow_mut();
-            let scene = s.document.scene();
+            let scene = s.session.document().scene();
             let ids = match pick {
                 Pick::Layer => s
-                    .document
+                    .session
+                    .document()
                     .object_layer()
                     .map(|l| selection::on_layer(scene, l))
                     .unwrap_or_default(),

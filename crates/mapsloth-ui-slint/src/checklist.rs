@@ -200,17 +200,20 @@ fn rows(r: &Readiness, levels: usize) -> Vec<CheckRow> {
 
 /// Checks again if the map changed since the last check (or `force`).
 fn update(ui: &MainWindow, s: &mut State, force: bool) {
-    let made_for = (s.document.generation(), s.document.editor().revision());
+    let made_for = (
+        s.session.document().generation(),
+        s.session.document().editor().revision(),
+    );
     if !force && s.checklist.made_for == Some(made_for) {
         return;
     }
     let report = {
         let library = s.assets.library.borrow();
-        vtt_check::check(s.document.scene(), &|h| {
+        vtt_check::check(s.session.document().scene(), &|h| {
             library.asset(h).ok().flatten().is_some()
         })
     };
-    let levels = s.document.scene().levels().len();
+    let levels = s.session.document().scene().levels().len();
     ui.set_check_rows(ModelRc::new(VecModel::from(rows(&report, levels))));
     ui.set_check_issues(i32::try_from(report.issues()).unwrap_or(i32::MAX));
     s.checklist = Checklist {
@@ -223,16 +226,16 @@ fn update(ui: &MainWindow, s: &mut State, force: bool) {
 /// Switches to `found`'s level and centers the view on it.
 fn show(s: &mut State, found: (&str, LevelId, Point)) {
     let (what, level, at) = found;
-    if s.document.scene().level.id != level {
+    if s.session.document().scene().level.id != level {
         layers::forget_selection(s);
-        if let Err(e) = levels::switch_level(s.document.editor_mut(), level) {
+        if let Err(e) = levels::switch_level(s.session.document_mut().editor_mut(), level) {
             s.status = format!("Could not switch the level: {e}");
             return;
         }
     }
     let zoom = s.camera.map_or(48.0, |c| c.zoom.max(48.0));
     s.camera = Some(Camera { center: at, zoom });
-    s.status = format!("{what} on {}", s.document.scene().level.name);
+    s.status = format!("{what} on {}", s.session.document().scene().level.name);
 }
 
 /// The next finding of kind `k` (0 walls, 1 doors, 2 portals) Show goes to.
@@ -278,10 +281,10 @@ fn act(s: &mut State, index: usize) {
             .any(|o| !o.item.ambiguous);
     if fixable {
         let State {
-            document, services, ..
+            session, services, ..
         } = s;
         s.status = match wall_check::fix_overlaps_on_every_level(
-            document.editor_mut(),
+            session.document_mut().editor_mut(),
             services.ids.as_mut(),
         ) {
             Ok(n) => format!("Fixed {} on every level", count(n, "overlap", "overlaps")),

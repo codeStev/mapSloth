@@ -99,7 +99,7 @@ fn window() -> App {
 
 fn services() -> Services {
     Services {
-        repository: Box::new(MemorySceneRepository::default()),
+        repository: Arc::new(MemorySceneRepository::default()),
         ids: Box::new(SequentialIdGenerator::default()),
         viewport: Box::new(NoViewport),
         library: Box::new(EmptyLibrary),

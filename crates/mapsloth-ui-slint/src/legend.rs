@@ -9,7 +9,7 @@ use crate::{MainWindow, State, generated::LegendRow};
 /// The legend's rows: each section's heading, then its entries.
 fn rows(state: &State) -> Vec<LegendRow> {
     let mut out = Vec::new();
-    for section in marks::legend(state.document.scene()) {
+    for section in marks::legend(state.session.document().scene()) {
         out.push(LegendRow {
             heading: true,
             label: section.heading.into(),

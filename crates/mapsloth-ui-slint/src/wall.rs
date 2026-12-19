@@ -21,7 +21,7 @@ use crate::{
 /// Forgets a selected wall that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.wall()
-        && s.document.scene().wall(id).is_none()
+        && s.session.document().scene().wall(id).is_none()
     {
         s.selection.set_wall(None);
     }
@@ -32,7 +32,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_wall() else {
         return false;
     };
-    s.status = match walls::remove_wall(s.document.editor_mut(), id) {
+    s.status = match walls::remove_wall(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Wall deleted".into(),
         Err(e) => format!("Could not delete the wall: {e}"),
     };
@@ -69,7 +69,7 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
     // The selected door's ends are handles for resizing.
     let handles = door::selected_ends(s).map_or_else(Vec::new, |(_, ends)| ends.to_vec());
     ui.set_draft_dots(dots(s, &handles, 4.0).into());
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let highlight = if let Some(p) = path::highlight(s) {
         p
     } else if let Some(light) = light::highlight(s) {
@@ -90,12 +90,15 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
 /// the document changed.
 fn overlaps(s: &State) -> Ref<'_, Vec<Overlap>> {
     let key = (
-        s.document.generation(),
-        s.document.editor().revision(),
-        s.document.scene().level.id,
+        s.session.document().generation(),
+        s.session.document().editor().revision(),
+        s.session.document().scene().level.id,
     );
     if s.overlaps.borrow().0 != Some(key) {
-        *s.overlaps.borrow_mut() = (Some(key), wall_check::overlaps(s.document.scene()));
+        *s.overlaps.borrow_mut() = (
+            Some(key),
+            wall_check::overlaps(s.session.document().scene()),
+        );
     }
     Ref::map(s.overlaps.borrow(), |(_, found)| found)
 }
@@ -111,7 +114,7 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
         return;
     }
     let found = overlaps(s);
-    let narrow = wall_check::narrow_doors(s.document.scene());
+    let narrow = wall_check::narrow_doors(s.session.document().scene());
     let path: String = found
         .iter()
         .map(|o| fill::path(s, &[o.from, o.to], false))
@@ -139,7 +142,7 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
     ui.set_overlap_summary(parts.join(" · ").into());
 
     // Badges with the width at narrow doors; the one "Next" showed is lit.
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let unit = unit_label(&scene.grid.unit);
     let badges: Vec<IssueBadge> = s
         .camera
@@ -168,7 +171,7 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
 fn next_issue(s: &mut State) {
     let spots: Vec<(Point, String)> = {
         let found = overlaps(s);
-        let narrow = wall_check::narrow_doors(s.document.scene());
+        let narrow = wall_check::narrow_doors(s.session.document().scene());
         let mid = |a: Point, b: Point| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
         found
             .iter()
@@ -206,9 +209,12 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_next_wall_issue(action(ui, state, |_, s| next_issue(s)));
     ui.on_fix_overlaps(action(ui, state, |_, s| {
         let State {
-            services, document, ..
+            services, session, ..
         } = s;
-        s.status = match wall_check::fix_overlaps(document.editor_mut(), services.ids.as_mut()) {
+        s.status = match wall_check::fix_overlaps(
+            session.document_mut().editor_mut(),
+            services.ids.as_mut(),
+        ) {
             Ok(0) => "Nothing to fix (overlaps where both walls have doors need a hand)".into(),
             Ok(n) => format!(
                 "Removed {n} overlapping wall pieces – doors let light and tokens through again"

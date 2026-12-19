@@ -9,7 +9,7 @@ use crate::{MainWindow, Shared, State, action, fill, light};
 /// Forgets a selected door that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.door()
-        && s.document.scene().door(id).is_none()
+        && s.session.document().scene().door(id).is_none()
     {
         s.selection.set_door(None);
     }
@@ -20,7 +20,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_door() else {
         return false;
     };
-    s.status = match doors::remove_door(s.document.editor_mut(), id) {
+    s.status = match doors::remove_door(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Door deleted".into(),
         Err(e) => format!("Could not delete the door: {e}"),
     };
@@ -29,7 +29,7 @@ pub fn delete_selected(s: &mut State) -> bool {
 
 /// The selected door and its two ends in world units.
 pub fn selected_ends(s: &State) -> Option<(DoorId, [Point; 2])> {
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let door = s.selection.door().and_then(|id| scene.door(id))?;
     let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
     Some((door.id, [a, b]))
@@ -37,7 +37,7 @@ pub fn selected_ends(s: &State) -> Option<(DoorId, [Point; 2])> {
 
 /// Outline of the selected door, if any.
 pub fn highlight(s: &State) -> Option<String> {
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let door = s.selection.door().and_then(|id| scene.door(id))?;
     let (a, b) = door.endpoints(scene.wall(door.wall)?)?;
     Some(fill::path(s, &[a, b], false))
@@ -51,10 +51,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         let Some(id) = s.selection.door() else {
             return;
         };
-        s.status =
-            match doors::edit_door(s.document.editor_mut(), id, |d| d.state = d.state.toggled()) {
-                Ok(()) => "Door opened/closed".into(),
-                Err(e) => format!("Could not change the door: {e}"),
-            };
+        s.status = match doors::edit_door(s.session.document_mut().editor_mut(), id, |d| {
+            d.state = d.state.toggled()
+        }) {
+            Ok(()) => "Door opened/closed".into(),
+            Err(e) => format!("Could not change the door: {e}"),
+        };
     }));
 }

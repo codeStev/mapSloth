@@ -308,7 +308,7 @@ fn last_target(s: &State) -> Option<(Conn, VttTarget)> {
     all.into_iter().find_map(|conn| {
         let world = s.vtt.option(&conn.id, WORLD);
         let connection = s.vtt.connection(&conn.id).ok()?;
-        let own = conn.link.scene_id(s.document.scene());
+        let own = conn.link.scene_id(s.session.document().scene());
         let sent = s.vtt.option(&conn.id, &sent_key(&world, &own));
         let target = VttTarget {
             link: Arc::clone(&conn.link),
@@ -379,7 +379,7 @@ fn show_worlds(ui: &MainWindow, s: &mut State, conn: &Conn) {
 fn show_folders(ui: &MainWindow, s: &mut State, conn: &Conn) {
     s.vtt.rows = places::rows(&s.vtt.structure);
     let own = selected_world(ui, s)
-        .map(|w| s.vtt.own_scene(conn, &w.id, s.document.scene()))
+        .map(|w| s.vtt.own_scene(conn, &w.id, s.session.document().scene()))
         .unwrap_or_default();
     let rows: Vec<VttRow> = s
         .vtt
@@ -413,7 +413,9 @@ fn show_plan(ui: &MainWindow, s: &State) {
         ui.set_vtt_plan(SharedString::new());
         return;
     };
-    let own = s.vtt.own_scene(&conn, &world.id, s.document.scene());
+    let own = s
+        .vtt
+        .own_scene(&conn, &world.id, s.session.document().scene());
     let place = selected_place(ui, s);
     let name = ui.get_vtt_scene_name();
     ui.set_vtt_plan(places::plan(&s.vtt.structure, &place, &own, name.trim()).into());
@@ -647,7 +649,9 @@ fn send(ui: &MainWindow, s: &mut State) {
     }
     rename(ui, s);
     take_options(ui, s, &conn.id);
-    let own = s.vtt.own_scene(&conn, &world.id, s.document.scene());
+    let own = s
+        .vtt
+        .own_scene(&conn, &world.id, s.session.document().scene());
     let target = selected_place(ui, s);
     if let Place::Folder(f) = &target {
         s.vtt.set_option(&conn.id, FOLDER, f.id.clone());
@@ -706,7 +710,7 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
         s.status = "An export is still running".into();
         return;
     }
-    let scene = scene.unwrap_or_else(|| link.scene_id(s.document.scene()));
+    let scene = scene.unwrap_or_else(|| link.scene_id(s.session.document().scene()));
     s.exporting = true;
     s.status = format!("Updating in {}…", link.name());
     let (weak, inbox) = (ui.as_weak(), s.vtt.inbox.clone());
@@ -754,10 +758,15 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
 /// saved with the map), so the next send and the file export keep it.
 fn rename(ui: &MainWindow, s: &mut State) {
     let name = ui.get_vtt_scene_name().trim().to_string();
-    if name.is_empty() || name == s.document.scene().name {
+    if name.is_empty() || name == s.session.document().scene().name {
         return;
     }
-    if let Err(e) = s.document.editor_mut().execute(&RenameMapCommand { name }) {
+    if let Err(e) = s
+        .session
+        .document_mut()
+        .editor_mut()
+        .execute(&RenameMapCommand { name })
+    {
         s.status = format!("Could not rename the map: {e}");
     }
 }
@@ -800,7 +809,7 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
     let go = match state {
         SceneState::Missing => true,
         SceneState::Sent if quick => true,
-        SceneState::Sent => confirm_update(&s.document.scene().name, &world.title),
+        SceneState::Sent => confirm_update(&s.session.document().scene().name, &world.title),
         SceneState::Other => confirm_replace(&world.title),
     };
     if !go {
@@ -812,14 +821,19 @@ fn checked(ui: &MainWindow, s: &mut State, check: Check) {
     let smaller_images = s.vtt.option(&conn.id, SMALLER) == "1";
     let options = scene_options(s, &conn.id);
     let link = conn.link;
-    let own = link.scene_id(s.document.scene());
+    let own = link.scene_id(s.session.document().scene());
     s.vtt
         .set_option(&conn.id, &sent_key(&world.id, &own), scene_id.clone());
     s.vtt.set_option(&conn.id, WORLD, world.id.clone());
     s.vtt.sent_with(&conn.id);
     let ppc = export::resolution(ui);
-    let folder = s.document.title().trim_end_matches(" *").to_string();
-    let scene = s.document.scene().clone();
+    let folder = s
+        .session
+        .document()
+        .title()
+        .trim_end_matches(" *")
+        .to_string();
+    let scene = s.session.document().scene().clone();
     let open_library = s.services.open_library.clone();
     let images = Arc::clone(&s.services.images);
     s.status = format!("Baking for {} at {ppc} px per cell…", link.name());
@@ -957,7 +971,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_vtt_create_folder(action(ui, state, create_folder));
     ui.on_vtt_opened(action(ui, state, |ui, s| {
         s.vtt.picked = None;
-        ui.set_vtt_scene_name(s.document.scene().name.clone().into());
+        ui.set_vtt_scene_name(s.session.document().scene().name.clone().into());
     }));
     ui.on_vtt_target_changed(action(ui, state, |ui, s| {
         show(ui, s);

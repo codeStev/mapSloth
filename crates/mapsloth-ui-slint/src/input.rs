@@ -123,7 +123,7 @@ impl State {
         let settings = self.snap_settings(ui, keys);
         let reach = WALL_MOUNT_REACH / self.camera().zoom;
         let (transform, guides) = snap::placement(
-            self.document.scene(),
+            self.session.document().scene(),
             self.assets.as_ref(),
             asset,
             world,
@@ -221,10 +221,13 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
             let transform = s.drop_position(ui, &asset, world, &[], keys);
             let appearance = s.new_appearance(&asset);
             let State {
-                services, document, ..
+                services, session, ..
             } = s;
-            document.editor_mut().begin_transaction("place object");
-            match document.place_object_with(
+            session
+                .document_mut()
+                .editor_mut()
+                .begin_transaction("place object");
+            match session.document_mut().place_object_with(
                 services.ids.as_mut(),
                 asset.clone(),
                 transform,
@@ -237,11 +240,11 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
         (true, Some(id)) => {
             let world = s.screen_to_world(p);
             let target = s.drop_position(ui, &asset, world, &[id], keys);
-            if let Some(mut t) = s.document.scene().object(id).map(|o| o.transform) {
+            if let Some(mut t) = s.session.document().scene().object(id).map(|o| o.transform) {
                 t.position = target.position;
                 t.rotation = target.rotation;
                 let result = selection::set_transforms(
-                    s.document.editor_mut(),
+                    s.session.document_mut().editor_mut(),
                     "place object",
                     vec![(id, t)],
                 );
@@ -252,7 +255,7 @@ fn drag_asset(ui: &MainWindow, s: &mut State, hash: &str, x: f64, y: f64, keys: 
         }
         (false, Some(_)) => {
             s.show_guides(ui, &[]);
-            if let Err(e) = s.document.editor_mut().rollback_transaction() {
+            if let Err(e) = s.session.document_mut().editor_mut().rollback_transaction() {
                 s.status = format!("Could not remove the preview: {e}");
             }
             placed = None;
@@ -277,7 +280,7 @@ fn drop_asset(ui: &MainWindow, s: &mut State) {
         placed: Some(_), ..
     } = std::mem::replace(&mut s.gesture, Gesture::None)
     {
-        s.document.editor_mut().commit_transaction();
+        s.session.document_mut().editor_mut().commit_transaction();
         // Not selected (like the Place tool): a colour picked next is for
         // the next object, not this one.
         s.status = "Placed – Ctrl+Z takes it back".into();

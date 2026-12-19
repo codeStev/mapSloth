@@ -41,7 +41,7 @@ fn edit_selection(
 
 /// After undo/redo the selected objects may be gone or hidden.
 fn after_history_step(s: &mut State) {
-    let scene = s.document.scene().clone();
+    let scene = s.session.document().scene().clone();
     s.selection.retain_visible(&scene);
     fill::retain_selected(s);
     wall::retain_selected(s);
@@ -66,7 +66,7 @@ fn connect_history(ui: &MainWindow, state: &Shared) {
     for redo in [false, true] {
         let step = action(ui, state, move |ui, s| {
             hosted::settle(ui, s);
-            let editor = s.document.editor_mut();
+            let editor = s.session.document_mut().editor_mut();
             let label = if redo {
                 editor.redo_label()
             } else {
@@ -100,14 +100,19 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
             3 => GridKind::None,
             _ => GridKind::Square,
         };
-        if s.document.scene().grid.kind == kind {
+        if s.session.document().scene().grid.kind == kind {
             return;
         }
         let grid = Grid {
             kind,
-            ..s.document.scene().grid.clone()
+            ..s.session.document().scene().grid.clone()
         };
-        s.status = match s.document.editor_mut().execute(&SetGridCommand { grid }) {
+        s.status = match s
+            .session
+            .document_mut()
+            .editor_mut()
+            .execute(&SetGridCommand { grid })
+        {
             Ok(()) => "Grid changed".into(),
             Err(e) => format!("Could not change the grid: {e}"),
         };
@@ -120,7 +125,7 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
             2 => Side::Top,
             _ => Side::Bottom,
         };
-        let scene = s.document.scene();
+        let scene = s.session.document().scene();
         let (size, offset) = map_size::change(scene.size, side, f64::from(cells));
         if cells < 0 {
             let outside = map_size::outside(scene, size, offset);
@@ -130,7 +135,8 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
             }
         }
         s.status = match s
-            .document
+            .session
+            .document_mut()
             .editor_mut()
             .execute(&ResizeMapCommand::shifted(size, offset))
         {
@@ -162,11 +168,12 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
         let Some(&darkness) = usize::try_from(index).ok().and_then(|i| DARKNESS.get(i)) else {
             return;
         };
-        if s.document.scene().darkness == darkness {
+        if s.session.document().scene().darkness == darkness {
             return;
         }
         s.status = match s
-            .document
+            .session
+            .document_mut()
             .editor_mut()
             .execute(&SetDarknessCommand { darkness })
         {
@@ -190,7 +197,7 @@ fn connect_view(ui: &MainWindow, state: &Shared) {
 /// Selecting, cancelling, deleting, transforming and arranging the selection.
 fn connect_selection(ui: &MainWindow, state: &Shared) {
     ui.on_select_all(action(ui, state, |_, s| {
-        let all = selection::all_visible(s.document.scene());
+        let all = selection::all_visible(s.session.document().scene());
         s.selection.set(all);
         s.status = s.selection_status();
     }));
@@ -206,8 +213,8 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
             }
             return;
         }
-        if s.document.editor().in_transaction() {
-            if let Err(e) = s.document.editor_mut().rollback_transaction() {
+        if s.session.document().editor().in_transaction() {
+            if let Err(e) = s.session.document_mut().editor_mut().rollback_transaction() {
                 s.status = format!("Could not cancel: {e}");
             } else {
                 s.status = "Cancelled".into();
@@ -262,18 +269,20 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
             &format!("Deleted {n} object{}", if n == 1 { "" } else { "s" }),
             |s| {
                 let State {
-                    document,
-                    selection,
-                    ..
+                    session, selection, ..
                 } = s;
-                selection::delete_selection(document.editor_mut(), selection)
+                selection::delete_selection(session.document_mut().editor_mut(), selection)
             },
         );
     }));
 
     ui.on_rotate_selection(with_state(ui, state, |_, s, degrees: f32| {
         edit_selection(s, &format!("Rotated by {degrees}°"), |s| {
-            selection::rotate_selection(s.document.editor_mut(), &s.selection, degrees as f64)
+            selection::rotate_selection(
+                s.session.document_mut().editor_mut(),
+                &s.selection,
+                degrees as f64,
+            )
         });
     }));
 
@@ -285,14 +294,20 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
             } else {
                 "Scaled down"
             },
-            |s| selection::scale_selection(s.document.editor_mut(), &s.selection, factor as f64),
+            |s| {
+                selection::scale_selection(
+                    s.session.document_mut().editor_mut(),
+                    &s.selection,
+                    factor as f64,
+                )
+            },
         );
     }));
 
     let nudge = with_state(ui, state, |_, s, (dx, dy): (f32, f32)| {
         edit_selection(s, "Moved", |s| {
             let delta = Point::new(dx as f64, dy as f64);
-            selection::move_selection(s.document.editor_mut(), &s.selection, delta)
+            selection::move_selection(s.session.document_mut().editor_mut(), &s.selection, delta)
         });
     });
     ui.on_nudge_selection(move |dx, dy| nudge((dx, dy)));
@@ -310,9 +325,14 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
         }
         let ids = s.selection.ids().to_vec();
         let State {
-            document, assets, ..
+            session, assets, ..
         } = s;
-        let result = arrange::arrange(document.editor_mut(), assets.as_ref(), &ids, how);
+        let result = arrange::arrange(
+            session.document_mut().editor_mut(),
+            assets.as_ref(),
+            &ids,
+            how,
+        );
         s.status = match (result, how) {
             (Ok(0), Arrange::Backward | Arrange::Forward) => {
                 "Nothing overlapping to move past".into()
@@ -335,12 +355,12 @@ fn connect_clipboard(ui: &MainWindow, state: &Shared) {
             return;
         }
         let State {
-            document,
+            session,
             selection,
             services,
             ..
         } = s;
-        let scene = document.scene();
+        let scene = session.document().scene();
         let center = selection::center(scene, selection);
         let n = selection.ids().len();
         s.clipboard = prefabs::capture(scene, selection, &[], "clipboard", services.ids.as_mut())
@@ -348,11 +368,9 @@ fn connect_clipboard(ui: &MainWindow, state: &Shared) {
         if cut {
             edit_selection(s, &format!("Cut {n} object{}", plural(n)), |s| {
                 let State {
-                    document,
-                    selection,
-                    ..
+                    session, selection, ..
                 } = s;
-                selection::delete_selection(document.editor_mut(), selection)
+                selection::delete_selection(session.document_mut().editor_mut(), selection)
             });
         } else {
             s.status = format!(
@@ -375,15 +393,15 @@ fn connect_clipboard(ui: &MainWindow, state: &Shared) {
             }
             None => Point::new(from.x + 1.0, from.y + 1.0),
         };
-        let Ok(layer) = s.document.object_layer() else {
+        let Ok(layer) = s.session.document().object_layer() else {
             s.status = "The map has no layer for objects".into();
             return;
         };
         let State {
-            document, services, ..
+            session, services, ..
         } = s;
         match prefabs::stamp(
-            document.editor_mut(),
+            session.document_mut().editor_mut(),
             layer,
             services.ids.as_mut(),
             &copy,
@@ -423,13 +441,13 @@ fn connect_color(ui: &MainWindow, state: &Shared) {
             return;
         }
         let State {
-            document,
+            session,
             selection,
             assets,
             ..
         } = s;
         s.status = match selection::recolor_selection(
-            document.editor_mut(),
+            session.document_mut().editor_mut(),
             selection,
             assets.as_ref(),
             color,
@@ -445,7 +463,11 @@ fn connect_color(ui: &MainWindow, state: &Shared) {
 /// The inspector's Colour row: shown while selected objects take a
 /// colour, with theirs highlighted.
 pub fn show_selection_color(ui: &MainWindow, s: &State) {
-    let color = selection::selection_color(s.document.scene(), &s.selection, s.assets.as_ref());
+    let color = selection::selection_color(
+        s.session.document().scene(),
+        &s.selection,
+        s.assets.as_ref(),
+    );
     ui.set_inspector_color_shown(color != SelectionColor::Nothing);
     ui.set_inspector_color(
         match color {
@@ -461,13 +483,13 @@ pub fn show_selection_color(ui: &MainWindow, s: &State) {
 fn recolor_selected(s: &mut State, color: Option<Color>) {
     let name = color.map_or("their own colours".to_string(), Color::to_hex);
     let State {
-        document,
+        session,
         selection,
         assets,
         ..
     } = s;
     s.status = match selection::recolor_selection(
-        document.editor_mut(),
+        session.document_mut().editor_mut(),
         selection,
         assets.as_ref(),
         color,
@@ -494,7 +516,10 @@ pub fn darkness_index(darkness: f64) -> i32 {
 /// Shows the map size in the Map size row when it changed (undo, another
 /// document), leaving what is being typed alone otherwise.
 pub fn show_size(ui: &MainWindow, s: &State) {
-    let key = (s.document.generation(), s.document.scene().size);
+    let key = (
+        s.session.document().generation(),
+        s.session.document().scene().size,
+    );
     if s.shown_size.get() == Some(key) {
         return;
     }

@@ -61,7 +61,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
     if moved && let (Some(old), Some(camera)) = (s.map_left, s.camera.as_mut()) {
         let shift = (left + w / 2.0) - (old + s.map_size.x / 2.0);
         camera.center.x += shift / camera.zoom;
-        let width = s.document.scene().size.x * camera.zoom;
+        let width = s.session.document().scene().size.x * camera.zoom;
         // Where the map's left edge is in the new map area, and was in the old one.
         let edge = w / 2.0 - camera.center.x * camera.zoom;
         let was = edge + left - old;
@@ -89,7 +89,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
     below::update(ui, s);
     let State {
         services,
-        document,
+        session,
         below,
         selection,
         map_size,
@@ -106,8 +106,11 @@ fn draw(ui: &MainWindow, s: &mut State) {
         *door_preview = None;
     }
     let frame = ViewportFrame {
-        scene: document.scene(),
-        scene_state: (document.generation(), document.editor().revision()),
+        scene: session.document().scene(),
+        scene_state: (
+            session.document().generation(),
+            session.document().editor().revision(),
+        ),
         selection: selection.ids(),
         selection_state: selection.revision(),
         assets: assets.as_ref(),

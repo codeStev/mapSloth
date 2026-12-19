@@ -148,7 +148,7 @@ fn summary_lines(f: &Facts) -> Vec<String> {
 /// The export summary for `exporter` at `ppc` pixels per cell, and how
 /// many things the checklist says need a look.
 pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<String>, usize) {
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let levels: Vec<(String, bool)> = export_levels(scene, exporter.takes_tiles())
         .into_iter()
         .map(|(l, front)| (l.name, front))
@@ -229,7 +229,8 @@ fn export(ui: &MainWindow, s: &mut State) {
         .filter(|i| *i < exporters.len())
         .unwrap_or(0);
     exporters[..=chosen].rotate_right(1);
-    let mut dialog = FileDialog::new().set_file_name(s.document.title().trim_end_matches(" *"));
+    let mut dialog =
+        FileDialog::new().set_file_name(s.session.document().title().trim_end_matches(" *"));
     for e in &exporters {
         dialog = dialog.add_filter(e.name(), &[e.extension()]);
     }
@@ -260,7 +261,7 @@ fn export(ui: &MainWindow, s: &mut State) {
     let ppc = resolution(ui);
     // Each export gets a folder of its own (with all its images).
     let path = export_path(&path);
-    let scene = s.document.scene().clone();
+    let scene = s.session.document().scene().clone();
     // Ask once before any file the export writes is replaced, unless the
     // file dialog already asked about this export's own file (exporting
     // again over an earlier export).
