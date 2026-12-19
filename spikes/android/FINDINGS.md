@@ -80,3 +80,19 @@ The real port's plan should start with:
 1. the Slint upstream status of `Scroll` and back handling;
 2. `ScaleRotateGestureHandler` on the map;
 3. an ADR extending ADR-0013 (platforms) with Android, built with cargo-apk in CI.
+
+## Decision after the spike (2026-12-19)
+The spike shows Slint on Android works. But Android won't be built on Slint's Android backend. Instead, MapSloth gets a **native Android UI (Kotlin, Jetpack Compose, Material 3)** over the shared Rust core. Two reasons:
+- Slint's backend gaps (the scroll `todo!()`, no pen pressure, the back button) would leave the app depending on Slint releasing fixes. The project owner doesn't want to depend on that or keep a fork.
+- The app should feel natural to Android users: system back, file picker, share sheet, printing, keyboard, insets, the full stylus API (pressure, tilt, palm rejection).
+
+What the spike proved carries over:
+- the Rust core, the asset index in place, the file format;
+- the GL renderer drawing into an Android GLES surface at 60 fps.
+
+Only the UI layer changes. The plan:
+- a toolkit-independent `mapsloth-session` crate shared by the Slint desktop UI and the Compose tablet UI;
+- strict UI parity enforced by architecture tests;
+- APKs on GitHub releases.
+
+It's recorded in the ADRs following this spike.
