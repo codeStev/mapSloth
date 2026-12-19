@@ -467,3 +467,53 @@ fn the_file_row_shows_the_selected_asset_or_the_one_being_placed() {
     f.send(Intent::SelectTool(SELECT_TOOL.into()));
     assert_eq!(f.session.file_row(), None, "not placing any more");
 }
+
+#[test]
+fn ctrl_turns_snapping_off_while_dragging() {
+    let mut f = fixture();
+    let drag = |ctrl| Intent::DragAsset {
+        asset: hash('a'),
+        at: Some(Point::new(333.0, 247.0)),
+        ctrl,
+    };
+    let position = |f: &Fixture| f.session.document().scene().objects[0].transform.position;
+    f.send(drag(false));
+    let snapped = position(&f);
+    // The asset is 1 × 1 cells (placeholder size): edges on cell lines.
+    assert_eq!(snapped.x.fract().abs(), 0.5, "snapped: {snapped:?}");
+    f.send(drag(true));
+    let free = position(&f);
+    let camera = f.session.camera().unwrap();
+    let cursor = camera.screen_to_world(Point::new(333.0, 247.0), Point::new(640.0, 480.0));
+    assert!(free.distance(cursor) < 1e-9, "free: {free:?} at {cursor:?}");
+}
+
+#[test]
+fn tag_sets_open_and_a_single_tag_or_category_filters() {
+    let mut f = fixture();
+    let (generation, _, _) = search(&f.send(Intent::SearchAssets(String::new())));
+    f.send(Intent::FacetsFound {
+        generation,
+        facets: facets(),
+    });
+    f.send(Intent::ToggleFilter("h:sets".into()));
+    f.send(Intent::ToggleFilter("h:tags".into()));
+    f.send(Intent::ToggleFilter("s:[FA] Decor".into()));
+    let rows = f.session.filter_rows();
+    let rugs: Vec<_> = rows.iter().filter(|r| r.key == "t:[FA] Rugs").collect();
+    assert_eq!(rugs.len(), 2, "under its set and under All tags");
+    assert_eq!(rugs[0].depth, 2);
+    assert_eq!(rugs[1].depth, 1);
+    let (_, query, _) = search(&f.send(Intent::PickFilter("t:[FA] Rugs".into())));
+    assert_eq!(query.tags, ["[FA] Rugs"]);
+    assert!(
+        !f.session
+            .filter_rows()
+            .iter()
+            .any(|r| r.key == "s:[FA] Decor" && r.selected),
+        "the tag, not the set"
+    );
+    let (_, query, _) = search(&f.send(Intent::PickFilter("c:objects".into())));
+    assert_eq!(query.category.as_deref(), Some("objects"));
+    assert_eq!(f.session.filters().summary(), "objects · [FA] Rugs");
+}
