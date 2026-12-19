@@ -13,16 +13,23 @@
 //! session what the UI still owns.
 
 mod files;
+mod tools;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 use mapsloth_application::{
     autosave::Autosave,
+    camera::Camera,
     document::Document,
-    ports::{AssetLibrary, IdGenerator, Recovery, RecoveryStore, SceneRepository},
+    ports::{AssetLibrary, AssetLookup, IdGenerator, Recovery, RecoveryStore, SceneRepository},
+    selection::Selection,
+    snap::SnapSettings,
 };
-use mapsloth_domain::geometry::Point;
-use mapsloth_plugin_api::Importer;
+use mapsloth_domain::{
+    color::Color, door::DoorSound, geometry::Point, id::DoorId, scene::ContentHash,
+};
+use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
+pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,6 +53,47 @@ pub enum Intent {
     AutosaveTick,
     /// The answer to the question asked last.
     Answer(Answer),
+    /// Switch to tool `id` (`Handled::No` if it is active already).
+    SelectTool(String),
+    /// A key that may switch to the tool it is the shortcut of.
+    ToolShortcut(char),
+    /// Back to the Select tool (`Handled::No` if it is active already).
+    LeaveTool,
+    /// Switch to the tool that stamps prefabs (`Handled::No`: there is none).
+    OpenPrefabTool,
+    /// The pointer on the map, for the active tool.
+    Pointer(PointerInput),
+    /// A key for the active tool (`Handled::No`: it didn't use it).
+    ToolKey(ToolKey),
+    /// The wheel over the map with Shift or Alt, for the active tool
+    /// (`Handled::No`: it didn't use it).
+    ToolWheel {
+        /// How far it turned.
+        delta: f64,
+        /// The keys held.
+        modifiers: Modifiers,
+    },
+    /// Finish open edits (typing in a panel, a drag) before undo or panning.
+    Settle,
+    /// A palette colour was picked (`Handled::No`: the active tool didn't
+    /// take it).
+    PickColor(Option<Color>),
+    /// An asset was picked in the library (`Handled::No`: the active tool
+    /// doesn't work with it).
+    PickAsset(ContentHash),
+    /// A stamp was picked in the library: the tool that stamps prefabs
+    /// gets it (`Handled::No`: there is none).
+    PickPrefab(String),
+    /// A control of the tool panel shown changed.
+    Panel(PanelEvent),
+    /// A number was typed into number widget `id` of the tool panel
+    /// (`Handled::No`: it isn't one).
+    PanelNumber {
+        /// The widget.
+        id: String,
+        /// What was typed.
+        text: String,
+    },
 }
 
 /// An answer to a question the session asked through an [`Event`].
@@ -91,6 +139,10 @@ pub enum Event {
         /// When it was autosaved, in words ("a minute ago").
         saved: String,
     },
+    /// Play this door's opening and closing in the map view (ADR-0069).
+    PreviewDoor(DoorId),
+    /// Play a door sound (ADR-0085).
+    PreviewSound(DoorSound),
     /// Something failed; tell the user.
     Error {
         /// What was tried ("Could not save map").
@@ -135,15 +187,65 @@ pub struct SessionPorts {
     pub recovery: Box<dyn RecoveryStore>,
     /// Maps of other tools that open as new maps.
     pub importers: Vec<Arc<dyn Importer>>,
+    /// The editing tools (ADR-0036).
+    pub tools: Vec<Box<dyn Tool>>,
 }
 
 /// What the UI still owns and lends the session for one intent, until its
 /// step of ADR-0098 moves it here.
 pub struct Context<'a> {
-    /// New ids (a new map, an imported one).
+    /// New ids (a new map, an imported one, what tools add).
     pub ids: &'a mut dyn IdGenerator,
     /// The asset library (importers look assets up in it).
     pub library: &'a dyn AssetLibrary,
+    /// Asset sizes and properties, for the tools.
+    pub assets: &'a dyn AssetLookup,
+    /// Selected objects and element.
+    pub selection: &'a mut Selection,
+    /// The view; `None` until the first frame knows the view's size.
+    pub camera: &'a mut Option<Camera>,
+    /// The map area's size in logical pixels.
+    pub view_size: Point,
+    /// Snapping as set, without Ctrl.
+    pub snap: SnapSettings,
+    /// The asset picked in the library.
+    pub picked_asset: Option<&'a ContentHash>,
+    /// The palette colour; `None` keeps assets' own colours.
+    pub color: Option<Color>,
+}
+
+impl Context<'_> {
+    /// The same state, read-only.
+    pub fn look(&self) -> ViewContext<'_> {
+        ViewContext {
+            assets: self.assets,
+            selection: self.selection,
+            camera: *self.camera,
+            view_size: self.view_size,
+            snap: self.snap,
+            picked_asset: self.picked_asset,
+            color: self.color,
+        }
+    }
+}
+
+/// What the UI still owns and lends the session to look at, like
+/// [`Context`].
+pub struct ViewContext<'a> {
+    /// Asset sizes and properties.
+    pub assets: &'a dyn AssetLookup,
+    /// Selected objects and element.
+    pub selection: &'a Selection,
+    /// The view; `None` until the first frame knows the view's size.
+    pub camera: Option<Camera>,
+    /// The map area's size in logical pixels.
+    pub view_size: Point,
+    /// Snapping as set, without Ctrl.
+    pub snap: SnapSettings,
+    /// The asset picked in the library.
+    pub picked_asset: Option<&'a ContentHash>,
+    /// The palette colour.
+    pub color: Option<Color>,
 }
 
 /// What the session is waiting for an answer to.
@@ -172,6 +274,7 @@ pub struct Session {
     ports: SessionPorts,
     document: Document,
     autosave: Autosave,
+    tools: tools::Tools,
     pending: Option<Pending>,
     events: VecDeque<Event>,
     status: Option<String>,
@@ -180,9 +283,11 @@ pub struct Session {
 
 impl Session {
     /// A session on `document`.
-    pub fn new(ports: SessionPorts, document: Document) -> Self {
+    pub fn new(mut ports: SessionPorts, document: Document) -> Self {
+        let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
         Self {
             ports,
+            tools,
             document,
             autosave: Autosave::default(),
             pending: None,
@@ -193,8 +298,9 @@ impl Session {
     }
 
     /// Does what `intent` asks; questions and messages come out of
-    /// [`next_event`](Self::next_event).
-    pub fn dispatch(&mut self, intent: Intent, cx: &mut Context) {
+    /// [`next_event`](Self::next_event). `Handled::No` where the intent
+    /// says so: the UI goes on with what it does otherwise.
+    pub fn dispatch(&mut self, intent: Intent, cx: &mut Context) -> Handled {
         match intent {
             Intent::NewMap(size) => self.confirm(After::NewMap(size), cx),
             Intent::OpenMap => self.confirm(After::Open, cx),
@@ -204,7 +310,26 @@ impl Session {
             Intent::OfferRecoveries => self.offer_recoveries(),
             Intent::AutosaveTick => self.autosave_tick(),
             Intent::Answer(answer) => self.answer(answer, cx),
+            Intent::SelectTool(id) => return self.select_tool(&id, cx),
+            Intent::ToolShortcut(key) => return self.tool_shortcut(key, cx),
+            Intent::LeaveTool => return self.leave_tool(cx),
+            Intent::OpenPrefabTool => {
+                return match self.open_prefab_tool(cx) {
+                    Some(_) => Handled::Yes,
+                    None => Handled::No,
+                };
+            }
+            Intent::Pointer(input) => return self.pointer(input, cx),
+            Intent::ToolKey(key) => return self.tool_key(key, cx),
+            Intent::ToolWheel { delta, modifiers } => return self.tool_wheel(delta, modifiers, cx),
+            Intent::Settle => self.settle(cx),
+            Intent::PickColor(color) => return self.color_picked(color, cx),
+            Intent::PickAsset(asset) => return self.asset_picked(&asset, cx),
+            Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
+            Intent::Panel(event) => return self.panel_event(&event, cx),
+            Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
         }
+        Handled::Yes
     }
 
     /// The next thing to show or ask, oldest first.
@@ -285,3 +410,5 @@ impl Session {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tool_tests;

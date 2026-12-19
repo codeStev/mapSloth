@@ -1,0 +1,125 @@
+//! Talking to the session (ADR-0098): intents go in with what the window
+//! still owns lent as [`Context`]; questions come back as events and are
+//! answered with native dialogs (`files.rs`); the active tool is mirrored
+//! into the window.
+
+use std::time::Instant;
+
+use mapsloth_application::snap::{SnapMode, SnapSettings};
+use mapsloth_plugin_api::{Cursor, Handled};
+use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
+
+use crate::{MainWindow, State, files, sound};
+
+/// How close (logical pixels) other objects' edges attract.
+const SNAP_REACH: f64 = 10.0;
+
+/// Snapping as set in the status bar, without Ctrl.
+pub fn snap(ui: &MainWindow, zoom: f64) -> SnapSettings {
+    SnapSettings {
+        mode: usize::try_from(ui.get_snap_mode())
+            .ok()
+            .and_then(|i| SnapMode::ALL.get(i).copied())
+            .unwrap_or_default(),
+        objects: ui.get_snap_objects(),
+        threshold: SNAP_REACH / zoom,
+    }
+}
+
+/// Runs `f` with the session and what the window lends it.
+pub fn with_session<R>(
+    ui: &MainWindow,
+    s: &mut State,
+    f: impl FnOnce(&mut Session, &mut Context) -> R,
+) -> R {
+    let snap = snap(ui, s.camera.unwrap_or_default().zoom);
+    let State {
+        session,
+        services,
+        assets,
+        selection,
+        camera,
+        map_size,
+        selected_asset,
+        color,
+        ..
+    } = s;
+    let library = assets.library.borrow();
+    let mut cx = Context {
+        ids: services.ids.as_mut(),
+        library: library.as_ref(),
+        assets: assets.as_ref(),
+        selection,
+        camera,
+        view_size: *map_size,
+        snap,
+        picked_asset: selected_asset.as_ref(),
+        color: *color,
+    };
+    f(session, &mut cx)
+}
+
+/// Runs `f` with the session and what the window lends it to look at.
+pub fn look<R>(ui: &MainWindow, s: &State, f: impl FnOnce(&Session, &ViewContext) -> R) -> R {
+    let view = ViewContext {
+        assets: s.assets.as_ref(),
+        selection: &s.selection,
+        camera: s.camera,
+        view_size: s.map_size,
+        snap: snap(ui, s.camera.unwrap_or_default().zoom),
+        picked_asset: s.selected_asset.as_ref(),
+        color: s.color,
+    };
+    f(&s.session, &view)
+}
+
+/// Gives `intent` to the session and answers its questions until it asks
+/// nothing more; then shows its status line, starts afresh in the window
+/// if another map is open now, and shows the active tool.
+pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
+    let generation = s.session.document().generation();
+    let handled = with_session(ui, s, |session, cx| session.dispatch(intent, cx));
+    loop {
+        let mut answer = None;
+        while let Some(event) = s.session.next_event() {
+            match event {
+                Event::PreviewDoor(door) => s.door_preview = Some((door, Instant::now())),
+                Event::PreviewSound(sound) => sound::preview(ui, s, sound),
+                question => answer = files::show(question).or(answer),
+            }
+        }
+        let Some(answer) = answer else { break };
+        with_session(ui, s, |session, cx| {
+            session.dispatch(Intent::Answer(answer), cx)
+        });
+    }
+    s.after_session(generation);
+    show_tool(ui, s);
+    handled
+}
+
+/// Mirrors the session's active tool into the window, if it changed.
+pub fn show_tool(ui: &MainWindow, s: &mut State) {
+    let active = s.session.active_tool();
+    let id = active.as_ref().map(|t| t.id.clone());
+    if s.hosted.shown_tool == id {
+        return;
+    }
+    s.hosted.shown_tool.clone_from(&id);
+    let Some(tool) = active else { return };
+    ui.set_tool(tool.id.as_str().into());
+    let title = match tool.shortcut {
+        Some(key) => format!("{} ({})", tool.name, key.to_uppercase()),
+        None => tool.name.clone(),
+    };
+    ui.set_plugin_hint(tool.hint.as_str().into());
+    ui.set_plugin_title(title.into());
+    // The library's "For this tool" follows the active tool.
+    ui.set_library_tool_category(tool.asset_category.as_str().into());
+    s.grid.set_tool_category(&tool.asset_category);
+    ui.set_tool_cursor(match tool.cursor {
+        Cursor::Default => 0,
+        Cursor::Crosshair => 1,
+        Cursor::Grab => 2,
+    });
+}

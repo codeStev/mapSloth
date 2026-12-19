@@ -6,8 +6,13 @@ use std::{
 };
 
 use mapsloth_application::{
+    camera::Camera,
     document::{Document, new_scene},
-    ports::{Recovery, RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator},
+    ports::{
+        NoAssets, Recovery, RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
+    },
+    selection::Selection,
+    snap::SnapSettings,
     testing::{EmptyAssetLibrary, MemoryRecoveryStore, MemorySceneRepository},
 };
 use mapsloth_domain::{
@@ -15,6 +20,7 @@ use mapsloth_domain::{
     geometry::Point,
     scene::{ContentHash, Scene},
 };
+use mapsloth_plugin_api::{Handled, Tool};
 
 use super::*;
 
@@ -53,38 +59,60 @@ impl RecoveryStore for SharedRecovery {
     }
 }
 
-struct Fixture {
-    session: Session,
-    ids: SequentialIdGenerator,
+pub(crate) struct Fixture {
+    pub(crate) session: Session,
+    pub(crate) ids: SequentialIdGenerator,
+    pub(crate) selection: Selection,
+    pub(crate) camera: Option<Camera>,
     repository: Arc<MemorySceneRepository>,
     recovery: Arc<MemoryRecoveryStore>,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
+        Self::with_tools(Vec::new())
+    }
+
+    pub(crate) fn with_tools(tools: Vec<Box<dyn Tool>>) -> Self {
         let mut ids = SequentialIdGenerator::default();
         let (repository, recovery) = (Arc::default(), Arc::default());
         let ports = SessionPorts {
             repository: Arc::new(SharedRepository(Arc::clone(&repository))),
             recovery: Box::new(SharedRecovery(Arc::clone(&recovery))),
             importers: Vec::new(),
+            tools,
         };
         let session = Session::new(ports, Document::new(new_scene(&mut ids)));
         Self {
             session,
             ids,
+            selection: Selection::default(),
+            camera: None,
             repository,
             recovery,
         }
     }
 
-    fn send(&mut self, intent: Intent) -> Vec<Event> {
+    /// Sends `intent`; returns whether it was used and what came out.
+    pub(crate) fn dispatch(&mut self, intent: Intent) -> (Handled, Vec<Event>) {
         let mut cx = Context {
             ids: &mut self.ids,
             library: &EmptyAssetLibrary,
+            assets: &NoAssets,
+            selection: &mut self.selection,
+            camera: &mut self.camera,
+            view_size: Point::new(640.0, 480.0),
+            snap: SnapSettings::default(),
+            picked_asset: None,
+            color: None,
         };
-        self.session.dispatch(intent, &mut cx);
-        std::iter::from_fn(|| self.session.next_event()).collect()
+        let handled = self.session.dispatch(intent, &mut cx);
+        let events = std::iter::from_fn(|| self.session.next_event()).collect();
+        (handled, events)
+    }
+
+    pub(crate) fn send(&mut self, intent: Intent) -> Vec<Event> {
+        self.dispatch(intent).1
     }
 
     /// An unsaved change: an object placed.

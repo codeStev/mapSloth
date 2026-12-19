@@ -19,6 +19,7 @@ mod hints;
 mod hosted;
 mod import;
 mod input;
+mod intents;
 mod layers;
 mod legend;
 mod light;
@@ -70,7 +71,7 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
-use mapsloth_session::{Context, Session, SessionPorts};
+use mapsloth_session::{Session, SessionPorts};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -344,27 +345,16 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         settings,
         printer,
     };
-    let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
-    let mut session = Session::new(
+    let status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
+    let session = Session::new(
         SessionPorts {
             repository,
             recovery,
             importers,
+            tools,
         },
         Document::new(new_scene(services.ids.as_mut())),
     );
-    if let Some(path) = open {
-        let library = assets.library.borrow();
-        let mut cx = Context {
-            ids: services.ids.as_mut(),
-            library: library.as_ref(),
-        };
-        match session.open(&path, &mut cx) {
-            Ok(opened) => status = opened,
-            Err(e) => files::error_dialog("Could not open map", &e.to_string()),
-        }
-        let _ = session.take_status();
-    }
     let state: Shared = Rc::new(RefCell::new(State {
         services,
         session,
@@ -373,7 +363,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         map_size: Point::new(1.0, 1.0),
         map_left: None,
         gesture: input::Gesture::None,
-        hosted: hosted::Hosted::new(tools),
+        hosted: hosted::Hosted::default(),
         service_list: services::hosted(service_plugins),
         selected_asset: None,
         located: RefCell::new(None),
@@ -404,6 +394,12 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         print: print::PrintMode::default(),
     }));
 
+    if let Some(path) = open {
+        let mut s = state.borrow_mut();
+        if let Err(e) = files::open_file(&ui, &mut s, &path) {
+            files::error_dialog("Could not open map", &e.to_string());
+        }
+    }
     if library_is_empty {
         state.borrow_mut().status = "Your asset library is empty: use “Import packs…” (Dungeondraft packs) or “Folder…” (images).".into();
     }
@@ -435,9 +431,10 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             Ok(loaded) => settings::apply(&ui, &mut s, &loaded),
             Err(e) => s.status = e.to_string(),
         }
+        hosted::start(&ui, &mut s);
     }
     // Before the window shows: restoring may replace the document.
-    autosave::offer_restore(&mut state.borrow_mut());
+    autosave::offer_restore(&ui, &mut state.borrow_mut());
     refresh(&ui, &state.borrow());
     let autosave = autosave::start(&ui, &state);
     let checklist = checklist::connect(&ui, &state);

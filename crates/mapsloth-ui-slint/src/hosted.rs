@@ -1,22 +1,20 @@
-//! Hosts the tools on the plugin API (ADR-0036): routes pointer events,
-//! keys and panel changes to them, and draws their overlays and panels.
-//! Tools not moved yet are still handled by `input.rs`.
+//! Shows the tools on the plugin API (ADR-0036): the session hosts them
+//! (ADR-0098); this draws the active tool's overlay and panel and turns
+//! the window's input into intents.
 
-use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc, time::Instant};
+use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
 
-use mapsloth_application::{
-    camera::Camera,
-    snap::{SnapMode, SnapSettings},
-};
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
-    PointerPhase, SWATCH_COLUMNS, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
+    Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS, Shape,
+    Style, ToolKey, ToolView, Widget,
 };
+pub use mapsloth_session::PLACE_TOOL as PLACE;
+use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 
 use crate::{
@@ -25,25 +23,17 @@ use crate::{
     generated::{
         PanelAsset, PanelCell, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow,
     },
-    sound, stamps, with_state,
+    intents::{look, send},
+    stamps, with_state,
 };
-
-/// How close (logical pixels) other objects' edges attract.
-const SNAP_REACH: f64 = 10.0;
-
-/// The tool Esc leads back to and new documents start with.
-const SELECT: &str = "mapsloth.select";
-/// The tool picking an asset switches to unless the active tool uses it.
-pub const PLACE: &str = "mapsloth.place";
 
 /// A panel widget (row) that takes dropped assets, and the entry on it.
 type DropSpot = (usize, Option<usize>);
 
-/// The tools on the plugin API and what the host tracks around them.
+/// What the window tracks around the tools the session hosts.
 pub struct Hosted {
-    tools: Vec<Box<dyn Tool>>,
-    /// The tool that got the last `activate`.
-    active: Option<usize>,
+    /// The tool last shown as active (`intents::show_tool`).
+    pub shown_tool: Option<String>,
     /// The text field being typed into (its changes aren't pushed back
     /// until typing ends, so the cursor stays put).
     typing: Option<String>,
@@ -59,159 +49,27 @@ pub struct Hosted {
     /// An asset dragged from the browser and the panel widget (row, entry)
     /// it is over.
     dragging: Option<(ContentHash, Option<DropSpot>)>,
-    /// The document the tools last worked on.
-    generation: u64,
     /// Images converted for the window, by picture (most recent last).
     pictures: RefCell<Vec<(Picture, slint::Image)>>,
 }
 
-impl Hosted {
-    /// Hosts `tools`.
-    pub fn new(tools: Vec<Box<dyn Tool>>) -> Self {
+impl Default for Hosted {
+    fn default() -> Self {
         Self {
-            tools,
-            active: None,
+            shown_tool: None,
             typing: None,
             shown: RefCell::new((None, Vec::new())),
             model: Rc::new(VecModel::default()),
             drop_areas: Rc::default(),
             dragging: None,
-            generation: 0,
             pictures: RefCell::new(Vec::new()),
         }
     }
-
-    fn index(&self, id: &str) -> Option<usize> {
-        self.tools.iter().position(|t| t.id() == id)
-    }
 }
 
-/// Snapping as set in the status bar, without Ctrl.
-fn snap(ui: &MainWindow, zoom: f64) -> SnapSettings {
-    SnapSettings {
-        mode: usize::try_from(ui.get_snap_mode())
-            .ok()
-            .and_then(|i| SnapMode::ALL.get(i).copied())
-            .unwrap_or_default(),
-        objects: ui.get_snap_objects(),
-        threshold: SNAP_REACH / zoom,
-    }
-}
-
-/// Runs `f` with tool `index` and a context onto the state.
-fn run<R>(
-    ui: &MainWindow,
-    s: &mut State,
-    index: usize,
-    f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
-) -> R {
-    // Another document: drafts of the old one are dropped first.
-    let generation = s.session.document().generation();
-    if s.hosted.generation != generation {
-        s.hosted.generation = generation;
-        for i in 0..s.hosted.tools.len() {
-            with_context(ui, s, i, |tool, cx| tool.deactivate(cx));
-        }
-    }
-    with_context(ui, s, index, f)
-}
-
-/// [`run`] without the document check.
-fn with_context<R>(
-    ui: &MainWindow,
-    s: &mut State,
-    index: usize,
-    f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
-) -> R {
-    // Before the first frame the view's size is unknown: tools get a
-    // stand-in camera, and the first frame fits the map as usual.
-    let fitted = s.camera.is_some();
-    let mut view_camera = s.camera.unwrap_or_default();
-    let snap = snap(ui, view_camera.zoom);
-    let State {
-        hosted,
-        session,
-        selection,
-        camera,
-        services,
-        assets,
-        selected_asset,
-        color,
-        status,
-        map_size,
-        door_preview,
-        ..
-    } = s;
-    let target_layer = session.document().object_layer().ok();
-    let mut preview = None;
-    let mut sound = None;
-    let mut cx = ToolContext {
-        editor: session.document_mut().editor_mut(),
-        selection,
-        camera: &mut view_camera,
-        ids: services.ids.as_mut(),
-        view_size: *map_size,
-        snap,
-        assets: assets.as_ref(),
-        picked_asset: selected_asset.as_ref(),
-        color: *color,
-        target_layer,
-        status,
-        preview_door: &mut preview,
-        preview_sound: &mut sound,
-    };
-    let result = f(hosted.tools[index].as_mut(), &mut cx);
-    if let Some(door) = preview {
-        *door_preview = Some((door, Instant::now()));
-    }
-    if fitted || view_camera != Camera::default() {
-        *camera = Some(view_camera);
-    }
-    if let Some(sound) = sound {
-        sound::preview(ui, s, sound);
-    }
-    result
-}
-
-/// Runs `f` with tool `index` and a view onto the state (none before the
-/// first frame).
-fn view<R>(
-    ui: &MainWindow,
-    s: &State,
-    index: usize,
-    f: impl FnOnce(&dyn Tool, &ToolView) -> R,
-) -> Option<R> {
-    let camera = s.camera?;
-    let view = ToolView {
-        scene: s.session.document().scene(),
-        selection: &s.selection,
-        camera,
-        view_size: s.map_size,
-        snap: snap(ui, camera.zoom),
-        assets: s.assets.as_ref(),
-        picked_asset: s.selected_asset.as_ref(),
-        color: s.color,
-        target_layer: s.session.document().object_layer().ok(),
-    };
-    Some(f(s.hosted.tools[index].as_ref(), &view))
-}
-
-/// The tool whose panel shows: the active one, or in the Select tool the
-/// one that edits the selected element. `true` = it inspects.
-fn panel_tool(ui: &MainWindow, s: &State) -> Option<(usize, bool)> {
-    let active = s.hosted.index(&ui.get_tool())?;
-    let own = view(ui, s, active, |tool, v| !tool.panel(v).is_empty()).unwrap_or(false);
-    if own {
-        return Some((active, false));
-    }
-    // A tool without a panel shows the panel of the tool that edits the
-    // selected element (the Select tool with a door selected: the Door tool's).
-    let element = s.selection.element()?;
-    s.hosted
-        .tools
-        .iter()
-        .position(|t| t.inspects(element))
-        .map(|i| (i, true))
+/// The tool panel shown (none before the first frame).
+fn shown_panel(ui: &MainWindow, s: &State) -> Option<ToolPanel> {
+    look(ui, s, |session, cx| session.panel(cx))
 }
 
 /// A pointer event on the map for the active tool.
@@ -223,256 +81,110 @@ pub fn pointer(
     shift: bool,
     ctrl: bool,
 ) {
-    let Some(index) = s.hosted.index(&ui.get_tool()) else {
-        return;
-    };
     if phase == PointerPhase::Press {
-        // The tool editing the selection finishes what is open (typing).
-        if let Some((other, true)) = panel_tool(ui, s)
-            && other != index
-        {
-            run(ui, s, other, |tool, cx| tool.deactivate(cx));
-        }
         s.hosted.typing = None;
     }
-    let world = s.screen_to_world(screen);
-    let event = PointerEvent {
+    let input = PointerInput {
         phase,
-        button: Button::Left,
-        world,
         screen,
-        modifiers: Modifiers {
-            shift,
-            ctrl,
-            alt: false,
-        },
+        shift,
+        ctrl,
     };
-    run(ui, s, index, |tool, cx| tool.pointer(cx, &event));
+    send(ui, s, Intent::Pointer(input));
 }
 
 /// A key for the active tool; `true` if it used it.
 pub fn key(ui: &MainWindow, s: &mut State, key: ToolKey) -> bool {
-    let Some(index) = s.hosted.index(&ui.get_tool()) else {
-        return false;
-    };
-    run(ui, s, index, |tool, cx| tool.key(cx, key)) == Handled::Yes
+    send(ui, s, Intent::ToolKey(key)) == Handled::Yes
 }
 
-/// Lets the active tool and the one editing the selection finish an open
-/// edit (typing in a panel, a drag) before undo or panning. Drafts that
-/// haven't changed the map yet (a portal entrance, wall points) stay.
+/// Lets the tools finish an open edit (typing in a panel, a drag) before
+/// undo or panning.
 pub fn settle(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
-    if !s.session.document().editor().in_transaction() {
-        return;
-    }
-    let targets = [
-        s.hosted.index(&ui.get_tool()),
-        panel_tool(ui, s).map(|(i, _)| i),
-    ];
-    for (n, index) in targets.into_iter().enumerate() {
-        if let Some(i) = index
-            && (n == 0 || targets[0] != Some(i))
-        {
-            run(ui, s, i, |tool, cx| tool.deactivate(cx));
-        }
-    }
+    send(ui, s, Intent::Settle);
 }
 
-/// The user switched tools: deactivates the old one, activates the new one.
-/// `false` if the tool was active already (switched early, e.g. by
-/// [`prefab_picked`], before the window reported the change).
+/// The window's tool changed (a click in the tools dock, a command): the
+/// session switches to it. `false` if it was active already.
 pub fn switched(ui: &MainWindow, s: &mut State) -> bool {
-    let new = s.hosted.index(&ui.get_tool());
-    if new.is_some() && new == s.hosted.active {
-        return false;
-    }
     s.hosted.typing = None;
-    if let Some(old) = s.hosted.active.take() {
-        run(ui, s, old, |tool, cx| tool.deactivate(cx));
-    }
-    if let Some(i) = new {
-        run(ui, s, i, |tool, cx| tool.activate(cx));
-    }
-    s.hosted.active = new;
-    let (hint, title) = new.map_or((String::new(), String::new()), |i| {
-        let tool = &s.hosted.tools[i];
-        let title = match tool.shortcut() {
-            Some(key) => format!("{} ({})", tool.name(), key.to_uppercase()),
-            None => tool.name().to_string(),
-        };
-        (tool.hint().to_string(), title)
-    });
-    ui.set_plugin_hint(hint.into());
-    ui.set_plugin_title(title.into());
-    // The library's "For this tool" follows the active tool.
-    let category = new.map_or("", |i| s.hosted.tools[i].asset_category());
-    ui.set_library_tool_category(category.into());
-    s.grid.set_tool_category(category);
-    let cursor = new.map_or(Cursor::Default, |i| s.hosted.tools[i].cursor());
-    ui.set_tool_cursor(match cursor {
-        Cursor::Default => 0,
-        Cursor::Crosshair => 1,
-        Cursor::Grab => 2,
-    });
-    keep_selection(s, new);
-    true
+    let id = ui.get_tool().to_string();
+    send(ui, s, Intent::SelectTool(id)) == Handled::Yes
 }
 
-/// The first tool that stamps prefabs.
-fn prefab_tool(s: &State) -> Option<usize> {
-    s.hosted.tools.iter().position(|t| t.takes_prefabs())
-}
-
-/// Switches to the tool that stamps prefabs (unless it is active) and
-/// returns it; `None` if there is none.
-pub fn open_prefab_tool(ui: &MainWindow, s: &mut State) -> Option<usize> {
-    if let Some(i) = s.hosted.index(&ui.get_tool())
-        && s.hosted.tools[i].takes_prefabs()
-    {
-        return Some(i);
-    }
-    let i = prefab_tool(s)?;
-    ui.set_tool(s.hosted.tools[i].id().into());
-    switched(ui, s);
-    Some(i)
+/// Switches to the tool that stamps prefabs (unless it is active);
+/// `false` if there is none.
+pub fn open_prefab_tool(ui: &MainWindow, s: &mut State) -> bool {
+    send(ui, s, Intent::OpenPrefabTool) == Handled::Yes
 }
 
 /// A stamp was picked in the library: the tool that stamps prefabs gets
 /// it (switched to first). `false` if there is none.
 pub fn prefab_picked(ui: &MainWindow, s: &mut State, key: &str) -> bool {
-    let Some(index) = open_prefab_tool(ui, s) else {
-        return false;
-    };
-    run(ui, s, index, |tool, cx| tool.prefab_picked(cx, key));
-    true
-}
-
-/// After switching to tool `index`: what was selected only stays where the
-/// tool works on it (objects for Select and Stamp, a wall for Wall, …).
-fn keep_selection(s: &mut State, index: Option<usize>) {
-    let tool = index.map(|i| s.hosted.tools[i].as_ref());
-    let keep_objects = tool.is_some_and(|t| t.keeps_objects());
-    let keep_element = s
-        .selection
-        .element()
-        .is_some_and(|e| tool.is_some_and(|t| t.keeps(e)));
-    if !keep_objects {
-        s.selection.clear();
-    }
-    if !keep_element {
-        s.selection.clear_element();
-    }
+    send(ui, s, Intent::PickPrefab(key.into())) == Handled::Yes
 }
 
 /// Esc with nothing to cancel: back to the Select tool. Returns `false` if
 /// it is active already.
-pub fn leave(ui: &MainWindow) -> bool {
-    if ui.get_tool() == SELECT {
-        return false;
-    }
-    ui.set_tool(SELECT.into());
-    true
+pub fn leave(ui: &MainWindow, s: &mut State) -> bool {
+    send(ui, s, Intent::LeaveTool) == Handled::Yes
 }
 
 /// Every tool's id, name and key (for the command palette).
 pub fn tool_list(s: &State) -> Vec<(String, String, String)> {
-    s.hosted
-        .tools
-        .iter()
+    s.session
+        .tools()
+        .into_iter()
         .map(|t| {
             let key = t
-                .shortcut()
+                .shortcut
                 .map(|k| k.to_uppercase().to_string())
                 .unwrap_or_default();
-            (t.id().to_string(), t.name().to_string(), key)
+            (t.id, t.name, key)
         })
         .collect()
 }
 
 /// Whether the Select tool is active.
-pub fn in_select(ui: &MainWindow) -> bool {
-    ui.get_tool() == SELECT
+pub fn in_select(s: &State) -> bool {
+    s.session.in_select()
 }
 
 /// The active tool's name, e.g. `Wall`.
-pub fn tool_name(ui: &MainWindow, s: &State) -> String {
-    s.hosted
-        .index(&ui.get_tool())
-        .map_or_else(String::new, |i| s.hosted.tools[i].name().to_string())
+pub fn tool_name(s: &State) -> String {
+    s.session.active_tool().map(|t| t.name).unwrap_or_default()
 }
 
 /// What picking a palette colour does now, for the line under the palette.
 pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
-    let own = s
-        .hosted
-        .index(&ui.get_tool())
-        .and_then(|i| view(ui, s, i, |tool, v| tool.color_target(v)).flatten());
-    if let Some(text) = own {
-        return text;
-    }
-    if s.selection.light().is_some() {
-        return "A colour recolours the selected light".into();
-    }
-    match s.selection.ids().len() {
-        0 => "A colour is for new objects".into(),
-        1 => "A colour recolours the selected object and new ones".into(),
-        n => format!("A colour recolours the {n} selected objects and new ones"),
-    }
+    look(ui, s, |session, cx| session.palette_hint(cx))
 }
 
 /// Whether the active tool's pointer is a brush.
-pub fn is_brush(ui: &MainWindow, s: &State) -> bool {
-    s.hosted
-        .index(&ui.get_tool())
-        .is_some_and(|i| s.hosted.tools[i].is_brush())
+pub fn is_brush(s: &State) -> bool {
+    s.session.active_tool().is_some_and(|t| t.is_brush)
 }
 
 /// A palette colour was picked: `true` if the active tool used it.
 pub fn color_picked(ui: &MainWindow, s: &mut State, color: Option<Color>) -> bool {
-    let Some(index) = s.hosted.index(&ui.get_tool()) else {
-        return false;
-    };
-    run(ui, s, index, |tool, cx| tool.color_picked(cx, color)) == Handled::Yes
+    send(ui, s, Intent::PickColor(color)) == Handled::Yes
 }
 
 /// An asset was picked in the browser: `true` if the active tool works
 /// with it (else the host switches to placing it).
-/// Tools whose panel takes assets dropped from the browser keep going too:
-/// the picked asset is what the user drags there.
 pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
-    let Some(index) = s.hosted.index(&ui.get_tool()) else {
-        return false;
-    };
-    if run(ui, s, index, |tool, cx| tool.asset_picked(cx, asset)) == Handled::Yes {
-        return true;
-    }
-    view(ui, s, index, |tool, v| {
-        tool.panel(v)
-            .widgets
-            .iter()
-            .any(|w| drops(w) != Drops::None)
-    })
-    .unwrap_or(false)
+    send(ui, s, Intent::PickAsset(asset.clone())) == Handled::Yes
 }
 
 /// Options of every hosted tool, for the settings file.
 pub fn settings(s: &State) -> BTreeMap<String, mapsloth_plugin_api::ToolSettings> {
-    s.hosted
-        .tools
-        .iter()
-        .map(|t| (t.id().to_string(), t.settings()))
-        .filter(|(_, options)| !options.is_empty())
-        .collect()
+    s.session.tool_settings()
 }
 
 /// Takes over options from the settings file.
 pub fn restore(s: &mut State, options: &BTreeMap<String, mapsloth_plugin_api::ToolSettings>) {
-    for tool in &mut s.hosted.tools {
-        if let Some(o) = options.get(tool.id()) {
-            tool.restore(o);
-        }
-    }
+    s.session.restore_tool_settings(options);
 }
 
 /// `picture` as a window image, converted once while it stays in use.
@@ -748,45 +460,6 @@ fn number(v: f64) -> String {
     format!("{}", rounded + 0.0)
 }
 
-/// A value typed into number widget `id`: `Some(value)` in the tool's
-/// unit, within the widget's range, if `text` is a number.
-fn typed_number(s: &State, id: &str, text: &str) -> Option<f64> {
-    typed_value(s.hosted.shown.borrow().1.iter().flatten(), id, text)
-}
-
-/// A value typed into number widget `id` among `widgets`: `Some(value)` in
-/// the tool's unit (the shown value divided by the widget's scale), at
-/// least its minimum and at most its limit, if `text` is a number (a
-/// decimal comma works too).
-fn typed_value<'a>(
-    widgets: impl IntoIterator<Item = &'a Widget>,
-    id: &str,
-    text: &str,
-) -> Option<f64> {
-    let typed = text.trim().replace(',', ".").parse::<f64>().ok()?;
-    widgets.into_iter().find_map(|w| match w {
-        Widget::Number {
-            id: wid,
-            min,
-            limit,
-            scale,
-            ..
-        } if wid == id && typed.is_finite() => {
-            let value = typed / scale.abs().max(f64::EPSILON);
-            Some(value.clamp(*min, limit.max(*min)))
-        }
-        _ => None,
-    })
-}
-
-/// Where widget `w` takes assets dropped from the browser.
-fn drops(w: &Widget) -> Drops {
-    match w {
-        Widget::Assets { drops, .. } | Widget::Swatches { drops, .. } => *drops,
-        _ => Drops::None,
-    }
-}
-
 /// The id of a widget, if it has one.
 fn widget_id(w: &Widget) -> Option<&str> {
     match w {
@@ -850,14 +523,16 @@ fn unpack_rows(panel: Panel) -> Panel {
 /// Pushes the panel of the tool whose panel shows, changing only rows
 /// that changed (so focus and cursors stay).
 fn show_panel(ui: &MainWindow, s: &State) {
-    let target = panel_tool(ui, s);
+    let shown_panel = shown_panel(ui, s);
+    let target = shown_panel.as_ref().map(|p| (p.tool, p.inspects));
     // The Select tool shows only the part editing the selected element.
-    let panel = target
-        .and_then(|(i, inspects)| {
-            view(ui, s, i, |tool, view| {
-                let panel = tool.panel(view);
-                if inspects { panel.inspected() } else { panel }
-            })
+    let panel = shown_panel
+        .map(|p| {
+            if p.inspects {
+                p.panel.inspected()
+            } else {
+                p.panel
+            }
         })
         .map(unpack_rows)
         .unwrap_or_default();
@@ -1032,9 +707,10 @@ fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 10] {
 
 /// Draws the active tool's overlay.
 fn show_overlay(ui: &MainWindow, s: &State) {
-    let drawn = s.hosted.index(&ui.get_tool()).and_then(|i| {
-        view(ui, s, i, |tool, v| {
-            let shapes = tool.overlay(v);
+    let drawn = look(ui, s, |session, cx| {
+        session.tool_view(cx).map(|view| {
+            let v = &view;
+            let shapes = session.overlay(v);
             // The first image of the overlay, at its place on the screen.
             let picture = shapes.iter().find_map(|shape| match shape {
                 Shape::Image {
@@ -1128,9 +804,6 @@ pub fn show(ui: &MainWindow, s: &State) {
 
 /// A panel change for the tool whose panel shows.
 fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
-    let Some((index, _)) = panel_tool(ui, s) else {
-        return;
-    };
     let id = match &event {
         PanelEvent::Menu { id, .. }
         | PanelEvent::Slider { id, .. }
@@ -1142,24 +815,32 @@ fn panel_event(ui: &MainWindow, s: &mut State, event: PanelEvent) {
         | PanelEvent::Drop { id, .. }
         | PanelEvent::ListPick { id, .. } => id.clone(),
     };
-    s.hosted.typing = matches!(event, PanelEvent::Text { .. }).then(|| id.clone());
-    run(ui, s, index, |tool, cx| tool.panel_event(cx, &event));
-    if !matches!(event, PanelEvent::Text { .. }) {
+    let text = matches!(event, PanelEvent::Text { .. });
+    let refreshes_stamps = matches!(
+        event,
+        PanelEvent::Button { .. } | PanelEvent::TextDone { .. } | PanelEvent::Remove { .. }
+    );
+    s.hosted.typing = text.then(|| id.clone());
+    if send(ui, s, Intent::Panel(event)) == Handled::No {
+        return;
+    }
+    if !text {
         // A stamp may have been saved (Select), renamed or deleted (Stamp):
         // only buttons and fields do that, not slider drags.
-        if matches!(
-            event,
-            PanelEvent::Button { .. } | PanelEvent::TextDone { .. } | PanelEvent::Remove { .. }
-        ) {
+        if refreshes_stamps {
             stamps::refresh_if_shown(ui, s);
         }
         // The user may have left the control showing something the tool
         // didn't take (e.g. invalid text): show the tool's state again.
-        let mut shown = s.hosted.shown.borrow_mut();
-        for w in shown.1.iter_mut() {
-            if w.as_ref().and_then(widget_id) == Some(id.as_str()) {
-                *w = None;
-            }
+        show_again(s, &id);
+    }
+}
+
+/// Pushes widget `id` again on the next refresh.
+fn show_again(s: &State, id: &str) {
+    for w in s.hosted.shown.borrow_mut().1.iter_mut() {
+        if w.as_ref().and_then(widget_id) == Some(id) {
+            *w = None;
         }
     }
 }
@@ -1177,7 +858,7 @@ fn drop_target(ui: &MainWindow, s: &State, p: Point) -> Option<DropSpot> {
         .iter()
         .copied()
         .find(|(_, r)| r.contains(p))?;
-    let panel = panel_tool(ui, s).and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))?;
+    let panel = shown_panel(ui, s)?.panel;
     drop_spot(panel.widgets.get(row)?, row, rect, p)
 }
 
@@ -1260,9 +941,7 @@ pub fn dropped(ui: &MainWindow, s: &mut State) -> bool {
     let Some((row, index)) = over else {
         return false;
     };
-    let panel = panel_tool(ui, s)
-        .and_then(|(i, _)| view(ui, s, i, |tool, v| tool.panel(v)))
-        .unwrap_or_default();
+    let panel = shown_panel(ui, s).map(|p| p.panel).unwrap_or_default();
     let Some(id) = panel
         .widgets
         .get(row)
@@ -1285,12 +964,12 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 const TOOLS_PER_ROW: usize = 4;
 
 /// The tools by group (in order), each group in rows, for the tools dock.
-fn tool_groups(tools: &[Box<dyn Tool>], entries: &[ToolEntry]) -> Vec<ToolGroup> {
+fn tool_groups(tools: &[ToolInfo], entries: &[ToolEntry]) -> Vec<ToolGroup> {
     let mut groups: Vec<(String, Vec<ToolEntry>)> = Vec::new();
     for (tool, entry) in tools.iter().zip(entries) {
         match groups.last_mut() {
-            Some((g, list)) if g == tool.group() => list.push(entry.clone()),
-            _ => groups.push((tool.group().to_string(), vec![entry.clone()])),
+            Some((g, list)) if *g == tool.group => list.push(entry.clone()),
+            _ => groups.push((tool.group.clone(), vec![entry.clone()])),
         }
     }
     groups
@@ -1320,50 +999,51 @@ fn group_title(group: &str) -> String {
 /// The tools column, the tools dock and the tools' shortcuts.
 fn connect_tools(ui: &MainWindow, state: &Shared) {
     {
-        let s = state.borrow();
-        let tools = &s.hosted.tools;
+        let tools = state.borrow().session.tools();
         let buttons: Vec<ToolEntry> = tools
             .iter()
             .enumerate()
             .map(|(i, t)| ToolEntry {
-                id: t.id().into(),
-                name: t.name().into(),
+                id: t.id.as_str().into(),
+                name: t.name.as_str().into(),
                 key: t
-                    .shortcut()
+                    .shortcut
                     .map(|key| key.to_uppercase().to_string())
                     .unwrap_or_default()
                     .into(),
-                icon: t.icon().into(),
+                icon: t.icon.as_str().into(),
                 letter: t
-                    .name()
+                    .name
                     .chars()
                     .next()
                     .map(|c| c.to_uppercase().to_string())
                     .unwrap_or_default()
                     .into(),
                 // A gap before the first tool of each group.
-                gap: i > 0 && tools[i - 1].group() != t.group(),
+                gap: i > 0 && tools[i - 1].group != t.group,
             })
             .collect();
-        ui.set_tool_groups(ModelRc::new(VecModel::from(tool_groups(tools, &buttons))));
+        ui.set_tool_groups(ModelRc::new(VecModel::from(tool_groups(&tools, &buttons))));
         ui.set_tool_buttons(ModelRc::new(VecModel::from(buttons)));
     }
-    ui.set_tool(SELECT.into());
     let shortcut = {
         let (weak, state) = (ui.as_weak(), state.clone());
         move |text: SharedString| {
             let (Some(ui), Some(c)) = (weak.upgrade(), text.chars().next()) else {
                 return false;
             };
-            let s = state.borrow();
-            let Some(tool) = s.hosted.tools.iter().find(|t| t.shortcut() == Some(c)) else {
-                return false;
-            };
-            ui.set_tool(tool.id().into());
-            true
+            let mut s = state.borrow_mut();
+            let used = send(&ui, &mut s, Intent::ToolShortcut(c)) == Handled::Yes;
+            crate::refresh(&ui, &s);
+            used
         }
     };
     ui.on_tool_shortcut(shortcut);
+}
+
+/// Starts in the Select tool.
+pub fn start(ui: &MainWindow, s: &mut State) {
+    send(ui, s, Intent::SelectTool(SELECT_TOOL.into()));
 }
 
 /// Drops, keys and the wheel over the map, for the active tool.
@@ -1404,18 +1084,13 @@ fn connect_input(ui: &MainWindow, state: &Shared) {
                 return false;
             };
             let mut s = state.borrow_mut();
-            let Some(index) = s.hosted.index(&ui.get_tool()) else {
-                return false;
-            };
             let modifiers = Modifiers {
                 shift,
                 ctrl: false,
                 alt,
             };
             let delta = f64::from(delta);
-            let used = run(&ui, &mut s, index, |tool, cx| {
-                tool.wheel(cx, delta, modifiers)
-            });
+            let used = send(&ui, &mut s, Intent::ToolWheel { delta, modifiers });
             crate::refresh(&ui, &s);
             used == Handled::Yes
         }
@@ -1518,28 +1193,13 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
         state,
         |ui, s, (id, text): (SharedString, SharedString)| {
             let id = id.to_string();
-            match typed_number(s, &id, &text) {
-                Some(value) => {
-                    panel_event(
-                        ui,
-                        s,
-                        PanelEvent::Slider {
-                            id: id.clone(),
-                            value,
-                        },
-                    );
-                    panel_event(ui, s, PanelEvent::SliderDone { id });
-                }
-                None => {
-                    s.status = "Enter a number".into();
-                    // Show the tool's value again.
-                    for w in s.hosted.shown.borrow_mut().1.iter_mut() {
-                        if w.as_ref().and_then(widget_id) == Some(id.as_str()) {
-                            *w = None;
-                        }
-                    }
-                }
-            }
+            let typed = Intent::PanelNumber {
+                id: id.clone(),
+                text: text.into(),
+            };
+            send(ui, s, typed);
+            // The tool's value, or what it made of the number.
+            show_again(s, &id);
         },
     );
     ui.on_tool_number(move |id, t| typed((id, t)));
@@ -1562,8 +1222,10 @@ mod tests {
     use std::sync::Arc;
 
     use mapsloth_application::{
+        camera::Camera,
         ports::{DecodedImage, NoAssets},
         selection::Selection,
+        snap::SnapSettings,
     };
     use mapsloth_domain::{
         geometry::Rect,
@@ -1766,38 +1428,6 @@ mod tests {
         assert_eq!(number(40.0), "40");
         assert_eq!(number(1.0 / 3.0), "0.33");
         assert_eq!(number(-0.0001), "0", "no negative zero");
-    }
-
-    #[test]
-    fn typed_numbers_are_divided_by_the_scale_and_kept_within_bounds() {
-        let widgets = [Widget::Caption("Size".into()), number_widget(1.0)];
-        assert_eq!(
-            typed_value(&widgets, "width", "10"),
-            Some(2.0),
-            "10 ft = 2 cells"
-        );
-        assert_eq!(
-            typed_value(&widgets, "width", " 7,5 "),
-            Some(1.5),
-            "decimal comma"
-        );
-        assert_eq!(
-            typed_value(&widgets, "width", "500"),
-            Some(20.0),
-            "up to the limit"
-        );
-        assert_eq!(
-            typed_value(&widgets, "width", "0"),
-            Some(0.25),
-            "at least the minimum"
-        );
-        assert_eq!(typed_value(&widgets, "width", "wide"), None);
-        assert_eq!(typed_value(&widgets, "width", "inf"), None);
-        assert_eq!(
-            typed_value(&widgets, "height", "10"),
-            None,
-            "another widget"
-        );
     }
 
     #[test]

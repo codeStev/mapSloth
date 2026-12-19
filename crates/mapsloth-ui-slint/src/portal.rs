@@ -210,7 +210,7 @@ fn show_area(s: &mut State, rect: Rect, portal: Option<PortalId>) {
     s.selection.set_portal(portal);
 }
 
-fn follow(s: &mut State) {
+fn follow(ui: &MainWindow, s: &mut State) {
     let Some(portal) = s
         .selection
         .portal()
@@ -257,7 +257,7 @@ fn follow(s: &mut State) {
                 Some(dir) if Path::new(&file).is_relative() => dir.join(&file),
                 _ => PathBuf::from(&file),
             };
-            if !confirm_discard(s) {
+            if !confirm_discard(ui, s) {
                 return;
             }
             match Document::open(s.services.repository.as_ref(), &path) {
@@ -287,5 +287,5 @@ fn follow(s: &mut State) {
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_portal_choose_map(action(ui, state, |_, s| choose_map(s)));
     ui.on_portal_link(with_state(ui, state, |_, s, index: i32| link(s, index)));
-    ui.on_portal_follow(action(ui, state, |_, s| follow(s)));
+    ui.on_portal_follow(action(ui, state, follow));
 }

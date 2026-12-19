@@ -49,10 +49,10 @@ pub fn hosted(services: Vec<Box<dyn Service>>) -> Vec<Hosted> {
 }
 
 /// Runs `job` with the open map or its file.
-fn run_job(s: &mut State, job: HostJob) {
+fn run_job(ui: &MainWindow, s: &mut State, job: HostJob) {
     match job {
         HostJob::Map(job) => with_context(s, job),
-        HostJob::Document(job) => job(&mut AppDocuments(s)),
+        HostJob::Document(job) => job(&mut AppDocuments(ui, s)),
     }
 }
 
@@ -84,11 +84,11 @@ fn with_context(s: &mut State, job: MapJob) {
 
 /// The open map's file actions. Dropping unsaved changes keeps their
 /// autosave copy, so a service's mistake can still be recovered.
-struct AppDocuments<'a>(&'a mut State);
+struct AppDocuments<'a>(&'a MainWindow, &'a mut State);
 
 impl Documents for AppDocuments<'_> {
     fn state(&self) -> DocumentState {
-        let document = self.0.session.document();
+        let document = self.1.session.document();
         DocumentState {
             path: document.path().map(Path::to_path_buf),
             title: document.title().trim_end_matches(" *").to_string(),
@@ -97,19 +97,19 @@ impl Documents for AppDocuments<'_> {
     }
 
     fn save(&mut self, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
-        files::save_to(self.0, path)
+        files::save_to(self.1, path)
     }
 
     fn open(&mut self, path: &Path) -> Result<String, DocumentError> {
-        files::open_file(self.0, path)
+        files::open_file(self.0, self.1, path)
     }
 
     fn new_map(&mut self, size: Point) {
-        files::new_document(self.0, size);
+        files::new_document(self.0, self.1, size);
     }
 
     fn vtt_target(&self) -> Option<VttTarget> {
-        vtt::target(self.0)
+        vtt::target(self.1)
     }
 }
 
@@ -141,7 +141,7 @@ fn deliver(weak: slint::Weak<MainWindow>, job: HostJob) {
         // finished first: the job's own undo step must not swallow it, and
         // a failing job must not roll it back.
         hosted::settle(&ui, &mut s);
-        run_job(&mut s, job);
+        run_job(&ui, &mut s, job);
         refresh(&ui, &s);
     });
 }
