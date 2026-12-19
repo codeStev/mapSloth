@@ -1,0 +1,45 @@
+# Android tablet spike (roadmap "Android / tablet spike"). Lives only on
+# feature/android-spike and never merges (ADR-0016). Its own workspace, so
+# the desktop workspace, its lints and architecture rules stay untouched.
+[workspace]
+
+[package]
+name = "mapsloth-android-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Step 1: only a Slint window, no MapSloth.
+hello = []
+
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06", "renderer-femtovg"] }
+log = "0.4"
+android_logger = "0.15"
+
+[package.metadata.android]
+package = "app.mapsloth.spike"
+apk_name = "mapsloth-spike"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 30
+target_sdk_version = 35
+
+[package.metadata.android.application]
+label = "MapSloth (spike)"
+
+[package.metadata.android.application.activity]
+orientation = "landscape"
+config_changes = "orientation|screenSize|screenLayout|keyboardHidden|keyboard|density|uiMode"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
