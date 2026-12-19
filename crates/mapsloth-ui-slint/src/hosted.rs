@@ -13,7 +13,6 @@ use mapsloth_plugin_api::{
     Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS, Shape,
     Style, ToolKey, ToolView, Widget,
 };
-pub use mapsloth_session::PLACE_TOOL as PLACE;
 use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 

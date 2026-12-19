@@ -274,8 +274,8 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
 
 /// Stamps whose names match.
 fn stamps(s: &State) -> Vec<Entry> {
-    s.stamps
-        .names()
+    s.session
+        .stamp_names()
         .into_iter()
         .map(|(key, name)| Entry::new("Stamps", name, "stamp it", Action::Stamp(key)))
         .collect()
@@ -465,9 +465,7 @@ fn run(ui: &MainWindow, state: &Shared, entry: Entry) {
         }
         Action::Stamp(key) => {
             let mut s = state.borrow_mut();
-            if !hosted::prefab_picked(ui, &mut s, &key) {
-                s.status = "No tool stamps prefabs".into();
-            }
+            hosted::prefab_picked(ui, &mut s, &key);
             refresh(ui, &s);
         }
     }

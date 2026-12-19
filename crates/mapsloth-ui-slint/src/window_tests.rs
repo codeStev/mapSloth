@@ -19,6 +19,8 @@ use std::{
 use i_slint_backend_testing::ElementHandle;
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
+    document::new_scene,
+    ports::PrefabStore,
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
         AssetSummary, DecodedImage, ImportReport, PackInfo, SequentialIdGenerator, Viewport,
@@ -573,6 +575,36 @@ fn an_asset_dragged_onto_the_map_is_placed() {
         );
         app.ui.invoke_undo();
         assert_eq!(objects(), 0);
+    });
+}
+
+#[test]
+fn the_stamps_tab_shows_the_saved_stamps_and_finds_them_by_name() {
+    on_ui_thread(|| {
+        let store = MemoryPrefabStore::default();
+        let mut ids = SequentialIdGenerator::default();
+        for name in ["Barrel stack", "Altar"] {
+            let mut stamp = new_scene(&mut ids);
+            stamp.name = name.into();
+            store.save(&stamp).unwrap();
+        }
+        let mut services = services();
+        services.prefabs = Box::new(store);
+        let app = build(services, None).expect("the window builds");
+        app.ui.set_library_tab(1);
+        app.ui.invoke_library_tab_changed(1);
+        assert_eq!(app.ui.get_stamp_total(), 2);
+        assert_eq!(app.ui.get_stamp_count(), 2);
+        app.ui.invoke_stamp_columns(5);
+        assert_eq!(app.ui.get_stamp_rows().row_count(), 1);
+        app.ui.invoke_search_stamps("barrel".into());
+        assert_eq!(app.ui.get_stamp_count(), 1);
+        let row = app.ui.get_stamp_rows().row_data(0).unwrap();
+        let cell = row.cells.row_data(0).unwrap();
+        assert_eq!(cell.name.as_str(), "Barrel stack");
+        assert_eq!(cell.size.as_str(), "0 objects");
+        app.ui.invoke_pick_stamp(cell.hash.clone());
+        assert_eq!(app.ui.get_status().as_str(), "No tool stamps prefabs");
     });
 }
 

@@ -67,7 +67,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::Point,
     id::{DoorId, LayerId, LevelId},
-    scene::{ContentHash, GridKind},
+    scene::GridKind,
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
 use mapsloth_session::{Session, SessionPorts};
@@ -158,10 +158,9 @@ struct State {
     hosted: hosted::Hosted,
     /// Service plugins and whether they run.
     service_list: Vec<services::Hosted>,
-    /// The asset the inspector's File row was last built for and whether
-    /// it was the Place tool's picked one (`None`: never built), so the
+    /// The inspector's File row last built (`None`: never built), so the
     /// library is asked only when it changes.
-    located: RefCell<Option<(Option<ContentHash>, bool)>>,
+    located: RefCell<Option<Option<mapsloth_session::FileRow>>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
@@ -325,6 +324,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             recovery,
             importers,
             tools,
+            prefabs,
         },
         Document::new(new_scene(services.ids.as_mut())),
     );
@@ -354,7 +354,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         assets,
         grid,
         browse,
-        stamps: Rc::new(stamps::StampShelf::new(prefabs)),
+        stamps: Rc::new(stamps::StampShelf::default()),
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
@@ -471,6 +471,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
+    stamps::show(ui, state);
     ui.set_selected_asset(
         state
             .session

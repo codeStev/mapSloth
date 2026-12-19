@@ -1,11 +1,19 @@
 //! Scenarios of searching and narrowing the library, picking assets and
 //! dragging them onto the map.
 
-use mapsloth_application::ports::{AssetFacets, AssetQuery, AssetSummary, FacetCount, TagSet};
-use mapsloth_domain::{geometry::Point, scene::ContentHash};
+use mapsloth_application::{
+    document::new_scene,
+    ports::{AssetFacets, AssetQuery, AssetSummary, FacetCount, PrefabStore, TagSet},
+    testing::EmptyAssetLibrary,
+};
+use mapsloth_domain::{
+    geometry::{Point, Transform},
+    id::{LayerId, ObjectId},
+    scene::{ContentHash, PlacedObject, Scene},
+};
 use mapsloth_plugin_api::{Handled, PointerEvent, Tool, ToolContext};
 
-use crate::{Event, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
+use crate::{Event, FileRow, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
 
 /// A tool with a library category that may work with picked assets.
 struct Kind {
@@ -317,4 +325,145 @@ fn esc_takes_a_dragged_preview_back_until_the_drag_ends() {
     // The next drag previews again.
     f.send(drag(Point::new(320.0, 240.0)));
     assert_eq!(f.session.document().scene().objects.len(), 1);
+}
+
+fn prefab(f: &mut Fixture, name: &str, objects: u64) -> Scene {
+    let mut scene = new_scene(&mut f.ids);
+    scene.name = name.into();
+    for i in 0..objects {
+        let x = f64::from(u32::try_from(i).unwrap());
+        scene.objects.push(PlacedObject {
+            id: ObjectId(100 + u128::from(i)),
+            layer: LayerId(1),
+            asset: hash('a'),
+            transform: Transform::at(Point::new(x, 0.0)),
+            appearance: Default::default(),
+            clip: None,
+            opaque: Default::default(),
+        });
+    }
+    f.prefabs.save(&scene).unwrap();
+    scene
+}
+
+fn stamps(f: &Fixture) -> Vec<(String, String)> {
+    f.session
+        .stamps_shown()
+        .into_iter()
+        .map(|s| (s.name.clone(), s.contents.clone()))
+        .collect()
+}
+
+#[test]
+fn the_stamps_tab_follows_the_store() {
+    let mut f = fixture();
+    let barrels = prefab(&mut f, "Barrels", 3);
+    prefab(&mut f, "Altar", 1);
+    assert!(stamps(&f).is_empty(), "read when the tab opens");
+    f.send(Intent::RefreshStamps);
+    assert_eq!(
+        stamps(&f),
+        [
+            ("Altar".to_string(), "1 object".to_string()),
+            ("Barrels".to_string(), "3 objects".to_string())
+        ]
+    );
+    // Renamed and deleted elsewhere (the Stamp tool).
+    let mut renamed = barrels;
+    renamed.name = "Barrel stack".into();
+    f.prefabs.save(&renamed).unwrap();
+    let altar = f
+        .session
+        .stamp_names()
+        .into_iter()
+        .find(|(_, name)| name == "Altar")
+        .unwrap()
+        .0;
+    f.prefabs.remove(&altar).unwrap();
+    let revision = f.session.stamps_revision();
+    f.send(Intent::RefreshStamps);
+    assert_ne!(f.session.stamps_revision(), revision);
+    assert_eq!(
+        stamps(&f),
+        [("Barrel stack".to_string(), "3 objects".to_string())]
+    );
+}
+
+#[test]
+fn the_stamp_search_finds_every_word_of_the_name() {
+    let mut f = fixture();
+    for name in ["Barrel stack", "Altar", "Broken barrels"] {
+        prefab(&mut f, name, 1);
+    }
+    f.send(Intent::RefreshStamps);
+    let found = |f: &Fixture| -> Vec<String> { stamps(f).into_iter().map(|(n, _)| n).collect() };
+    f.send(Intent::SearchStamps("BARREL".into()));
+    assert_eq!(found(&f), ["Barrel stack", "Broken barrels"]);
+    f.send(Intent::SearchStamps("barrel  broken".into()));
+    assert_eq!(found(&f), ["Broken barrels"]);
+    assert_eq!(
+        (f.session.stamps_shown().len(), f.session.stamp_total()),
+        (1, 3)
+    );
+    // Kept when the store is read again.
+    prefab(&mut f, "Barrel heap broken", 1);
+    f.send(Intent::RefreshStamps);
+    assert_eq!(found(&f), ["Barrel heap broken", "Broken barrels"]);
+}
+
+#[test]
+fn without_a_stamp_tool_picking_a_stamp_says_so() {
+    let mut f = fixture();
+    assert_eq!(f.dispatch(Intent::PickPrefab("cart".into())).0, Handled::No);
+    assert_eq!(
+        f.session.take_status().as_deref(),
+        Some("No tool stamps prefabs")
+    );
+    assert_eq!(f.dispatch(Intent::OpenPrefabTool).0, Handled::No);
+    assert_eq!(
+        f.session.take_status().as_deref(),
+        Some("No tool stamps prefabs")
+    );
+}
+
+#[test]
+fn the_file_row_shows_the_selected_asset_or_the_one_being_placed() {
+    let mut f = fixture();
+    assert_eq!(f.session.file_row(), None);
+    f.send(Intent::PickAsset(hash('b')));
+    let row = f.session.file_row().expect("the Place tool's asset");
+    assert_eq!(
+        row,
+        FileRow {
+            asset: hash('b'),
+            picked: true
+        }
+    );
+    assert_eq!(
+        f.session.file_row_title(&row, &EmptyAssetLibrary),
+        "Picked asset: Missing asset"
+    );
+    let id = f
+        .session
+        .document_mut()
+        .place_object(
+            &mut f.ids,
+            hash('a'),
+            Point::new(1.0, 1.0),
+            Default::default(),
+        )
+        .unwrap();
+    f.session.selection_mut().set([id]);
+    let row = f.session.file_row().unwrap();
+    assert_eq!(
+        row,
+        FileRow {
+            asset: hash('a'),
+            picked: false
+        }
+    );
+    assert_eq!(f.session.file_row_title(&row, &EmptyAssetLibrary), "File");
+    f.session.selection_mut().clear();
+    f.send(Intent::SelectTool(SELECT_TOOL.into()));
+    assert_eq!(f.session.file_row(), None, "not placing any more");
 }

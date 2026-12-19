@@ -396,6 +396,7 @@ impl Session {
 
     pub(crate) fn prefab_picked(&mut self, key: &str, cx: &mut Context) -> Handled {
         let Some(i) = self.open_prefab_tool(cx) else {
+            self.set_status("No tool stamps prefabs".into());
             return Handled::No;
         };
         self.run(i, cx, |tool, tcx| tool.prefab_picked(tcx, key));

@@ -17,6 +17,7 @@ mod dragging;
 mod editing;
 mod files;
 mod library;
+mod stamps;
 mod tools;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
@@ -29,8 +30,8 @@ use mapsloth_application::{
     camera::Camera,
     document::Document,
     ports::{
-        AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, IdGenerator, Recovery,
-        RecoveryStore, SceneRepository,
+        AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, IdGenerator, PrefabStore,
+        Recovery, RecoveryStore, SceneRepository,
     },
     selection::Selection,
     snap::{Guide, SnapSettings},
@@ -43,6 +44,7 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind},
 };
 use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
+pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 
 /// Something the user wants done.
@@ -140,6 +142,10 @@ pub enum Intent {
     },
     /// The dragged asset was let go: the preview stays on the map.
     DropAsset,
+    /// Read the saved stamps again.
+    RefreshStamps,
+    /// The Stamps tab's search text changed.
+    SearchStamps(String),
     /// A stamp was picked in the library: the tool that stamps prefabs
     /// gets it (`Handled::No`: there is none).
     PickPrefab(String),
@@ -324,6 +330,8 @@ pub struct SessionPorts {
     pub importers: Vec<Arc<dyn Importer>>,
     /// The editing tools (ADR-0036).
     pub tools: Vec<Box<dyn Tool>>,
+    /// The saved stamps (ADR-0034).
+    pub prefabs: Box<dyn PrefabStore>,
 }
 
 /// What the UI still owns and lends the session for one intent, until its
@@ -399,6 +407,7 @@ pub struct Session {
     clipboard: Option<editing::Clipboard>,
     library: library::Library,
     drag: Option<dragging::Drag>,
+    stamps: stamps::Stamps,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -420,6 +429,7 @@ impl Session {
             clipboard: None,
             library: library::Library::default(),
             drag: None,
+            stamps: stamps::Stamps::default(),
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -446,10 +456,10 @@ impl Session {
             Intent::ToolShortcut(key) => return self.tool_shortcut(key, cx),
             Intent::LeaveTool => return self.leave_tool(cx),
             Intent::OpenPrefabTool => {
-                return match self.open_prefab_tool(cx) {
-                    Some(_) => Handled::Yes,
-                    None => Handled::No,
-                };
+                if self.open_prefab_tool(cx).is_none() {
+                    self.set_status("No tool stamps prefabs".into());
+                    return Handled::No;
+                }
             }
             Intent::Pointer(input) => return self.pointer(input, cx),
             Intent::ToolKey(key) => return self.tool_key(key, cx),
@@ -469,6 +479,8 @@ impl Session {
             Intent::LibraryChanged => self.search_assets(true),
             Intent::DragAsset { asset, at, ctrl } => self.drag_asset(asset, at, ctrl, cx),
             Intent::DropAsset => self.drop_asset(),
+            Intent::RefreshStamps => self.refresh_stamps(),
+            Intent::SearchStamps(text) => self.search_stamps(&text),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
