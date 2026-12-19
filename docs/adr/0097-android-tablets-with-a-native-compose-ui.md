@@ -1,6 +1,6 @@
 # 0097. Android tablets with a native Compose UI
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 - Extends: [0013](0013-mvp-scope-and-platforms.md) (platforms)
 - Supersedes: [0059](0059-workbench-desktop-layout.md)'s line "tablets get a UI of their own later, on the same tools and panels … designed after the Android spike" in how it is built (no longer on Slint)

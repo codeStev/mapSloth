@@ -1,6 +1,6 @@
 # 0098. A session layer shared by the UIs
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 
 ## Context

@@ -1,6 +1,6 @@
 # 0099. UI parity through the session contract
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 
 ## Context

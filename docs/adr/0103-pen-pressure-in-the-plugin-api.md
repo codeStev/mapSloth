@@ -1,6 +1,6 @@
 # 0103. Pen pressure in the plugin API
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 
 ## Context

@@ -1,6 +1,6 @@
 # 0100. One composition root per platform
 
-- Status: Proposed
+- Status: Accepted (by the project owner on 2026-12-19)
 - Date: 2026-12-19
 - Amends: [0002](0002-hexagonal-architecture.md) ("`mapsloth-app` is the only composition root")
 

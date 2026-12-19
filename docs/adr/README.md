@@ -108,10 +108,10 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0094](0094-print-layout-uses-fewer-sheets.md) | Print layout uses fewer sheets | Accepted |
 | [0095](0095-showing-where-assets-are-stored.md) | Showing where assets are stored | Accepted |
 | [0096](0096-foundry-exports-keep-the-map-file.md) | Foundry exports keep the map file | Accepted |
-| [0097](0097-android-tablets-with-a-native-compose-ui.md) | Android tablets with a native Compose UI | Proposed |
-| [0098](0098-a-session-layer-shared-by-the-uis.md) | A session layer shared by the UIs | Proposed |
-| [0099](0099-ui-parity-through-the-session-contract.md) | UI parity through the session contract | Proposed |
-| [0100](0100-one-composition-root-per-platform.md) | One composition root per platform | Proposed |
-| [0101](0101-uniffi-for-the-kotlin-bridge.md) | UniFFI for the Kotlin bridge | Proposed |
-| [0102](0102-android-build-and-release.md) | Android build and release | Proposed |
-| [0103](0103-pen-pressure-in-the-plugin-api.md) | Pen pressure in the plugin API | Proposed |
+| [0097](0097-android-tablets-with-a-native-compose-ui.md) | Android tablets with a native Compose UI | Accepted |
+| [0098](0098-a-session-layer-shared-by-the-uis.md) | A session layer shared by the UIs | Accepted |
+| [0099](0099-ui-parity-through-the-session-contract.md) | UI parity through the session contract | Accepted |
+| [0100](0100-one-composition-root-per-platform.md) | One composition root per platform | Accepted |
+| [0101](0101-uniffi-for-the-kotlin-bridge.md) | UniFFI for the Kotlin bridge | Accepted |
+| [0102](0102-android-build-and-release.md) | Android build and release | Accepted |
+| [0103](0103-pen-pressure-in-the-plugin-api.md) | Pen pressure in the plugin API | Accepted |
