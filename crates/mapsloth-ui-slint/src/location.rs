@@ -38,7 +38,7 @@ pub fn show_selection_file(ui: &MainWindow, s: &State) {
     let selected = selection::selection_asset(s.session.document().scene(), s.session.selection());
     let picked = selected.is_none() && ui.get_tool().as_str() == hosted::PLACE;
     let asset = if picked {
-        s.selected_asset.clone()
+        s.session.picked_asset().cloned()
     } else {
         selected
     };

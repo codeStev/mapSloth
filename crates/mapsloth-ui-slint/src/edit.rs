@@ -82,19 +82,9 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
     }));
 
     ui.on_cancel(action(ui, state, |ui, s| {
-        ui.set_guide_v_visible(false);
-        ui.set_guide_h_visible(false);
-        let editing = s.session.document().editor().in_transaction();
-        if send(ui, s, Intent::Cancel) == Handled::Yes {
-            return;
-        }
-        // A drag from the browser continues until release, without a preview.
-        if editing && let Gesture::DropAsset { asset, .. } = &s.gesture {
-            s.gesture = Gesture::DropAsset {
-                asset: asset.clone(),
-                placed: None,
-                cancelled: true,
-            };
+        // A drag from the browser continues until release, without a
+        // preview.
+        if send(ui, s, Intent::Cancel) == Handled::Yes || s.session.dragging_asset() {
             return;
         }
         s.gesture = Gesture::None;

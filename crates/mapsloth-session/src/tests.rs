@@ -149,7 +149,6 @@ impl Fixture {
             assets: &NoAssets,
             view_size: Point::new(640.0, 480.0),
             snap: SnapSettings::default(),
-            picked_asset: None,
         };
         let handled = self.session.dispatch(intent, &mut cx);
         let events = std::iter::from_fn(|| self.session.next_event()).collect();
@@ -162,7 +161,6 @@ impl Fixture {
             assets: &NoAssets,
             view_size: Point::new(640.0, 480.0),
             snap: SnapSettings::default(),
-            picked_asset: None,
         };
         f(&self.session, &view)
     }

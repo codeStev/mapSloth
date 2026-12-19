@@ -133,7 +133,7 @@ impl Session {
             view_size: cx.view_size,
             snap: cx.snap,
             assets: cx.assets,
-            picked_asset: cx.picked_asset,
+            picked_asset: self.library.picked_asset(),
             color: self.color,
             target_layer: self.document.object_layer().ok(),
         })
@@ -290,7 +290,7 @@ impl Session {
             view_size: cx.view_size,
             snap: cx.snap,
             assets: cx.assets,
-            picked_asset: cx.picked_asset,
+            picked_asset: self.library.picked_asset(),
             color: self.color,
             target_layer,
             status: &mut status,
@@ -332,6 +332,7 @@ impl Session {
         }
         self.tools.active = new;
         self.keep_selection();
+        self.tool_category_changed();
         // How the tool works, until it says something itself.
         if let Some(i) = new {
             let hint = self.tools.list[i].hint().to_string();
@@ -478,7 +479,7 @@ impl Session {
         self.run(index, cx, |tool, tcx| tool.color_picked(tcx, color))
     }
 
-    /// An asset was picked in the library: `Yes` if the active tool works
+    /// The asset picked in the library went to the active tool: `Yes` if it works
     /// with it (else the UI switches to placing it). Tools whose panel takes
     /// assets dropped from the library keep going too: the picked asset is
     /// what the user drags there.

@@ -88,7 +88,7 @@ pub fn show(event: Event) -> Option<Answer> {
         }
         // Not for dialogs (`intents.rs` plays them).
         Event::AskShrinkMap { lost } => Some(Answer::ShrinkMap(confirm_outside(&lost))),
-        Event::PreviewDoor(_) | Event::PreviewSound(_) => None,
+        Event::PreviewDoor(_) | Event::PreviewSound(_) | Event::SearchAssets { .. } => None,
     }
 }
 

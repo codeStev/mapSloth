@@ -150,12 +150,6 @@ pub fn is_brush(s: &State) -> bool {
     s.session.active_tool().is_some_and(|t| t.is_brush)
 }
 
-/// An asset was picked in the browser: `true` if the active tool works
-/// with it (else the host switches to placing it).
-pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
-    send(ui, s, Intent::PickAsset(asset.clone())) == Handled::Yes
-}
-
 /// Options of every hosted tool, for the settings file.
 pub fn settings(s: &State) -> BTreeMap<String, mapsloth_plugin_api::ToolSettings> {
     s.session.tool_settings()

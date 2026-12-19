@@ -171,7 +171,7 @@ impl PluginTool for FakeTool {
     }
 }
 
-/// The window with a Select (1) and a Wall (2) tool.
+/// The window with a Select (1), a Wall (2) and a Place (3) tool.
 fn window_with_tools() -> (App, ToolLog) {
     let log = ToolLog::default();
     let tool = |id, name, key, panel| -> Box<dyn PluginTool> {
@@ -187,6 +187,7 @@ fn window_with_tools() -> (App, ToolLog) {
     services.tools = vec![
         tool(mapsloth_session::SELECT_TOOL, "Select", '1', false),
         tool("mapsloth.wall", "Wall", '2', true),
+        tool(mapsloth_session::PLACE_TOOL, "Place", '3', false),
     ];
     (build(services, None).expect("the window builds"), log)
 }
@@ -404,7 +405,7 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
 #[test]
 fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
     on_ui_thread(|| {
-        let app = window();
+        let (app, _) = window_with_tools();
         assert_eq!(app.ui.get_inspector_places().row_count(), 0);
         app.ui
             .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
@@ -520,6 +521,58 @@ fn the_edit_menu_edits_the_map_through_the_session() {
         app.ui.invoke_delete_selection();
         assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
         assert_eq!(objects(), 2);
+    });
+}
+
+#[test]
+fn the_library_shows_what_the_session_searched_for() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        settle_until(|| app.ui.get_asset_count().as_str() == "1 asset");
+        app.ui.invoke_search_assets("crate".into());
+        settle_until(|| app.state.borrow().session.assets_shown().len() == 1);
+        assert_eq!(app.ui.get_asset_rows().row_count(), 1);
+        let row = app.ui.get_asset_rows().row_data(0).unwrap();
+        assert_eq!(row.cells.row_data(0).unwrap().name.as_str(), "Crate");
+        app.ui
+            .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::PLACE_TOOL);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Placing “Crate”: click on the map (Esc or Select (1) to stop)"
+        );
+    });
+}
+
+#[test]
+fn an_asset_dragged_onto_the_map_is_placed() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        app.ui
+            .window()
+            .set_size(slint::LogicalSize::new(1600.0, 1000.0));
+        settle_drawn(&app);
+        let (x, y) = (
+            app.ui.get_map_x() + app.ui.get_map_width() / 2.0,
+            app.ui.get_map_y() + 40.0,
+        );
+        assert!(app.ui.get_map_width() > 100.0, "the map area is laid out");
+        let hash = format!("sha256-{}", "a".repeat(64));
+        let objects = || app.state.borrow().session.document().scene().objects.len();
+        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
+        assert_eq!(objects(), 1, "a preview over the map");
+        app.ui
+            .invoke_drag_asset(hash.as_str().into(), -10.0, -10.0, false);
+        assert_eq!(objects(), 0, "outside it, none");
+        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
+        app.ui.invoke_drop_asset();
+        assert_eq!(objects(), 1);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Placed – Ctrl+Z takes it back"
+        );
+        app.ui.invoke_undo();
+        assert_eq!(objects(), 0);
     });
 }
 
@@ -650,8 +703,19 @@ impl AssetLibrary for EmptyLibrary {
     fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
         Ok(None)
     }
+    /// One crate, whatever is searched for.
     fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
-        Ok(Vec::new())
+        Ok(vec![AssetSummary {
+            hash: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
+            name: "Crate".into(),
+            category: "objects".into(),
+            pack: "pack".into(),
+            width: 256,
+            height: 256,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }])
     }
     fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
         Ok(0)

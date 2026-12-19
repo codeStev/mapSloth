@@ -13,21 +13,27 @@
 //! not-yet-moved UI code reach the map and its view; [`Context`] lends the
 //! session what the UI still owns.
 
+mod dragging;
 mod editing;
 mod files;
+mod library;
 mod tools;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use editing::{DARKNESS, darkness_index};
+pub use library::{FilterRow, Filters};
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
     autosave::Autosave,
     camera::Camera,
     document::Document,
-    ports::{AssetLibrary, AssetLookup, IdGenerator, Recovery, RecoveryStore, SceneRepository},
+    ports::{
+        AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, IdGenerator, Recovery,
+        RecoveryStore, SceneRepository,
+    },
     selection::Selection,
-    snap::SnapSettings,
+    snap::{Guide, SnapSettings},
 };
 use mapsloth_domain::{
     color::Color,
@@ -89,9 +95,51 @@ pub enum Intent {
     PickColor(Option<Color>),
     /// Recolour only the selected objects (the inspector's Colour row).
     RecolorSelection(Option<Color>),
-    /// An asset was picked in the library (`Handled::No`: the active tool
-    /// doesn't work with it).
+    /// An asset was picked in the library: it goes to the front of
+    /// "Recent"; the active tool works with it, else the Place tool places
+    /// it (`Handled::No`).
     PickAsset(ContentHash),
+    /// The library's search text changed.
+    SearchAssets(String),
+    /// Turn "For this tool" (the active tool's assets only) on or off.
+    LibraryForTool(bool),
+    /// Turn "Recent" (only the assets picked lately) on or off.
+    LibraryRecent(bool),
+    /// Pick (or drop) the filter of a browse tree row; a section header
+    /// opens or closes.
+    PickFilter(String),
+    /// Open or close a section or tag set of the browse tree.
+    ToggleFilter(String),
+    /// Drop every browse filter.
+    ClearFilters,
+    /// The result of the search [`Event::SearchAssets`] asked for.
+    AssetsFound {
+        /// The search's generation.
+        generation: u64,
+        /// The assets found.
+        items: Vec<AssetSummary>,
+    },
+    /// The browse counts for the search [`Event::SearchAssets`] asked for.
+    FacetsFound {
+        /// The search's generation.
+        generation: u64,
+        /// The counts.
+        facets: AssetFacets,
+    },
+    /// Assets were imported into the library: search again.
+    LibraryChanged,
+    /// An asset from the library is dragged: a preview object follows
+    /// the cursor over the map.
+    DragAsset {
+        /// The asset.
+        asset: ContentHash,
+        /// Where, in logical pixels of the map area (`None`: outside it).
+        at: Option<Point>,
+        /// Ctrl held (snapping toggled).
+        ctrl: bool,
+    },
+    /// The dragged asset was let go: the preview stays on the map.
+    DropAsset,
     /// A stamp was picked in the library: the tool that stamps prefabs
     /// gets it (`Handled::No`: there is none).
     PickPrefab(String),
@@ -214,6 +262,18 @@ pub enum Event {
         /// What ends up outside ("4 objects and 1 wall").
         lost: String,
     },
+    /// Search the library for `query` without blocking, then answer with
+    /// [`Intent::AssetsFound`] and [`Intent::FacetsFound`] (only the newest
+    /// generation counts).
+    SearchAssets {
+        /// Counts up with each search.
+        generation: u64,
+        /// What to search for.
+        query: AssetQuery,
+        /// Assets were imported since the last search: cached counts are
+        /// stale.
+        library_changed: bool,
+    },
     /// Play this door's opening and closing in the map view (ADR-0069).
     PreviewDoor(DoorId),
     /// Play a door sound (ADR-0085).
@@ -279,8 +339,6 @@ pub struct Context<'a> {
     pub view_size: Point,
     /// Snapping as set, without Ctrl.
     pub snap: SnapSettings,
-    /// The asset picked in the library.
-    pub picked_asset: Option<&'a ContentHash>,
 }
 
 impl Context<'_> {
@@ -290,7 +348,6 @@ impl Context<'_> {
             assets: self.assets,
             view_size: self.view_size,
             snap: self.snap,
-            picked_asset: self.picked_asset,
         }
     }
 }
@@ -304,8 +361,6 @@ pub struct ViewContext<'a> {
     pub view_size: Point,
     /// Snapping as set, without Ctrl.
     pub snap: SnapSettings,
-    /// The asset picked in the library.
-    pub picked_asset: Option<&'a ContentHash>,
 }
 
 /// What the session is waiting for an answer to.
@@ -342,6 +397,9 @@ pub struct Session {
     camera: Option<Camera>,
     color: Option<Color>,
     clipboard: Option<editing::Clipboard>,
+    library: library::Library,
+    drag: Option<dragging::Drag>,
+    guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
     status: Option<String>,
@@ -360,6 +418,9 @@ impl Session {
             camera: None,
             color: None,
             clipboard: None,
+            library: library::Library::default(),
+            drag: None,
+            guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
             events: VecDeque::new(),
@@ -396,7 +457,18 @@ impl Session {
             Intent::Settle => self.settle(cx),
             Intent::PickColor(color) => self.pick_color(color, cx),
             Intent::RecolorSelection(color) => self.recolor_selection(color, cx),
-            Intent::PickAsset(asset) => return self.asset_picked(&asset, cx),
+            Intent::PickAsset(asset) => return self.pick_asset(asset, cx),
+            Intent::SearchAssets(text) => self.search_text(text),
+            Intent::LibraryForTool(on) => self.set_for_tool(on),
+            Intent::LibraryRecent(on) => self.set_show_recent(on),
+            Intent::PickFilter(key) => self.pick_filter(&key),
+            Intent::ToggleFilter(key) => self.toggle_filter(&key),
+            Intent::ClearFilters => self.clear_filters(),
+            Intent::AssetsFound { generation, items } => self.assets_found(generation, items),
+            Intent::FacetsFound { generation, facets } => self.facets_found(generation, facets),
+            Intent::LibraryChanged => self.search_assets(true),
+            Intent::DragAsset { asset, at, ctrl } => self.drag_asset(asset, at, ctrl, cx),
+            Intent::DropAsset => self.drop_asset(),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -511,6 +583,8 @@ impl Session {
 
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
