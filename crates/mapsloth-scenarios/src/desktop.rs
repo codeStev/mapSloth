@@ -83,6 +83,15 @@ fn press(w: &TestWindow, id: &str) {
         "save" => w.command("save"),
         "undo" => w.command("undo"),
         "redo" => w.command("redo"),
+        // The Edit menu's and the inspector's actions.
+        "delete" => w.delete_selection(),
+        "duplicate" => {
+            w.command("copy");
+            w.paste();
+        }
+        "turn" => w.rotate_selection(90.0),
+        "forward" => w.arrange_selection(1),
+        "back" => w.arrange_selection(0),
         other => panic!("the desktop driver can't press `{other}`"),
     }
 }

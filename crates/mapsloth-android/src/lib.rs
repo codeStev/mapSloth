@@ -272,9 +272,13 @@ impl MapSloth {
     /// the selected element (ADR-0036, ADR-0055).
     pub fn panel(&self) -> Option<ToolPanel> {
         let mut guard = self.state();
-        // Tools see the view: fitted now if no frame was drawn yet.
+        // Tools see the view: fitted now if no frame was drawn yet, once
+        // the map area's size is known (not the placeholder before it is
+        // laid out, which would fit the map into a dot).
         let size = guard.view_size;
-        guard.session.fitted_camera(size);
+        if size.x > 1.0 && size.y > 1.0 {
+            guard.session.fitted_camera(size);
+        }
         let zoom = guard.session.camera().unwrap_or_default().zoom;
         let view = ViewContext {
             assets: &guard.assets,

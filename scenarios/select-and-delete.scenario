@@ -1,0 +1,11 @@
+# The Select tool picks a wall by tapping it; Delete takes it away, and
+# Undo brings it back.
+press new-map
+tool mapsloth.wall
+tap 2,2 8,2 8,2
+tool mapsloth.select
+tap 5,2
+press delete
+expect status "Wall deleted"
+press undo
+expect status starts "Undid"

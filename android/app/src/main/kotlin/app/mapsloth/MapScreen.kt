@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.ToolInfo
 
@@ -52,14 +53,32 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
         MapBar(core, onBack)
         Row(Modifier.weight(1f)) {
             ToolRail(core)
-            core.panel?.let { panel ->
-                val title = if (panel.inspects) "Selected" else core.activeTool?.name.orEmpty()
-                ToolPanelView(core, panel, title, Modifier.width(320.dp).fillMaxHeight())
+            val parts = core.panel?.let(::parts)
+            if (parts != null && (parts.own.isNotEmpty() || parts.footer.isNotEmpty())) {
+                PanelColumn(
+                    core,
+                    core.activeTool?.name.orEmpty(),
+                    parts.own,
+                    parts.footer,
+                    Modifier.width(320.dp).fillMaxHeight().testTag("tool-panel"),
+                )
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
+                if ("delete" in core.enabled) {
+                    SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
+                }
                 ModifierChips(core, Modifier.align(Alignment.BottomStart).padding(16.dp))
                 HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+            }
+            if (parts != null && parts.selected.isNotEmpty()) {
+                PanelColumn(
+                    core,
+                    "Selected",
+                    parts.selected,
+                    emptyList(),
+                    Modifier.width(360.dp).fillMaxHeight().testTag("inspector"),
+                )
             }
         }
         Text(
@@ -205,6 +224,54 @@ private fun HintPill(core: Core, modifier: Modifier) {
         }
         IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
             Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map")
+        }
+    }
+}
+
+/** What the selection can do (the design's floating bar over the map). */
+/** [tag] is the scenario element's id (ADR-0108). */
+private data class Action(val tag: String, val label: String, val icon: String, val intents: List<Intent>)
+
+private val OBJECT_ACTIONS = listOf(
+    Action(tag = "duplicate", "Duplicate", "M8 8h12v12H8zM4 16V4h12", listOf(Intent.Copy(false), Intent.Paste(null))),
+    Action(tag = "turn", "Turn 90°", "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5", listOf(Intent.Rotate(90.0))),
+    Action(tag = "forward", "Forward", "M12 19V5M6 11l6-6 6 6", listOf(Intent.Arrange(Arrange.FORWARD))),
+    Action(tag = "back", "Back", "M12 5v14M6 13l6 6 6-6", listOf(Intent.Arrange(Arrange.BACKWARD))),
+)
+
+private val DELETE = Action(
+    tag = "delete",
+    "Delete",
+    "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+    listOf(Intent.Delete),
+)
+
+/**
+ * The selection's actions: for objects (what `copy` is enabled for)
+ * duplicate, turn and arrange; for anything selected, delete.
+ */
+@Composable
+private fun SelectionBar(core: Core, modifier: Modifier) {
+    val actions = (if ("copy" in core.enabled) OBJECT_ACTIONS else emptyList()) + DELETE
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (action in actions) {
+            val ink = if (action === DELETE) Color(0xFFF26B5E) else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.height(48.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable { action.intents.forEach { core.send(it) } }
+                    .testTag(action.tag)
+                    .padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(pathIcon(action.icon), contentDescription = null, Modifier.size(20.dp), tint = ink)
+                Text(action.label, color = ink, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }

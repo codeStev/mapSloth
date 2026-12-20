@@ -168,6 +168,31 @@ impl TestWindow {
         settle();
     }
 
+    /// Deletes the selection (Delete).
+    pub fn delete_selection(&self) {
+        self.app.ui.invoke_delete_selection();
+        settle();
+    }
+
+    /// Pastes the clipboard (Ctrl+V, the cursor not over the map).
+    pub fn paste(&self) {
+        self.app.ui.invoke_paste();
+        settle();
+    }
+
+    /// Turns the selected objects by `degrees`.
+    pub fn rotate_selection(&self, degrees: f32) {
+        self.app.ui.invoke_rotate_selection(degrees);
+        settle();
+    }
+
+    /// Arranges the selected objects: 0 back, 1 forward, 2 to the back,
+    /// 3 to the front (the Edit menu's order).
+    pub fn arrange_selection(&self, how: i32) {
+        self.app.ui.invoke_arrange_selection(how);
+        settle();
+    }
+
     /// Presses the button `id` in the tool's panel.
     pub fn panel_button(&self, id: &str) {
         self.app.ui.invoke_tool_button(id.into());

@@ -68,6 +68,10 @@ class Core(
     var canRedo by mutableStateOf(false)
         private set
 
+    /** The ids of the commands that can run now (the registry's). */
+    var enabled by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     /** The on-screen modifier chips (ADR-0097): held for the tool. */
     var shift by mutableStateOf(false)
     var ctrl by mutableStateOf(false)
@@ -162,7 +166,8 @@ class Core(
         activeTool = session.activeTool()
         panel = session.panel()
         val commands = session.commands()
-        canUndo = commands.any { it.id == "undo" && it.enabled }
-        canRedo = commands.any { it.id == "redo" && it.enabled }
+        enabled = commands.filter { it.enabled }.map { it.id }.toSet()
+        canUndo = "undo" in enabled
+        canRedo = "redo" in enabled
     }
 }

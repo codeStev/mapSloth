@@ -487,12 +487,15 @@ pub fn element_ids(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Elements a UI doesn't mark: Compose without `testTag("<id>")`, the
-/// desktop's driver without an arm `"<id>" =>`.
+/// Elements a UI doesn't mark: Compose without `testTag("<id>")` (or,
+/// for tags set from data, a named argument `tag = "<id>"`), the desktop's
+/// driver without an arm `"<id>" =>`.
 pub fn unmarked_in(ids: &[String], kotlin: &str, desktop: &str) -> Vec<String> {
     let mut out = Vec::new();
     for id in ids {
-        if !kotlin.contains(&format!("testTag(\"{id}\")")) {
+        let tagged = kotlin.contains(&format!("testTag(\"{id}\")"))
+            || kotlin.contains(&format!("tag = \"{id}\""));
+        if !tagged {
             out.push(format!(
                 "android: no element has testTag(\"{id}\") (ADR-0108)"
             ));
@@ -695,11 +698,11 @@ mod tests {
     #[test]
     fn every_element_is_marked_in_both_uis() {
         let ids = element_ids(
-            "Element { id: \"save\", kind: Kind::Action },\nElement { id: \"title\", kind: Kind::Text },",
+            "Element { id: \"save\", kind: Kind::Action },\nElement { id: \"title\", kind: Kind::Text },\nElement { id: \"undo\" },",
         );
-        assert_eq!(ids, ["save", "title"]);
-        let kotlin = "Button(Modifier.testTag(\"save\"))";
-        let desktop = "match id { \"title\" => get_title(), }";
+        assert_eq!(ids, ["save", "title", "undo"]);
+        let kotlin = "Button(Modifier.testTag(\"save\"))\nAction(tag = \"undo\")";
+        let desktop = "match id { \"title\" => get_title(), \"undo\" => undo(), }";
         assert_eq!(
             unmarked_in(&ids, kotlin, desktop),
             [

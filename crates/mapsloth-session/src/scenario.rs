@@ -79,6 +79,31 @@ pub const ELEMENTS: &[Element] = &[
         about: "Does the edit taken back again.",
     },
     Element {
+        id: "delete",
+        kind: Kind::Action,
+        about: "Deletes the selection.",
+    },
+    Element {
+        id: "duplicate",
+        kind: Kind::Action,
+        about: "Copies the selected objects and pastes the copy.",
+    },
+    Element {
+        id: "turn",
+        kind: Kind::Action,
+        about: "Turns the selected objects by 90° clockwise.",
+    },
+    Element {
+        id: "forward",
+        kind: Kind::Action,
+        about: "Moves the selected objects above the next one they overlap.",
+    },
+    Element {
+        id: "back",
+        kind: Kind::Action,
+        about: "Moves the selected objects below the next one they overlap.",
+    },
+    Element {
         id: "map",
         kind: Kind::Map,
         about: "The map, where tools draw.",

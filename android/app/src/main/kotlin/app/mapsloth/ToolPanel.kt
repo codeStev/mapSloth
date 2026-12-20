@@ -58,37 +58,52 @@ import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.ToolPanel
 import uniffi.mapsloth_session.Widget
 
+/** A panel's parts: settings for new elements, the selection's, the footer. */
+data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val footer: List<Widget>)
+
 /**
- * The active tool's panel (ADR-0036): the settings for new elements, then
- * the selected element's section, then the footer, always in view. Every
- * widget sends the panel event the desktop sends for it, so tools behave
- * the same in both UIs (ADR-0099).
+ * Splits [panel] as the design shows it: the tool's settings for new
+ * elements beside the rail, the selected element's section in the
+ * inspector at the right (ADR-0059's inspector), the footer under the
+ * settings. A panel shown for the selection is all inspector.
  */
-@Composable
-fun ToolPanelView(core: Core, panel: ToolPanel, title: String, modifier: Modifier = Modifier) {
+fun parts(panel: ToolPanel): PanelParts {
     val widgets = panel.panel.widgets
     val footer = panel.panel.footerFrom?.toInt()?.coerceIn(0, widgets.size) ?: widgets.size
     val selected = panel.panel.selectedFrom?.toInt()?.coerceIn(0, footer)
-    // A panel shown for the selection (the inspector) shows only that part.
-    val from = if (panel.inspects) selected ?: 0 else 0
+    return when {
+        panel.inspects -> PanelParts(emptyList(), widgets.subList(selected ?: 0, footer), emptyList())
+        selected != null -> PanelParts(widgets.subList(0, selected), widgets.subList(selected, footer), widgets.subList(footer, widgets.size))
+        else -> PanelParts(widgets.subList(0, footer), emptyList(), widgets.subList(footer, widgets.size))
+    }
+}
+
+/**
+ * Widgets of a tool's panel under [title], scrolling, with [footer] always
+ * in view (ADR-0036). Every widget sends the panel event the desktop sends
+ * for it, so tools behave the same in both UIs (ADR-0099).
+ */
+@Composable
+fun PanelColumn(
+    core: Core,
+    title: String,
+    widgets: List<Widget>,
+    footer: List<Widget>,
+    modifier: Modifier = Modifier,
+) {
     val send: (PanelEvent) -> Unit = { core.send(Intent.Panel(it)) }
-    Column(modifier.testTag("tool-panel").background(MaterialTheme.colorScheme.surface)) {
+    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
-            widgets.subList(from, footer).forEachIndexed { i, w ->
-                if (selected != null && from + i == selected && !panel.inspects) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                WidgetView(core, w, send)
-            }
+            widgets.forEach { WidgetView(core, it, send) }
         }
-        if (footer < widgets.size) {
+        if (footer.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                widgets.subList(footer, widgets.size).forEach { WidgetView(core, it, send) }
+                footer.forEach { WidgetView(core, it, send) }
             }
         }
     }
@@ -219,7 +234,8 @@ private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit)
         typing?.let { core.send(Intent.PanelNumber(w.id, it)) }
         typing = null
     }
-    Labelled(w.label, null) {
+    // The unit (e.g. "ft (0.25 cells)") beside the label, the field for the number.
+    Labelled(w.label, w.unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Slider(
                 value = w.value.coerceIn(w.min, w.max).toFloat(),
@@ -231,11 +247,10 @@ private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit)
             OutlinedTextField(
                 value = typing ?: shown(w.value * w.scale),
                 onValueChange = { typing = it },
-                suffix = { Text(w.unit, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { done() }),
-                modifier = Modifier.width(130.dp).onFocusChanged { if (!it.isFocused) done() },
+                modifier = Modifier.width(96.dp).onFocusChanged { if (!it.isFocused) done() },
             )
         }
     }
