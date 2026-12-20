@@ -157,48 +157,6 @@ pub fn slint_image(image: &DecodedImage) -> Image {
     ))
 }
 
-/// What the browse sidebar narrows the library to.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Filters {
-    /// A category, e.g. `terrain`.
-    pub category: Option<String>,
-    /// A pack id, and its name for display.
-    pub pack: Option<(String, String)>,
-    /// A tag set or a single tag: its name, and the tags it stands for.
-    pub tags: Option<(String, Vec<String>)>,
-}
-
-impl Filters {
-    /// The library query for `text` under these filters.
-    pub fn query(&self, text: String) -> AssetQuery {
-        AssetQuery {
-            text,
-            category: self.category.clone(),
-            pack: self.pack.as_ref().map(|(id, _)| id.clone()),
-            tags: self
-                .tags
-                .as_ref()
-                .map(|(_, t)| t.clone())
-                .unwrap_or_default(),
-            offset: 0,
-            limit: usize::MAX,
-        }
-    }
-
-    /// Short description, e.g. `terrain · FA Assets A · [FA] Rugs`.
-    pub fn summary(&self) -> String {
-        [
-            self.category.clone(),
-            self.pack.as_ref().map(|(_, name)| name.clone()),
-            self.tags.as_ref().map(|(name, _)| name.clone()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
-    }
-}
-
 /// Results of the newest search, waiting for the UI thread.
 type Ready = Arc<Mutex<Option<(u64, Vec<AssetSummary>)>>>;
 /// Browse counts of the newest search, waiting for the UI thread.
@@ -278,18 +236,13 @@ impl SearchWorker {
     }
 }
 
-/// The browser grid: rows of as many assets as fit (`columns`) from the current search
-/// result (held in memory), with thumbnails requested only for rows Slint
-/// actually shows.
+/// The browser grid: rows of as many assets as fit (`columns`) of the
+/// session's search result, with thumbnails requested only for rows Slint
+/// actually shows. Searches run on the [`SearchWorker`] when the session
+/// asks for one.
 pub struct AssetGrid {
     assets: Rc<Assets>,
     worker: SearchWorker,
-    text: RefCell<String>,
-    /// Browse filters combined with the text.
-    filters: RefCell<Filters>,
-    generation: Cell<u64>,
-    /// The search text changed since the last result: scroll to the top.
-    text_changed: Cell<bool>,
     items: RefCell<Vec<AssetSummary>>,
     thumbnails: RefCell<HashMap<ContentHash, Image>>,
     /// Thumbnails requested but not ready yet → row to refresh.
@@ -297,40 +250,22 @@ pub struct AssetGrid {
     notify: ModelNotify,
     /// Assets per row, as many as fit the library's width.
     columns: Cell<usize>,
-    /// The active tool's library category (`Tool::asset_category`; empty:
-    /// none) and whether "For this tool" narrows the grid to it.
-    tool_category: RefCell<String>,
-    for_tool: Cell<bool>,
-    /// Assets picked lately, newest first, and whether "Recent" shows only
-    /// them (in that order).
-    recent: RefCell<Vec<ContentHash>>,
-    show_recent: Cell<bool>,
+    /// The session's result revision the grid shows.
+    shown: Cell<Option<u64>>,
 }
-
-/// How many picked assets "Recent" remembers.
-const RECENT: usize = 60;
 
 impl AssetGrid {
     pub fn new(assets: Rc<Assets>, worker: SearchWorker) -> Self {
-        let grid = Self {
+        Self {
             assets,
             worker,
-            text: RefCell::default(),
-            filters: RefCell::default(),
-            generation: Cell::new(0),
-            text_changed: Cell::new(false),
             items: RefCell::default(),
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
             notify: ModelNotify::default(),
             columns: Cell::new(COLUMNS),
-            tool_category: RefCell::default(),
-            for_tool: Cell::new(false),
-            recent: RefCell::default(),
-            show_recent: Cell::new(false),
-        };
-        grid.search("");
-        grid
+            shown: Cell::new(None),
+        }
     }
 
     /// Lays the grid out in `columns` per row (the library's width changed).
@@ -343,122 +278,37 @@ impl AssetGrid {
         }
     }
 
-    /// Number of assets in the current result.
+    /// Number of assets shown.
     pub fn count(&self) -> usize {
         self.items.borrow().len()
     }
 
-    /// Starts a new search; the result arrives via [`AssetGrid::results_arrived`].
-    pub fn search(&self, text: &str) {
-        if *self.text.borrow() != text {
-            self.text_changed.set(true);
-        }
-        *self.text.borrow_mut() = text.to_string();
-        self.send(false);
-    }
-
-    /// The current browse filters.
-    pub fn filters(&self) -> Filters {
-        self.filters.borrow().clone()
-    }
-
-    /// Replaces the browse filters and searches again from the top.
-    pub fn set_filters(&self, filters: Filters) {
-        *self.filters.borrow_mut() = filters;
-        self.text_changed.set(true);
-        self.send(false);
-    }
-
-    /// The active tool changed; with "For this tool" on, searches again.
-    pub fn set_tool_category(&self, category: &str) {
-        if *self.tool_category.borrow() == category {
-            return;
-        }
-        *self.tool_category.borrow_mut() = category.to_string();
-        if self.for_tool.get() {
-            self.text_changed.set(true);
-            self.send(false);
-        }
-    }
-
-    /// Turns "For this tool" on or off.
-    pub fn set_for_tool(&self, on: bool) {
-        if self.for_tool.replace(on) != on {
-            self.text_changed.set(true);
-            self.send(false);
-        }
-    }
-
-    /// Turns "Recent" on or off.
-    pub fn set_show_recent(&self, on: bool) {
-        if self.show_recent.replace(on) != on {
-            self.text_changed.set(true);
-            self.send(false);
-        }
-    }
-
-    /// An asset was picked: it goes to the front of "Recent".
-    pub fn used(&self, hash: &ContentHash) {
-        let mut recent = self.recent.borrow_mut();
-        recent.retain(|h| h != hash);
-        recent.insert(0, hash.clone());
-        recent.truncate(RECENT);
-    }
-
-    /// The assets picked lately, newest first.
-    pub fn recent(&self) -> std::cell::Ref<'_, Vec<ContentHash>> {
-        self.recent.borrow()
-    }
-
-    /// Restores the assets picked lately (newest first).
-    pub fn set_recent(&self, mut recent: Vec<ContentHash>) {
-        recent.truncate(RECENT);
-        *self.recent.borrow_mut() = recent;
-    }
-
-    /// Re-runs the current search after the library changed (an import).
-    pub fn refresh(&self) {
-        self.send(true);
-    }
-
-    fn send(&self, library_changed: bool) {
-        let generation = self.generation.get() + 1;
-        self.generation.set(generation);
-        let mut query = self.filters.borrow().query(self.text.borrow().clone());
-        let category = self.tool_category.borrow();
-        if self.for_tool.get() && !category.is_empty() {
-            query.category = Some(category.clone());
-        }
+    /// Runs the search the session asked for on the worker.
+    pub fn search(&self, generation: u64, query: AssetQuery, library_changed: bool) {
         let _ = self
             .worker
             .requests
             .send((generation, query, library_changed));
     }
 
-    /// Takes the newest browse counts, if they belong to the newest search.
-    pub fn facets_arrived(&self) -> Option<AssetFacets> {
-        let (generation, facets) = self.worker.facets.lock().unwrap().take()?;
-        (generation == self.generation.get()).then_some(facets)
+    /// The newest search result, if one arrived.
+    pub fn take_results(&self) -> Option<(u64, Vec<AssetSummary>)> {
+        self.worker.ready.lock().unwrap().take()
     }
 
-    /// Takes the newest search result, if it belongs to the newest search.
-    /// Returns `true` if the view should scroll to the top (the search text
-    /// changed; refreshes after imports keep the position).
-    pub fn results_arrived(&self) -> bool {
-        let Some((generation, items)) = self.worker.ready.lock().unwrap().take() else {
-            return false;
-        };
-        if generation != self.generation.get() {
-            return false;
+    /// The newest browse counts, if they arrived.
+    pub fn take_facets(&self) -> Option<(u64, AssetFacets)> {
+        self.worker.facets.lock().unwrap().take()
+    }
+
+    /// Shows the session's result `revision` if the grid doesn't yet.
+    pub fn show(&self, revision: u64, items: &[AssetSummary]) {
+        if self.shown.replace(Some(revision)) == Some(revision) {
+            return;
         }
-        *self.items.borrow_mut() = if self.show_recent.get() {
-            recent_first(items, &self.recent.borrow())
-        } else {
-            items
-        };
+        *self.items.borrow_mut() = items.to_vec();
         self.waiting.borrow_mut().clear();
         self.notify.reset();
-        self.text_changed.replace(false)
     }
 
     fn item(&self, index: usize) -> Option<AssetSummary> {
@@ -502,15 +352,6 @@ impl AssetGrid {
         }
     }
 
-    /// The asset shown at `hash`, if loaded.
-    pub fn summary(&self, hash: &ContentHash) -> Option<AssetSummary> {
-        self.items
-            .borrow()
-            .iter()
-            .find(|a| &a.hash == hash)
-            .cloned()
-    }
-
     /// Refreshes rows whose thumbnails have arrived.
     pub fn thumbnails_arrived(&self) {
         let rows: Vec<usize> = {
@@ -534,13 +375,6 @@ impl AssetGrid {
     }
 }
 
-/// The `recent` assets among `items`, in `recent`'s order.
-fn recent_first(items: Vec<AssetSummary>, recent: &[ContentHash]) -> Vec<AssetSummary> {
-    let mut by_hash: HashMap<ContentHash, AssetSummary> =
-        items.into_iter().map(|a| (a.hash.clone(), a)).collect();
-    recent.iter().filter_map(|h| by_hash.remove(h)).collect()
-}
-
 impl Model for AssetGrid {
     type Data = AssetRow;
 
@@ -562,35 +396,5 @@ impl Model for AssetGrid {
 
     fn model_tracker(&self) -> &dyn ModelTracker {
         &self.notify
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn asset(n: char) -> AssetSummary {
-        AssetSummary {
-            hash: ContentHash::parse(&format!("sha256-{}", n.to_string().repeat(64))).unwrap(),
-            name: n.to_string(),
-            category: "objects".into(),
-            pack: "pack".into(),
-            width: 1,
-            height: 1,
-            colorable: false,
-            wall_mounted: false,
-            tintable: false,
-        }
-    }
-
-    #[test]
-    fn recent_shows_only_picked_assets_newest_first() {
-        let items = vec![asset('a'), asset('b'), asset('c')];
-        let recent = [asset('c').hash, asset('d').hash, asset('a').hash];
-        let names: Vec<String> = recent_first(items, &recent)
-            .into_iter()
-            .map(|a| a.name)
-            .collect();
-        assert_eq!(names, ["c", "a"]);
     }
 }

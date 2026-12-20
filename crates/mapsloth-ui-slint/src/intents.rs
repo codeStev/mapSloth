@@ -9,7 +9,7 @@ use mapsloth_application::snap::{SnapMode, SnapSettings};
 use mapsloth_plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 
-use crate::{MainWindow, State, files, sound};
+use crate::{MainWindow, State, browse, files, sound};
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -38,7 +38,6 @@ pub fn with_session<R>(
         services,
         assets,
         map_size,
-        selected_asset,
         ..
     } = s;
     let library = assets.library.borrow();
@@ -48,7 +47,6 @@ pub fn with_session<R>(
         assets: assets.as_ref(),
         view_size: *map_size,
         snap,
-        picked_asset: selected_asset.as_ref(),
     };
     f(session, &mut cx)
 }
@@ -59,7 +57,6 @@ pub fn look<R>(ui: &MainWindow, s: &State, f: impl FnOnce(&Session, &ViewContext
         assets: s.assets.as_ref(),
         view_size: s.map_size,
         snap: snap(ui, s.session.camera().unwrap_or_default().zoom),
-        picked_asset: s.selected_asset.as_ref(),
     };
     f(&s.session, &view)
 }
@@ -76,6 +73,11 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
             match event {
                 Event::PreviewDoor(door) => s.door_preview = Some((door, Instant::now())),
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
+                Event::SearchAssets {
+                    generation,
+                    query,
+                    library_changed,
+                } => s.grid.search(generation, query, library_changed),
                 question => answer = files::show(question).or(answer),
             }
         }
@@ -86,6 +88,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
     }
     s.after_session(generation);
     show_tool(ui, s);
+    show_library(ui, s);
     handled
 }
 
@@ -107,10 +110,20 @@ pub fn show_tool(ui: &MainWindow, s: &mut State) {
     ui.set_plugin_title(title.into());
     // The library's "For this tool" follows the active tool.
     ui.set_library_tool_category(tool.asset_category.as_str().into());
-    s.grid.set_tool_category(&tool.asset_category);
     ui.set_tool_cursor(match tool.cursor {
         Cursor::Default => 0,
         Cursor::Crosshair => 1,
         Cursor::Grab => 2,
     });
+}
+
+/// Shows the session's library: the asset grid (from the top after a new
+/// search) and the browse tree.
+fn show_library(ui: &MainWindow, s: &mut State) {
+    s.grid
+        .show(s.session.assets_revision(), s.session.assets_shown());
+    if s.session.take_scroll_to_top() {
+        ui.set_asset_scroll(0.0);
+    }
+    browse::show(s);
 }

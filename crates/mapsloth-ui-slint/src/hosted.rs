@@ -13,7 +13,6 @@ use mapsloth_plugin_api::{
     Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS, Shape,
     Style, ToolKey, ToolView, Widget,
 };
-pub use mapsloth_session::PLACE_TOOL as PLACE;
 use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
 
@@ -148,12 +147,6 @@ pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
 /// Whether the active tool's pointer is a brush.
 pub fn is_brush(s: &State) -> bool {
     s.session.active_tool().is_some_and(|t| t.is_brush)
-}
-
-/// An asset was picked in the browser: `true` if the active tool works
-/// with it (else the host switches to placing it).
-pub fn asset_picked(ui: &MainWindow, s: &mut State, asset: &ContentHash) -> bool {
-    send(ui, s, Intent::PickAsset(asset.clone())) == Handled::Yes
 }
 
 /// Options of every hosted tool, for the settings file.

@@ -118,6 +118,8 @@ impl Session {
     pub(crate) fn forget_view(&mut self) {
         self.selection = Default::default();
         self.camera = None;
+        self.drag = None;
+        self.guides.clear();
     }
 
     pub(crate) fn history_step(&mut self, redo: bool, cx: &mut Context) {
@@ -184,6 +186,7 @@ impl Session {
                 Err(e) => format!("Could not cancel: {e}"),
             };
             self.set_status(status);
+            self.drag_cancelled();
         } else if let Some(name) = self.active_tool().map(|t| t.name)
             && self.leave_tool(cx) == Handled::Yes
         {

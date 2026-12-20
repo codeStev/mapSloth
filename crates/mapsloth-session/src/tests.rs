@@ -15,7 +15,7 @@ use mapsloth_application::{
         SceneRepository, SequentialIdGenerator,
     },
     snap::SnapSettings,
-    testing::{EmptyAssetLibrary, MemoryRecoveryStore, MemorySceneRepository},
+    testing::{EmptyAssetLibrary, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
 };
 use mapsloth_domain::{
     color::Appearance,
@@ -106,6 +106,8 @@ pub(crate) struct Fixture {
     repository: Arc<MemorySceneRepository>,
     recovery: Arc<MemoryRecoveryStore>,
     broken: Broken,
+    /// The saved stamps, shared with the session.
+    pub(crate) prefabs: MemoryPrefabStore,
 }
 
 impl Fixture {
@@ -117,6 +119,7 @@ impl Fixture {
         let mut ids = SequentialIdGenerator::default();
         let (repository, recovery) = (Arc::default(), Arc::default());
         let broken = Broken::default();
+        let prefabs = MemoryPrefabStore::default();
         let ports = SessionPorts {
             repository: Arc::new(SharedRepository(
                 Arc::clone(&repository),
@@ -125,6 +128,7 @@ impl Fixture {
             recovery: Box::new(SharedRecovery(Arc::clone(&recovery), Arc::clone(&broken))),
             importers: vec![Arc::new(OtherImporter)],
             tools,
+            prefabs: Box::new(prefabs.clone()),
         };
         let session = Session::new(ports, Document::new(new_scene(&mut ids)));
         Self {
@@ -133,6 +137,7 @@ impl Fixture {
             repository,
             recovery,
             broken,
+            prefabs,
         }
     }
 
@@ -149,7 +154,6 @@ impl Fixture {
             assets: &NoAssets,
             view_size: Point::new(640.0, 480.0),
             snap: SnapSettings::default(),
-            picked_asset: None,
         };
         let handled = self.session.dispatch(intent, &mut cx);
         let events = std::iter::from_fn(|| self.session.next_event()).collect();
@@ -162,7 +166,6 @@ impl Fixture {
             assets: &NoAssets,
             view_size: Point::new(640.0, 480.0),
             snap: SnapSettings::default(),
-            picked_asset: None,
         };
         f(&self.session, &view)
     }

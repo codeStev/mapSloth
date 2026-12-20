@@ -67,7 +67,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::Point,
     id::{DoorId, LayerId, LevelId},
-    scene::{ContentHash, GridKind},
+    scene::GridKind,
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
 use mapsloth_session::{Session, SessionPorts};
@@ -158,12 +158,9 @@ struct State {
     hosted: hosted::Hosted,
     /// Service plugins and whether they run.
     service_list: Vec<services::Hosted>,
-    /// Asset placed by the Place tool.
-    selected_asset: Option<ContentHash>,
-    /// The asset the inspector's File row was last built for and whether
-    /// it was the Place tool's picked one (`None`: never built), so the
+    /// The inspector's File row last built (`None`: never built), so the
     /// library is asked only when it changes.
-    located: RefCell<Option<(Option<ContentHash>, bool)>>,
+    located: RefCell<Option<Option<mapsloth_session::FileRow>>>,
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
@@ -308,7 +305,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let worker = assets::SearchWorker::start(open_library.clone(), &ui);
     let grid = Rc::new(assets::AssetGrid::new(assets.clone(), worker));
     ui.set_asset_rows(ModelRc::from(grid.clone()));
-    let browse = Rc::new(browse::FilterTree::new(grid.clone()));
+    let browse = Rc::new(browse::FilterTree::default());
     ui.set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
         repository: Arc::clone(&repository),
@@ -327,6 +324,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             recovery,
             importers,
             tools,
+            prefabs,
         },
         Document::new(new_scene(services.ids.as_mut())),
     );
@@ -339,7 +337,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::default(),
         service_list: services::hosted(service_plugins),
-        selected_asset: None,
         located: RefCell::new(None),
         vision_from: None,
         door_preview: None,
@@ -357,7 +354,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         assets,
         grid,
         browse,
-        stamps: Rc::new(stamps::StampShelf::new(prefabs)),
+        stamps: Rc::new(stamps::StampShelf::default()),
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
@@ -404,6 +401,11 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             Err(e) => s.status = e.to_string(),
         }
         hosted::start(&ui, &mut s);
+        intents::send(
+            &ui,
+            &mut s,
+            mapsloth_session::Intent::SearchAssets(String::new()),
+        );
     }
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&ui, &mut state.borrow_mut());
@@ -469,14 +471,16 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
+    stamps::show(ui, state);
     ui.set_selected_asset(
         state
-            .selected_asset
-            .as_ref()
+            .session
+            .picked_asset()
             .map(|h| h.as_str().to_string())
             .unwrap_or_default()
             .into(),
     );
+    input::show_guides(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
     ui.set_grid_kind(match state.session.document().scene().grid.kind {
@@ -492,7 +496,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     edit::show_size(ui, state);
     hosted::show(ui, state);
     ui.set_darkness_index(edit::shown_darkness(state));
-    ui.set_filter_summary(state.grid.filters().summary().into());
+    ui.set_filter_summary(state.session.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();

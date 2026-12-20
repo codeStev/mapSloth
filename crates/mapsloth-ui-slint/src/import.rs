@@ -7,7 +7,9 @@ use mapsloth_domain::scene::ContentHash;
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, Shared, State, action, hosted, with_state};
+use mapsloth_session::Intent;
+
+use crate::{MainWindow, Shared, State, action, intents::send, with_state};
 
 /// Packs whose author asks other mapping software not to read them get
 /// one confirmation listing them all; the import is never refused
@@ -123,10 +125,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_import_finished(with_state(
         ui,
         state,
-        |_, s, summary: slint::SharedString| {
+        |ui, s, summary: slint::SharedString| {
             s.importing = false;
             s.assets.forget_sizes();
-            s.grid.refresh();
+            send(ui, s, Intent::LibraryChanged);
             s.status = summary.into();
         },
     ));
@@ -135,35 +137,25 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_asset_columns(with_state(ui, state, |_, s, columns: i32| {
         s.grid.set_columns(usize::try_from(columns).unwrap_or(1));
     }));
-    ui.on_library_for_tool_toggled(with_state(ui, state, |_, s, on: bool| {
-        s.grid.set_for_tool(on);
+    ui.on_library_for_tool_toggled(with_state(ui, state, |ui, s, on: bool| {
+        send(ui, s, Intent::LibraryForTool(on));
     }));
-    ui.on_library_recent_toggled(with_state(ui, state, |_, s, on: bool| {
-        s.grid.set_show_recent(on);
+    ui.on_library_recent_toggled(with_state(ui, state, |ui, s, on: bool| {
+        send(ui, s, Intent::LibraryRecent(on));
     }));
-    ui.on_search_assets(with_state(ui, state, |_, s, text: slint::SharedString| {
-        s.grid.search(&text);
+    ui.on_search_assets(with_state(ui, state, |ui, s, text: slint::SharedString| {
+        send(ui, s, Intent::SearchAssets(text.into()));
     }));
 
     ui.on_pick_asset(with_state(ui, state, |ui, s, hash: slint::SharedString| {
-        let Some(hash) = ContentHash::parse(&hash) else {
-            return;
-        };
-        let name = s.grid.summary(&hash).map(|a| a.name).unwrap_or_default();
-        s.selected_asset = Some(hash.clone());
-        s.grid.used(&hash);
-        // Tools that work with assets keep going with the picked one; the
-        // others switch to Place.
-        s.status = format!("Picked “{name}” – it's used by this tool's options");
-        if !hosted::asset_picked(ui, s, &hash) {
-            ui.set_tool(hosted::PLACE.into());
-            s.status = format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)");
+        if let Some(hash) = ContentHash::parse(&hash) {
+            send(ui, s, Intent::PickAsset(hash));
         }
     }));
 
     ui.on_search_ready(action(ui, state, |ui, s| {
-        if s.grid.results_arrived() {
-            ui.set_asset_scroll(0.0);
+        if let Some((generation, items)) = s.grid.take_results() {
+            send(ui, s, Intent::AssetsFound { generation, items });
         }
     }));
 

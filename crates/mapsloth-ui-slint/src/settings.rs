@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
-use crate::{MainWindow, State, hosted, print, services, stamps, theme, vtt};
+use mapsloth_session::Intent;
+
+use crate::{MainWindow, State, hosted, intents::send, print, services, stamps, theme, vtt};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -25,13 +27,13 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     apply_layout(ui, &settings.layout);
     print::restore_settings(ui, &settings.layout);
     stamps::refresh_if_shown(ui, s);
-    // The library's filters and what was picked lately.
-    s.grid.set_for_tool(ui.get_library_for_tool());
-    s.grid.set_show_recent(ui.get_library_recent());
+    // What was picked lately and the library's filters.
     if let Some(recent) = settings.layout.get(RECENT) {
-        s.grid
-            .set_recent(recent.split(' ').filter_map(ContentHash::parse).collect());
+        let recent = recent.split(' ').filter_map(ContentHash::parse).collect();
+        s.session.restore_recent_assets(recent);
     }
+    send(ui, s, Intent::LibraryForTool(ui.get_library_for_tool()));
+    send(ui, s, Intent::LibraryRecent(ui.get_library_recent()));
     s.session.restore_color(Color::from_hex(&settings.color));
     s.autosave_seconds = settings.autosave_seconds;
     theme::set_density(ui, s, settings.density == theme::COMPACT);
@@ -62,7 +64,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         links: vtt::settings(s),
         layout: {
             let mut layout = layout(ui);
-            let recent = s.grid.recent();
+            let recent = s.session.recent_assets();
             let recent: Vec<&str> = recent.iter().map(ContentHash::as_str).collect();
             layout.insert(RECENT.to_string(), recent.join(" "));
             print::store_settings(ui, &mut layout);
