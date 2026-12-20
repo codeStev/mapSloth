@@ -28,6 +28,19 @@ fn all() -> Vec<Scenario> {
     all
 }
 
+/// Makes the runner's maps folder, with the scenario packs in it.
+#[cfg(test)]
+fn prepare(folder: &Path) {
+    std::fs::create_dir_all(folder).expect("the maps folder");
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios/packs");
+    for entry in std::fs::read_dir(packs)
+        .expect("the scenario packs")
+        .flatten()
+    {
+        std::fs::copy(entry.path(), folder.join(entry.file_name())).expect("a pack copied");
+    }
+}
+
 /// The platform directories, in `root`.
 #[cfg(test)]
 fn dirs(root: &Path) -> Dirs {

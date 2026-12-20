@@ -8,7 +8,9 @@ Steps address elements by their semantic id, listed in `crates/mapsloth-session/
 - `tool <tool id>`: switches to a tool, e.g. `mapsloth.wall`.
 - `tap <x>,<y> …`: taps the map at grid points, in order.
 - `panel <widget id>`: presses a button in the active tool's panel (ids are the tool's, ADR-0036).
-- `answer save`: the next question where to save takes the suggested name. Written before the step that asks.
-- `expect <id> "<text>"` or `expect <id> starts "<text>"`: what a text shows.
+- `answer save`: the next question where to save takes the suggested name; `answer packs`: the next question which packs to import takes the packs in `packs/` (the runners copy them into their folder). Written before the step that asks.
+- `expect <id> "<text>"` or `expect <id> starts "<text>"`: what a text shows, waited for up to 10 s (background jobs such as an import).
+
+`packs/` holds a synthetic pack (`synthetic.dungeondraft_pack`, written by `mapsloth-adapter-assets`' test `the_scenario_pack_is_current`; never a bought pack).
 
 Lines starting with `#` are comments. A new element goes into `ELEMENTS`, gets a Compose `testTag` and an arm in the desktop's scenario driver (`crates/mapsloth-scenarios/src/desktop.rs`); `cargo xtask parity` checks both.
