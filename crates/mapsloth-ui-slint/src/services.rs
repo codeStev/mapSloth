@@ -16,9 +16,7 @@ use mapsloth_plugin_api::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, VecModel};
 
-use crate::{
-    MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, vtt, with_state,
-};
+use crate::{MainWindow, Shared, State, files, generated::ServiceRow, hosted, refresh, with_state};
 
 /// Settings key under which a service's on/off state is kept.
 const ENABLED: &str = "enabled";
@@ -109,7 +107,7 @@ impl Documents for AppDocuments<'_> {
     }
 
     fn vtt_target(&self) -> Option<VttTarget> {
-        vtt::target(self.1)
+        self.1.session.vtt_target()
     }
 }
 

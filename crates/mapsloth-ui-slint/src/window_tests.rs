@@ -242,6 +242,42 @@ fn a_renamed_connection_shows_its_new_name_in_the_menu() {
 }
 
 #[test]
+fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_conn_add();
+        app.ui.set_conn_url("http://relay:3010".into());
+        app.ui.set_conn_key("secret".into());
+        app.ui.invoke_conn_apply();
+        assert_eq!(app.ui.get_conn_key().as_str(), "", "the key was taken");
+        app.ui.set_export_target(1);
+        app.ui.invoke_vtt_opened();
+        app.ui.invoke_vtt_target_changed();
+        settle_until(|| !app.ui.get_vtt_busy());
+        assert_eq!(app.ui.get_vtt_worlds().row_count(), 1);
+        assert_eq!(
+            app.ui.get_vtt_note().as_str(),
+            "1 world, 1 open. Pick the one to send to."
+        );
+        app.ui.set_vtt_world(0);
+        app.ui.invoke_vtt_world_picked();
+        settle_until(|| app.ui.get_vtt_rows().row_count() == 1);
+        assert_eq!(
+            app.ui.get_vtt_rows().row_data(0).unwrap().label.as_str(),
+            "Scenes (top level)"
+        );
+        app.ui.set_vtt_scene_name("Cave".into());
+        app.ui.invoke_vtt_send();
+        settle_until(|| app.ui.get_status().starts_with("Sent to"));
+        assert_eq!(
+            app.state.borrow().session.document().scene().name,
+            "Cave",
+            "the map takes the name it was sent under"
+        );
+    });
+}
+
+#[test]
 fn check_connection_says_what_to_enter_first() {
     on_ui_thread(|| {
         let app = window();

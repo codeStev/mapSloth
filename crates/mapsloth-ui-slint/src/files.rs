@@ -145,6 +145,32 @@ pub fn show(event: Event) -> Option<Answer> {
             None
         }
         // Not for dialogs (`intents.rs` plays them).
+        Event::AskUpdateScene { name, world } => Some(Answer::SendScene(
+            MessageDialog::new()
+                .set_level(MessageLevel::Info)
+                .set_title("Update the scene?")
+                .set_description(format!(
+                    "“{world}” has the scene “{name}” from an earlier send. Update it?\n\n\
+                     MapSloth replaces its own walls, doors, lights, regions and images; \
+                     tokens, notes and what you added in Foundry stay."
+                ))
+                .set_buttons(MessageButtons::YesNo)
+                .show()
+                == MessageDialogResult::Yes,
+        )),
+        Event::AskReplaceScene { world } => Some(Answer::SendScene(
+            MessageDialog::new()
+                .set_level(MessageLevel::Warning)
+                .set_title("Replace that scene's walls and lights?")
+                .set_description(format!(
+                    "MapSloth didn't send the scene picked in “{world}”. Updating it with this map \
+                     replaces all its walls, doors, lights, regions and levels (and their images); \
+                     tokens, notes, tiles and drawings stay.\n\nUpdate it?"
+                ))
+                .set_buttons(MessageButtons::YesNo)
+                .show()
+                == MessageDialogResult::Yes,
+        )),
         Event::AskShrinkMap { lost } => Some(Answer::ShrinkMap(confirm_outside(&lost))),
         Event::AskRemoveTerrain { level } => {
             let answer = MessageDialog::new()
@@ -160,7 +186,15 @@ pub fn show(event: Event) -> Option<Answer> {
         Event::PreviewDoor(_)
         | Event::PreviewSound(_)
         | Event::SearchAssets { .. }
-        | Event::LibraryImported => None,
+        | Event::LibraryImported
+        | Event::FillSendFields { .. }
+        | Event::FillConnFields { .. }
+        | Event::ConnKeyTaken
+        | Event::FolderCreated
+        | Event::CloseSendDialog
+        | Event::SendTargetReset
+        | Event::OpenVttConnections
+        | Event::OpenSendDialog => None,
     }
 }
 

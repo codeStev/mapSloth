@@ -9,7 +9,7 @@ use mapsloth_application::snap::{SnapMode, SnapSettings};
 use mapsloth_plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 
-use crate::{MainWindow, State, browse, files, sound};
+use crate::{MainWindow, State, browse, files, sound, vtt};
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -79,6 +79,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
                     library_changed,
                 } => s.grid.search(generation, query, library_changed),
                 Event::LibraryImported => s.assets.forget_sizes(),
+                event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),
             }
         }

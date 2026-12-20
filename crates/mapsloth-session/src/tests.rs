@@ -9,7 +9,7 @@ use std::{
 };
 
 use mapsloth_application::{
-    bake::LevelBake,
+    bake::{LevelBake, SeparateArt},
     document::{Document, new_scene},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
@@ -17,16 +17,20 @@ use mapsloth_application::{
         RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
     },
     print::{bake::PageImages, model::Page},
+    secrets::MemorySecretStore,
     snap::SnapSettings,
     testing::{EmptyAssetLibrary, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
 };
+use mapsloth_domain::door::DoorSound;
 use mapsloth_domain::{
     color::Appearance,
     geometry::Point,
     scene::{ContentHash, Scene},
 };
 use mapsloth_plugin_api::{
-    ExportError, Exporter, Handled, ImportError, Imported, Importer, PrintWriter, Tool,
+    Connection, Destination, DoorSoundFiles, ExportError, Exporter, Handled, ImportError, Imported,
+    Importer, LinkError, PrintWriter, SceneState, Sent, Tool, VttFolder, VttLink, VttStructure,
+    World,
 };
 
 use super::*;
@@ -145,6 +149,112 @@ impl PrintWriter for PagePrinter {
     }
 }
 
+/// A VTT with one open world, "Dev", and a folder "Maps"; the scene it
+/// finds is `state`; it notes every scene sent.
+pub(crate) struct FakeLink {
+    pub(crate) state: Mutex<SceneState>,
+    pub(crate) sent: Mutex<Vec<String>>,
+    exporter: NoteExporter,
+}
+
+impl Default for FakeLink {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(SceneState::Missing),
+            sent: Mutex::default(),
+            exporter: NoteExporter::default(),
+        }
+    }
+}
+
+/// The fake VTT's world.
+pub(crate) fn dev_world() -> World {
+    World {
+        id: "fvtt_1".into(),
+        world: "dev".into(),
+        title: "Dev".into(),
+        version: "14".into(),
+        system: "dnd5e".into(),
+        online: true,
+    }
+}
+
+impl VttLink for FakeLink {
+    fn id(&self) -> &str {
+        "foundry"
+    }
+    fn name(&self) -> &str {
+        "Foundry VTT"
+    }
+    fn exporter(&self) -> &dyn Exporter {
+        &self.exporter
+    }
+    fn worlds(&self, connection: &Connection) -> Result<Vec<World>, LinkError> {
+        if connection.key != "secret" {
+            return Err(LinkError::Remote("the relay refused the key".into()));
+        }
+        Ok(vec![dev_world()])
+    }
+    fn scene_id(&self, scene: &Scene) -> String {
+        format!("{:016x}", scene.id.0)
+    }
+    fn scene_state(&self, _: &Connection, _: &World, _: &str) -> Result<SceneState, LinkError> {
+        Ok(*self.state.lock().unwrap())
+    }
+    fn structure(&self, _: &Connection, _: &World) -> Result<VttStructure, LinkError> {
+        Ok(VttStructure {
+            folders: vec![VttFolder {
+                path: vec!["Maps".into()],
+                id: "f1".into(),
+            }],
+            scenes: Vec::new(),
+        })
+    }
+    fn create_folder(
+        &self,
+        _: &Connection,
+        _: &World,
+        name: &str,
+        parent: Option<&VttFolder>,
+    ) -> Result<VttFolder, LinkError> {
+        let mut path = parent.map(|p| p.path.clone()).unwrap_or_default();
+        path.push(name.to_string());
+        Ok(VttFolder {
+            path,
+            id: format!("new-{name}"),
+        })
+    }
+    fn door_sound(
+        &self,
+        _: &Connection,
+        _: &str,
+        _: DoorSound,
+    ) -> Result<DoorSoundFiles, LinkError> {
+        Ok(DoorSoundFiles {
+            open: Vec::new(),
+            close: Vec::new(),
+        })
+    }
+    fn send(
+        &self,
+        _: &Connection,
+        to: &Destination<'_>,
+        _: &Scene,
+        _: &[LevelBake],
+        _: &SeparateArt,
+        progress: &mut dyn FnMut(&str),
+    ) -> Result<Sent, LinkError> {
+        progress("Uploading 1 image…");
+        self.sent.lock().unwrap().push(to.scene.to_string());
+        Ok(Sent {
+            created: *self.state.lock().unwrap() == SceneState::Missing,
+            images: 1,
+            unchanged: 0,
+            removed: 0,
+        })
+    }
+}
+
 /// An empty library that imports packs: two new assets each, except from
 /// files named `broken…`; packs named `nope…` ask not to be read.
 pub(crate) struct PackLibrary;
@@ -244,6 +354,10 @@ pub(crate) struct Fixture {
     pub(crate) exporter: Arc<NoteExporter>,
     /// How often the session signalled news.
     pub(crate) changed: Arc<AtomicUsize>,
+    /// The VTT maps are sent to.
+    pub(crate) link: Arc<FakeLink>,
+    /// The connections' API keys.
+    pub(crate) secrets: Arc<MemorySecretStore>,
 }
 
 impl Fixture {
@@ -257,6 +371,8 @@ impl Fixture {
         let broken = Broken::default();
         let prefabs = MemoryPrefabStore::default();
         let exporter = Arc::new(NoteExporter::default());
+        let link = Arc::new(FakeLink::default());
+        let secrets = Arc::new(MemorySecretStore::default());
         let changed = Arc::new(AtomicUsize::new(0));
         let signal = Arc::clone(&changed);
         let ports = SessionPorts {
@@ -272,6 +388,8 @@ impl Fixture {
             open_library: Arc::new(|| Ok(Box::new(PackLibrary) as Box<dyn AssetLibrary + Send>)),
             images: Arc::new(Grey),
             printer: Arc::new(PagePrinter),
+            links: vec![link.clone() as Arc<dyn VttLink>],
+            secrets: secrets.clone(),
             changed: Arc::new(move || {
                 signal.fetch_add(1, Ordering::SeqCst);
             }),
@@ -286,6 +404,8 @@ impl Fixture {
             prefabs,
             exporter,
             changed,
+            link,
+            secrets,
         }
     }
 

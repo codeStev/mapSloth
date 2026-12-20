@@ -24,6 +24,7 @@ mod library;
 mod print;
 mod stamps;
 mod tools;
+mod vtt;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
@@ -32,6 +33,7 @@ pub use export::RESOLUTIONS;
 pub use jobs::Changed;
 pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
 pub use library::{FilterRow, Filters};
+use mapsloth_application::secrets::SecretStore;
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
     autosave::Autosave,
@@ -52,13 +54,14 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
-    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Tool, ToolKey,
+    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Tool, ToolKey, VttLink,
 };
 pub use print::{
     PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
 };
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
+pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +242,51 @@ pub enum Intent {
     DropPrintMap,
     /// Save the print (asks where).
     SavePrint(PrintForm),
+    /// The send dialog opened on target `target` (0: File, then the
+    /// connections; the UI keeps which one is chosen).
+    VttOpened(usize),
+    /// The send dialog's target changed (0: File, then the connections).
+    VttTargetChanged(usize),
+    /// List the chosen connection's worlds again.
+    VttRefresh,
+    /// A world was picked in the send dialog (`None`: none).
+    VttWorldPicked(Option<usize>),
+    /// A row of the *Where* tree was picked.
+    VttRowPicked {
+        /// The row.
+        row: usize,
+        /// The scene name typed (for what *Send* does).
+        scene_name: String,
+    },
+    /// Create a folder in the picked world, in the picked folder.
+    VttCreateFolder(String),
+    /// Send the map to the chosen connection.
+    VttSend(SendForm),
+    /// *Update in Foundry*: send again where the map went last.
+    VttQuickSend {
+        /// Pixels per grid cell.
+        ppc: u32,
+    },
+    /// *VTT connections* opened.
+    ConnOpened,
+    /// Another connection was picked there (the fields as they are go to
+    /// the one shown first).
+    ConnPicked {
+        /// Its index among the connections.
+        index: usize,
+        /// The fields.
+        form: ConnForm,
+    },
+    /// Add a connection.
+    ConnAdd(ConnForm),
+    /// Remove the connection shown, with its key.
+    ConnRemove,
+    /// Remove the connection's kept API key.
+    ConnForgetKey,
+    /// Check the connection shown (asks its relay for its worlds).
+    ConnCheck(ConnForm),
+    /// Take the fields into the connection shown.
+    ConnApply(ConnForm),
     /// The session signalled news ([`SessionPorts::changed`]): take what
     /// the background jobs handed back.
     Poll,
@@ -332,6 +380,9 @@ pub enum Answer {
     Paths(Vec<PathBuf>),
     /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
     ImportRestricted(bool),
+    /// To [`Event::AskUpdateScene`] and [`Event::AskReplaceScene`]: send
+    /// (`true`).
+    SendScene(bool),
 }
 
 /// What to do with unsaved changes.
@@ -399,6 +450,53 @@ pub enum Event {
     },
     /// Assets were imported: what the UI cached about them is stale.
     LibraryImported,
+    /// Ask before updating scene `name` sent to `world` earlier; answer
+    /// with [`Answer::SendScene`].
+    AskUpdateScene {
+        /// The scene's name.
+        name: String,
+        /// The world's title.
+        world: String,
+    },
+    /// Ask before updating a scene MapSloth didn't send in `world`; answer
+    /// with [`Answer::SendScene`].
+    AskReplaceScene {
+        /// The world's title.
+        world: String,
+    },
+    /// Fill the send dialog's fields.
+    FillSendFields {
+        /// The scene's name.
+        scene_name: String,
+        /// Shown in the navigation.
+        navigation: bool,
+        /// Activated.
+        activate: bool,
+        /// Starts at the map's view.
+        start_view: bool,
+    },
+    /// Close the send dialog (the send runs).
+    CloseSendDialog,
+    /// Choose *File* as the send target again (the connection chosen was
+    /// removed).
+    SendTargetReset,
+    /// Open *VTT connections* (there is none to send with).
+    OpenVttConnections,
+    /// Open the send dialog (no world picked yet).
+    OpenSendDialog,
+    /// A folder was created: the new folder's field empties.
+    FolderCreated,
+    /// Fill *VTT connections*' fields with the connection shown.
+    FillConnFields {
+        /// Its name.
+        name: String,
+        /// Its relay's address.
+        url: String,
+        /// Smaller images.
+        smaller: bool,
+    },
+    /// The typed API key was kept: its field empties.
+    ConnKeyTaken,
     /// Ask whether to replace files an export would write; answer with
     /// [`Answer::ReplaceFiles`].
     AskReplaceFiles {
@@ -483,6 +581,10 @@ pub struct SessionPorts {
     pub images: Arc<dyn AssetImages>,
     /// Writes printed posters (ADR-0091).
     pub printer: Arc<dyn PrintWriter>,
+    /// Running VTTs a map can be sent to (ADR-0073).
+    pub links: Vec<Arc<dyn VttLink>>,
+    /// Where the connections' API keys are kept (ADR-0078).
+    pub secrets: Arc<dyn SecretStore>,
     /// The change signal (ADR-0098): called from any thread when the
     /// session has news; the UI then sends [`Intent::Poll`].
     pub changed: Changed,
@@ -557,6 +659,8 @@ enum Pending {
     PrintMap,
     /// Where to save the print.
     PrintPath,
+    /// Whether to send over the scene found.
+    SendScene(Box<vtt::Check>),
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -587,6 +691,7 @@ pub struct Session {
     exporting: bool,
     importing: bool,
     print: print::PrintMode,
+    vtt: vtt::Vtt,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -599,6 +704,7 @@ impl Session {
     pub fn new(mut ports: SessionPorts, document: Document) -> Self {
         let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
         let jobs = jobs::Jobs::new(Arc::clone(&ports.changed));
+        let vtt = vtt::Vtt::new(ports.links.clone(), Arc::clone(&ports.secrets));
         Self {
             ports,
             tools,
@@ -615,6 +721,7 @@ impl Session {
             exporting: false,
             importing: false,
             print: print::PrintMode::default(),
+            vtt,
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -698,6 +805,21 @@ impl Session {
             Intent::PickPrintMap => self.pick_print_map(),
             Intent::DropPrintMap => self.drop_print_map(),
             Intent::SavePrint(form) => self.save_print(form),
+            Intent::VttOpened(target) => self.vtt_opened(target),
+            Intent::VttTargetChanged(target) => self.vtt_target_changed(target),
+            Intent::VttRefresh => self.vtt_refresh(),
+            Intent::VttWorldPicked(world) => self.vtt_world_picked(world),
+            Intent::VttRowPicked { row, scene_name } => self.vtt_row_picked(row, scene_name),
+            Intent::VttCreateFolder(name) => self.vtt_create_folder(&name),
+            Intent::VttSend(form) => self.vtt_send(form),
+            Intent::VttQuickSend { ppc } => self.vtt_quick_send(ppc),
+            Intent::ConnOpened => self.conn_opened(),
+            Intent::ConnPicked { index, form } => self.conn_picked(index, &form),
+            Intent::ConnAdd(form) => self.conn_add(&form),
+            Intent::ConnRemove => self.conn_remove(),
+            Intent::ConnForgetKey => self.conn_forget_key(),
+            Intent::ConnCheck(form) => self.conn_check(&form),
+            Intent::ConnApply(form) => self.conn_apply(&form),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -824,6 +946,13 @@ impl Session {
             }
             (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
             (Pending::PrintPath, Answer::Path(Some(path))) => self.print_path_picked(path),
+            (Pending::SendScene(check), Answer::SendScene(send)) => {
+                self.send_scene_answered(*check, send);
+            }
+            (Pending::SendScene(_), _) => {
+                // Cancelled: the send stops.
+                self.exporting = false;
+            }
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
@@ -844,3 +973,5 @@ mod print_tests;
 mod tests;
 #[cfg(test)]
 mod tool_tests;
+#[cfg(test)]
+mod vtt_tests;

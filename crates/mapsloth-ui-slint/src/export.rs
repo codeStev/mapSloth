@@ -7,7 +7,7 @@ use mapsloth_session::Intent;
 pub use mapsloth_session::RESOLUTIONS;
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, intents::send, vtt, with_state};
+use crate::{MainWindow, Shared, State, action, intents::send};
 
 /// The export summary for `exporter` at `ppc` pixels per cell, and how
 /// many things the checklist says need a look.
@@ -30,10 +30,10 @@ fn show_summary(ui: &MainWindow, s: &State) {
         .ok()
         .filter(|i| *i < count)
         .unwrap_or(0);
-    ui.set_export_targets(ModelRc::new(VecModel::from(vtt::targets(s))));
     let ppc = resolution(ui);
-    let (lines, issues) = match vtt::chosen(ui, s) {
-        Some(conn) => summary(s, conn.link.exporter(), ppc),
+    let target = usize::try_from(ui.get_export_target()).unwrap_or(0);
+    let (lines, issues) = match s.session.vtt_exporter(target) {
+        Some(link) => summary(s, link.exporter(), ppc),
         None => {
             let library = s.assets.library.borrow();
             let Some(found) = s.session.export_summary(index, ppc, library.as_ref()) else {
@@ -62,9 +62,4 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         send(ui, s, Intent::Export { format, ppc });
     }));
     ui.on_export_opened(action(ui, state, |ui, s| show_summary(ui, s)));
-    // Sending to a VTT reports here until it moves into the session.
-    ui.on_export_finished(with_state(ui, state, |_, s, message: SharedString| {
-        s.exporting = false;
-        s.status = message.into();
-    }));
 }

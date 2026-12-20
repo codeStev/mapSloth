@@ -59,7 +59,7 @@ use mapsloth_application::{
         AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore, SceneRepository,
         Viewport,
     },
-    secrets::SecretStore,
+    secrets::{MemorySecretStore, SecretStore},
     settings::SettingsStore,
     wall_check::Overlap,
 };
@@ -182,8 +182,6 @@ struct State {
     door_preview: Option<(DoorId, Instant)>,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
-    /// An export is running on a background thread.
-    exporting: bool,
     /// The levels below the current one, shown under it.
     below: below::Below,
     status: String,
@@ -331,6 +329,8 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             open_library: services.open_library.clone(),
             images: Arc::clone(&services.images),
             printer: Arc::clone(&services.printer),
+            links,
+            secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
             changed: session_changed(&ui),
         },
         Document::new(new_scene(services.ids.as_mut())),
@@ -353,7 +353,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hover: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
-        exporting: false,
         below: below::Below::default(),
         autosave_seconds: 30,
         status,
@@ -364,7 +363,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
-        vtt: vtt::Vtt::new(links, secrets),
+        vtt: vtt::Vtt::default(),
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
     }));
@@ -480,6 +479,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     location::show_selection_file(ui, state);
     stamps::show(ui, state);
     print::show(ui, state);
+    vtt::show(ui, state);
     ui.set_selected_asset(
         state
             .session

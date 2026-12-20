@@ -266,7 +266,6 @@ export component MainWindow inherits Window {
     // The background search has a result.
     callback search-ready();
     // A background import finished: message for the status bar.
-    callback import-finished(string);
 
     // Selection box (Select tool), in map-area coordinates.
     in property <bool> box-visible;
@@ -490,7 +489,6 @@ export component MainWindow inherits Window {
         if root.export-target > 0 { root.vtt-target-changed(); }
         export-popup.show();
     }
-    callback export-finished(string);
     // Send to (ADR-0073): File, or a running VTT through its relay: the
     // relay's address, a key to keep (the kept one is never shown), the
     // world to send to, and a line of what is going on.
@@ -557,7 +555,6 @@ export component MainWindow inherits Window {
     callback vtt-world-picked();
     callback vtt-create-folder();
     callback vtt-opened();
-    callback vtt-answered();
     callback vtt-progress(string);
     callback close-export();
     close-export => { export-popup.close(); }
