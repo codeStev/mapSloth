@@ -1,0 +1,6 @@
+# Saving a new map asks where (once) and says so.
+press new-map
+answer save
+press save
+expect title "Untitled map"
+expect status starts "Saved"

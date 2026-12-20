@@ -55,7 +55,7 @@ type Queued = (Job, Sender<thread::Result<()>>);
 
 /// Runs `test` on the window test thread and waits for it; its panic
 /// (a failed assertion) fails the calling test.
-fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
+pub(crate) fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
     static JOBS: OnceLock<Mutex<Sender<Queued>>> = OnceLock::new();
     let jobs = JOBS.get_or_init(|| {
         let (send, receive) = mpsc::channel::<Queued>();
@@ -85,7 +85,7 @@ fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
 /// Runs what was handed to the event loop (e.g. a dialog opened later)
 /// and the `changed` handlers, as a real event loop turn does before it
 /// draws.
-fn settle() {
+pub(crate) fn settle() {
     slint::quit_event_loop().expect("the testing backend has an event loop");
     slint::run_event_loop().expect("the queued work runs");
     update_timers_and_animations();
@@ -99,7 +99,7 @@ fn settle_drawn(app: &App) {
 }
 
 /// The window with in-memory ports, one fake VTT and no map file.
-fn window() -> App {
+pub(crate) fn window() -> App {
     build(services(), None).expect("the window builds")
 }
 

@@ -30,6 +30,8 @@ mod path;
 mod portal;
 mod print;
 mod render;
+#[cfg(test)]
+mod scenario_tests;
 mod services;
 mod settings;
 mod sound;

@@ -1,0 +1,3 @@
+# A new map starts untitled, with nothing to say yet.
+press new-map
+expect title "Untitled map"
