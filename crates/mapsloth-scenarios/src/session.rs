@@ -1,0 +1,195 @@
+//! The session runner: each press sent as the intent the UIs send, taps
+//! at the grid points' screen positions, questions answered from the
+//! scenario's replies.
+
+use std::{collections::VecDeque, path::Path, sync::Arc};
+
+use mapsloth_application::secrets::MemorySecretStore;
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::{
+    Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
+    app::{IdGenerator, ImageCache, SnapSettings},
+    plugin_api::PointerPhase,
+    scenario::{self, Reply, Scenario, Step},
+};
+use mapsloth_wiring::{Wired, wire};
+
+/// The map area, in logical pixels.
+const VIEW: Point = Point::new(1000.0, 700.0);
+
+/// A session wired as the apps wire it.
+struct Run {
+    session: Session,
+    ids: Box<dyn IdGenerator>,
+    assets: Assets,
+}
+
+impl Run {
+    fn start(root: &Path) -> Self {
+        let Wired {
+            repository,
+            mut ids,
+            library,
+            images,
+            open_library,
+            exporters,
+            recovery,
+            settings: _,
+            importers,
+            tools,
+            prefabs,
+            links,
+            printer,
+        } = wire(&crate::dirs(root)).expect("the adapters start");
+        let cache = ImageCache::new(Arc::clone(&images), 1, 64 << 20);
+        let session = Session::with_new_map(
+            SessionPorts {
+                repository,
+                recovery,
+                importers,
+                tools,
+                prefabs,
+                exporters,
+                open_library,
+                images,
+                printer,
+                links,
+                secrets: Arc::new(MemorySecretStore::default()),
+                services: Vec::new(),
+                changed: Arc::new(|| {}),
+            },
+            ids.as_mut(),
+        );
+        Self {
+            session,
+            ids,
+            assets: Assets::new(library, cache),
+        }
+    }
+
+    fn send(&mut self, intent: Intent) -> Vec<Event> {
+        let library = self.assets.library.borrow();
+        let mut cx = Context {
+            ids: self.ids.as_mut(),
+            library: library.as_ref(),
+            assets: &self.assets,
+            view_size: VIEW,
+            snap: SnapSettings::default(),
+        };
+        self.session.dispatch(intent, &mut cx);
+        drop(library);
+        std::iter::from_fn(|| self.session.next_event()).collect()
+    }
+}
+
+/// The intent pressing `id` sends.
+fn intent(id: &str) -> Intent {
+    match id {
+        "new-map" => Intent::NewMap(Point::new(30.0, 20.0)),
+        "save" => Intent::SaveMap,
+        "undo" => Intent::Undo,
+        "redo" => Intent::Redo,
+        other => panic!("no intent for `{other}`"),
+    }
+}
+
+/// Whether an event asks something (the UIs answer those).
+fn asks(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::AskPath(..)
+            | Event::AskSaveChanges { .. }
+            | Event::AskRestore { .. }
+            | Event::AskShrinkMap { .. }
+            | Event::AskPacks { .. }
+            | Event::AskImportRestricted { .. }
+            | Event::AskUpdateScene { .. }
+            | Event::AskReplaceScene { .. }
+            | Event::AskReplaceFiles { .. }
+            | Event::AskRemoveTerrain { .. }
+    )
+}
+
+fn run(s: &Scenario) {
+    let root = tempfile::tempdir().expect("a temporary folder");
+    let folder = root.path().join("maps");
+    std::fs::create_dir_all(&folder).expect("the maps folder");
+    let mut r = Run::start(root.path());
+    let mut replies: VecDeque<Reply> = VecDeque::new();
+    let mut status = String::new();
+    // Answers what `events` ask; the status line it leaves.
+    let answer_all = |r: &mut Run, events: Vec<Event>, replies: &mut VecDeque<Reply>| {
+        let mut events: VecDeque<Event> = events.into();
+        while let Some(event) = events.pop_front() {
+            if !asks(&event) {
+                continue;
+            }
+            let reply = replies
+                .pop_front()
+                .unwrap_or_else(|| panic!("{}: nobody answers {event:?}", s.name));
+            let answer = scenario::answer(reply, &event, &folder)
+                .unwrap_or_else(|| panic!("{}: {reply:?} doesn't answer {event:?}", s.name));
+            events.extend(r.send(Intent::Answer(answer)));
+        }
+        r.session.take_status()
+    };
+    for step in &s.steps {
+        match step {
+            Step::Answer(reply) => replies.push_back(*reply),
+            Step::Press(id) => {
+                let events = r.send(intent(id));
+                if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                    status = said;
+                }
+            }
+            Step::Tool(id) => {
+                let known = r.session.tools().iter().any(|t| &t.id == id);
+                assert!(known, "{}: no tool `{id}`", s.name);
+                let events = r.send(Intent::SelectTool(id.clone()));
+                if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                    status = said;
+                }
+            }
+            Step::Tap(points) => {
+                for p in points {
+                    let screen = r.session.world_to_screen(*p, VIEW);
+                    for phase in [PointerPhase::Press, PointerPhase::Release] {
+                        let events = r.send(Intent::Pointer(PointerInput {
+                            phase,
+                            screen,
+                            shift: false,
+                            ctrl: false,
+                        }));
+                        if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                            status = said;
+                        }
+                    }
+                }
+            }
+            Step::Expect { id, how, text } => {
+                let shown = match *id {
+                    "title" => r.session.document().title(),
+                    "status" => status.clone(),
+                    other => panic!("no text `{other}`"),
+                };
+                assert!(
+                    how.fits(&shown, text),
+                    "{}: {id} shows {shown:?}, expected {how:?} {text:?}",
+                    s.name
+                );
+            }
+        }
+    }
+    assert!(
+        replies.is_empty(),
+        "{}: answers nobody asked for: {replies:?}",
+        s.name
+    );
+}
+
+#[test]
+fn every_scenario_runs_on_the_session() {
+    for s in crate::all() {
+        run(&s);
+    }
+}

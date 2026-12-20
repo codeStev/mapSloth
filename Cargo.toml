@@ -18,6 +18,7 @@ members = [
     "crates/mapsloth-session",
     "crates/mapsloth-ui-slint",
     "crates/mapsloth-wiring",
+    "crates/mapsloth-scenarios",
     "crates/mapsloth-android",
     "crates/sloth-ui",
     "crates/mapsloth-app",

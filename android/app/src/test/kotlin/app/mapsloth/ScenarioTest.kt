@@ -4,7 +4,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -19,6 +23,8 @@ import org.robolectric.annotation.Config
 sealed interface Step {
     data class Press(val id: String) : Step
     data class Answer(val reply: String) : Step
+    data class Tool(val id: String) : Step
+    data class Tap(val points: List<Pair<Double, Double>>) : Step
     data class Expect(val id: String, val startsWith: Boolean, val text: String) : Step
 }
 
@@ -30,6 +36,13 @@ fun parseScenario(text: String): List<Step> =
         when (verb) {
             "press" -> Step.Press(rest)
             "answer" -> Step.Answer(rest)
+            "tool" -> Step.Tool(rest)
+            "tap" -> Step.Tap(
+                rest.split(' ').filter(String::isNotEmpty).map {
+                    val (x, y) = it.split(',')
+                    x.toDouble() to y.toDouble()
+                },
+            )
             "expect" -> {
                 val id = rest.substringBefore(' ')
                 var expected = rest.substringAfter(' ').trim()
@@ -47,7 +60,8 @@ fun parseScenario(text: String): List<Step> =
  * through JNA), on Robolectric. Steps address elements by `testTag`.
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(sdk = [36])
+// A landscape tablet, as the app is designed for (ADR-0097).
+@Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
 class ScenarioTest(private val name: String) {
     @get:Rule val compose = createComposeRule()
     @get:Rule val tmp = TemporaryFolder()
@@ -77,6 +91,19 @@ class ScenarioTest(private val name: String) {
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> compose.onNodeWithTag(step.id).performClick()
+                is Step.Tool -> {
+                    check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
+                    compose.onNodeWithTag("tool:${step.id}").performScrollTo().performClick()
+                }
+                // One finger, no pen yet: taps go to the tool (MapView).
+                is Step.Tap -> for ((x, y) in step.points) {
+                    val at = core.session.screenPoint(x, y)
+                    val px = compose.density.density
+                    compose.onNodeWithTag("map").performTouchInput {
+                        click(Offset((at.x * px).toFloat(), (at.y * px).toFloat()))
+                    }
+                    compose.waitForIdle()
+                }
                 // Android saves into its folder under the suggested name
                 // without asking (Core), so `answer save` needs no reply.
                 is Step.Answer -> check(step.reply == "save") { "can't answer `${step.reply}`" }

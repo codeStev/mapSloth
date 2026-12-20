@@ -1,0 +1,199 @@
+//! Driving the real window without a display (ADR-0087), for the window
+//! tests and, behind the `test-support` feature, the scenario runner in
+//! `mapsloth-scenarios` (ADR-0108). The caller brings the [`Services`]:
+//! this crate still names nothing but the session.
+//!
+//! Slint's context is per thread, but the event loop it hands work to
+//! (`upgrade_in_event_loop`) can be set up only once per process. So every
+//! window runs on one thread that owns the testing backend
+//! ([`on_ui_thread`]).
+
+use std::{
+    cell::RefCell,
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{
+        Mutex, OnceLock,
+        mpsc::{self, Sender},
+    },
+    thread,
+};
+
+use i_slint_backend_testing::ElementHandle;
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::scenario::{self, Reply};
+use mapsloth_session::{Answer, Event};
+use slint::platform::{PointerEventButton, update_timers_and_animations};
+
+use crate::{App, Services, build};
+
+type Job = Box<dyn FnOnce() + Send>;
+/// A job and where its outcome goes.
+type Queued = (Job, Sender<thread::Result<()>>);
+
+/// Runs `job` on the window thread and waits for it; its panic (a failed
+/// assertion) comes back to the caller.
+pub fn on_ui_thread(job: impl FnOnce() + Send + 'static) {
+    static JOBS: OnceLock<Mutex<Sender<Queued>>> = OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (send, receive) = mpsc::channel::<Queued>();
+        thread::Builder::new()
+            .name("window-tests".into())
+            .spawn(move || {
+                // With an event loop: deferred work runs in `settle`.
+                i_slint_backend_testing::init_integration_test_with_mock_time();
+                for (job, done) in receive {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                    let _ = done.send(result);
+                }
+            })
+            .expect("the window thread starts");
+        Mutex::new(send)
+    });
+    let (done, result) = mpsc::channel();
+    jobs.lock()
+        .expect("no job broke the queue")
+        .send((Box::new(job), done))
+        .expect("the window thread runs");
+    if let Err(panic) = result.recv().expect("the window thread answers") {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// Runs what was handed to the event loop (e.g. a dialog opened later)
+/// and the `changed` handlers, as a real event loop turn does before it
+/// draws.
+pub fn settle() {
+    slint::quit_event_loop().expect("the testing backend has an event loop");
+    slint::run_event_loop().expect("the queued work runs");
+    update_timers_and_animations();
+}
+
+/// A running scenario's answers (ADR-0108): while set, the window answers
+/// questions from them, never with a native dialog.
+pub(crate) struct Scripted {
+    /// The replies left, in order.
+    replies: VecDeque<Reply>,
+    /// Where files go.
+    folder: PathBuf,
+    /// Questions no reply answered.
+    unanswered: Vec<String>,
+}
+
+thread_local! {
+    static SCRIPTED: RefCell<Option<Scripted>> = const { RefCell::new(None) };
+}
+
+/// The scripted answer to `event`, if a scenario runs (`Some(None)`: it
+/// had none).
+pub(crate) fn scripted_answer(event: &Event) -> Option<Option<Answer>> {
+    SCRIPTED.with(|s| {
+        let mut s = s.borrow_mut();
+        let s = s.as_mut()?;
+        let answer = s
+            .replies
+            .front()
+            .and_then(|reply| scenario::answer(*reply, event, &s.folder));
+        match answer {
+            Some(_) => {
+                s.replies.pop_front();
+            }
+            None => s.unanswered.push(format!("{event:?}")),
+        }
+        Some(answer)
+    })
+}
+
+/// The real window on the testing backend (call on [`on_ui_thread`]).
+pub struct TestWindow {
+    app: App,
+}
+
+impl TestWindow {
+    /// The window with `services`, no map file.
+    pub fn new(services: Services) -> Result<Self, String> {
+        Ok(Self {
+            app: build(services, None)?,
+        })
+    }
+
+    /// From now on questions are answered from replies given to
+    /// [`TestWindow::reply`], files going to `folder`.
+    pub fn script_answers(&self, folder: PathBuf) {
+        SCRIPTED.with(|s| {
+            *s.borrow_mut() = Some(Scripted {
+                replies: VecDeque::new(),
+                folder,
+                unanswered: Vec::new(),
+            });
+        });
+    }
+
+    /// The next question is answered so.
+    pub fn reply(&self, reply: Reply) {
+        SCRIPTED.with(|s| {
+            if let Some(s) = s.borrow_mut().as_mut() {
+                s.replies.push_back(reply);
+            }
+        });
+    }
+
+    /// Stops answering; what was left: questions nobody answered, replies
+    /// nobody asked for.
+    pub fn end_script(&self) -> (Vec<String>, Vec<Reply>) {
+        let left = SCRIPTED.with(|s| s.borrow_mut().take());
+        left.map(|s| (s.unanswered, s.replies.into()))
+            .unwrap_or_default()
+    }
+
+    /// Runs a menu or palette command by name (`new-map`, `save`, `undo`, …).
+    pub fn command(&self, name: &str) {
+        self.app.ui.invoke_ui_command(name.into());
+        settle();
+    }
+
+    /// Clicks the button labelled `label` (dialogs included).
+    pub fn click(&self, label: &str) {
+        ElementHandle::find_by_accessible_label(&self.app.ui, label)
+            .next()
+            .unwrap_or_else(|| panic!("no `{label}` button"))
+            .invoke_accessible_default_action();
+        settle();
+    }
+
+    /// Switches to the tool `id`, as a click in the tools dock does.
+    pub fn select_tool(&self, id: &str) {
+        self.app.ui.set_tool(id.into());
+        self.app.ui.invoke_tool_changed();
+        settle();
+    }
+
+    /// Where grid point `world` is in the map area.
+    pub fn screen_of(&self, world: Point) -> Point {
+        let mut s = self.app.state.borrow_mut();
+        let size = s.map_size;
+        s.session.world_to_screen(world, size)
+    }
+
+    /// Clicks the map at `screen` with the left button.
+    pub fn click_map(&self, screen: Point) {
+        let (x, y) = (screen.x as f32, screen.y as f32);
+        self.app
+            .ui
+            .invoke_map_press(PointerEventButton::Left, x, y, false, false);
+        self.app
+            .ui
+            .invoke_map_release(PointerEventButton::Left, x, y, false, false);
+        settle();
+    }
+
+    /// The window's title (the map's, with `*` for unsaved changes).
+    pub fn title(&self) -> String {
+        self.app.ui.get_document_title().into()
+    }
+
+    /// The status line.
+    pub fn status(&self) -> String {
+        self.app.ui.get_status().into()
+    }
+}

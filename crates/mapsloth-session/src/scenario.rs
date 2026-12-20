@@ -8,12 +8,17 @@
 //! # Saving a new map names it after its file.
 //! press new-map
 //! expect title "Untitled map"
+//! tool mapsloth.wall
+//! tap 2,2 8,2 8,2
 //! answer save
 //! press save
 //! expect status starts "Saved"
 //! ```
 //!
 //! - `press <id>`: an action element.
+//! - `tool <tool id>`: switches to a tool (one of the session's tools).
+//! - `tap <x>,<y> …`: taps the map at grid points (a press and a release
+//!   each, without modifiers), in order.
 //! - `answer save`: the next question where to save a map takes the
 //!   suggested name (in the runner's folder). Answers are given before the
 //!   step that asks; a runner fails on a question nobody answered, and on
@@ -22,6 +27,8 @@
 //!   element shows.
 
 use std::{fs, path::Path};
+
+use mapsloth_domain::geometry::Point;
 
 use crate::{Answer, Event, PathRequest};
 
@@ -32,6 +39,8 @@ pub enum Kind {
     Action,
     /// Read (a text the UI shows).
     Text,
+    /// The map, tapped at grid points.
+    Map,
 }
 
 /// An element both UIs mark with its id: Compose with `testTag`, the
@@ -57,6 +66,21 @@ pub const ELEMENTS: &[Element] = &[
         id: "save",
         kind: Kind::Action,
         about: "Saves the map (asking where, the first time).",
+    },
+    Element {
+        id: "undo",
+        kind: Kind::Action,
+        about: "Takes the last edit back.",
+    },
+    Element {
+        id: "redo",
+        kind: Kind::Action,
+        about: "Does the edit taken back again.",
+    },
+    Element {
+        id: "map",
+        kind: Kind::Map,
+        about: "The map, where tools draw.",
     },
     Element {
         id: "title",
@@ -87,12 +111,16 @@ pub enum Match {
 }
 
 /// One step.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Step {
     /// Press an action element.
     Press(&'static str),
     /// Answer the next question so.
     Answer(Reply),
+    /// Switch to the tool with this id.
+    Tool(String),
+    /// Tap the map at these grid points.
+    Tap(Vec<Point>),
     /// A text element shows `text`.
     Expect {
         /// The text element.
@@ -115,7 +143,7 @@ impl Match {
 }
 
 /// A scenario: its name (the file's) and its steps.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Scenario {
     /// The file name without `.scenario`.
     pub name: String,
@@ -138,6 +166,25 @@ fn quoted(text: &str, line: usize) -> Result<String, String> {
         .ok_or_else(|| format!("line {line}: put the text in quotes"))
 }
 
+/// Grid points written `x,y x,y …`.
+fn points(text: &str, line: usize) -> Result<Vec<Point>, String> {
+    let bad = || format!("line {line}: points are written x,y (grid cells)");
+    let points = text
+        .split_whitespace()
+        .map(|p| {
+            let (x, y) = p.split_once(',').ok_or_else(bad)?;
+            Ok(Point::new(
+                x.parse().map_err(|_| bad())?,
+                y.parse().map_err(|_| bad())?,
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if points.is_empty() {
+        return Err(bad());
+    }
+    Ok(points)
+}
+
 /// Reads a scenario.
 pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
     let mut steps = Vec::new();
@@ -151,6 +198,8 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
         let rest = rest.trim();
         let step = match verb {
             "press" => Step::Press(element(rest, Kind::Action, n)?),
+            "tool" if !rest.is_empty() => Step::Tool(rest.to_string()),
+            "tap" => Step::Tap(points(rest, n)?),
             "answer" => match rest {
                 "save" => Step::Answer(Reply::SaveAsSuggested),
                 _ => return Err(format!("line {n}: can't answer `{rest}`")),
@@ -218,13 +267,15 @@ mod tests {
     fn a_scenario_is_read_step_by_step() {
         let s = parse(
             "save",
-            "# comment\npress new-map\n\nanswer save\npress save\nexpect title \"Untitled map\"\nexpect status starts \"Saved\"\n",
+            "# comment\npress new-map\ntool mapsloth.wall\ntap 2,2 8.5,2\n\nanswer save\npress save\nexpect title \"Untitled map\"\nexpect status starts \"Saved\"\n",
         )
         .unwrap();
         assert_eq!(
             s.steps,
             [
                 Step::Press("new-map"),
+                Step::Tool("mapsloth.wall".into()),
+                Step::Tap(vec![Point::new(2.0, 2.0), Point::new(8.5, 2.0)]),
                 Step::Answer(Reply::SaveAsSuggested),
                 Step::Press("save"),
                 Step::Expect {
@@ -252,6 +303,12 @@ mod tests {
         );
         assert_eq!(err("answer open"), "line 1: can't answer `open`");
         assert_eq!(err("click save"), "line 1: unknown step `click`");
+        assert_eq!(
+            err("tap 2;3"),
+            "line 1: points are written x,y (grid cells)"
+        );
+        assert_eq!(err("tap"), "line 1: points are written x,y (grid cells)");
+        assert_eq!(err("tool"), "line 1: unknown step `tool`");
     }
 
     #[test]

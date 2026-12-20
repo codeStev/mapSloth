@@ -18,7 +18,7 @@ use mapsloth_domain::{
     id::LayerId,
     scene::{ContentHash, GridKind, LayerKind},
 };
-use mapsloth_plugin_api::{Modifiers, PanelEvent, PointerPhase, ToolKey};
+use mapsloth_plugin_api::{Cursor, Modifiers, PanelEvent, PointerPhase, ToolKey};
 
 /// Why a value from Kotlin isn't one.
 #[derive(Debug)]
@@ -140,6 +140,13 @@ pub enum Side {
     Right,
     Top,
     Bottom,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Cursor {
+    Default,
+    Crosshair,
+    Grab,
 }
 
 #[uniffi::remote(Enum)]

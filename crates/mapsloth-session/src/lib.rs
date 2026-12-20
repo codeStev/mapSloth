@@ -1093,8 +1093,6 @@ mod library_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]
-mod scenario_tests;
-#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tool_tests;

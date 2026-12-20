@@ -186,51 +186,6 @@ private fun MapCardView(card: MapCard, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MapScreen(core: Core, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        core.title,
-                        Modifier.testTag("title"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBack, Modifier.testTag("back")) { Text("Maps") }
-                },
-                actions = {
-                    TextButton(onClick = { core.send(Intent.FitView) }) { Text("Fit") }
-                    TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) {
-                        Text("Save")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-        },
-        bottomBar = {
-            Text(
-                core.status,
-                Modifier.testTag("status").fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-    ) { padding ->
-        MapView(core, Modifier.padding(padding).fillMaxSize())
-    }
-}
-
 /** What the session asks, one at a time. */
 @Composable
 private fun Questions(core: Core) {

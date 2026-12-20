@@ -237,9 +237,15 @@ fn camel(snake: &str) -> String {
 }
 
 /// The items of `contract` that the Kotlin UI in `ui` doesn't use:
-/// `Intent.<Variant>` never written, `.<field>` never read.
-pub fn missing_kotlin(contract: &Contract, ui: &Path) -> Vec<String> {
-    let text = joined(&sources(ui, &[], ".kt"));
+/// `Intent.<Variant>` never written, `.<field>` never read. With `typed`,
+/// a field counts only where its file also names the field's type (names
+/// like `.id` are everywhere; Kotlin has no compile-time check for fields).
+pub fn missing_kotlin(contract: &Contract, ui: &Path, typed: bool) -> Vec<String> {
+    let files: Vec<String> = sources(ui, &[], ".kt")
+        .iter()
+        .filter_map(|f| fs::read_to_string(f).ok())
+        .collect();
+    let text = files.join("\n");
     let mut out: Vec<String> = contract
         .intents
         .iter()
@@ -247,8 +253,14 @@ pub fn missing_kotlin(contract: &Contract, ui: &Path) -> Vec<String> {
         .cloned()
         .collect();
     for item in &contract.fields {
-        let field = camel(item.split('.').nth(1).unwrap_or_default());
-        if !uses(&text, &format!(".{field}")) {
+        let (ty, field) = item.split_once('.').unwrap_or_default();
+        let field = format!(".{}", camel(field));
+        let read = if typed {
+            files.iter().any(|f| uses(f, ty) && uses(f, &field))
+        } else {
+            uses(&text, &field)
+        };
+        if !read {
             out.push(item.clone());
         }
     }
@@ -367,11 +379,13 @@ pub fn declarations(text: &str) -> Result<Declared, String> {
 }
 
 /// Problems with what `declared` says about `platform`, which lacks
-/// `missing`: undeclared gaps, and stale declarations.
+/// `missing`: undeclared gaps, and stale declarations (items not in
+/// `unread`, the stricter reading of what it lacks).
 fn problems_of(
     platform: &str,
     contract: &Contract,
     missing: &[String],
+    unread: &[String],
     declared: &Declared,
     out: &mut Vec<String>,
 ) {
@@ -403,7 +417,7 @@ fn problems_of(
             out.push(format!(
                 "ui-parity.toml: {item} isn't in the session any more: drop the {what}"
             ));
-        } else if !missing.iter().any(|m| m == item) {
+        } else if !unread.iter().any(|m| m == item) {
             out.push(format!(
                 "ui-parity.toml: {platform} uses {item} now: drop the {what}"
             ));
@@ -428,10 +442,28 @@ pub fn check(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
         &root.join("crates/mapsloth-ui-slint/src"),
         &["window_tests.rs", "parity.rs"],
     );
-    let android = missing_kotlin(&contract, &root.join("android/app/src/main/kotlin"));
+    let kotlin = root.join("android/app/src/main/kotlin");
+    // Gaps by name; a backlog entry is done only once its type's fields
+    // are read where the type is named (ADR-0107).
+    let android = missing_kotlin(&contract, &kotlin, false);
+    let android_typed = missing_kotlin(&contract, &kotlin, true);
     let mut problems = Vec::new();
-    problems_of("desktop", &contract, &desktop, &declared, &mut problems);
-    problems_of("android", &contract, &android, &declared, &mut problems);
+    problems_of(
+        "desktop",
+        &contract,
+        &desktop,
+        &desktop,
+        &declared,
+        &mut problems,
+    );
+    problems_of(
+        "android",
+        &contract,
+        &android,
+        &android_typed,
+        &declared,
+        &mut problems,
+    );
     problems.extend(grown(&declared, base)?);
     if let Ok(text) = fs::read_to_string(root.join(KOTLIN_PARITY)) {
         problems.extend(labels_agree(&contract, &text, &declared));
@@ -443,7 +475,7 @@ pub fn check(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
 /// The scenario tests' elements (ADR-0108).
 const ELEMENTS: &str = "crates/mapsloth-session/src/scenario.rs";
 /// The desktop's scenario driver.
-const DESKTOP_DRIVER: &str = "crates/mapsloth-ui-slint/src/scenario_tests.rs";
+const DESKTOP_DRIVER: &str = "crates/mapsloth-scenarios/src/desktop.rs";
 
 /// The semantic ids in the session's `ELEMENTS` (`id: "…"`).
 pub fn element_ids(text: &str) -> Vec<String> {
@@ -597,8 +629,18 @@ mod tests {
     #[test]
     fn a_kotlin_ui_is_read_through_uniffi_names() {
         let c = contract(&fixture().join("session"));
-        let found = missing_kotlin(&c, &fixture().join("kotlin"));
-        assert_eq!(found, ["Event::Saved", "Intent::Undo", "Row.label"]);
+        let loose = missing_kotlin(&c, &fixture().join("kotlin"), false);
+        assert_eq!(
+            loose,
+            ["Event::Saved", "Intent::Undo"],
+            "`.label` is read somewhere"
+        );
+        let typed = missing_kotlin(&c, &fixture().join("kotlin"), true);
+        assert_eq!(
+            typed,
+            ["Event::Saved", "Intent::Undo", "Row.label"],
+            "but not of a Row"
+        );
         assert_eq!(camel("width_px"), "widthPx");
     }
 
@@ -661,7 +703,7 @@ mod tests {
         assert_eq!(
             unmarked_in(&ids, kotlin, desktop),
             [
-                "desktop: the scenario driver can't address \"save\" (crates/mapsloth-ui-slint/src/scenario_tests.rs, ADR-0108)",
+                "desktop: the scenario driver can't address \"save\" (crates/mapsloth-scenarios/src/desktop.rs, ADR-0108)",
                 "android: no element has testTag(\"title\") (ADR-0108)",
             ]
         );
@@ -674,9 +716,9 @@ mod tests {
             "[android-backlog]\nitems = [\n    \"Intent::Undo\",\n    \"Intent::Open\",\n    \"Intent::Gone\",\n]\n",
         )
         .unwrap();
-        let missing = missing_kotlin(&c, &fixture().join("kotlin"));
+        let missing = missing_kotlin(&c, &fixture().join("kotlin"), true);
         let mut out = Vec::new();
-        problems_of("android", &c, &missing, &declared, &mut out);
+        problems_of("android", &c, &missing, &missing, &declared, &mut out);
         assert_eq!(
             out,
             [

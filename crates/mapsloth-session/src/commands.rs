@@ -18,6 +18,7 @@ const ASSETS: usize = 6;
 
 /// What a command belongs to in the palette.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum CommandGroup {
     /// Tools and what the menus do.
     Commands,
@@ -40,6 +41,7 @@ impl CommandGroup {
 
 /// A command.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Command {
     /// What [`Intent::RunCommand`](crate::Intent::RunCommand) names it by:
     /// `tool:<id>`, `level:<n>`, `grid:<n>`, `darkness:<n>`, `send:<n>`,

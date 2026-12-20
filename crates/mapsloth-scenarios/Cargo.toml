@@ -1,0 +1,19 @@
+[package]
+name = "mapsloth-scenarios"
+description = "MapSloth's scenario runners for the session and the desktop window, with the real tools and adapters (ADR-0108). Tests only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+license.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+mapsloth-session.workspace = true
+mapsloth-application.workspace = true
+mapsloth-wiring.workspace = true
+mapsloth-ui-slint = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

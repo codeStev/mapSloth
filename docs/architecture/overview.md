@@ -25,6 +25,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, PrintWriter, VttLink, Importer; AssetSource to come)
  mapsloth-app         the desktop's composition root: its directories, the MCP server, the system password store, the GL viewport (ADR-0100)
  mapsloth-android     Android's composition root: a cdylib exposing the session to the Compose UI through UniFFI (ADR-0101), drawing on the GLSurfaceView's GL thread (ADR-0106)
+ mapsloth-scenarios   tests only: the scenario runners for the session and the desktop window, with the real tools and adapters (ADR-0108)
  mapsloth-wiring      the wiring both composition roots share: which adapter stands behind which port, from a platform's directories (ADR-0100)
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
@@ -71,6 +72,6 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 - Budgets: 60 fps pan/zoom at 20k visible sprites; cold start under 2 s with 100k indexed assets (to be measured by the performance benchmark, see the roadmap).
 
 ## Architecture rules
-`mapsloth-tools` is listed with the adapters in `hexagonal.adl` (it sits outside the application and is wired by the composition root) and with the core in `external-libraries.adl` (it is pure Rust: no toolkit, OpenGL, SQLite or serialization). Both are meant. The composition roots (`mapsloth-app`, `mapsloth-android`) and `mapsloth-wiring` form `App` there: nothing else may depend on them, the wiring names no root and no UI, and the Android root never names the desktop's root or its Slint UI. That the desktop root doesn't name the Android one isn't a lint (a violating fixture for both directions would be a dependency cycle); `mapsloth-app` is a binary, so nothing can depend on it anyway.
+`mapsloth-tools` is listed with the adapters in `hexagonal.adl` (it sits outside the application and is wired by the composition root) and with the core in `external-libraries.adl` (it is pure Rust: no toolkit, OpenGL, SQLite or serialization). Both are meant. The composition roots (`mapsloth-app`, `mapsloth-android`), `mapsloth-wiring` and the test-only `mapsloth-scenarios` form `App` there: nothing else may depend on them, the wiring names no root and no UI, and the Android root never names the desktop's root or its Slint UI. That the desktop root doesn't name the Android one isn't a lint (a violating fixture for both directions would be a dependency cycle); `mapsloth-app` is a binary, so nothing can depend on it anyway.
 
 Rules are written in ADL in this directory: [`hexagonal.adl`](hexagonal.adl), [`external-libraries.adl`](external-libraries.adl), [`naming.adl`](naming.adl). Each has exactly one cargo-pup rules file in `xtask/src/rules/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md), [ADR-0017](../adr/0017-architecture-checks-with-cargo-pup.md)). Run `cargo xtask pup`.

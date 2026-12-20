@@ -16,6 +16,10 @@ import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.PathRequest
+import uniffi.mapsloth_session.Point
+import uniffi.mapsloth_session.PointerInput
+import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.ToolInfo
 
 /** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
 fun documents(): File = File(
@@ -43,6 +47,24 @@ class Core(
         private set
     var status by mutableStateOf("")
         private set
+
+    /** The tools, in the rail's order. */
+    var tools by mutableStateOf<List<ToolInfo>>(emptyList())
+        private set
+
+    /** The tool in use. */
+    var activeTool by mutableStateOf<ToolInfo?>(null)
+        private set
+
+    /** Whether Undo and Redo can run (the command registry's say). */
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    /** The on-screen modifier chips (ADR-0097): held for the tool. */
+    var shift by mutableStateOf(false)
+    var ctrl by mutableStateOf(false)
 
     /** Questions the session asked, oldest first. */
     val questions = mutableStateListOf<Event>()
@@ -73,6 +95,7 @@ class Core(
     }
 
     init {
+        tools = session.tools()
         refresh()
     }
 
@@ -83,6 +106,14 @@ class Core(
         refresh()
         redraw()
         return done.handled
+    }
+
+    /**
+     * A pointer on the map for the active tool, at ([x], [y]) logical
+     * pixels in the map area, with the modifier chips held.
+     */
+    fun pointer(phase: PointerPhase, x: Double, y: Double) {
+        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl)))
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */
@@ -115,5 +146,9 @@ class Core(
     private fun refresh() {
         title = session.title()
         session.takeStatus()?.let { status = it }
+        activeTool = session.activeTool()
+        val commands = session.commands()
+        canUndo = commands.any { it.id == "undo" && it.enabled }
+        canRedo = commands.any { it.id == "redo" && it.enabled }
     }
 }

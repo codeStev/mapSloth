@@ -1,4 +1,4 @@
-// ADL: docs/architecture/hexagonal.adl sha256=d39e377ed4ae4a1e2887b410ccfa8d2fc5e529f6d83bcad75133d6c804fba075
+// ADL: docs/architecture/hexagonal.adl sha256=17b6628b98ee6c58c3728d6f99e1da48a995b7bee78000d7d43d4e11bc2f2901
 //! Hexagonal dependency rule (ADR-0002, ADR-0098), one composition root
 //! per platform (ADR-0100).
 
@@ -21,7 +21,12 @@ const ADAPTERS: &[&str] = &[
 ];
 
 /// The composition roots and their shared wiring (ADL `App`).
-const APP: &[&str] = &["mapsloth_app", "mapsloth_android", "mapsloth_wiring"];
+const APP: &[&str] = &[
+    "mapsloth_app",
+    "mapsloth_android",
+    "mapsloth_wiring",
+    "mapsloth_scenarios",
+];
 
 /// Denies imports of the given crates from all modules of `from`.
 fn deny(b: &mut LintBuilder, sev: Severity, name: String, from: &str, denied: Vec<String>) {
