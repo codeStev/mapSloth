@@ -5,6 +5,7 @@
 use std::{collections::VecDeque, path::Path, sync::Arc};
 
 use mapsloth_application::secrets::MemorySecretStore;
+use mapsloth_session::Arrange;
 use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::{
     Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
@@ -82,13 +83,18 @@ impl Run {
     }
 }
 
-/// The intent pressing `id` sends.
-fn intent(id: &str) -> Intent {
+/// The intents pressing `id` sends.
+fn intents(id: &str) -> Vec<Intent> {
     match id {
-        "new-map" => Intent::NewMap(Point::new(30.0, 20.0)),
-        "save" => Intent::SaveMap,
-        "undo" => Intent::Undo,
-        "redo" => Intent::Redo,
+        "new-map" => vec![Intent::NewMap(Point::new(30.0, 20.0))],
+        "save" => vec![Intent::SaveMap],
+        "undo" => vec![Intent::Undo],
+        "redo" => vec![Intent::Redo],
+        "delete" => vec![Intent::Delete],
+        "duplicate" => vec![Intent::Copy { cut: false }, Intent::Paste(None)],
+        "turn" => vec![Intent::Rotate(90.0)],
+        "forward" => vec![Intent::Arrange(Arrange::Forward)],
+        "back" => vec![Intent::Arrange(Arrange::Backward)],
         other => panic!("no intent for `{other}`"),
     }
 }
@@ -137,9 +143,11 @@ fn run(s: &Scenario) {
         match step {
             Step::Answer(reply) => replies.push_back(*reply),
             Step::Press(id) => {
-                let events = r.send(intent(id));
-                if let Some(said) = answer_all(&mut r, events, &mut replies) {
-                    status = said;
+                for intent in intents(id) {
+                    let events = r.send(intent);
+                    if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                        status = said;
+                    }
                 }
             }
             Step::Tool(id) => {
