@@ -13,7 +13,7 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{Handled, PointerEvent, Tool, ToolContext};
 
-use crate::{Event, FileRow, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
+use crate::{FileRow, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
 
 /// A tool with a library category that may work with picked assets.
 struct Kind {
@@ -81,21 +81,13 @@ fn asset(n: char) -> AssetSummary {
     }
 }
 
-/// The search asked for by `events` (exactly one).
-fn search(events: &[Event]) -> (u64, AssetQuery, bool) {
-    let found: Vec<_> = events
-        .iter()
-        .filter_map(|e| match e {
-            Event::SearchAssets {
-                generation,
-                query,
-                library_changed,
-            } => Some((*generation, query.clone(), *library_changed)),
-            _ => None,
-        })
-        .collect();
+/// The search `intent` started (exactly one, counting any started before
+/// it and not looked at yet).
+fn search(f: &mut Fixture, intent: Intent) -> (u64, AssetQuery, bool) {
+    f.send(intent);
+    let found = std::mem::take(&mut f.session.search.asked);
     let [one] = found.as_slice() else {
-        panic!("one search: {events:?}");
+        panic!("one search: {found:?}");
     };
     one.clone()
 }
@@ -111,49 +103,38 @@ fn shown(f: &Fixture) -> Vec<String> {
 #[test]
 fn only_the_newest_search_is_shown_from_the_top() {
     let mut f = fixture();
-    let (first, query, _) = search(&f.send(Intent::SearchAssets("oak".into())));
+    let (first, query, _) = search(&mut f, Intent::SearchAssets("oak".into()));
     assert_eq!(query.text, "oak");
-    let (second, _, _) = search(&f.send(Intent::SearchAssets("oak tree".into())));
-    f.send(Intent::AssetsFound {
-        generation: first,
-        items: vec![asset('a')],
-    });
+    let (second, _, _) = search(&mut f, Intent::SearchAssets("oak tree".into()));
+    f.session.assets_found(first, vec![asset('a')]);
     assert!(shown(&f).is_empty(), "an older search");
     let revision = f.session.assets_revision();
-    f.send(Intent::AssetsFound {
-        generation: second,
-        items: vec![asset('b')],
-    });
+    f.session.assets_found(second, vec![asset('b')]);
     assert_eq!(shown(&f), ["Asset b"]);
     assert_ne!(f.session.assets_revision(), revision);
     assert!(f.session.take_scroll_to_top(), "a new search");
     assert!(!f.session.take_scroll_to_top(), "once");
     // After an import the same search runs again, keeping the position.
     f.session.search_assets(true);
-    let (third, query, changed) = search(&f.send(Intent::Poll));
+    let (third, query, changed) = search(&mut f, Intent::Poll);
     assert!(changed, "cached counts are stale");
     assert_eq!(query.text, "oak tree");
-    f.send(Intent::AssetsFound {
-        generation: third,
-        items: vec![asset('b'), asset('c')],
-    });
+    f.session.assets_found(third, vec![asset('b'), asset('c')]);
     assert!(!f.session.take_scroll_to_top());
 }
 
 #[test]
 fn for_this_tool_follows_the_active_tool() {
     let mut f = fixture();
-    let (_, query, _) = search(&f.send(Intent::LibraryForTool(true)));
+    let (_, query, _) = search(&mut f, Intent::LibraryForTool(true));
     assert_eq!(query.category, None, "the Select tool has no assets");
-    let (_, query, _) = search(&f.send(Intent::SelectTool("mapsloth.terrain".into())));
+    let (_, query, _) = search(&mut f, Intent::SelectTool("mapsloth.terrain".into()));
     assert_eq!(query.category.as_deref(), Some("terrain"));
-    let (_, query, _) = search(&f.send(Intent::LibraryForTool(false)));
+    let (_, query, _) = search(&mut f, Intent::LibraryForTool(false));
     assert_eq!(query.category, None);
-    let events = f.send(Intent::SelectTool(PLACE_TOOL.into()));
+    f.send(Intent::SelectTool(PLACE_TOOL.into()));
     assert!(
-        !events
-            .iter()
-            .any(|e| matches!(e, Event::SearchAssets { .. })),
+        f.session.search.asked.is_empty(),
         "off: switching tools doesn't search"
     );
 }
@@ -165,11 +146,9 @@ fn recent_shows_the_picked_assets_newest_first() {
         f.send(Intent::PickAsset(hash(n)));
     }
     assert_eq!(f.session.recent_assets(), [hash('a'), hash('b')]);
-    let (generation, _, _) = search(&f.send(Intent::LibraryRecent(true)));
-    f.send(Intent::AssetsFound {
-        generation,
-        items: vec![asset('b'), asset('c'), asset('a')],
-    });
+    let (generation, _, _) = search(&mut f, Intent::LibraryRecent(true));
+    f.session
+        .assets_found(generation, vec![asset('b'), asset('c'), asset('a')]);
     assert_eq!(shown(&f), ["Asset a", "Asset b"], "only the recent ones");
     f.session.restore_recent_assets(vec![hash('c')]);
     assert_eq!(f.session.recent_assets(), [hash('c')]);
@@ -178,11 +157,8 @@ fn recent_shows_the_picked_assets_newest_first() {
 #[test]
 fn a_picked_asset_is_placed_unless_the_tool_works_with_it() {
     let mut f = fixture();
-    let (generation, _, _) = search(&f.send(Intent::SearchAssets(String::new())));
-    f.send(Intent::AssetsFound {
-        generation,
-        items: vec![asset('a')],
-    });
+    let (generation, _, _) = search(&mut f, Intent::SearchAssets(String::new()));
+    f.session.assets_found(generation, vec![asset('a')]);
     assert_eq!(f.dispatch(Intent::PickAsset(hash('a'))).0, Handled::No);
     assert_eq!(f.session.active_tool().unwrap().id, PLACE_TOOL);
     assert_eq!(f.session.picked_asset(), Some(&hash('a')));
@@ -220,16 +196,10 @@ fn facets() -> AssetFacets {
 #[test]
 fn browse_filters_narrow_the_search_and_show_in_the_tree() {
     let mut f = fixture();
-    let (generation, _, _) = search(&f.send(Intent::SearchAssets(String::new())));
-    f.send(Intent::FacetsFound {
-        generation: generation - 1,
-        facets: facets(),
-    });
+    let (generation, _, _) = search(&mut f, Intent::SearchAssets(String::new()));
+    f.session.facets_found(generation - 1, facets());
     assert_eq!(f.session.filter_rows().len(), 4, "old counts: headers only");
-    f.send(Intent::FacetsFound {
-        generation,
-        facets: facets(),
-    });
+    f.session.facets_found(generation, facets());
     let keys = |f: &Fixture| -> Vec<String> {
         f.session.filter_rows().into_iter().map(|r| r.key).collect()
     };
@@ -239,7 +209,7 @@ fn browse_filters_narrow_the_search_and_show_in_the_tree() {
         "categories open at first"
     );
     f.send(Intent::PickFilter("h:packs".into()));
-    let (_, query, _) = search(&f.send(Intent::PickFilter("p:FA01".into())));
+    let (_, query, _) = search(&mut f, Intent::PickFilter("p:FA01".into()));
     assert_eq!(query.pack.as_deref(), Some("FA01"));
     assert_eq!(f.session.filters().summary(), "FA Assets");
     let pack = f
@@ -252,11 +222,11 @@ fn browse_filters_narrow_the_search_and_show_in_the_tree() {
     assert_eq!(pack.count, Some(3));
     // A tag set stands for its tags; picking it again drops it.
     f.send(Intent::ToggleFilter("h:sets".into()));
-    let (_, query, _) = search(&f.send(Intent::PickFilter("s:[FA] Decor".into())));
+    let (_, query, _) = search(&mut f, Intent::PickFilter("s:[FA] Decor".into()));
     assert_eq!(query.tags, ["[FA] Rugs"]);
-    let (_, query, _) = search(&f.send(Intent::PickFilter("s:[FA] Decor".into())));
+    let (_, query, _) = search(&mut f, Intent::PickFilter("s:[FA] Decor".into()));
     assert!(query.tags.is_empty());
-    let (_, query, _) = search(&f.send(Intent::ClearFilters));
+    let (_, query, _) = search(&mut f, Intent::ClearFilters);
     assert_eq!(
         query,
         AssetQuery {
@@ -492,11 +462,8 @@ fn ctrl_turns_snapping_off_while_dragging() {
 #[test]
 fn tag_sets_open_and_a_single_tag_or_category_filters() {
     let mut f = fixture();
-    let (generation, _, _) = search(&f.send(Intent::SearchAssets(String::new())));
-    f.send(Intent::FacetsFound {
-        generation,
-        facets: facets(),
-    });
+    let (generation, _, _) = search(&mut f, Intent::SearchAssets(String::new()));
+    f.session.facets_found(generation, facets());
     f.send(Intent::ToggleFilter("h:sets".into()));
     f.send(Intent::ToggleFilter("h:tags".into()));
     f.send(Intent::ToggleFilter("s:[FA] Decor".into()));
@@ -505,7 +472,7 @@ fn tag_sets_open_and_a_single_tag_or_category_filters() {
     assert_eq!(rugs.len(), 2, "under its set and under All tags");
     assert_eq!(rugs[0].depth, 2);
     assert_eq!(rugs[1].depth, 1);
-    let (_, query, _) = search(&f.send(Intent::PickFilter("t:[FA] Rugs".into())));
+    let (_, query, _) = search(&mut f, Intent::PickFilter("t:[FA] Rugs".into()));
     assert_eq!(query.tags, ["[FA] Rugs"]);
     assert!(
         !f.session
@@ -514,7 +481,7 @@ fn tag_sets_open_and_a_single_tag_or_category_filters() {
             .any(|r| r.key == "s:[FA] Decor" && r.selected),
         "the tag, not the set"
     );
-    let (_, query, _) = search(&f.send(Intent::PickFilter("c:objects".into())));
+    let (_, query, _) = search(&mut f, Intent::PickFilter("c:objects".into()));
     assert_eq!(query.category.as_deref(), Some("objects"));
     assert_eq!(f.session.filters().summary(), "objects · [FA] Rugs");
 }

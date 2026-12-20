@@ -143,7 +143,6 @@ export component MainWindow inherits Window {
     callback filter-toggled(string);
     callback clear-filters();
     // Browse counts for the newest search arrived (background thread).
-    callback facets-ready();
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
@@ -262,7 +261,6 @@ export component MainWindow inherits Window {
     // The session has news from a background job (ADR-0098).
     callback session-changed();
     // The background search has a result.
-    callback search-ready();
     // A background import finished: message for the status bar.
 
     // Selection box (Select tool), in map-area coordinates.

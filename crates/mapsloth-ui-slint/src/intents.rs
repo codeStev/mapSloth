@@ -71,11 +71,6 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
         while let Some(event) = s.session.next_event() {
             match event {
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
-                Event::SearchAssets {
-                    generation,
-                    query,
-                    library_changed,
-                } => s.grid.search(generation, query, library_changed),
                 Event::LibraryImported => s.assets.forget_sizes(),
                 event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),

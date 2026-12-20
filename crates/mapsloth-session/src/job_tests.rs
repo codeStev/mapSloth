@@ -162,14 +162,13 @@ fn the_finished_import_refreshes_the_library() {
     };
     assert!(done.contains(&Event::LibraryImported), "{done:?}");
     assert!(
-        done.iter().any(|e| matches!(
-            e,
-            Event::SearchAssets {
-                library_changed: true,
-                ..
-            }
-        )),
-        "{done:?}"
+        f.session
+            .search
+            .asked
+            .iter()
+            .any(|(_, _, changed)| *changed),
+        "the import searches again: {:?}",
+        f.session.search.asked
     );
     assert_eq!(status(&mut f), "Imported 1 source, 2 new assets");
 }

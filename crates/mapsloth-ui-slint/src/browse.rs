@@ -63,11 +63,6 @@ impl Model for FilterTree {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_facets_ready(action(ui, state, |ui, s| {
-        if let Some((generation, facets)) = s.grid.take_facets() {
-            send(ui, s, Intent::FacetsFound { generation, facets });
-        }
-    }));
     ui.on_filter_picked(with_state(ui, state, |ui, s, key: SharedString| {
         send(ui, s, Intent::PickFilter(key.into()));
     }));

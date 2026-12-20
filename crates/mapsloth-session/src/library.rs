@@ -1,10 +1,9 @@
 //! The asset library as the user narrows it: search text, browse filters,
 //! "For this tool", "Recent", the assets picked lately and the picked one.
 //!
-//! The session decides what to search for and which result to show; the
-//! UI runs the search where it doesn't block (it gets
-//! [`Event::SearchAssets`] and answers with [`Intent::AssetsFound`] and
-//! [`Intent::FacetsFound`]) and draws the thumbnails.
+//! The session decides what to search for, runs the search in the
+//! background (`search.rs`) and decides which result to show; the UI draws
+//! the thumbnails.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,7 +11,7 @@ use mapsloth_application::ports::{AssetFacets, AssetQuery, AssetSummary, FacetCo
 use mapsloth_domain::scene::ContentHash;
 use mapsloth_plugin_api::Handled;
 
-use crate::{Context, Event, PLACE_TOOL, Session};
+use crate::{Context, PLACE_TOOL, Session};
 
 /// How many picked assets "Recent" remembers.
 const RECENT: usize = 60;
@@ -25,15 +24,16 @@ const SECTIONS: [(&str, &str); 4] = [
     ("h:tags", "All tags"),
 ];
 
-/// What the browse tree narrows the library to.
+/// What the browse tree narrows the library to. The UIs show it through
+/// [`Filters::summary`]; its parts are the session's.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Filters {
     /// A category, e.g. `terrain`.
-    pub category: Option<String>,
+    pub(crate) category: Option<String>,
     /// A pack id, and its name for display.
-    pub pack: Option<(String, String)>,
+    pub(crate) pack: Option<(String, String)>,
     /// A tag set or a single tag: its name, and the tags it stands for.
-    pub tags: Option<(String, Vec<String>)>,
+    pub(crate) tags: Option<(String, Vec<String>)>,
 }
 
 impl Filters {
@@ -275,7 +275,7 @@ impl Session {
             .unwrap_or_default()
     }
 
-    /// Asks the UI to search for what the library shows now.
+    /// Searches for what the library shows now (in the background).
     pub(crate) fn search_assets(&mut self, library_changed: bool) {
         let category = self.tool_category();
         let library = &mut self.library;
@@ -285,11 +285,8 @@ impl Session {
             query.category = Some(category.clone());
         }
         library.searched_category = Some(category);
-        self.events.push_back(Event::SearchAssets {
-            generation: self.library.generation,
-            query,
-            library_changed,
-        });
+        let generation = self.library.generation;
+        self.request_search((generation, query, library_changed));
     }
 
     /// Searches again from the top.

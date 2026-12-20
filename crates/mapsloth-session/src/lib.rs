@@ -33,6 +33,7 @@ mod maps;
 mod portals;
 mod print;
 pub mod scenario;
+mod search;
 mod services;
 mod stamps;
 mod tools;
@@ -82,8 +83,8 @@ use mapsloth_application::{
     camera::Camera,
     document::{Document, new_scene},
     ports::{
-        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
-        IdGenerator, PrefabStore, Recovery, RecoveryStore, SceneRepository,
+        AssetError, AssetImages, AssetLibrary, AssetLookup, IdGenerator, PrefabStore, Recovery,
+        RecoveryStore, SceneRepository,
     },
     selection::Selection,
     snap::{Guide, SnapSettings},
@@ -175,20 +176,6 @@ pub enum Intent {
     ToggleFilter(String),
     /// Drop every browse filter.
     ClearFilters,
-    /// The result of the search [`Event::SearchAssets`] asked for.
-    AssetsFound {
-        /// The search's generation.
-        generation: u64,
-        /// The assets found.
-        items: Vec<AssetSummary>,
-    },
-    /// The browse counts for the search [`Event::SearchAssets`] asked for.
-    FacetsFound {
-        /// The search's generation.
-        generation: u64,
-        /// The counts.
-        facets: AssetFacets,
-    },
     /// An asset from the library is dragged: a preview object follows
     /// the cursor over the map.
     DragAsset {
@@ -497,18 +484,6 @@ pub enum Event {
         /// What ends up outside ("4 objects and 1 wall").
         lost: String,
     },
-    /// Search the library for `query` without blocking, then answer with
-    /// [`Intent::AssetsFound`] and [`Intent::FacetsFound`] (only the newest
-    /// generation counts).
-    SearchAssets {
-        /// Counts up with each search.
-        generation: u64,
-        /// What to search for.
-        query: AssetQuery,
-        /// Assets were imported since the last search: cached counts are
-        /// stale.
-        library_changed: bool,
-    },
     /// Ask for packs to import (several files of this kind); answer with
     /// [`Answer::Paths`].
     AskPacks {
@@ -772,6 +747,8 @@ pub struct Session {
     stamps: stamps::Stamps,
     levels_revision: u64,
     jobs: jobs::Jobs,
+    /// The library search's thread.
+    search: search::Search,
     exporting: bool,
     importing: bool,
     print: print::PrintMode,
@@ -819,6 +796,7 @@ impl Session {
             stamps: stamps::Stamps::default(),
             levels_revision: 0,
             jobs,
+            search: search::Search::default(),
             exporting: false,
             importing: false,
             print: print::PrintMode::default(),
@@ -873,8 +851,6 @@ impl Session {
             Intent::PickFilter(key) => self.pick_filter(&key),
             Intent::ToggleFilter(key) => self.toggle_filter(&key),
             Intent::ClearFilters => self.clear_filters(),
-            Intent::AssetsFound { generation, items } => self.assets_found(generation, items),
-            Intent::FacetsFound { generation, facets } => self.facets_found(generation, facets),
             Intent::DragAsset { asset, at, ctrl } => self.drag_asset(asset, at, ctrl, cx),
             Intent::DropAsset => self.drop_asset(),
             Intent::RefreshStamps => self.refresh_stamps(),

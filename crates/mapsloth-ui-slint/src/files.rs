@@ -190,7 +190,6 @@ pub fn show(event: Event) -> Option<Answer> {
             Some(Answer::RemoveTerrain(answer == MessageDialogResult::Ok))
         }
         Event::PreviewSound(_)
-        | Event::SearchAssets { .. }
         | Event::LibraryImported
         | Event::FillSendFields { .. }
         | Event::FillConnFields { .. }
