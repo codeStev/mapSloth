@@ -121,6 +121,7 @@ fn run(s: Scenario) {
                 Step::Press(id) => press(&w, id),
                 Step::Tool(id) => w.select_tool(id),
                 Step::Tap(points) => tap(&w, "map", points),
+                Step::PanelButton(id) => w.panel_button(id),
                 Step::Expect {
                     id,
                     how,

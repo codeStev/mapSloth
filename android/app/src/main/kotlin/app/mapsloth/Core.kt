@@ -21,6 +21,7 @@ import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 import uniffi.mapsloth_session.ToolInfo
+import uniffi.mapsloth_session.ToolPanel
 
 /** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
 fun documents(): File = File(
@@ -55,6 +56,10 @@ class Core(
 
     /** The tool in use. */
     var activeTool by mutableStateOf<ToolInfo?>(null)
+        private set
+
+    /** The panel shown: the active tool's settings, or the inspector. */
+    var panel by mutableStateOf<ToolPanel?>(null)
         private set
 
     /** Whether Undo and Redo can run (the command registry's say). */
@@ -100,11 +105,15 @@ class Core(
         refresh()
     }
 
-    /** Gives [intent] to the session and shows what follows. */
-    fun send(intent: Intent): Boolean {
+    /**
+     * Gives [intent] to the session and shows what follows. A [light]
+     * update (a pen moving) skips the panel and the commands, which only
+     * change once it's lifted.
+     */
+    fun send(intent: Intent, light: Boolean = false): Boolean {
         val done = session.send(intent)
         for (event in done.events) handle(event)
-        refresh()
+        refresh(light)
         redraw()
         return done.handled
     }
@@ -115,7 +124,8 @@ class Core(
      * [pressure] and what the pointer is (ADR-0103).
      */
     fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind) {
-        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl, pressure, kind)))
+        val moving = phase == PointerPhase.DRAG || phase == PointerPhase.HOVER
+        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl, pressure, kind)), light = moving)
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */
@@ -145,10 +155,12 @@ class Core(
         }
     }
 
-    private fun refresh() {
+    private fun refresh(light: Boolean = false) {
         title = session.title()
         session.takeStatus()?.let { status = it }
+        if (light) return
         activeTool = session.activeTool()
+        panel = session.panel()
         val commands = session.commands()
         canUndo = commands.any { it.id == "undo" && it.enabled }
         canRedo = commands.any { it.id == "redo" && it.enabled }

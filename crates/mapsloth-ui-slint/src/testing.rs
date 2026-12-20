@@ -168,6 +168,12 @@ impl TestWindow {
         settle();
     }
 
+    /// Presses the button `id` in the tool's panel.
+    pub fn panel_button(&self, id: &str) {
+        self.app.ui.invoke_tool_button(id.into());
+        settle();
+    }
+
     /// Where grid point `world` is in the map area.
     pub fn screen_of(&self, world: Point) -> Point {
         let mut s = self.app.state.borrow_mut();
