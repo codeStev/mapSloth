@@ -116,3 +116,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0102](0102-android-build-and-release.md) | Android build and release | Accepted |
 | [0103](0103-pen-pressure-in-the-plugin-api.md) | Pen pressure in the plugin API | Accepted |
 | [0106](0106-the-session-crosses-threads.md) | The session crosses threads | Proposed |
+| [0107](0107-a-shrink-only-android-backlog.md) | A shrink-only Android backlog | Proposed |

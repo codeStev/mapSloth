@@ -93,3 +93,14 @@ dependencies {
     implementation("${libs.jna.get()}@aar")
     debugImplementation(libs.compose.ui.tooling)
 }
+
+/**
+ * UI parity, the compile-time half (ADR-0099): compiles the unit-test
+ * source set, whose `Parity.kt` names every intent and event without
+ * `else`. A new one in the session fails here until it's listed.
+ */
+tasks.register("parityCheck") {
+    group = "verification"
+    description = "Compiles the exhaustive parity whens over the session's intents and events."
+    dependsOn("compileDebugUnitTestKotlin")
+}

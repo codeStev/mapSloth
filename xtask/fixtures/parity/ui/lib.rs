@@ -6,3 +6,9 @@ fn open(s: &mut Session) {
 fn show(row: &Row) -> String {
     row.label.clone()
 }
+
+fn on(event: Event) {
+    if let Event::Saved(path) = event {
+        println!("{path}");
+    }
+}

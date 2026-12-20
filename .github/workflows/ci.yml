@@ -33,13 +33,21 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Includes the ADL traceability tests and the pup.ron freshness check.
       - run: cargo test --workspace
-      # UI parity (ADR-0099): every intent and view-state field used by the
-      # UIs, or declared in ui-parity.toml. Never with --parity=warn here.
+      # UI parity (ADR-0099): every intent, event and view-state field used
+      # by the UIs, or declared in ui-parity.toml. Never with --parity=warn
+      # here. The base branch's ui-parity.toml shows whether the Android
+      # backlog grew (ADR-0107).
+      - name: Fetch the base branch
+        shell: bash
+        run: |
+          base="${GITHUB_BASE_REF:-develop}"
+          git fetch --no-tags --depth=1 origin "+refs/heads/$base:refs/remotes/origin/$base"
       - run: cargo xtask parity
 
   android:
     # The Android app (ADR-0102): the Rust library for arm64 through
-    # cargo-ndk, its Kotlin bindings and the debug APK.
+    # cargo-ndk, its Kotlin bindings, the Kotlin parity whens (ADR-0099)
+    # and the debug APK.
     name: android (debug APK)
     runs-on: ubuntu-24.04
     steps:
@@ -59,7 +67,7 @@ jobs:
       - name: Build the debug APK
         working-directory: android
         # The runner's NDK path is a shell variable, not in the `env` context.
-        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew assembleDebug --console=plain
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew parityCheck assembleDebug --console=plain
       - uses: actions/upload-artifact@v5
         with:
           name: mapsloth-debug-apk
