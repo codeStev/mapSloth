@@ -112,6 +112,12 @@ impl Stroke {
         self.brush.erase
     }
 
+    /// Paints on with `strength` (0 to 1), e.g. a pen's pressure times the
+    /// brush's: the samples already covered keep what they got.
+    pub fn set_strength(&mut self, strength: f64) {
+        self.brush.strength = strength.clamp(0.0, 1.0);
+    }
+
     /// A stroke of `brush` (its center is ignored) on `surface`.
     pub fn new(surface: Surface, brush: Brush) -> Self {
         Self {

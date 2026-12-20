@@ -10,8 +10,8 @@ use mapsloth_session::domain::{
     scene::ContentHash,
 };
 use mapsloth_session::plugin_api::{
-    AssetItem, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS,
-    Shape, Style, ToolKey, ToolSettings, ToolView, Widget,
+    AssetItem, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerKind, PointerPhase,
+    SWATCH_COLUMNS, Shape, Style, ToolKey, ToolSettings, ToolView, Widget,
 };
 use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
@@ -83,11 +83,14 @@ pub fn pointer(
     if phase == PointerPhase::Press {
         s.hosted.typing = None;
     }
+    // Slint's pointer events say nothing of pens (ADR-0103).
     let input = PointerInput {
         phase,
         screen,
         shift,
         ctrl,
+        pressure: None,
+        kind: PointerKind::Mouse,
     };
     send(ui, s, Intent::Pointer(input));
 }

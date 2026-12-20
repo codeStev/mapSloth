@@ -50,6 +50,8 @@ pub struct TerrainTool {
     /// Shift is held (the next stroke does the other mode): the cursor
     /// shows it.
     shift: bool,
+    /// The last pointer was a pen's eraser end (the brush shows erasing).
+    eraser: bool,
     /// A plain colour as a picture, for the cursor's swatch.
     plain: RefCell<Option<(Color, Picture)>>,
     /// What is painted and the map it was chosen in (`None`, another map
@@ -79,6 +81,7 @@ impl Default for TerrainTool {
             erase_only: None,
             stroke: None,
             shift: false,
+            eraser: false,
             plain: RefCell::default(),
             target: None,
         }
@@ -222,7 +225,7 @@ impl TerrainTool {
             });
         }
         let mark = Point::new(center.x + core * 0.707, center.y - core * 0.707);
-        if self.erase != self.shift {
+        if self.erase != self.shift || self.eraser {
             const DASHES: usize = 24;
             let at = |a: f64| Point::new(center.x + core * a.cos(), center.y + core * a.sin());
             let step = std::f64::consts::TAU / (DASHES * 2) as f64;
@@ -429,10 +432,12 @@ impl Tool for TerrainTool {
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.size.cursor = Some(event.world);
         self.shift = event.modifiers.shift;
+        self.eraser = event.is_eraser();
         match event.phase {
             PointerPhase::Press => {
-                // Shift does the other mode for this drag.
-                let erase = self.erase != event.modifiers.shift;
+                // Shift does the other mode for this drag; a pen's eraser
+                // end always erases (ADR-0103).
+                let erase = self.erase != event.modifiers.shift || event.is_eraser();
                 cx.editor.begin_transaction(if erase {
                     "erase terrain"
                 } else {
@@ -458,11 +463,14 @@ impl Tool for TerrainTool {
                     return;
                 }
                 let mut stroke = self.stroke(surface, erase);
+                // The slider is the most; a pen paints with its pressure.
+                stroke.set_strength(self.strength * event.strength());
                 Self::dab(cx, &mut stroke, event.world);
                 self.stroke = Some((event.world, stroke));
             }
             PointerPhase::Drag => {
                 if let Some((last, mut stroke)) = self.stroke.take() {
+                    stroke.set_strength(self.strength * event.strength());
                     // Dabs close together: within a stroke they don't add up.
                     let spacing = (self.size.radius * 0.1).max(0.02);
                     for p in brush::along(last, event.world, spacing) {
@@ -870,6 +878,8 @@ mod tests {
     use mapsloth_domain::geometry::Transform;
 
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn texture(c: char) -> ContentHash {
@@ -928,6 +938,40 @@ mod tests {
             steps,
             "one undo step"
         );
+    }
+
+    #[test]
+    fn a_pen_paints_with_its_pressure_and_its_eraser_end_erases() {
+        let painted = |pressure: Option<f32>| {
+            let mut h = Harness::new();
+            let mut tool = TerrainTool::default();
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Drop {
+                    id: "slots".into(),
+                    index: Some(0),
+                    asset: texture('b'),
+                },
+            );
+            h.kind = PointerKind::Pen;
+            h.pressure = pressure;
+            h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+            let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0))[1];
+            (h, tool, w)
+        };
+        let (_, _, full) = painted(None);
+        let (_, _, light) = painted(Some(0.3));
+        assert!(
+            light > 0.0 && light < full * 0.6,
+            "light {light}, full {full}"
+        );
+        let (mut h, mut tool, _) = painted(Some(1.0));
+        h.kind = PointerKind::Eraser;
+        for _ in 0..4 {
+            h.drag_from(&mut tool, (4.0, 5.0), (9.0, 5.0));
+        }
+        let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0))[1];
+        assert!(w < 0.05, "the eraser end erased: {w}");
     }
 
     #[test]

@@ -11,8 +11,8 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
-    ToolKey, ToolSettings, ToolView, Widget,
+    Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerKind, PointerPhase, Tool,
+    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{Event, Intent, PointerInput, SELECT_TOOL, tests::Fixture};
@@ -237,6 +237,8 @@ fn the_pointer_reaches_the_active_tool_in_grid_units() {
         screen: Point::new(320.0, 240.0),
         shift: false,
         ctrl: false,
+        pressure: None,
+        kind: PointerKind::Mouse,
     };
     f.send(Intent::Pointer(input));
     let camera = f.session.camera().expect("the first event fits the view");
@@ -283,6 +285,8 @@ fn the_select_tool_shows_the_panel_of_the_tool_editing_the_selection() {
         screen: Point::new(0.0, 0.0),
         shift: false,
         ctrl: false,
+        pressure: None,
+        kind: PointerKind::Mouse,
     }));
     assert_eq!(taken(&log)[0], "mapsloth.light:deactivate");
 }
@@ -459,6 +463,8 @@ fn without_an_active_tool_input_goes_back_to_the_ui() {
         screen: Point::new(1.0, 1.0),
         shift: false,
         ctrl: false,
+        pressure: None,
+        kind: PointerKind::Mouse,
     };
     for intent in [
         Intent::Pointer(pointer),

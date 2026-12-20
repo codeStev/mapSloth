@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use mapsloth_application::camera::Camera;
 use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
 use mapsloth_plugin_api::{
-    Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase,
-    Shape, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerKind,
+    PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{Context, Event, Session, ViewContext};
@@ -66,6 +66,10 @@ pub struct PointerInput {
     pub shift: bool,
     /// Ctrl held.
     pub ctrl: bool,
+    /// A pen's pressure, 0 to 1 (`None`: the pointer doesn't say).
+    pub pressure: Option<f32>,
+    /// What the pointer is: mouse, finger, pen or its eraser (ADR-0103).
+    pub kind: PointerKind,
 }
 
 /// The tools and which one is active.
@@ -431,6 +435,8 @@ impl Session {
                 ctrl: input.ctrl,
                 alt: false,
             },
+            pressure: input.pressure,
+            kind: input.kind,
         };
         self.run(index, cx, |tool, tcx| tool.pointer(tcx, &event));
         Handled::Yes

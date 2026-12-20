@@ -118,8 +118,9 @@ impl Tool for LiquidTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                // Shift flips the mode for this drag.
-                let erase = self.erase != event.modifiers.shift;
+                // Shift flips the mode for this drag; a pen's eraser end
+                // always erases (ADR-0103).
+                let erase = self.erase != event.modifiers.shift || event.is_eraser();
                 let work = if erase {
                     Work::Erase(LiquidEraser::of(cx.scene()))
                 } else {
@@ -243,6 +244,8 @@ impl Tool for LiquidTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     #[test]
@@ -269,6 +272,19 @@ mod tests {
         // Drags that erased nothing left no empty undo steps behind.
         while h.editor.undo().unwrap() {}
         assert!(h.scene().fluids.is_empty(), "each drag was one step");
+    }
+
+    #[test]
+    fn a_pen_s_eraser_end_erases_liquid() {
+        let mut h = Harness::new();
+        let mut tool = LiquidTool::default();
+        h.drag_from(&mut tool, (5.0, 5.0), (10.0, 5.0));
+        assert!(!h.scene().fluids.is_empty());
+        h.kind = PointerKind::Eraser;
+        for _ in 0..3 {
+            h.drag_from(&mut tool, (4.0, 5.0), (11.0, 5.0));
+        }
+        assert!(h.scene().fluids.is_empty(), "erased without Shift");
     }
 
     #[test]

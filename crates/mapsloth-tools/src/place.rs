@@ -305,6 +305,8 @@ mod tests {
                 world: Point::new(3.3, 3.2),
                 screen,
                 modifiers: Modifiers::default(),
+                pressure: None,
+                kind: mapsloth_plugin_api::PointerKind::Mouse,
             };
             tool.pointer(&mut h.cx(), &event);
         };
@@ -335,6 +337,8 @@ mod tests {
             world: Point::new(3.3, 3.2),
             screen: h.at(3.3, 3.2),
             modifiers: Modifiers::default(),
+            pressure: None,
+            kind: mapsloth_plugin_api::PointerKind::Mouse,
         };
         tool.pointer(&mut h.cx(), &event);
         let first_pixel = |shapes: &[Shape]| match shapes {

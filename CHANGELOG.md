@@ -9,6 +9,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Stamp variants: recolour colourable assets of the picked stamp (click one in *In this stamp*, then a palette colour) or take assets out, and stamp the result without changing the saved stamp; **Save as a new stamp** keeps a variant, **Save over “…”** replaces the stamp with it, **Back to the saved stamp** drops it.
 - The library's Stamps tab has a search by name and the colour palette.
 - Where an asset is stored: right-click an asset in the library, or select objects of one asset (the inspector's **File** row; with the Place tool, the picked asset), to see its pack, the file on disk and its path inside a pack file, copy them, or open the folder in your file manager (**Show in folder**). The assistant can ask too (MCP `asset_location`).
+- Plugin API: pointer events say what the pointer is (`PointerEvent::kind`: mouse, finger, pen or a pen's eraser end) and how hard a pen presses (`pressure`, 0 to 1). The built-in brushes use them on tablets: Terrain paints with the pen's pressure (its Strength slider is the most), and the eraser end erases with Terrain and Liquid and removes with Scatter. Plugins that build `PointerEvent`s need the two new fields.
 - A Foundry VTT export puts a copy of the map (`<name>.slothmap`) into its folder, next to the scene's JSON and images, so each exported scene keeps the map it was made from.
 
 ### Changed
