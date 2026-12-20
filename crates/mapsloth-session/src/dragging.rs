@@ -4,7 +4,7 @@
 
 use mapsloth_application::{
     selection,
-    snap::{self, Guide, SnapMode, SnapSettings},
+    snap::{self, Guide},
 };
 use mapsloth_domain::{
     color::Appearance,
@@ -27,27 +27,6 @@ pub(crate) struct Drag {
     placed: Option<ObjectId>,
     /// Esc took the preview back: no new one until the drag ends.
     cancelled: bool,
-}
-
-/// The snapping that applies with Ctrl held or not: Ctrl toggles it, like
-/// in the tools.
-fn snapping(snap: SnapSettings, ctrl: bool) -> SnapSettings {
-    if !ctrl {
-        return snap;
-    }
-    if snap.mode == SnapMode::Off && !snap.objects {
-        SnapSettings {
-            mode: SnapMode::Cells,
-            objects: true,
-            ..snap
-        }
-    } else {
-        SnapSettings {
-            mode: SnapMode::Off,
-            objects: false,
-            threshold: 0.0,
-        }
-    }
 }
 
 impl Session {
@@ -86,7 +65,7 @@ impl Session {
             asset,
             world,
             exclude,
-            snapping(cx.snap, ctrl),
+            snap::for_placing(cx.snap, ctrl),
             WALL_MOUNT_REACH / zoom,
         );
         self.guides = guides;
