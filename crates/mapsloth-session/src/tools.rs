@@ -1,0 +1,569 @@
+//! Hosting the tools on the plugin API (ADR-0036): which tool is active,
+//! and pointer input, keys, panel changes and picks routed to it.
+
+use std::collections::BTreeMap;
+
+use mapsloth_application::{camera::Camera, document::Document};
+use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
+use mapsloth_plugin_api::{
+    Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase,
+    Shape, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+};
+
+use crate::{Context, Event, Session, ViewContext};
+
+/// The tool Esc leads back to and new maps start with.
+pub const SELECT_TOOL: &str = "mapsloth.select";
+/// The tool picking an asset switches to unless the active tool uses it.
+pub const PLACE_TOOL: &str = "mapsloth.place";
+
+/// A tool as menus, docks and shortcuts show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolInfo {
+    /// Its id, e.g. `mapsloth.wall`.
+    pub id: String,
+    /// Its name, e.g. `Wall`.
+    pub name: String,
+    /// The key that switches to it.
+    pub shortcut: Option<char>,
+    /// The group it belongs to (empty: none).
+    pub group: String,
+    /// Its icon as SVG path data (empty: none).
+    pub icon: String,
+    /// How it works, for the status bar.
+    pub hint: String,
+    /// The library category its assets come from (empty: any).
+    pub asset_category: String,
+    /// The cursor over the map.
+    pub cursor: Cursor,
+    /// Whether its pointer is a brush rather than a token.
+    pub is_brush: bool,
+}
+
+/// The tool panel shown: the active tool's, or the one of the tool editing
+/// the selected element.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolPanel {
+    /// The tool it belongs to (stays the same while that tool's panel shows).
+    pub tool: usize,
+    /// Whether it is shown for the selected element (only its
+    /// [`Panel::inspected`] part shows) rather than for the active tool.
+    pub inspects: bool,
+    /// The whole panel.
+    pub panel: Panel,
+}
+
+/// A pointer event on the map, in logical pixels of the map area.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerInput {
+    /// What the pointer did.
+    pub phase: PointerPhase,
+    /// Where, in the map area.
+    pub screen: Point,
+    /// Shift held.
+    pub shift: bool,
+    /// Ctrl held.
+    pub ctrl: bool,
+}
+
+/// The tools and which one is active.
+pub(crate) struct Tools {
+    list: Vec<Box<dyn Tool>>,
+    /// The tool that got the last `activate`.
+    active: Option<usize>,
+    /// The map the tools last worked on.
+    generation: Option<u64>,
+}
+
+impl Tools {
+    pub(crate) fn new(list: Vec<Box<dyn Tool>>) -> Self {
+        Self {
+            list,
+            active: None,
+            generation: None,
+        }
+    }
+
+    fn index(&self, id: &str) -> Option<usize> {
+        self.list.iter().position(|t| t.id() == id)
+    }
+}
+
+/// The value typed into number widget `id` among `widgets` (rows
+/// included): in the tool's unit (the shown value divided by the widget's
+/// scale), at least its minimum and at most its limit, if `text` is a
+/// number (a decimal comma works too).
+pub fn typed_value(widgets: &[Widget], id: &str, text: &str) -> Option<f64> {
+    let typed = text.trim().replace(',', ".").parse::<f64>().ok()?;
+    if !typed.is_finite() {
+        return None;
+    }
+    widgets.iter().find_map(|w| match w {
+        Widget::Number {
+            id: wid,
+            min,
+            limit,
+            scale,
+            ..
+        } if wid == id => {
+            let value = typed / scale.abs().max(f64::EPSILON);
+            Some(value.clamp(*min, limit.max(*min)))
+        }
+        Widget::Row(inner) => typed_value(inner, id, text),
+        _ => None,
+    })
+}
+
+/// Where widget `w` takes assets dropped from the library.
+pub fn drops(w: &Widget) -> Drops {
+    match w {
+        Widget::Assets { drops, .. } | Widget::Swatches { drops, .. } => *drops,
+        _ => Drops::None,
+    }
+}
+
+/// A read-only view of the state the tools see (none before the first
+/// frame, when the view's size is unknown).
+fn tool_view<'a>(document: &'a Document, cx: &'a ViewContext<'a>) -> Option<ToolView<'a>> {
+    Some(ToolView {
+        scene: document.scene(),
+        selection: cx.selection,
+        camera: cx.camera?,
+        view_size: cx.view_size,
+        snap: cx.snap,
+        assets: cx.assets,
+        picked_asset: cx.picked_asset,
+        color: cx.color,
+        target_layer: document.object_layer().ok(),
+    })
+}
+
+impl Session {
+    /// The tools, in the order they were given.
+    pub fn tools(&self) -> Vec<ToolInfo> {
+        (0..self.tools.list.len()).map(|i| self.info(i)).collect()
+    }
+
+    fn info(&self, i: usize) -> ToolInfo {
+        let t = &self.tools.list[i];
+        ToolInfo {
+            id: t.id().into(),
+            name: t.name().into(),
+            shortcut: t.shortcut(),
+            group: t.group().into(),
+            icon: t.icon().into(),
+            hint: t.hint().into(),
+            asset_category: t.asset_category().into(),
+            cursor: t.cursor(),
+            is_brush: t.is_brush(),
+        }
+    }
+
+    /// The active tool.
+    pub fn active_tool(&self) -> Option<ToolInfo> {
+        self.tools.active.map(|i| self.info(i))
+    }
+
+    /// Whether the Select tool is active.
+    pub fn in_select(&self) -> bool {
+        self.active_id() == Some(SELECT_TOOL)
+    }
+
+    fn active_id(&self) -> Option<&str> {
+        self.tools.active.map(|i| self.tools.list[i].id())
+    }
+
+    /// What the tools see, for drawing their overlay (none before the
+    /// first frame).
+    pub fn tool_view<'a>(&'a self, cx: &'a ViewContext<'a>) -> Option<ToolView<'a>> {
+        tool_view(&self.document, cx)
+    }
+
+    /// The active tool's overlay.
+    pub fn overlay(&self, view: &ToolView) -> Vec<Shape> {
+        self.tools
+            .active
+            .map(|i| self.tools.list[i].overlay(view))
+            .unwrap_or_default()
+    }
+
+    /// The panel shown: the active tool's, or for a tool without one (the
+    /// Select tool) the panel of the tool editing the selected element.
+    /// None before the first frame.
+    pub fn panel(&self, cx: &ViewContext) -> Option<ToolPanel> {
+        let view = tool_view(&self.document, cx)?;
+        let active = self.tools.active?;
+        let own = self.tools.list[active].panel(&view);
+        if !own.is_empty() {
+            return Some(ToolPanel {
+                tool: active,
+                inspects: false,
+                panel: own,
+            });
+        }
+        let element = view.selection.element()?;
+        let tool = self.tools.list.iter().position(|t| t.inspects(element))?;
+        Some(ToolPanel {
+            tool,
+            inspects: true,
+            panel: self.tools.list[tool].panel(&view),
+        })
+    }
+
+    /// What picking a palette colour does now, for the line under the
+    /// palette.
+    pub fn palette_hint(&self, cx: &ViewContext) -> String {
+        let own = self.tools.active.and_then(|i| {
+            let view = tool_view(&self.document, cx)?;
+            self.tools.list[i].color_target(&view)
+        });
+        if let Some(text) = own {
+            return text;
+        }
+        if cx.selection.light().is_some() {
+            return "A colour recolours the selected light".into();
+        }
+        match cx.selection.ids().len() {
+            0 => "A colour is for new objects".into(),
+            1 => "A colour recolours the selected object and new ones".into(),
+            n => format!("A colour recolours the {n} selected objects and new ones"),
+        }
+    }
+
+    /// Every tool's options worth keeping, for the settings file.
+    pub fn tool_settings(&self) -> BTreeMap<String, ToolSettings> {
+        self.tools
+            .list
+            .iter()
+            .map(|t| (t.id().to_string(), t.settings()))
+            .filter(|(_, options)| !options.is_empty())
+            .collect()
+    }
+
+    /// Takes over options from the settings file.
+    pub fn restore_tool_settings(&mut self, options: &BTreeMap<String, ToolSettings>) {
+        for tool in &mut self.tools.list {
+            if let Some(o) = options.get(tool.id()) {
+                tool.restore(o);
+            }
+        }
+    }
+
+    /// Runs `f` with tool `index` and a context onto the state; on another
+    /// map, the drafts of the old one are dropped first.
+    fn run<R>(
+        &mut self,
+        index: usize,
+        cx: &mut Context,
+        f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
+    ) -> R {
+        let generation = self.document.generation();
+        if self.tools.generation != Some(generation) {
+            let first = self.tools.generation.is_none();
+            self.tools.generation = Some(generation);
+            if !first {
+                for i in 0..self.tools.list.len() {
+                    self.with_tool(i, cx, |tool, tcx| tool.deactivate(tcx));
+                }
+            }
+        }
+        self.with_tool(index, cx, f)
+    }
+
+    fn with_tool<R>(
+        &mut self,
+        index: usize,
+        cx: &mut Context,
+        f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
+    ) -> R {
+        // Before the first frame the view's size is unknown: tools get a
+        // stand-in camera, and the first frame fits the map as usual.
+        let fitted = cx.camera.is_some();
+        let mut camera = cx.camera.unwrap_or_default();
+        let target_layer = self.document.object_layer().ok();
+        let (mut status, mut door, mut sound) = (String::new(), None, None);
+        let mut tcx = ToolContext {
+            editor: self.document.editor_mut(),
+            selection: cx.selection,
+            camera: &mut camera,
+            ids: cx.ids,
+            view_size: cx.view_size,
+            snap: cx.snap,
+            assets: cx.assets,
+            picked_asset: cx.picked_asset,
+            color: cx.color,
+            target_layer,
+            status: &mut status,
+            preview_door: &mut door,
+            preview_sound: &mut sound,
+        };
+        let result = f(self.tools.list[index].as_mut(), &mut tcx);
+        if fitted || camera != Camera::default() {
+            *cx.camera = Some(camera);
+        }
+        if !status.is_empty() {
+            self.set_status(status);
+        }
+        if let Some(door) = door {
+            self.events.push_back(Event::PreviewDoor(door));
+        }
+        if let Some(sound) = sound {
+            self.events.push_back(Event::PreviewSound(sound));
+        }
+        result
+    }
+
+    /// The panel shown, seen from the dispatch context.
+    fn current_panel(&self, cx: &Context) -> Option<ToolPanel> {
+        self.panel(&cx.look())
+    }
+
+    /// Switches to tool `id`; `No` if it is active already or unknown.
+    pub(crate) fn select_tool(&mut self, id: &str, cx: &mut Context) -> Handled {
+        let new = self.tools.index(id);
+        if new.is_none() || new == self.tools.active {
+            return Handled::No;
+        }
+        if let Some(old) = self.tools.active.take() {
+            self.run(old, cx, |tool, tcx| tool.deactivate(tcx));
+        }
+        if let Some(i) = new {
+            self.run(i, cx, |tool, tcx| tool.activate(tcx));
+        }
+        self.tools.active = new;
+        self.keep_selection(cx);
+        // How the tool works, until it says something itself.
+        if let Some(i) = new {
+            let hint = self.tools.list[i].hint().to_string();
+            self.set_status(hint);
+        }
+        Handled::Yes
+    }
+
+    /// After switching tools: what was selected only stays where the new
+    /// tool works on it (objects for Select and Stamp, a wall for Wall, …).
+    fn keep_selection(&self, cx: &mut Context) {
+        let tool = self.tools.active.map(|i| self.tools.list[i].as_ref());
+        let keep_objects = tool.is_some_and(|t| t.keeps_objects());
+        let keep_element = cx
+            .selection
+            .element()
+            .is_some_and(|e| tool.is_some_and(|t| t.keeps(e)));
+        if !keep_objects {
+            cx.selection.clear();
+        }
+        if !keep_element {
+            cx.selection.clear_element();
+        }
+    }
+
+    pub(crate) fn tool_shortcut(&mut self, key: char, cx: &mut Context) -> Handled {
+        let Some(id) = self
+            .tools
+            .list
+            .iter()
+            .find(|t| t.shortcut() == Some(key))
+            .map(|t| t.id().to_string())
+        else {
+            return Handled::No;
+        };
+        self.select_tool(&id, cx);
+        Handled::Yes
+    }
+
+    /// Back to the Select tool; `No` if it is active already.
+    pub(crate) fn leave_tool(&mut self, cx: &mut Context) -> Handled {
+        if self.in_select() {
+            return Handled::No;
+        }
+        self.select_tool(SELECT_TOOL, cx)
+    }
+
+    /// Switches to the tool that stamps prefabs (unless it is active);
+    /// `No` if there is none.
+    pub(crate) fn open_prefab_tool(&mut self, cx: &mut Context) -> Option<usize> {
+        if let Some(i) = self.tools.active
+            && self.tools.list[i].takes_prefabs()
+        {
+            return Some(i);
+        }
+        let i = self.tools.list.iter().position(|t| t.takes_prefabs())?;
+        let id = self.tools.list[i].id().to_string();
+        self.select_tool(&id, cx);
+        Some(i)
+    }
+
+    pub(crate) fn prefab_picked(&mut self, key: &str, cx: &mut Context) -> Handled {
+        let Some(i) = self.open_prefab_tool(cx) else {
+            return Handled::No;
+        };
+        self.run(i, cx, |tool, tcx| tool.prefab_picked(tcx, key));
+        Handled::Yes
+    }
+
+    pub(crate) fn pointer(&mut self, input: PointerInput, cx: &mut Context) -> Handled {
+        let Some(index) = self.tools.active else {
+            return Handled::No;
+        };
+        if input.phase == PointerPhase::Press
+            && let Some(ToolPanel {
+                tool,
+                inspects: true,
+                ..
+            }) = self.current_panel(cx)
+            && tool != index
+        {
+            // The tool editing the selection finishes what is open (typing).
+            self.run(tool, cx, |tool, tcx| tool.deactivate(tcx));
+        }
+        let scene_size = self.document.scene().size;
+        let camera = *cx
+            .camera
+            .get_or_insert_with(|| Camera::fit(scene_size, cx.view_size));
+        let event = PointerEvent {
+            phase: input.phase,
+            button: Button::Left,
+            world: camera.screen_to_world(input.screen, cx.view_size),
+            screen: input.screen,
+            modifiers: Modifiers {
+                shift: input.shift,
+                ctrl: input.ctrl,
+                alt: false,
+            },
+        };
+        self.run(index, cx, |tool, tcx| tool.pointer(tcx, &event));
+        Handled::Yes
+    }
+
+    pub(crate) fn tool_key(&mut self, key: ToolKey, cx: &mut Context) -> Handled {
+        let Some(index) = self.tools.active else {
+            return Handled::No;
+        };
+        self.run(index, cx, |tool, tcx| tool.key(tcx, key))
+    }
+
+    pub(crate) fn tool_wheel(
+        &mut self,
+        delta: f64,
+        modifiers: Modifiers,
+        cx: &mut Context,
+    ) -> Handled {
+        let Some(index) = self.tools.active else {
+            return Handled::No;
+        };
+        self.run(index, cx, |tool, tcx| tool.wheel(tcx, delta, modifiers))
+    }
+
+    /// Lets the active tool and the one editing the selection finish an
+    /// open edit (typing in a panel, a drag) before undo or panning.
+    /// Drafts that haven't changed the map yet (a portal entrance, wall
+    /// points) stay.
+    pub(crate) fn settle(&mut self, cx: &mut Context) {
+        if !self.document.editor().in_transaction() {
+            return;
+        }
+        let active = self.tools.active;
+        let inspecting = self.current_panel(cx).map(|p| p.tool);
+        if let Some(i) = active {
+            self.run(i, cx, |tool, tcx| tool.deactivate(tcx));
+        }
+        if let Some(i) = inspecting
+            && Some(i) != active
+        {
+            self.run(i, cx, |tool, tcx| tool.deactivate(tcx));
+        }
+    }
+
+    pub(crate) fn color_picked(&mut self, color: Option<Color>, cx: &mut Context) -> Handled {
+        let Some(index) = self.tools.active else {
+            return Handled::No;
+        };
+        self.run(index, cx, |tool, tcx| tool.color_picked(tcx, color))
+    }
+
+    /// An asset was picked in the library: `Yes` if the active tool works
+    /// with it (else the UI switches to placing it). Tools whose panel takes
+    /// assets dropped from the library keep going too: the picked asset is
+    /// what the user drags there.
+    pub(crate) fn asset_picked(&mut self, asset: &ContentHash, cx: &mut Context) -> Handled {
+        let Some(index) = self.tools.active else {
+            return Handled::No;
+        };
+        if self.run(index, cx, |tool, tcx| tool.asset_picked(tcx, asset)) == Handled::Yes {
+            return Handled::Yes;
+        }
+        let look = cx.look();
+        let takes_drops = tool_view(&self.document, &look).is_some_and(|v| {
+            self.tools.list[index]
+                .panel(&v)
+                .widgets
+                .iter()
+                .any(|w| drops(w) != Drops::None)
+        });
+        if takes_drops {
+            Handled::Yes
+        } else {
+            Handled::No
+        }
+    }
+
+    /// A panel change, for the tool whose panel shows.
+    pub(crate) fn panel_event(&mut self, event: &PanelEvent, cx: &mut Context) -> Handled {
+        let Some(panel) = self.current_panel(cx) else {
+            return Handled::No;
+        };
+        self.run(panel.tool, cx, |tool, tcx| tool.panel_event(tcx, event));
+        Handled::Yes
+    }
+
+    /// `text` typed into number widget `id`: the tool gets the value as if
+    /// the slider was dragged there and let go. `No` if it isn't a number.
+    pub(crate) fn panel_number(&mut self, id: &str, text: &str, cx: &mut Context) -> Handled {
+        let value = self
+            .current_panel(cx)
+            .and_then(|p| typed_value(&p.panel.widgets, id, text));
+        let Some(value) = value else {
+            self.set_status("Enter a number".into());
+            return Handled::No;
+        };
+        let id = id.to_string();
+        self.panel_event(
+            &PanelEvent::Slider {
+                id: id.clone(),
+                value,
+            },
+            cx,
+        );
+        self.panel_event(&PanelEvent::SliderDone { id }, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn number(id: &str, scale: f64) -> Widget {
+        Widget::Number {
+            id: id.into(),
+            label: String::new(),
+            min: 1.0,
+            max: 10.0,
+            limit: 100.0,
+            value: 2.0,
+            scale,
+            unit: String::new(),
+        }
+    }
+
+    #[test]
+    fn typed_numbers_are_scaled_clamped_and_found_in_rows() {
+        let widgets = [Widget::Row(vec![number("w", 5.0)]), number("n", 1.0)];
+        assert_eq!(typed_value(&widgets, "w", "10"), Some(2.0));
+        assert_eq!(typed_value(&widgets, "n", "2,5"), Some(2.5));
+        assert_eq!(typed_value(&widgets, "n", "1000"), Some(100.0));
+        assert_eq!(typed_value(&widgets, "n", "0"), Some(1.0));
+        assert_eq!(typed_value(&widgets, "n", "x"), None);
+        assert_eq!(typed_value(&widgets, "n", "inf"), None);
+        assert_eq!(typed_value(&widgets, "other", "3"), None);
+    }
+}

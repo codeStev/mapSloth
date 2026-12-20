@@ -6,11 +6,13 @@ use std::time::Duration;
 use mapsloth_session::Intent;
 use slint::{Timer, TimerMode};
 
-use crate::{MainWindow, Shared, State, files, with_state};
+use crate::{MainWindow, Shared, State, intents, with_state};
 
 /// Starts the autosave timer; keep the returned timer alive.
 pub fn start(ui: &MainWindow, state: &Shared) -> Timer {
-    let tick = with_state(ui, state, |_, s, ()| files::send(s, Intent::AutosaveTick));
+    let tick = with_state(ui, state, |ui, s, ()| {
+        intents::send(ui, s, Intent::AutosaveTick);
+    });
     let interval = Duration::from_secs(state.borrow().autosave_seconds.into());
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, interval, move || tick(()));
@@ -19,6 +21,6 @@ pub fn start(ui: &MainWindow, state: &Shared) -> Timer {
 
 /// Offers recovery copies left by an earlier run, newest first. The first
 /// one restored becomes the open map; declined copies are deleted.
-pub fn offer_restore(s: &mut State) {
-    files::send(s, Intent::OfferRecoveries);
+pub fn offer_restore(ui: &MainWindow, s: &mut State) {
+    intents::send(ui, s, Intent::OfferRecoveries);
 }

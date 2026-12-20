@@ -236,7 +236,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     }));
     ui.on_open_stamp_tool(action(ui, state, |ui, s| {
-        if hosted::open_prefab_tool(ui, s).is_none() {
+        if !hosted::open_prefab_tool(ui, s) {
             s.status = "No tool stamps prefabs".into();
         }
     }));

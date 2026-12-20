@@ -316,7 +316,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             let world = s.screen_to_world(p);
             // The vision preview looks from the cursor, but not while
             // brushing: the brush isn't a token.
-            if !hosted::is_brush(ui, s) {
+            if !hosted::is_brush(s) {
                 s.vision_from = Some(world);
             }
             ui.set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());

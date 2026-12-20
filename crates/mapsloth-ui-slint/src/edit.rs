@@ -207,8 +207,8 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
         ui.set_guide_h_visible(false);
         if hosted::key(ui, s, ToolKey::Escape) {
             // The rule for every tool: a second Esc leaves it.
-            if !hosted::in_select(ui) {
-                let name = hosted::tool_name(ui, s);
+            if !hosted::in_select(s) {
+                let name = hosted::tool_name(s);
                 s.status = format!("{} – Esc again leaves the {name} tool", s.status);
             }
             return;
@@ -228,9 +228,9 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
                 };
                 return;
             }
-        } else if !hosted::in_select(ui) {
-            let name = hosted::tool_name(ui, s);
-            hosted::leave(ui);
+        } else if !hosted::in_select(s) {
+            let name = hosted::tool_name(s);
+            hosted::leave(ui, s);
             s.status = format!("Left the {name} tool – Select tool");
         } else {
             s.selection.clear();

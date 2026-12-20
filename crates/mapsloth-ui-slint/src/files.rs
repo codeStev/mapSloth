@@ -1,15 +1,19 @@
 //! New, open and save: the session decides (ADR-0098), the desktop asks
-//! the user with native dialogs (ADR-0022).
+//! the user with native dialogs (ADR-0022) for it (`intents.rs` sends).
 
 use std::path::{Path, PathBuf};
 
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::DocumentError;
-use mapsloth_session::{Answer, Context, Event, Intent, PathRequest, SaveChoice};
+use mapsloth_session::{Answer, Event, Intent, PathRequest, SaveChoice};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
 
-use crate::{MainWindow, Shared, State, action, settings, with_state};
+use crate::{
+    MainWindow, Shared, State, action,
+    intents::{send, with_session},
+    settings, with_state,
+};
 
 pub fn error_dialog(title: &str, message: &str) {
     MessageDialog::new()
@@ -35,38 +39,8 @@ pub fn confirm_outside(what: &str) -> bool {
         == MessageDialogResult::Yes
 }
 
-/// Gives `intent` to the session and answers its questions with native
-/// dialogs until it asks nothing more; then shows its status line and,
-/// if another map is open now, starts it afresh in the window.
-pub fn send(s: &mut State, intent: Intent) {
-    let generation = s.session.document().generation();
-    let mut next = Some(intent);
-    while let Some(intent) = next.take() {
-        {
-            let State {
-                session,
-                services,
-                assets,
-                ..
-            } = &mut *s;
-            let library = assets.library.borrow();
-            let mut cx = Context {
-                ids: services.ids.as_mut(),
-                library: library.as_ref(),
-            };
-            session.dispatch(intent, &mut cx);
-        }
-        while let Some(event) = s.session.next_event() {
-            if let Some(answer) = show(event) {
-                next = Some(Intent::Answer(answer));
-            }
-        }
-    }
-    s.after_session(generation);
-}
-
 /// Shows `event`; a question's answer comes back.
-fn show(event: Event) -> Option<Answer> {
+pub fn show(event: Event) -> Option<Answer> {
     match event {
         Event::AskSaveChanges { map } => {
             let answer = MessageDialog::new()
@@ -112,13 +86,15 @@ fn show(event: Event) -> Option<Answer> {
             error_dialog(&title, &message);
             None
         }
+        // Not for dialogs (`intents.rs` plays them).
+        Event::PreviewDoor(_) | Event::PreviewSound(_) => None,
     }
 }
 
 /// Asks to save the open map's changes before it is closed or replaced.
 /// Returns `false` if the user cancelled.
-pub fn confirm_discard(s: &mut State) -> bool {
-    send(s, Intent::Close);
+pub fn confirm_discard(ui: &MainWindow, s: &mut State) -> bool {
+    send(ui, s, Intent::Close);
     s.session.take_close_allowed()
 }
 
@@ -132,64 +108,45 @@ pub fn save_to(s: &mut State, path: Option<&Path>) -> Result<PathBuf, DocumentEr
 
 /// Opens the map at `path` without asking about the open one; returns the
 /// status line (for services, ADR-0041).
-pub fn open_file(s: &mut State, path: &Path) -> Result<String, DocumentError> {
+pub fn open_file(ui: &MainWindow, s: &mut State, path: &Path) -> Result<String, DocumentError> {
     let generation = s.session.document().generation();
-    let opened = {
-        let State {
-            session,
-            services,
-            assets,
-            ..
-        } = &mut *s;
-        let library = assets.library.borrow();
-        let mut cx = Context {
-            ids: services.ids.as_mut(),
-            library: library.as_ref(),
-        };
-        session.open(path, &mut cx)
-    };
+    let opened = with_session(ui, s, |session, cx| session.open(path, cx));
     s.after_session(generation);
     opened
 }
 
 /// Starts a new map of `size` cells without asking about the open one
 /// (for services, ADR-0041).
-pub fn new_document(s: &mut State, size: Point) {
+pub fn new_document(ui: &MainWindow, s: &mut State, size: Point) {
     let generation = s.session.document().generation();
-    {
-        let State {
-            session,
-            services,
-            assets,
-            ..
-        } = &mut *s;
-        let library = assets.library.borrow();
-        let mut cx = Context {
-            ids: services.ids.as_mut(),
-            library: library.as_ref(),
-        };
-        session.new_map(size, &mut cx);
-    }
+    with_session(ui, s, |session, cx| session.new_map(size, cx));
     s.after_session(generation);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    let new_map = with_state(ui, state, |_, s, (width, height): (i32, i32)| {
+    let new_map = with_state(ui, state, |ui, s, (width, height): (i32, i32)| {
         let size = Point::new(f64::from(width.max(1)), f64::from(height.max(1)));
-        send(s, Intent::NewMap(size));
+        send(ui, s, Intent::NewMap(size));
     });
     ui.on_new_map(move |width, height| new_map((width, height)));
-    ui.on_open_map(action(ui, state, |_, s| send(s, Intent::OpenMap)));
-    ui.on_save_map(action(ui, state, |_, s| send(s, Intent::SaveMap)));
-    ui.on_save_map_as(action(ui, state, |_, s| send(s, Intent::SaveMapAs)));
+    ui.on_open_map(action(ui, state, |ui, s| {
+        send(ui, s, Intent::OpenMap);
+    }));
+    ui.on_save_map(action(ui, state, |ui, s| {
+        send(ui, s, Intent::SaveMap);
+    }));
+    ui.on_save_map_as(action(ui, state, |ui, s| {
+        send(ui, s, Intent::SaveMapAs);
+    }));
 
     let (state, weak) = (state.clone(), ui.as_weak());
     ui.window().on_close_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return CloseRequestResponse::HideWindow;
+        };
         let mut s = state.borrow_mut();
-        if confirm_discard(&mut s) {
-            if let Some(ui) = weak.upgrade() {
-                settings::save(&ui, &mut s);
-            }
+        if confirm_discard(&ui, &mut s) {
+            settings::save(&ui, &mut s);
             CloseRequestResponse::HideWindow
         } else {
             CloseRequestResponse::KeepWindowShown
