@@ -245,8 +245,9 @@ fn a_portal_links_to_another_map_and_follows_into_it() {
         "its portal selected"
     );
     assert_eq!(f.session.camera().unwrap().center, Point::new(4.5, 4.5));
+    let opened = Path::new("/maps").join("cellar.slothmap");
     assert_eq!(
         status(&mut f),
-        "Opened /maps/cellar.slothmap at the linked portal"
+        format!("Opened {} at the linked portal", opened.display())
     );
 }
