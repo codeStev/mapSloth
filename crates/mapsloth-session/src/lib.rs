@@ -23,10 +23,13 @@ mod import;
 mod jobs;
 mod levels;
 mod library;
+mod portals;
 mod print;
+mod services;
 mod stamps;
 mod tools;
 mod vtt;
+mod wall_check;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
@@ -58,14 +61,18 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
-    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Tool, ToolKey, VttLink,
+    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Service, Tool, ToolKey,
+    VttLink,
 };
+pub use portals::{PortalMarker, PortalView};
 pub use print::{
     PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
 };
+pub use services::ServiceRow;
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
+pub use wall_check::{NarrowDoor, WallIssues};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
@@ -306,6 +313,19 @@ pub enum Intent {
     RunPaletteRow(usize),
     /// Run command `id` (see [`Command::id`]).
     RunCommand(String),
+    /// Switch service plugin `id` on or off.
+    ToggleService(String),
+    /// Centre the view on the next Wall check issue.
+    NextWallIssue,
+    /// Remove overlapping wall pieces on the current level.
+    FixOverlaps,
+    /// Link the selected portal to a portal in another map (asks for it).
+    PortalChooseMap,
+    /// Link the selected portal to the other map's portal `index`.
+    PortalLink(usize),
+    /// Follow the selected portal (into another map: asks about unsaved
+    /// changes first).
+    PortalFollow,
     /// The session signalled news ([`SessionPorts::changed`]): take what
     /// the background jobs handed back.
     Poll,
@@ -608,6 +628,8 @@ pub struct SessionPorts {
     pub links: Vec<Arc<dyn VttLink>>,
     /// Where the connections' API keys are kept (ADR-0078).
     pub secrets: Arc<dyn SecretStore>,
+    /// Background plugins, e.g. the MCP server (ADR-0038).
+    pub services: Vec<Box<dyn Service>>,
     /// The change signal (ADR-0098): called from any thread when the
     /// session has news; the UI then sends [`Intent::Poll`].
     pub changed: Changed,
@@ -684,15 +706,19 @@ enum Pending {
     PrintPath,
     /// Whether to send over the scene found.
     SendScene(Box<vtt::Check>),
+    /// Another map to link the selected portal to.
+    PortalMap,
 }
 
 /// What comes after the open map's changes are dealt with.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum After {
     Nothing,
     NewMap(Point),
     Open,
     Close,
+    /// Into the map a portal leads to.
+    Follow(Box<portals::Elsewhere>),
 }
 
 /// The open map and what happens to it.
@@ -717,6 +743,9 @@ pub struct Session {
     vtt: vtt::Vtt,
     checklist: checklist::Checklist,
     palette: commands::Palette,
+    services: Vec<services::Hosted>,
+    wall_check: wall_check::WallCheck,
+    link_choice: Option<portals::LinkChoice>,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -730,6 +759,10 @@ impl Session {
         let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
         let jobs = jobs::Jobs::new(Arc::clone(&ports.changed));
         let vtt = vtt::Vtt::new(ports.links.clone(), Arc::clone(&ports.secrets));
+        let services = std::mem::take(&mut ports.services)
+            .into_iter()
+            .map(services::Hosted::new)
+            .collect();
         Self {
             ports,
             tools,
@@ -749,6 +782,9 @@ impl Session {
             vtt,
             checklist: checklist::Checklist::default(),
             palette: commands::Palette::default(),
+            services,
+            wall_check: wall_check::WallCheck::default(),
+            link_choice: None,
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -821,7 +857,7 @@ impl Session {
             Intent::MoveSelectionToLayer => self.move_selection_to_layer(),
             Intent::TargetLayer(id) => self.target_layer_picked(id),
             Intent::Export { format, ppc } => self.export(format, ppc),
-            Intent::Poll => self.poll(),
+            Intent::Poll => self.poll(cx),
             Intent::ImportPacks => self.import_packs(),
             Intent::ImportFolder => self.import_folder(),
             Intent::EnterPrint(form) => self.enter_print(form),
@@ -853,6 +889,12 @@ impl Session {
             Intent::PaletteSearch(query) => self.palette_search(&query),
             Intent::RunPaletteRow(index) => self.run_palette_row(index, cx),
             Intent::RunCommand(id) => self.run_command(&id, cx),
+            Intent::ToggleService(id) => self.toggle_service(&id),
+            Intent::NextWallIssue => self.next_wall_issue(),
+            Intent::FixOverlaps => self.fix_overlaps(cx),
+            Intent::PortalChooseMap => self.portal_choose_map(),
+            Intent::PortalLink(index) => self.portal_link(index),
+            Intent::PortalFollow => self.portal_follow(cx),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -978,6 +1020,7 @@ impl Session {
                 self.import_restricted_answered(paths, import);
             }
             (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
+            (Pending::PortalMap, Answer::Path(Some(path))) => self.portal_map_picked(&path),
             (Pending::PrintPath, Answer::Path(Some(path))) => self.print_path_picked(path),
             (Pending::SendScene(check), Answer::SendScene(send)) => {
                 self.send_scene_answered(*check, send);
@@ -996,6 +1039,8 @@ impl Session {
 mod commands_tests;
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod hosting_tests;
 #[cfg(test)]
 mod job_tests;
 #[cfg(test)]

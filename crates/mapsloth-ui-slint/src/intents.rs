@@ -8,6 +8,7 @@ use std::time::Instant;
 use mapsloth_application::snap::{SnapMode, SnapSettings};
 use mapsloth_plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
+use slint::ComponentHandle;
 
 use crate::{MainWindow, State, browse, files, sound, vtt};
 
@@ -130,9 +131,23 @@ fn show_library(ui: &MainWindow, s: &mut State) {
     browse::show(s);
 }
 
+/// How long polling waits while a callback holds the state.
+const BUSY_RETRY: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// The session's change signal arrives on the UI thread: take the news.
 pub fn connect(ui: &MainWindow, state: &crate::Shared) {
-    ui.on_session_changed(crate::action(ui, state, |ui, s| {
-        send(ui, s, Intent::Poll);
-    }));
+    let (weak, state) = (ui.as_weak(), state.clone());
+    ui.on_session_changed(move || poll(weak.clone(), state.clone()));
+}
+
+/// Takes the session's news now, or a little later while a callback holds
+/// the state (a native dialog runs a nested event loop, for instance).
+fn poll(weak: slint::Weak<MainWindow>, state: crate::Shared) {
+    let Some(ui) = weak.upgrade() else { return };
+    let Ok(mut s) = state.try_borrow_mut() else {
+        slint::Timer::single_shot(BUSY_RETRY, move || poll(weak, state));
+        return;
+    };
+    send(&ui, &mut s, Intent::Poll);
+    crate::refresh(&ui, &s);
 }

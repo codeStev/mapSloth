@@ -29,8 +29,8 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{
     Connection, Destination, DoorSoundFiles, ExportError, Exporter, Handled, ImportError, Imported,
-    Importer, LinkError, PrintWriter, SceneState, Sent, Tool, VttFolder, VttLink, VttStructure,
-    World,
+    Importer, LinkError, PrintWriter, SceneState, Sent, Service, Tool, VttFolder, VttLink,
+    VttStructure, World,
 };
 
 use super::*;
@@ -380,6 +380,15 @@ impl Fixture {
     }
 
     pub(crate) fn with_tools(tools: Vec<Box<dyn Tool>>) -> Self {
+        Self::with_parts(tools, Vec::new())
+    }
+
+    /// With these service plugins.
+    pub(crate) fn with_services(services: Vec<Box<dyn Service>>) -> Self {
+        Self::with_parts(Vec::new(), services)
+    }
+
+    fn with_parts(tools: Vec<Box<dyn Tool>>, services: Vec<Box<dyn Service>>) -> Self {
         let mut ids = SequentialIdGenerator::default();
         let (repository, recovery) = (Arc::default(), Arc::default());
         let broken = Broken::default();
@@ -404,6 +413,7 @@ impl Fixture {
             printer: Arc::new(PagePrinter),
             links: vec![link.clone() as Arc<dyn VttLink>],
             secrets: secrets.clone(),
+            services,
             changed: Arc::new(move || {
                 signal.fetch_add(1, Ordering::SeqCst);
             }),
