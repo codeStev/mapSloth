@@ -21,6 +21,7 @@ import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
 
@@ -73,9 +74,15 @@ class Core(
     var enabled by mutableStateOf<Set<String>>(emptySet())
         private set
 
-    /** The on-screen modifier chips (ADR-0097): held for the tool. */
-    var shift by mutableStateOf(false)
-    var ctrl by mutableStateOf(false)
+    /** Grid snapping (the map corner's switch: no Ctrl key on a tablet). */
+    var snapMode by mutableStateOf(SnapMode.CELLS)
+        private set
+
+    /** Switches grid snapping to the next mode (off, cells, half, centers). */
+    fun nextSnap() {
+        snapMode = SnapMode.entries[(snapMode.ordinal + 1) % SnapMode.entries.size]
+        session.setSnap(snapMode, false)
+    }
 
     /** The library sheet is open (its state is fetched only then). */
     var libraryOpen by mutableStateOf(false)
@@ -137,12 +144,14 @@ class Core(
 
     /**
      * A pointer on the map for the active tool, at ([x], [y]) logical
-     * pixels in the map area, with the modifier chips held; a pen's
-     * [pressure] and what the pointer is (ADR-0103).
+     * pixels in the map area; a pen's [pressure] and what the pointer is
+     * (ADR-0103); [shift]: the S Pen's side button is held (the other
+     * mode, as Shift on the desktop).
      */
-    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind) {
+    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind, shift: Boolean = false) {
         val moving = phase == PointerPhase.DRAG || phase == PointerPhase.HOVER
-        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl, pressure, kind)), light = moving)
+        // No Ctrl: snapping is the map corner's switch.
+        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, false, pressure, kind)), light = moving)
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */

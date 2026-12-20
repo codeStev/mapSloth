@@ -10,6 +10,7 @@ use mapsloth_application::{
     arrange::Arrange,
     map_size::Side,
     ports::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, FacetCount, TagSet},
+    snap::SnapMode,
 };
 use mapsloth_domain::{
     color::Color,
@@ -394,4 +395,14 @@ pub struct AssetItem {
     pub selected: bool,
     pub color: Option<Color>,
     pub adds: bool,
+}
+
+/// Grid snapping, as the UI sets it (the desktop's status bar, Android's
+/// map corner).
+#[uniffi::remote(Enum)]
+pub enum SnapMode {
+    Off,
+    Cells,
+    HalfCells,
+    Centers,
 }

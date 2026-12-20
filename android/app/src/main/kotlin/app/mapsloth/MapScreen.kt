@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 
 /**
@@ -75,7 +76,6 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 if ("delete" in core.enabled) {
                     SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
                 }
-                ModifierChips(core, Modifier.align(Alignment.BottomStart).padding(16.dp))
                 HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
             }
             if (parts != null && parts.selected.isNotEmpty()) {
@@ -176,39 +176,6 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Shift and Ctrl on screen: held for the tool while on (ADR-0097). */
-@Composable
-private fun ModifierChips(core: Core, modifier: Modifier) {
-    Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Chip("Shift", "shift", core.shift) { core.shift = !core.shift }
-        Chip("Ctrl", "ctrl", core.ctrl) { core.ctrl = !core.ctrl }
-    }
-}
-
-@Composable
-private fun Chip(label: String, tag: String, on: Boolean, onClick: () -> Unit) {
-    val accent = Color(0xFF6CC4E8)
-    Box(
-        Modifier.height(40.dp).clip(RoundedCornerShape(10.dp))
-            .then(
-                if (on) Modifier.background(accent)
-                else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
-            )
-            .clickable(onClick = onClick)
-            .testTag(tag)
-            .semantics { selected = on }
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (on) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface)
-    }
-}
-
 /** The active tool's hint and Fit. */
 @Composable
 private fun HintPill(core: Core, modifier: Modifier) {
@@ -230,8 +197,17 @@ private fun HintPill(core: Core, modifier: Modifier) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        val snap = when (core.snapMode) {
+            SnapMode.OFF -> "Snap: off"
+            SnapMode.CELLS -> "Snap: cells"
+            SnapMode.HALF_CELLS -> "Snap: half cells"
+            SnapMode.CENTERS -> "Snap: centers"
+        }
+        // Grid snapping for moving and drawing; new assets go where they
+        // are put (ADR-0097: a switch, as a tablet has no Ctrl).
+        TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap) }
         IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
-            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map")
+            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map", tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
