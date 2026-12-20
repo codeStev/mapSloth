@@ -62,6 +62,64 @@ pub fn show(event: Event) -> Option<Answer> {
             }
             Some(Answer::Path(dialog.pick_file()))
         }
+        Event::AskPacks { filter } => Some(Answer::Paths(
+            FileDialog::new()
+                .set_title("Import Dungeondraft packs")
+                .add_filter(&filter.name, &filter.extensions)
+                .pick_files()
+                .unwrap_or_default(),
+        )),
+        Event::AskPath(PathRequest::Folder) => Some(Answer::Path(
+            FileDialog::new()
+                .set_title("Import a folder of images")
+                .pick_folder(),
+        )),
+        Event::AskImportRestricted { packs } => {
+            let list = packs
+                .iter()
+                .map(|n| format!("• {n}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Info)
+                .set_title("Packs asking not to be read")
+                .set_description(format!(
+                    "The authors of these packs ask other mapping software not to read them:\n\n{list}\n\nImport them anyway for your own use?"
+                ))
+                .set_buttons(MessageButtons::OkCancelCustom(
+                    "Import anyway".into(),
+                    "Cancel".into(),
+                ))
+                .show();
+            Some(Answer::ImportRestricted(
+                answer == MessageDialogResult::Custom("Import anyway".into()),
+            ))
+        }
+        Event::AskPath(PathRequest::Export { suggested, filters }) => {
+            let mut dialog = FileDialog::new().set_file_name(suggested);
+            for f in &filters {
+                dialog = dialog.add_filter(&f.name, &f.extensions);
+            }
+            Some(Answer::Path(dialog.save_file()))
+        }
+        Event::AskReplaceFiles { folder, files } => {
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Warning)
+                .set_title("Replace files?")
+                .set_description(format!(
+                    "The export would replace {} in {}:\n\n{}",
+                    if files.len() == 1 {
+                        "this file".to_string()
+                    } else {
+                        format!("these {} files", files.len())
+                    },
+                    folder.display(),
+                    files.join("\n")
+                ))
+                .set_buttons(MessageButtons::YesNo)
+                .show();
+            Some(Answer::ReplaceFiles(answer == MessageDialogResult::Yes))
+        }
         Event::AskPath(PathRequest::Save { suggested, filter }) => Some(Answer::Path(
             FileDialog::new()
                 .add_filter(&filter.name, &filter.extensions)
@@ -99,7 +157,10 @@ pub fn show(event: Event) -> Option<Answer> {
                 .show();
             Some(Answer::RemoveTerrain(answer == MessageDialogResult::Ok))
         }
-        Event::PreviewDoor(_) | Event::PreviewSound(_) | Event::SearchAssets { .. } => None,
+        Event::PreviewDoor(_)
+        | Event::PreviewSound(_)
+        | Event::SearchAssets { .. }
+        | Event::LibraryImported => None,
     }
 }
 

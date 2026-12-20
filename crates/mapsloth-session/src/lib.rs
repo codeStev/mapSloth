@@ -15,7 +15,10 @@
 
 mod dragging;
 mod editing;
+mod export;
 mod files;
+mod import;
+mod jobs;
 mod levels;
 mod library;
 mod stamps;
@@ -24,6 +27,8 @@ mod tools;
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use editing::{DARKNESS, darkness_index};
+pub use export::RESOLUTIONS;
+pub use jobs::Changed;
 pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
 pub use library::{FilterRow, Filters};
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
@@ -32,8 +37,8 @@ use mapsloth_application::{
     camera::Camera,
     document::Document,
     ports::{
-        AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, IdGenerator, PrefabStore,
-        Recovery, RecoveryStore, SceneRepository,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
+        IdGenerator, PrefabStore, Recovery, RecoveryStore, SceneRepository,
     },
     selection::Selection,
     snap::{Guide, SnapSettings},
@@ -45,7 +50,7 @@ use mapsloth_domain::{
     id::{DoorId, LayerId},
     scene::{ContentHash, GridKind, LayerKind},
 };
-use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
+use mapsloth_plugin_api::{Exporter, Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 
@@ -190,6 +195,20 @@ pub enum Intent {
     MoveSelectionToLayer,
     /// New objects go on this layer.
     TargetLayer(LayerId),
+    /// Export the map in format `format` (asks for the file).
+    Export {
+        /// Index into [`Session::export_formats`].
+        format: usize,
+        /// Pixels per grid cell.
+        ppc: u32,
+    },
+    /// Import Dungeondraft packs into the library (asks for them).
+    ImportPacks,
+    /// Import a folder of images into the library (asks for it).
+    ImportFolder,
+    /// The session signalled news ([`SessionPorts::changed`]): take what
+    /// the background jobs handed back.
+    Poll,
     /// A stamp was picked in the library: the tool that stamps prefabs
     /// gets it (`Handled::No`: there is none).
     PickPrefab(String),
@@ -274,6 +293,12 @@ pub enum Answer {
     ShrinkMap(bool),
     /// To [`Event::AskRemoveTerrain`]: remove it (`true`).
     RemoveTerrain(bool),
+    /// To [`Event::AskReplaceFiles`]: replace them (`true`).
+    ReplaceFiles(bool),
+    /// To [`Event::AskPacks`]: the files picked (none: cancelled).
+    Paths(Vec<PathBuf>),
+    /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
+    ImportRestricted(bool),
 }
 
 /// What to do with unsaved changes.
@@ -326,6 +351,29 @@ pub enum Event {
         /// stale.
         library_changed: bool,
     },
+    /// Ask for packs to import (several files of this kind); answer with
+    /// [`Answer::Paths`].
+    AskPacks {
+        /// The kind of file.
+        filter: FileFilter,
+    },
+    /// Ask whether to import packs whose authors ask other mapping
+    /// software not to read them (never refused, ADR-0031); answer with
+    /// [`Answer::ImportRestricted`].
+    AskImportRestricted {
+        /// The packs' names.
+        packs: Vec<String>,
+    },
+    /// Assets were imported: what the UI cached about them is stale.
+    LibraryImported,
+    /// Ask whether to replace files an export would write; answer with
+    /// [`Answer::ReplaceFiles`].
+    AskReplaceFiles {
+        /// The folder they are in.
+        folder: PathBuf,
+        /// Their names, relative to the folder.
+        files: Vec<String>,
+    },
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].
     AskRemoveTerrain {
@@ -353,6 +401,16 @@ pub enum PathRequest {
         /// The kinds of file that open.
         filters: Vec<FileFilter>,
     },
+    /// Where to export the map to, as one of these kinds (the chosen one
+    /// first).
+    Export {
+        /// The file name suggested (without extension).
+        suggested: String,
+        /// The kinds of file written.
+        filters: Vec<FileFilter>,
+    },
+    /// A folder of images to import.
+    Folder,
     /// Where to save the map.
     Save {
         /// The file name suggested.
@@ -384,7 +442,20 @@ pub struct SessionPorts {
     pub tools: Vec<Box<dyn Tool>>,
     /// The saved stamps (ADR-0034).
     pub prefabs: Box<dyn PrefabStore>,
+    /// Export formats (the first is the default).
+    pub exporters: Vec<Arc<dyn Exporter>>,
+    /// Opens the asset library again, for background jobs.
+    pub open_library: OpenLibrary,
+    /// Decodes asset images (for baking).
+    pub images: Arc<dyn AssetImages>,
+    /// The change signal (ADR-0098): called from any thread when the
+    /// session has news; the UI then sends [`Intent::Poll`].
+    pub changed: Changed,
 }
+
+/// Opens another handle to the asset library, e.g. for a background job.
+pub type OpenLibrary =
+    Arc<dyn Fn() -> Result<Box<dyn AssetLibrary + Send>, AssetError> + Send + Sync>;
 
 /// What the UI still owns and lends the session for one intent, until its
 /// step of ADR-0098 moves it here.
@@ -437,6 +508,16 @@ enum Pending {
     ShrinkMap(editing::Shrink),
     /// Whether to remove the current level's terrain.
     RemoveTerrain,
+    /// Where to export to.
+    ExportPath(export::PendingExport),
+    /// Whether to replace the files the export would write.
+    ExportReplace(export::PendingExport),
+    /// The packs to import.
+    ImportPaths,
+    /// The folder to import.
+    ImportFolder,
+    /// Whether to import these, some asking not to be read.
+    ImportRestricted(Vec<PathBuf>),
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -463,6 +544,9 @@ pub struct Session {
     drag: Option<dragging::Drag>,
     stamps: stamps::Stamps,
     levels_revision: u64,
+    jobs: jobs::Jobs,
+    exporting: bool,
+    importing: bool,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -474,6 +558,7 @@ impl Session {
     /// A session on `document`.
     pub fn new(mut ports: SessionPorts, document: Document) -> Self {
         let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
+        let jobs = jobs::Jobs::new(Arc::clone(&ports.changed));
         Self {
             ports,
             tools,
@@ -486,6 +571,9 @@ impl Session {
             drag: None,
             stamps: stamps::Stamps::default(),
             levels_revision: 0,
+            jobs,
+            exporting: false,
+            importing: false,
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -557,6 +645,10 @@ impl Session {
             Intent::SetLayerTiles(on) => self.set_layer_tiles(on),
             Intent::MoveSelectionToLayer => self.move_selection_to_layer(),
             Intent::TargetLayer(id) => self.target_layer_picked(id),
+            Intent::Export { format, ppc } => self.export(format, ppc),
+            Intent::Poll => self.poll(),
+            Intent::ImportPacks => self.import_packs(),
+            Intent::ImportFolder => self.import_folder(),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -666,6 +758,21 @@ impl Session {
             (Pending::RemoveTerrain, Answer::RemoveTerrain(agreed)) => {
                 self.remove_terrain_answered(agreed);
             }
+            (Pending::ExportPath(pending), Answer::Path(Some(path))) => {
+                self.export_path_picked(pending, path);
+            }
+            (Pending::ExportReplace(pending), Answer::ReplaceFiles(replace)) => {
+                self.export_replace_answered(pending, replace);
+            }
+            (Pending::ImportPaths, Answer::Paths(paths)) => {
+                self.import_picked(paths, cx.library);
+            }
+            (Pending::ImportFolder, Answer::Path(Some(folder))) => {
+                self.import_picked(vec![folder], cx.library);
+            }
+            (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
+                self.import_restricted_answered(paths, import);
+            }
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
@@ -674,6 +781,8 @@ impl Session {
 
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod job_tests;
 #[cfg(test)]
 mod levels_tests;
 #[cfg(test)]

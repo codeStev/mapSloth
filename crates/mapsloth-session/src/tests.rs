@@ -3,16 +3,18 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
 use mapsloth_application::{
+    bake::LevelBake,
     document::{Document, new_scene},
     ports::{
-        AssetLibrary, IdGenerator, NoAssets, Recovery, RecoveryStore, RepositoryError,
-        SceneRepository, SequentialIdGenerator,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
+        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, Recovery,
+        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
     },
     snap::SnapSettings,
     testing::{EmptyAssetLibrary, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
@@ -22,7 +24,7 @@ use mapsloth_domain::{
     geometry::Point,
     scene::{ContentHash, Scene},
 };
-use mapsloth_plugin_api::{Handled, ImportError, Imported, Importer, Tool};
+use mapsloth_plugin_api::{ExportError, Exporter, Handled, ImportError, Imported, Importer, Tool};
 
 use super::*;
 
@@ -74,6 +76,105 @@ impl RecoveryStore for SharedRecovery {
     }
 }
 
+/// Every asset is a grey square.
+struct Grey;
+
+impl AssetImages for Grey {
+    fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+        Ok(DecodedImage {
+            width: 4,
+            height: 4,
+            rgba: vec![128; 64],
+        })
+    }
+}
+
+/// Writes one file per export (`<path>`), with the map copy beside it
+/// (`<stem>.slothmap`), and notes each export.
+#[derive(Default)]
+pub(crate) struct NoteExporter {
+    pub(crate) written: Mutex<Vec<PathBuf>>,
+}
+
+impl Exporter for NoteExporter {
+    fn name(&self) -> &str {
+        "Note"
+    }
+    fn extension(&self) -> &str {
+        "note"
+    }
+    fn export(&self, _: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError> {
+        std::fs::write(path, format!("{} levels", levels.len()))
+            .map_err(|e| ExportError::Io(e.to_string()))?;
+        self.written.lock().unwrap().push(path.to_path_buf());
+        Ok(())
+    }
+    fn map_copy(&self, path: &Path) -> Option<PathBuf> {
+        Some(path.with_extension("slothmap"))
+    }
+}
+
+/// An empty library that imports packs: two new assets each, except from
+/// files named `broken…`; packs named `nope…` ask not to be read.
+pub(crate) struct PackLibrary;
+
+impl AssetLibrary for PackLibrary {
+    fn import(
+        &mut self,
+        source: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        let name = source.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("broken") {
+            return Err(AssetError::Io("not a pack".into()));
+        }
+        progress(1, 2);
+        progress(2, 2);
+        Ok(ImportReport {
+            pack: PackInfo {
+                id: name.clone(),
+                name,
+                version: "1".into(),
+                author: String::new(),
+                assets: 2,
+                source: source.to_path_buf(),
+            },
+            new_assets: 2,
+            already_imported: false,
+        })
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError> {
+        let name = source.file_name().unwrap().to_string_lossy().to_string();
+        Ok(name
+            .starts_with("nope")
+            .then(|| format!("{name} by Someone")))
+    }
+    fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        EmptyAssetLibrary.search(query)
+    }
+    fn count(&self, query: &AssetQuery) -> Result<usize, AssetError> {
+        EmptyAssetLibrary.count(query)
+    }
+    fn facets(&self, query: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        EmptyAssetLibrary.facets(query)
+    }
+    fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        EmptyAssetLibrary.asset(hash)
+    }
+    fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {
+        EmptyAssetLibrary.find(pack, path)
+    }
+    fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        EmptyAssetLibrary.read(hash)
+    }
+    fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        EmptyAssetLibrary.locations(hash)
+    }
+}
+
 /// Reads another tool's maps (`.other`): an empty map named after the
 /// file, with a note on what was left out.
 struct OtherImporter;
@@ -108,6 +209,10 @@ pub(crate) struct Fixture {
     broken: Broken,
     /// The saved stamps, shared with the session.
     pub(crate) prefabs: MemoryPrefabStore,
+    /// The export format the session offers.
+    pub(crate) exporter: Arc<NoteExporter>,
+    /// How often the session signalled news.
+    pub(crate) changed: Arc<AtomicUsize>,
 }
 
 impl Fixture {
@@ -120,6 +225,9 @@ impl Fixture {
         let (repository, recovery) = (Arc::default(), Arc::default());
         let broken = Broken::default();
         let prefabs = MemoryPrefabStore::default();
+        let exporter = Arc::new(NoteExporter::default());
+        let changed = Arc::new(AtomicUsize::new(0));
+        let signal = Arc::clone(&changed);
         let ports = SessionPorts {
             repository: Arc::new(SharedRepository(
                 Arc::clone(&repository),
@@ -129,6 +237,12 @@ impl Fixture {
             importers: vec![Arc::new(OtherImporter)],
             tools,
             prefabs: Box::new(prefabs.clone()),
+            exporters: vec![exporter.clone() as Arc<dyn Exporter>],
+            open_library: Arc::new(|| Ok(Box::new(PackLibrary) as Box<dyn AssetLibrary + Send>)),
+            images: Arc::new(Grey),
+            changed: Arc::new(move || {
+                signal.fetch_add(1, Ordering::SeqCst);
+            }),
         };
         let session = Session::new(ports, Document::new(new_scene(&mut ids)));
         Self {
@@ -138,11 +252,30 @@ impl Fixture {
             recovery,
             broken,
             prefabs,
+            exporter,
+            changed,
         }
     }
 
+    /// Waits until the session signals news `times` times in all, then
+    /// polls; panics after a few seconds.
+    pub(crate) fn wait_for_jobs(&mut self, times: usize) -> Vec<Event> {
+        for _ in 0..500 {
+            if self.changed.load(Ordering::SeqCst) >= times {
+                return self.send(Intent::Poll);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the job didn't finish");
+    }
+
+    /// Whether the session saved a map to `path`.
+    pub(crate) fn repository_has(&self, path: &Path) -> bool {
+        self.repository.load(path).is_ok()
+    }
+
     /// From now on, writing files fails.
-    fn break_storage(&self) {
+    pub(crate) fn break_storage(&self) {
         self.broken.store(true, Ordering::Relaxed);
     }
 
@@ -150,7 +283,7 @@ impl Fixture {
     pub(crate) fn dispatch(&mut self, intent: Intent) -> (Handled, Vec<Event>) {
         let mut cx = Context {
             ids: &mut self.ids,
-            library: &EmptyAssetLibrary,
+            library: &PackLibrary,
             assets: &NoAssets,
             view_size: Point::new(640.0, 480.0),
             snap: SnapSettings::default(),

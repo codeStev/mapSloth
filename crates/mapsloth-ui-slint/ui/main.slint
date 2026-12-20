@@ -261,6 +261,8 @@ export component MainWindow inherits Window {
     callback picker-hex-entered(string);
     // Decoded images arrived (posted from worker threads).
     callback images-ready();
+    // The session has news from a background job (ADR-0098).
+    callback session-changed();
     // The background search has a result.
     callback search-ready();
     // A background import finished: message for the status bar.

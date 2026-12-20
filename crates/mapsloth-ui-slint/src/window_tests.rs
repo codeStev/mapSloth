@@ -45,7 +45,8 @@ use slint::{
 };
 
 use super::*;
-use crate::generated::PrintState;
+use crate::{generated::PrintState, intents::with_session};
+use mapsloth_session::{Answer, Intent};
 
 type Job = Box<dyn FnOnce() + Send>;
 /// A test's body and where its outcome goes.
@@ -399,6 +400,35 @@ fn levels_are_added_switched_and_their_heights_typed() {
             app.ui.get_status().as_str(),
             "Type numbers for the floor and the height"
         );
+    });
+}
+
+#[test]
+fn a_background_job_s_result_reaches_the_window() {
+    on_ui_thread(|| {
+        let app = window();
+        {
+            // As if the folder dialog had answered (it can't open here).
+            let mut s = app.state.borrow_mut();
+            with_session(&app.ui, &mut s, |session, cx| {
+                session.dispatch(Intent::ImportFolder, cx);
+                // The folder question is answered here, not by a dialog.
+                while session.next_event().is_some() {}
+                let answer = Answer::Path(Some("/images/forest".into()));
+                session.dispatch(Intent::Answer(answer), cx);
+            });
+            assert!(s.session.importing());
+        }
+        // The job's change signal reaches the UI thread, which polls.
+        settle_until(|| !app.state.borrow().session.importing());
+        assert!(
+            app.ui
+                .get_status()
+                .starts_with("Imported 0 sources, 0 new assets – 1 failed"),
+            "{}",
+            app.ui.get_status()
+        );
+        assert!(!app.ui.get_importing());
     });
 }
 

@@ -628,7 +628,7 @@ fn send(ui: &MainWindow, s: &mut State) {
     let Some(conn) = chosen(ui, s) else {
         return;
     };
-    if s.exporting || s.vtt.busy {
+    if s.exporting || s.session.exporting() || s.vtt.busy {
         s.status = "An export is still running".into();
         return;
     }
@@ -706,7 +706,7 @@ fn quick_send(ui: &MainWindow, s: &mut State) {
         });
         return;
     };
-    if s.exporting || s.vtt.busy {
+    if s.exporting || s.session.exporting() || s.vtt.busy {
         s.status = "An export is still running".into();
         return;
     }
