@@ -6,6 +6,7 @@ kotlin = "2.5.0"
 compose-bom = "2026.12.00"
 activity-compose = "1.13.1"
 jna = "5.19.1"
+license-report = "3.1.6"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -20,3 +21,5 @@ jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+# Licence report and check of the Gradle dependencies (ADR-0102).
+license-report = { id = "com.github.jk1.dependency-license-report", version.ref = "license-report" }
