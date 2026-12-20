@@ -125,10 +125,17 @@ pub fn handle(ui: &MainWindow, event: &mapsloth_session::Event) -> bool {
                 .as_weak()
                 .upgrade_in_event_loop(|ui| ui.invoke_ui_command("vtt-connections".into()));
         }
-        Event::OpenSendDialog => {
+        Event::OpenSendDialog(target) => {
+            let target = int(*target);
             let _ = ui
                 .as_weak()
-                .upgrade_in_event_loop(|ui| ui.invoke_open_send(1));
+                .upgrade_in_event_loop(move |ui| ui.invoke_open_send(target));
+        }
+        Event::WindowCommand(name) => {
+            let name = SharedString::from(name.as_str());
+            let _ = ui
+                .as_weak()
+                .upgrade_in_event_loop(move |ui| ui.invoke_ui_command(name));
         }
         _ => return false,
     }

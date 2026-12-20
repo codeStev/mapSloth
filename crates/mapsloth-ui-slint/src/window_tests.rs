@@ -469,6 +469,33 @@ fn a_background_job_s_result_reaches_the_window() {
 }
 
 #[test]
+fn the_palette_runs_a_command_and_the_checklist_shows_its_rows() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_command_opened();
+        assert!(app.ui.get_command_rows().row_count() > 0);
+        app.ui.invoke_command_search("grid hex col".into());
+        let first = app.ui.get_command_rows().row_data(0).unwrap();
+        assert_eq!(first.label.as_str(), "Grid: Hex columns (flat tops)");
+        app.ui.invoke_command_run(0);
+        assert_eq!(app.ui.get_grid_kind(), 2, "the session changed the grid");
+        // A command the window does itself comes back to it.
+        app.ui.invoke_command_search("fit the map".into());
+        app.ui.invoke_command_run(0);
+        settle();
+        app.ui.invoke_check_opened();
+        let titles: Vec<String> = app
+            .ui
+            .get_check_rows()
+            .iter()
+            .map(|r| r.title.to_string())
+            .collect();
+        assert_eq!(titles[0], "Walls: no overlaps");
+        assert_eq!(app.ui.get_check_issues(), 0);
+    });
+}
+
+#[test]
 fn a_layer_is_set_to_send_its_objects_as_tiles() {
     on_ui_thread(|| {
         let app = window();

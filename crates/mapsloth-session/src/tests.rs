@@ -293,8 +293,22 @@ impl AssetLibrary for PackLibrary {
             .starts_with("nope")
             .then(|| format!("{name} by Someone")))
     }
+    /// One crate for searches with "crate".
     fn search(&self, query: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
-        EmptyAssetLibrary.search(query)
+        if !query.text.contains("crate") {
+            return Ok(Vec::new());
+        }
+        Ok(vec![AssetSummary {
+            hash: ContentHash::parse(&format!("sha256-{}", "c".repeat(64))).unwrap(),
+            name: "Crate".into(),
+            category: "objects".into(),
+            pack: "Props".into(),
+            width: 256,
+            height: 256,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }])
     }
     fn count(&self, query: &AssetQuery) -> Result<usize, AssetError> {
         EmptyAssetLibrary.count(query)

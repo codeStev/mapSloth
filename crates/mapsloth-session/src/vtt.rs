@@ -768,7 +768,7 @@ impl Session {
             self.events.push_back(if self.vtt.connections().is_empty() {
                 Event::OpenVttConnections
             } else {
-                Event::OpenSendDialog
+                Event::OpenSendDialog(1)
             });
             return;
         };

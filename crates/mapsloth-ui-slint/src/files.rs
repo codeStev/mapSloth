@@ -194,7 +194,8 @@ pub fn show(event: Event) -> Option<Answer> {
         | Event::CloseSendDialog
         | Event::SendTargetReset
         | Event::OpenVttConnections
-        | Event::OpenSendDialog => None,
+        | Event::OpenSendDialog(_)
+        | Event::WindowCommand(_) => None,
     }
 }
 
