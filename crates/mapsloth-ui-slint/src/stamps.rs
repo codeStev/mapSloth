@@ -7,10 +7,10 @@ use std::{
     collections::HashMap,
 };
 
+use mapsloth_session::domain::scene::Scene;
 use mapsloth_session::{
     Intent, Stamp,
     app::{AssetImages, AssetLookup},
-    domain::scene::Scene,
     stamp_thumbnail,
 };
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
