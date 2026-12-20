@@ -8,6 +8,7 @@
 //!   only if every lint reports a violation there.
 //! - `gen`: regenerate `pup.ron` only.
 //! - `parity`: the UI parity scan (ADR-0099).
+//! - `check --full` also runs `./gradlew parityCheck` where `ANDROID_HOME` is set.
 //! - `--parity=warn` (after `check` or `check --full`): UI parity gaps
 //!   only warn; refused when `CI` is set, so nothing with gaps merges.
 
@@ -156,7 +157,9 @@ fn warn_mode() -> Result<()> {
 /// The UI parity scan: fails on gaps, or only warns.
 fn parity(mode: Parity) -> Result<()> {
     println!("xtask: UI parity");
-    let problems = parity::check(&repo_root())?;
+    let root = repo_root();
+    let base = base_parity_file(&root)?;
+    let problems = parity::check(&root, base.as_deref())?;
     if problems.is_empty() {
         println!("xtask: the UIs use the whole session contract");
         return Ok(());
@@ -174,6 +177,48 @@ fn parity(mode: Parity) -> Result<()> {
         }
         Parity::Strict => Err(format!("{} UI parity gaps (ADR-0099)", problems.len())),
     }
+}
+
+/// `ui-parity.toml` on the branch this one merges into (`GITHUB_BASE_REF`
+/// in a pull request, else `develop`), for the backlog that only shrinks
+/// (ADR-0107). Not readable: an error in CI, a warning locally.
+fn base_parity_file(root: &Path) -> Result<Option<String>> {
+    let base = std::env::var("GITHUB_BASE_REF")
+        .ok()
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "develop".into());
+    for rev in [format!("origin/{base}"), base.clone()] {
+        let known = Command::new("git")
+            .args([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ])
+            .current_dir(root)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !known {
+            continue;
+        }
+        let file = Command::new("git")
+            .args(["show", &format!("{rev}:ui-parity.toml")])
+            .current_dir(root)
+            .output()
+            .map_err(|e| format!("git show: {e}"))?;
+        return Ok(Some(if file.status.success() {
+            String::from_utf8_lossy(&file.stdout).into_owned()
+        } else {
+            String::new()
+        }));
+    }
+    if std::env::var_os("CI").is_some() {
+        return Err(format!(
+            "can't read ui-parity.toml on {base} to check the Android backlog only shrinks: git fetch origin {base}"
+        ));
+    }
+    eprintln!("xtask: parity: no {base} branch here, the backlog's growth isn't checked");
+    Ok(None)
 }
 
 fn check(mode: Parity) -> Result<()> {
@@ -200,5 +245,29 @@ fn check(mode: Parity) -> Result<()> {
 fn check_full(mode: Parity) -> Result<()> {
     check(mode)?;
     pup_fixture()?;
-    step(&repo_root(), "cargo", &["deny", "check"])
+    step(&repo_root(), "cargo", &["deny", "check"])?;
+    android_parity(mode)
+}
+
+/// The Kotlin half of the parity gate (`./gradlew parityCheck`), where the
+/// Android SDK is set up (`ANDROID_HOME`); CI runs it in its Android job.
+/// Left out with `--parity=warn`.
+fn android_parity(mode: Parity) -> Result<()> {
+    if mode == Parity::Warn {
+        return Ok(());
+    }
+    if std::env::var_os("ANDROID_HOME").is_none() {
+        println!("xtask: no ANDROID_HOME, ./gradlew parityCheck left to CI");
+        return Ok(());
+    }
+    let gradlew = if cfg!(windows) {
+        "gradlew.bat"
+    } else {
+        "./gradlew"
+    };
+    step(
+        &repo_root().join("android"),
+        gradlew,
+        &["-q", "parityCheck"],
+    )
 }

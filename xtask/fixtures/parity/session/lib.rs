@@ -16,3 +16,8 @@ pub struct Row {
 pub struct SendForm {
     pub name: String,
 }
+
+pub enum Event {
+    /// The map was saved.
+    Saved(String),
+}
