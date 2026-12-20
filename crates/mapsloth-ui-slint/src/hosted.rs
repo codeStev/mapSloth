@@ -124,21 +124,6 @@ pub fn prefab_picked(ui: &MainWindow, s: &mut State, key: &str) -> bool {
     send(ui, s, Intent::PickPrefab(key.into())) == Handled::Yes
 }
 
-/// Every tool's id, name and key (for the command palette).
-pub fn tool_list(s: &State) -> Vec<(String, String, String)> {
-    s.session
-        .tools()
-        .into_iter()
-        .map(|t| {
-            let key = t
-                .shortcut
-                .map(|k| k.to_uppercase().to_string())
-                .unwrap_or_default();
-            (t.id, t.name, key)
-        })
-        .collect()
-}
-
 /// What picking a palette colour does now, for the line under the palette.
 pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
     look(ui, s, |session, cx| session.palette_hint(cx))

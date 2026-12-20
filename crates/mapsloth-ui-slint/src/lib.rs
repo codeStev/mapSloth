@@ -480,6 +480,8 @@ fn refresh(ui: &MainWindow, state: &State) {
     stamps::show(ui, state);
     print::show(ui, state);
     vtt::show(ui, state);
+    checklist::show(ui, state);
+    commands::show(ui, state);
     ui.set_selected_asset(
         state
             .session

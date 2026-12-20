@@ -13,6 +13,8 @@
 //! not-yet-moved UI code reach the map and its view; [`Context`] lends the
 //! session what the UI still owns.
 
+mod checklist;
+mod commands;
 mod dragging;
 mod editing;
 mod export;
@@ -28,6 +30,8 @@ mod vtt;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
+pub use checklist::{CheckRow, CheckState};
+pub use commands::{Command, CommandGroup, PaletteRow, ViewSwitches, score};
 pub use editing::{DARKNESS, darkness_index};
 pub use export::RESOLUTIONS;
 pub use jobs::Changed;
@@ -287,6 +291,21 @@ pub enum Intent {
     ConnCheck(ConnForm),
     /// Take the fields into the connection shown.
     ConnApply(ConnForm),
+    /// Check the map for the VTT again (`force`: even if it didn't change).
+    Check {
+        /// Check even if the map didn't change.
+        force: bool,
+    },
+    /// Run the action of checklist row `index` (Fix or Show).
+    CheckAction(usize),
+    /// The command palette opened, with the window's view switches.
+    PaletteOpened(ViewSwitches),
+    /// The command palette's search text changed.
+    PaletteSearch(String),
+    /// Run the palette's row `index`.
+    RunPaletteRow(usize),
+    /// Run command `id` (see [`Command::id`]).
+    RunCommand(String),
     /// The session signalled news ([`SessionPorts::changed`]): take what
     /// the background jobs handed back.
     Poll,
@@ -482,8 +501,12 @@ pub enum Event {
     SendTargetReset,
     /// Open *VTT connections* (there is none to send with).
     OpenVttConnections,
-    /// Open the send dialog (no world picked yet).
-    OpenSendDialog,
+    /// Open the send dialog on target `target` (0: File, then the
+    /// connections).
+    OpenSendDialog(usize),
+    /// A command the window does itself (a dialog, a view switch): its
+    /// name.
+    WindowCommand(String),
     /// A folder was created: the new folder's field empties.
     FolderCreated,
     /// Fill *VTT connections*' fields with the connection shown.
@@ -692,6 +715,8 @@ pub struct Session {
     importing: bool,
     print: print::PrintMode,
     vtt: vtt::Vtt,
+    checklist: checklist::Checklist,
+    palette: commands::Palette,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -722,6 +747,8 @@ impl Session {
             importing: false,
             print: print::PrintMode::default(),
             vtt,
+            checklist: checklist::Checklist::default(),
+            palette: commands::Palette::default(),
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -820,6 +847,12 @@ impl Session {
             Intent::ConnForgetKey => self.conn_forget_key(),
             Intent::ConnCheck(form) => self.conn_check(&form),
             Intent::ConnApply(form) => self.conn_apply(&form),
+            Intent::Check { force } => self.check(force, cx.library),
+            Intent::CheckAction(index) => self.check_action(index, cx),
+            Intent::PaletteOpened(switches) => self.palette_opened(&switches),
+            Intent::PaletteSearch(query) => self.palette_search(&query),
+            Intent::RunPaletteRow(index) => self.run_palette_row(index, cx),
+            Intent::RunCommand(id) => self.run_command(&id, cx),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -959,6 +992,8 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+mod commands_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]

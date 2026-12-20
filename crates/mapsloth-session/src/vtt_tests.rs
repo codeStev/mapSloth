@@ -162,7 +162,11 @@ fn update_in_foundry_sends_where_the_map_went_last_without_the_dialog() {
     assert_eq!(events, vec![Event::OpenVttConnections], "nothing set up");
     connected(&mut f);
     let events = f.send(Intent::VttQuickSend { ppc: 50 });
-    assert_eq!(events, vec![Event::OpenSendDialog], "no world picked yet");
+    assert_eq!(
+        events,
+        vec![Event::OpenSendDialog(1)],
+        "no world picked yet"
+    );
     dialog_on_dev(&mut f);
     f.send(Intent::VttSend(form()));
     poll_until(&mut f, |f| !f.session.exporting());
