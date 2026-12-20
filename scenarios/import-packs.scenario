@@ -1,0 +1,6 @@
+# Importing packs: the synthetic pack in the folder is read into the
+# library in the background, and the status line says what came in.
+press new-map
+answer packs
+press import-packs
+expect status "Imported 1 source, 2 new assets"

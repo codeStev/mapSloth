@@ -765,3 +765,35 @@ fn the_sqlite_asset_library_keeps_the_contract() {
     std::fs::create_dir_all(&sources).unwrap();
     asset_library_contract(&mut library, &sources, &png);
 }
+
+/// The synthetic pack the UI scenarios import (`scenarios/packs`,
+/// ADR-0108): two small objects, a barrel and a table. Kept in the
+/// repository so the Compose runner can copy it; `MAPSLOTH_BLESS=1` writes
+/// it anew after a deliberate change.
+#[test]
+fn the_scenario_pack_is_current() {
+    let dir = tempfile::tempdir().unwrap();
+    let made = dd_pack(
+        dir.path(),
+        "synthetic.dungeondraft_pack",
+        "SCEN0001",
+        "1.0",
+        &[
+            ("textures/objects/Barrel_Oak.png", png(64, 64, 120)),
+            ("textures/objects/Table_Long.png", png(128, 64, 160)),
+        ],
+    );
+    let bytes = std::fs::read(made).unwrap();
+    let kept = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../scenarios/packs/synthetic.dungeondraft_pack");
+    if std::env::var_os("MAPSLOTH_BLESS").is_some() {
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, &bytes).unwrap();
+    }
+    assert_eq!(
+        std::fs::read(&kept).ok(),
+        Some(bytes),
+        "{} is out of date: run with MAPSLOTH_BLESS=1",
+        kept.display()
+    );
+}

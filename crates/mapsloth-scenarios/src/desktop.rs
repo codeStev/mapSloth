@@ -10,7 +10,7 @@ use mapsloth_application::{
     secrets::MemorySecretStore,
 };
 use mapsloth_session::domain::geometry::Point;
-use mapsloth_session::scenario::{Scenario, Step};
+use mapsloth_session::scenario::{self, Scenario, Step};
 use mapsloth_ui_slint::{
     Services,
     testing::{TestWindow, on_ui_thread},
@@ -83,6 +83,8 @@ fn press(w: &TestWindow, id: &str) {
         "save" => w.command("save"),
         "undo" => w.command("undo"),
         "redo" => w.command("redo"),
+        // The library's Import button.
+        "import-packs" => w.import_packs(),
         // The Edit menu's and the inspector's actions.
         "delete" => w.delete_selection(),
         "duplicate" => {
@@ -122,7 +124,7 @@ fn run(s: Scenario) {
         let root = tempfile::tempdir().expect("a temporary folder");
         let w = TestWindow::new(services(root.path())).expect("the window builds");
         let folder = root.path().join("maps");
-        std::fs::create_dir_all(&folder).expect("the maps folder");
+        crate::prepare(&folder);
         w.script_answers(folder);
         for step in &s.steps {
             match step {
@@ -136,12 +138,21 @@ fn run(s: Scenario) {
                     how,
                     text: expected,
                 } => {
-                    let shown = text(&w, id);
-                    assert!(
-                        how.fits(&shown, expected),
-                        "{}: {id} shows {shown:?}, expected {how:?} {expected:?}",
-                        s.name
-                    );
+                    // Background jobs (an import) finish in their time.
+                    let start = std::time::Instant::now();
+                    loop {
+                        let shown = text(&w, id);
+                        if how.fits(&shown, expected) {
+                            break;
+                        }
+                        assert!(
+                            start.elapsed() < scenario::WAIT,
+                            "{}: {id} shows {shown:?}, expected {how:?} {expected:?}",
+                            s.name
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        w.settle();
+                    }
                 }
             }
         }

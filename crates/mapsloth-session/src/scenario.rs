@@ -21,17 +21,23 @@
 //!   each, without modifiers), in order.
 //! - `panel <widget id>`: presses a button in the active tool's panel.
 //! - `answer save`: the next question where to save a map takes the
-//!   suggested name (in the runner's folder). Answers are given before the
+//!   suggested name (in the runner's folder); `answer packs`: the next
+//!   question which packs to import takes the packs in the runner's folder
+//!   (the runners copy `scenarios/packs` there). Answers are given before the
 //!   step that asks; a runner fails on a question nobody answered, and on
 //!   an answer left over at the end.
 //! - `expect <id> "<text>"`, `expect <id> starts "<text>"`: what a text
-//!   element shows.
+//!   element shows, waited for up to [`WAIT`] (background jobs, e.g. an
+//!   import, finish in their time).
 
-use std::{fs, path::Path};
+use std::{fs, path::Path, time::Duration};
 
 use mapsloth_domain::geometry::Point;
 
 use crate::{Answer, Event, PathRequest};
+
+/// How long an `expect` waits for its text (background jobs).
+pub const WAIT: Duration = Duration::from_secs(10);
 
 /// What a scenario step can do with an element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +110,11 @@ pub const ELEMENTS: &[Element] = &[
         about: "Moves the selected objects below the next one they overlap.",
     },
     Element {
+        id: "import-packs",
+        kind: Kind::Action,
+        about: "Imports asset packs into the library (asks which ones).",
+    },
+    Element {
         id: "map",
         kind: Kind::Map,
         about: "The map, where tools draw.",
@@ -125,6 +136,8 @@ pub const ELEMENTS: &[Element] = &[
 pub enum Reply {
     /// Where to save a map: the suggested name, in the runner's folder.
     SaveAsSuggested,
+    /// Which packs to import: those in the runner's folder.
+    Packs,
 }
 
 /// How an expected text is compared.
@@ -231,6 +244,7 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
             "panel" if !rest.is_empty() => Step::PanelButton(rest.to_string()),
             "answer" => match rest {
                 "save" => Step::Answer(Reply::SaveAsSuggested),
+                "packs" => Step::Answer(Reply::Packs),
                 _ => return Err(format!("line {n}: can't answer `{rest}`")),
             },
             "expect" => {
@@ -284,6 +298,21 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
         (Reply::SaveAsSuggested, Event::AskPath(PathRequest::Save { suggested, .. })) => {
             Some(Answer::Path(Some(folder.join(suggested))))
         }
+        (Reply::Packs, Event::AskPacks { filter }) => {
+            let mut packs: Vec<_> = fs::read_dir(folder)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| filter.extensions.iter().any(|x| x == e))
+                })
+                .collect();
+            packs.sort();
+            Some(Answer::Paths(packs))
+        }
         _ => None,
     }
 }
@@ -331,6 +360,7 @@ mod tests {
             "line 1: put the text in quotes"
         );
         assert_eq!(err("answer open"), "line 1: can't answer `open`");
+        assert!(parse("x", "answer packs").is_ok());
         assert_eq!(err("click save"), "line 1: unknown step `click`");
         assert_eq!(
             err("tap 2;3"),
@@ -339,6 +369,29 @@ mod tests {
         assert_eq!(err("tap"), "line 1: points are written x,y (grid cells)");
         assert_eq!(err("tool"), "line 1: unknown step `tool`");
         assert_eq!(err("panel"), "line 1: unknown step `panel`");
+    }
+
+    #[test]
+    fn packs_are_answered_with_the_folder_s_packs() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("b.dungeondraft_pack"), b"").unwrap();
+        fs::write(dir.path().join("a.dungeondraft_pack"), b"").unwrap();
+        fs::write(dir.path().join("map.slothmap"), b"").unwrap();
+        let ask = Event::AskPacks {
+            filter: crate::FileFilter {
+                name: "Dungeondraft pack".into(),
+                extensions: vec!["dungeondraft_pack".into()],
+            },
+        };
+        let Some(Answer::Paths(paths)) = answer(Reply::Packs, &ask, dir.path()) else {
+            panic!("packs are an answer");
+        };
+        let names: Vec<_> = paths
+            .iter()
+            .filter_map(|p| p.file_name()?.to_str())
+            .collect();
+        assert_eq!(names, ["a.dungeondraft_pack", "b.dungeondraft_pack"]);
+        assert_eq!(answer(Reply::SaveAsSuggested, &ask, dir.path()), None);
     }
 
     #[test]

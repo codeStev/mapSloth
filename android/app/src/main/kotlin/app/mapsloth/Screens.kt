@@ -218,7 +218,24 @@ private fun Questions(core: Core) {
                 TextButton(onClick = { core.questions.removeFirstOrNull() }) { Text("OK") }
             },
         )
-        // The rest arrives with the features that ask it (phases 3 and 4).
+        is Event.AskImportRestricted -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.ImportRestricted(false)) },
+            title = { Text("Packs asking not to be read") },
+            text = {
+                Text(
+                    "The authors of these packs ask other mapping software not to read them:\n\n" +
+                        question.packs.joinToString("\n") { "• $it" } +
+                        "\n\nImport them anyway for your own use?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.ImportRestricted(true)) }) { Text("Import anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
+            },
+        )
+        // The rest arrives with the features that ask it (phase 4).
         else -> LaunchedEffect(question) { core.questions.removeFirstOrNull() }
     }
 }

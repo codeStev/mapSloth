@@ -193,6 +193,17 @@ impl TestWindow {
         settle();
     }
 
+    /// Imports packs, as the library's Import button does.
+    pub fn import_packs(&self) {
+        self.app.ui.invoke_import_packs();
+        settle();
+    }
+
+    /// Runs what the event loop has waiting (a job's news, its poll).
+    pub fn settle(&self) {
+        settle();
+    }
+
     /// Presses the button `id` in the tool's panel.
     pub fn panel_button(&self, id: &str) {
         self.app.ui.invoke_tool_button(id.into());

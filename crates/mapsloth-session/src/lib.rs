@@ -17,6 +17,8 @@ mod assets;
 #[cfg(feature = "uniffi")]
 mod ffi;
 #[cfg(feature = "uniffi")]
+pub use ffi::Pixels;
+#[cfg(feature = "uniffi")]
 uniffi::setup_scaffolding!("mapsloth_session");
 mod checklist;
 mod commands;
