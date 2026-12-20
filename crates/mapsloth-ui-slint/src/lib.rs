@@ -30,12 +30,12 @@ mod path;
 mod portal;
 mod print;
 mod render;
-#[cfg(test)]
-mod scenario_tests;
 mod services;
 mod settings;
 mod sound;
 mod stamps;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 mod theme;
 mod vsync;
 mod vtt;

@@ -1,0 +1,11 @@
+# Walls are drawn by tapping points (the last one again finishes);
+# Undo takes the edit back, Redo does it again.
+press new-map
+tool mapsloth.wall
+tap 2,2 8,2 8,6 8,6
+expect title "Untitled map *"
+expect status starts "Wall"
+press undo
+expect status starts "Undid"
+press redo
+expect status starts "Redid"

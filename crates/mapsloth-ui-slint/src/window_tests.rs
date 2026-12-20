@@ -2,17 +2,12 @@
 //! testing backend, with in-memory ports and a fake VTT. No display, no
 //! OpenGL: the map isn't drawn.
 //!
-//! Slint's context is per thread, but the event loop it hands work to
-//! (`upgrade_in_event_loop`) can be set up only once per process. So every
-//! window test runs on one thread that owns the testing backend
-//! ([`on_ui_thread`]); the tests themselves stay separate.
+//! Every window test runs on the one thread that owns the testing backend
+//! (`testing::on_ui_thread`); the tests themselves stay separate.
 
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, OnceLock,
-        mpsc::{self, Sender},
-    },
+    sync::{Arc, Mutex},
     thread,
 };
 
@@ -41,7 +36,6 @@ use mapsloth_session::plugin_api::{
 };
 use slint::{
     Model,
-    platform::update_timers_and_animations,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
@@ -49,47 +43,7 @@ use super::*;
 use crate::{generated::PrintState, intents::with_session};
 use mapsloth_session::{Answer, Intent};
 
-type Job = Box<dyn FnOnce() + Send>;
-/// A test's body and where its outcome goes.
-type Queued = (Job, Sender<thread::Result<()>>);
-
-/// Runs `test` on the window test thread and waits for it; its panic
-/// (a failed assertion) fails the calling test.
-pub(crate) fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
-    static JOBS: OnceLock<Mutex<Sender<Queued>>> = OnceLock::new();
-    let jobs = JOBS.get_or_init(|| {
-        let (send, receive) = mpsc::channel::<Queued>();
-        thread::Builder::new()
-            .name("window-tests".into())
-            .spawn(move || {
-                // With an event loop: deferred work runs in `settle`.
-                i_slint_backend_testing::init_integration_test_with_mock_time();
-                for (job, done) in receive {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                    let _ = done.send(result);
-                }
-            })
-            .expect("the window test thread starts");
-        Mutex::new(send)
-    });
-    let (done, result) = mpsc::channel();
-    jobs.lock()
-        .expect("no window test broke the queue")
-        .send((Box::new(test), done))
-        .expect("the window test thread runs");
-    if let Err(panic) = result.recv().expect("the window test thread answers") {
-        std::panic::resume_unwind(panic);
-    }
-}
-
-/// Runs what was handed to the event loop (e.g. a dialog opened later)
-/// and the `changed` handlers, as a real event loop turn does before it
-/// draws.
-pub(crate) fn settle() {
-    slint::quit_event_loop().expect("the testing backend has an event loop");
-    slint::run_event_loop().expect("the queued work runs");
-    update_timers_and_animations();
-}
+pub(crate) use crate::testing::{on_ui_thread, settle};
 
 /// [`settle`], then builds what `if`s and `for`s show, as drawing does:
 /// layouts only count those once built.

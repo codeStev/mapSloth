@@ -3537,6 +3537,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth-scenarios"
+version = "0.2.0"
+dependencies = [
+ "mapsloth-application",
+ "mapsloth-session",
+ "mapsloth-ui-slint",
+ "mapsloth-wiring",
+ "tempfile",
+]
+
+[[package]]
 name = "mapsloth-session"
 version = "0.2.0"
 dependencies = [

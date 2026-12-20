@@ -89,6 +89,13 @@ impl Session {
             .get_or_insert_with(|| Camera::fit(scene_size, view_size))
     }
 
+    /// Where grid point `world` is in a view of `view_size` logical pixels
+    /// (the view fitted first if there is none yet).
+    pub fn world_to_screen(&mut self, world: Point, view_size: Point) -> Point {
+        self.fitted_camera(view_size)
+            .world_to_screen(world, view_size)
+    }
+
     /// The palette colour new colourable objects get; `None` keeps assets'
     /// own colours.
     pub fn color(&self) -> Option<Color> {
