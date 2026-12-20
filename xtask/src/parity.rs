@@ -115,13 +115,18 @@ fn top_level_lines(body: &str) -> Vec<&str> {
 }
 
 /// Reads the session's contract from its sources in `session` (test
-/// files left out, and `ffi.rs`: its UniFFI mirrors of other crates'
-/// types aren't the session's view state).
+/// files left out, `ffi.rs`, whose UniFFI mirrors of other crates' types
+/// aren't the session's view state, and `scenario.rs`, the scenario
+/// tests' format).
 pub fn contract(session: &Path) -> Contract {
     let mut c = Contract::default();
     for file in sources(session, &[], ".rs") {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.ends_with("_tests.rs") || name == "tests.rs" || name == "ffi.rs" {
+        if name.ends_with("_tests.rs")
+            || name == "tests.rs"
+            || name == "ffi.rs"
+            || name == "scenario.rs"
+        {
             continue;
         }
         let Ok(text) = fs::read_to_string(&file) else {
@@ -431,7 +436,55 @@ pub fn check(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
     if let Ok(text) = fs::read_to_string(root.join(KOTLIN_PARITY)) {
         problems.extend(labels_agree(&contract, &text, &declared));
     }
+    problems.extend(unmarked(root));
     Ok(problems)
+}
+
+/// The scenario tests' elements (ADR-0108).
+const ELEMENTS: &str = "crates/mapsloth-session/src/scenario.rs";
+/// The desktop's scenario driver.
+const DESKTOP_DRIVER: &str = "crates/mapsloth-ui-slint/src/scenario_tests.rs";
+
+/// The semantic ids in the session's `ELEMENTS` (`id: "…"`).
+pub fn element_ids(text: &str) -> Vec<String> {
+    text.match_indices("id: \"")
+        .filter_map(|(i, m)| {
+            let rest = &text[i + m.len()..];
+            rest.find('"').map(|end| rest[..end].to_string())
+        })
+        .collect()
+}
+
+/// Elements a UI doesn't mark: Compose without `testTag("<id>")`, the
+/// desktop's driver without an arm `"<id>" =>`.
+pub fn unmarked_in(ids: &[String], kotlin: &str, desktop: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in ids {
+        if !kotlin.contains(&format!("testTag(\"{id}\")")) {
+            out.push(format!(
+                "android: no element has testTag(\"{id}\") (ADR-0108)"
+            ));
+        }
+        if !desktop.contains(&format!("\"{id}\" =>")) {
+            out.push(format!(
+                "desktop: the scenario driver can't address \"{id}\" ({DESKTOP_DRIVER}, ADR-0108)"
+            ));
+        }
+    }
+    out
+}
+
+fn unmarked(root: &Path) -> Vec<String> {
+    let Ok(registry) = fs::read_to_string(root.join(ELEMENTS)) else {
+        return Vec::new();
+    };
+    let kotlin = joined(&sources(
+        &root.join("android/app/src/main/kotlin"),
+        &[],
+        ".kt",
+    ));
+    let desktop = fs::read_to_string(root.join(DESKTOP_DRIVER)).unwrap_or_default();
+    unmarked_in(&element_ids(&registry), &kotlin, &desktop)
 }
 
 /// The Android app's exhaustive `when`s over intents and events.
@@ -594,6 +647,23 @@ mod tests {
             labels_agree(&c, short, &declared).len(),
             3,
             "Saved, Open and Pick lack arms"
+        );
+    }
+
+    #[test]
+    fn every_element_is_marked_in_both_uis() {
+        let ids = element_ids(
+            "Element { id: \"save\", kind: Kind::Action },\nElement { id: \"title\", kind: Kind::Text },",
+        );
+        assert_eq!(ids, ["save", "title"]);
+        let kotlin = "Button(Modifier.testTag(\"save\"))";
+        let desktop = "match id { \"title\" => get_title(), }";
+        assert_eq!(
+            unmarked_in(&ids, kotlin, desktop),
+            [
+                "desktop: the scenario driver can't address \"save\" (crates/mapsloth-ui-slint/src/scenario_tests.rs, ADR-0108)",
+                "android: no element has testTag(\"title\") (ADR-0108)",
+            ]
         );
     }
 
