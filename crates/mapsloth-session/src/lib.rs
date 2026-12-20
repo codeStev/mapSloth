@@ -32,6 +32,7 @@ mod library;
 mod maps;
 mod portals;
 mod print;
+pub mod scenario;
 mod services;
 mod stamps;
 mod tools;
@@ -1091,6 +1092,8 @@ mod levels_tests;
 mod library_tests;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod scenario_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -41,6 +41,10 @@ pub fn confirm_outside(what: &str) -> bool {
 
 /// Shows `event`; a question's answer comes back.
 pub fn show(event: Event) -> Option<Answer> {
+    #[cfg(test)]
+    if let Some(answer) = scripted::answer(&event) {
+        return answer;
+    }
     match event {
         Event::AskSaveChanges { map } => {
             let answer = MessageDialog::new()
@@ -243,4 +247,49 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             CloseRequestResponse::KeepWindowShown
         }
     });
+}
+
+/// Answers for the scenario runner (ADR-0108): while [`scripted::SCRIPTED`]
+/// is set, questions are answered from its replies, never with a native
+/// dialog.
+#[cfg(test)]
+pub(crate) mod scripted {
+    use std::{cell::RefCell, collections::VecDeque, path::PathBuf};
+
+    use mapsloth_session::scenario::{self, Reply};
+    use mapsloth_session::{Answer, Event};
+
+    /// A running scenario's answers.
+    pub(crate) struct Scripted {
+        /// The replies left, in order.
+        pub replies: VecDeque<Reply>,
+        /// Where files go.
+        pub folder: PathBuf,
+        /// Questions no reply answered.
+        pub unanswered: Vec<String>,
+    }
+
+    thread_local! {
+        pub(crate) static SCRIPTED: RefCell<Option<Scripted>> = const { RefCell::new(None) };
+    }
+
+    /// The scripted answer to `event`, if a scenario runs (`Some(None)`:
+    /// it had none).
+    pub(super) fn answer(event: &Event) -> Option<Option<Answer>> {
+        SCRIPTED.with(|s| {
+            let mut s = s.borrow_mut();
+            let s = s.as_mut()?;
+            let answer = s
+                .replies
+                .front()
+                .and_then(|reply| scenario::answer(*reply, event, &s.folder));
+            match answer {
+                Some(_) => {
+                    s.replies.pop_front();
+                }
+                None => s.unanswered.push(format!("{event:?}")),
+            }
+            Some(answer)
+        })
+    }
 }
