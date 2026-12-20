@@ -90,6 +90,7 @@ fn intents(id: &str) -> Vec<Intent> {
         "save" => vec![Intent::SaveMap],
         "undo" => vec![Intent::Undo],
         "redo" => vec![Intent::Redo],
+        "import-packs" => vec![Intent::ImportPacks],
         "delete" => vec![Intent::Delete],
         "duplicate" => vec![Intent::Copy { cut: false }, Intent::Paste(None)],
         "turn" => vec![Intent::Rotate(90.0)],
@@ -119,7 +120,7 @@ fn asks(event: &Event) -> bool {
 fn run(s: &Scenario) {
     let root = tempfile::tempdir().expect("a temporary folder");
     let folder = root.path().join("maps");
-    std::fs::create_dir_all(&folder).expect("the maps folder");
+    crate::prepare(&folder);
     let mut r = Run::start(root.path());
     let mut replies: VecDeque<Reply> = VecDeque::new();
     let mut status = String::new();
@@ -183,16 +184,28 @@ fn run(s: &Scenario) {
                 }
             }
             Step::Expect { id, how, text } => {
-                let shown = match *id {
-                    "title" => r.session.document().title(),
-                    "status" => status.clone(),
-                    other => panic!("no text `{other}`"),
-                };
-                assert!(
-                    how.fits(&shown, text),
-                    "{}: {id} shows {shown:?}, expected {how:?} {text:?}",
-                    s.name
-                );
+                // Background jobs (an import) finish in their time: poll.
+                let start = std::time::Instant::now();
+                loop {
+                    let shown = match *id {
+                        "title" => r.session.document().title(),
+                        "status" => status.clone(),
+                        other => panic!("no text `{other}`"),
+                    };
+                    if how.fits(&shown, text) {
+                        break;
+                    }
+                    assert!(
+                        start.elapsed() < scenario::WAIT,
+                        "{}: {id} shows {shown:?}, expected {how:?} {text:?}",
+                        s.name
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let events = r.send(Intent::Poll);
+                    if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                        status = said;
+                    }
+                }
             }
         }
     }

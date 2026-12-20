@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
@@ -17,6 +18,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** One step of a scenario (the format: `scenarios/README.md`, ADR-0108). */
@@ -69,6 +71,9 @@ class ScenarioTest(private val name: String) {
     @get:Rule val tmp = TemporaryFolder()
 
     companion object {
+        /** Elements inside the library sheet. */
+        private val IN_LIBRARY = setOf("import-packs")
+
         private val dir = File(System.getProperty("mapsloth.scenarios") ?: "../../scenarios")
 
         @JvmStatic
@@ -88,11 +93,18 @@ class ScenarioTest(private val name: String) {
 
     @Test
     fun runs() {
-        val core = Core(ApplicationProvider.getApplicationContext(), tmp.newFolder("maps"))
+        val folder = tmp.newFolder("maps")
+        // The synthetic scenario packs, where Android looks for packs.
+        File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
+        val core = Core(ApplicationProvider.getApplicationContext(), folder)
         compose.setContent { MapSlothTheme { App(core) } }
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
-                is Step.Press -> compose.onNodeWithTag(step.id).performClick()
+                is Step.Press -> {
+                    // Elements in the library sheet: open it first.
+                    if (step.id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
+                    compose.onNodeWithTag(step.id).performClick()
+                }
                 is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
                 is Step.Tool -> {
                     check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
@@ -107,13 +119,22 @@ class ScenarioTest(private val name: String) {
                     }
                     compose.waitForIdle()
                 }
-                // Android saves into its folder under the suggested name
-                // without asking (Core), so `answer save` needs no reply.
-                is Step.Answer -> check(step.reply == "save") { "can't answer `${step.reply}`" }
+                // Android saves into its folder under the suggested name and
+                // imports the packs there without asking (Core), so neither
+                // answer needs a reply.
+                is Step.Answer -> check(step.reply in setOf("save", "packs")) { "can't answer `${step.reply}`" }
                 is Step.Expect -> {
+                    val fits = { shown: String -> if (step.startsWith) shown.startsWith(step.text) else shown == step.text }
+                    // Background jobs (an import) finish in their time; the
+                    // session's change signal posts the poll.
+                    runCatching {
+                        compose.waitUntil(10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            fits(text(step.id))
+                        }
+                    }
                     val shown = text(step.id)
-                    val fits = if (step.startsWith) shown.startsWith(step.text) else shown == step.text
-                    assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits)
+                    assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits(shown))
                 }
             }
             compose.waitForIdle()
