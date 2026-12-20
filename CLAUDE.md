@@ -72,6 +72,7 @@ MapSloth is a native Rust desktop battlemap editor (Slint UI with our own OpenGL
 - `cargo run --release -p mapsloth-adapter-assets --example import -- <library dir> <packs…>`: import packs from the command line.
 - `cargo xtask check`: fmt, clippy (all targets), tests, then architecture lints. Run before pushing. `cargo xtask check --full` adds what else CI runs: `pup --fixture` and `cargo deny check`.
 - `cargo xtask pup`: regenerate `pup.ron` and run cargo-pup; `cargo xtask pup --fixture`: prove every lint fires.
+- `cargo xtask parity`: the UI parity scan (ADR-0099): every `Intent` sent and every view-state field read by the desktop, unless `ui-parity.toml` declares the difference; `cargo xtask check` runs it. `cargo xtask check --parity=warn` only warns about parity gaps (and leaves the desktop's `parity.rs` exhaustiveness module out of its tests) for trying things locally; refused when `CI` is set.
 - `cargo xtask gen`: regenerate `pup.ron` after changing rules.
 - `cargo deny check`: dependency policy.
 - cargo-pup needs `rustup toolchain install nightly-2026-01-22 --component rust-src,rustc-dev,llvm-tools-preview` and `cargo +nightly-2026-01-22 install cargo_pup --locked` (see CONTRIBUTING.md). Product builds stay on stable.

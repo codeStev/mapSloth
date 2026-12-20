@@ -7,6 +7,9 @@
 //! - `pup --fixture`: run the rules on `xtask/fixtures/violating`; succeeds
 //!   only if every lint reports a violation there.
 //! - `gen`: regenerate `pup.ron` only.
+//! - `parity`: the UI parity scan (ADR-0099).
+//! - `--parity=warn` (after `check` or `check --full`): UI parity gaps
+//!   only warn; refused when `CI` is set, so nothing with gaps merges.
 
 use std::{
     path::Path,
@@ -14,7 +17,7 @@ use std::{
 };
 
 use cargo_pup_lint_config::Severity;
-use xtask::{repo_root, write_pup_config};
+use xtask::{parity, repo_root, write_pup_config};
 
 /// Toolchain cargo-pup is built against (README of cargo-pup 0.1.9).
 const PUP_TOOLCHAIN: &str = "nightly-2026-01-22";
@@ -30,9 +33,15 @@ fn main() -> ExitCode {
         ["gen"] => generate().map(|_| ()),
         ["pup"] => pup_workspace(),
         ["pup", "--fixture"] => pup_fixture(),
-        ["check"] => check(),
-        ["check", "--full"] => check_full(),
-        _ => Err("usage: cargo xtask <check [--full] | pup [--fixture] | gen>".into()),
+        ["parity"] => parity(Parity::Strict),
+        ["check"] => check(Parity::Strict),
+        ["check", "--parity=warn"] => warn_mode().and_then(|()| check(Parity::Warn)),
+        ["check", "--full"] => check_full(Parity::Strict),
+        ["check", "--full", "--parity=warn"] => warn_mode().and_then(|()| check_full(Parity::Warn)),
+        _ => Err(
+            "usage: cargo xtask <check [--full] [--parity=warn] | parity | pup [--fixture] | gen>"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -126,7 +135,48 @@ fn pup_fixture() -> Result<()> {
     Ok(())
 }
 
-fn check() -> Result<()> {
+/// Whether UI parity gaps fail the check (ADR-0099).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Parity {
+    Strict,
+    Warn,
+}
+
+/// `--parity=warn` is for trying things locally only.
+fn warn_mode() -> Result<()> {
+    if std::env::var_os("CI").is_some() {
+        return Err("--parity=warn is refused in CI: a feature lands in both UIs".into());
+    }
+    // The desktop's exhaustiveness module is left out of its tests.
+    // SAFETY: set before any other thread runs.
+    unsafe { std::env::set_var("MAPSLOTH_PARITY", "warn") };
+    Ok(())
+}
+
+/// The UI parity scan: fails on gaps, or only warns.
+fn parity(mode: Parity) -> Result<()> {
+    println!("xtask: UI parity");
+    let problems = parity::check(&repo_root())?;
+    if problems.is_empty() {
+        println!("xtask: the UIs use the whole session contract");
+        return Ok(());
+    }
+    for p in &problems {
+        eprintln!("xtask: parity: {p}");
+    }
+    match mode {
+        Parity::Warn => {
+            eprintln!(
+                "xtask: {} parity gaps (warnings only: --parity=warn)",
+                problems.len()
+            );
+            Ok(())
+        }
+        Parity::Strict => Err(format!("{} UI parity gaps (ADR-0099)", problems.len())),
+    }
+}
+
+fn check(mode: Parity) -> Result<()> {
     let root = repo_root();
     step(&root, "cargo", &["fmt", "--all", "--check"])?;
     step(
@@ -142,12 +192,13 @@ fn check() -> Result<()> {
         ],
     )?;
     step(&root, "cargo", &["test", "--workspace"])?;
-    pup_workspace()
+    pup_workspace()?;
+    parity(mode)
 }
 
 /// Everything CI checks, so a green run here means a green pipeline.
-fn check_full() -> Result<()> {
-    check()?;
+fn check_full(mode: Parity) -> Result<()> {
+    check(mode)?;
     pup_fixture()?;
     step(&repo_root(), "cargo", &["deny", "check"])
 }

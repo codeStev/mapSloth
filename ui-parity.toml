@@ -1,0 +1,10 @@
+# The only allowed differences between MapSloth's UIs (ADR-0099). Each
+# names what a UI doesn't use of the session's contract, the platform
+# ("desktop" or "android") and why. Anything else a UI lacks fails
+# `cargo xtask check`. There are no "pending" entries: a feature lands in
+# both UIs in the same PR.
+
+[[difference]]
+item = "Intent::RunCommand"
+platform = "desktop"
+reason = "The desktop's menus are Slint menus with their own callbacks and its palette runs rows (Intent::RunPaletteRow); the registry's ids are run directly by the Android app bar."

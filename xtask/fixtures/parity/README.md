@@ -1,0 +1,1 @@
+Deliberately incomplete UI for the `xtask parity` scan (ADR-0099): the "session" offers three intents and a view-state struct; the "UI" never sends `Intent::Pick` and never reads `Row.shown`. Not compiled.

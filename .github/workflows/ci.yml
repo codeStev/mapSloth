@@ -33,6 +33,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Includes the ADL traceability tests and the pup.ron freshness check.
       - run: cargo test --workspace
+      # UI parity (ADR-0099): every intent and view-state field used by the
+      # UIs, or declared in ui-parity.toml. Never with --parity=warn here.
+      - run: cargo xtask parity
 
   pup:
     name: architecture (cargo-pup)

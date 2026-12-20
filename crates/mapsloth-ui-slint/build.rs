@@ -14,4 +14,11 @@ fn main() {
         .with_library_paths(HashMap::from([("sloth-ui".to_string(), sloth_ui)]))
         .with_debug_info(debug);
     slint_build::compile_with_config("ui/main.slint", config).expect("compiling ui/main.slint");
+    // UI parity's compile-time module (ADR-0099) is left out of the tests
+    // with `cargo xtask check --parity=warn` (never in CI).
+    println!("cargo::rustc-check-cfg=cfg(parity_warn)");
+    println!("cargo::rerun-if-env-changed=MAPSLOTH_PARITY");
+    if env::var("MAPSLOTH_PARITY").is_ok_and(|v| v == "warn") {
+        println!("cargo::rustc-cfg=parity_warn");
+    }
 }
