@@ -21,7 +21,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
- mapsloth-session     the app's behaviour shared by the UIs: intents in, events and view state out (ADR-0098); files, unsaved changes, autosave, tool hosting, the selection, editing, the clipboard, the view, the library (search, filters, recent, dragging assets), stamps, levels and layers, the background jobs (export, print, sending to a VTT, importing packs), the checklist and the command registry so far
+ mapsloth-session     the app's behaviour shared by the UIs: intents in, events and view state out (ADR-0098); files, unsaved changes, autosave, tool hosting, the selection, editing, the clipboard, the view, the library (search, filters, recent, dragging assets), stamps, levels and layers, the background jobs (export, print, sending to a VTT, importing packs), the checklist, the command registry, portals, the Wall check and service-plugin hosting so far
  mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, PrintWriter, VttLink, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O

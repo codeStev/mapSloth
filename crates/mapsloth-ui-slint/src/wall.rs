@@ -1,17 +1,14 @@
 //! Walls in the Select tool and Wall check: select a wall, drag its
 //! points, mark and fix overlaps (the Wall tool is in `mapsloth-tools`).
 
-use std::cell::Ref;
-
-use mapsloth_application::camera::Camera;
-use mapsloth_application::wall_check::{self, Overlap};
 use mapsloth_domain::geometry::Point;
+use mapsloth_plugin_api::ToolKey;
+use mapsloth_session::Intent;
 use slint::{ModelRc, SharedString, VecModel};
 
-use mapsloth_plugin_api::ToolKey;
-
 use crate::{
-    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, light, path,
+    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, intents::send,
+    light, path,
 };
 
 /// Dots of `radius` logical pixels at `points` (path commands).
@@ -61,25 +58,8 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
     ui.set_highlight_path(highlight.into());
 }
 
-/// Walls lying on other walls on the current level, recomputed only when
-/// the document changed.
-fn overlaps(s: &State) -> Ref<'_, Vec<Overlap>> {
-    let key = (
-        s.session.document().generation(),
-        s.session.document().editor().revision(),
-        s.session.document().scene().level.id,
-    );
-    if s.overlaps.borrow().0 != Some(key) {
-        *s.overlaps.borrow_mut() = (
-            Some(key),
-            wall_check::overlaps(s.session.document().scene()),
-        );
-    }
-    Ref::map(s.overlaps.borrow(), |(_, found)| found)
-}
-
 /// Marks overlapping walls red and narrow doors orange and sums them up
-/// (while Wall check is on).
+/// (while Wall check is on), as the session finds them.
 pub fn show_overlaps(ui: &MainWindow, s: &State) {
     if !ui.get_wall_check() {
         ui.set_overlap_path(SharedString::new());
@@ -88,52 +68,37 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
         ui.set_wall_issues(false);
         return;
     }
-    let found = overlaps(s);
-    let narrow = wall_check::narrow_doors(s.session.document().scene());
-    let path: String = found
+    let issues = s.session.wall_issues();
+    let path: String = issues
+        .overlaps
         .iter()
-        .map(|o| fill::path(s, &[o.from, o.to], false))
+        .map(|(a, b)| fill::path(s, &[*a, *b], false))
         .collect();
-    let narrow_path: String = narrow
+    let narrow_path: String = issues
+        .narrow
         .iter()
         .map(|d| fill::path(s, &[d.from, d.to], false))
         .collect();
-    let doors = found.iter().filter(|o| o.blocks_door).count();
     ui.set_overlap_path(path.into());
     ui.set_narrow_path(narrow_path.into());
-    ui.set_overlap_count(found.len() as i32);
-    ui.set_wall_issues(!found.is_empty() || !narrow.is_empty());
-    let mut parts = Vec::new();
-    match (found.len(), doors) {
-        (0, _) => {}
-        (n, 0) => parts.push(format!("{n} overlapping walls")),
-        (n, d) => parts.push(format!("{n} overlapping walls ({d} over doors)")),
-    }
-    match narrow.len() {
-        0 => {}
-        1 => parts.push("1 door narrower than a cell".into()),
-        n => parts.push(format!("{n} doors narrower than a cell")),
-    }
-    ui.set_overlap_summary(parts.join(" · ").into());
-
+    ui.set_overlap_count(i32::try_from(issues.overlaps.len()).unwrap_or(i32::MAX));
+    ui.set_wall_issues(!issues.overlaps.is_empty() || !issues.narrow.is_empty());
+    ui.set_overlap_summary(issues.summary.into());
     // Badges with the width at narrow doors; the one "Next" showed is lit.
-    let scene = s.session.document().scene();
-    let unit = mapsloth_session::unit_label(&scene.grid.unit);
     let badges: Vec<IssueBadge> = s
         .session
         .camera()
         .map(|camera| {
-            narrow
+            issues
+                .narrow
                 .iter()
                 .map(|d| {
-                    let mid = Point::new((d.from.x + d.to.x) / 2.0, (d.from.y + d.to.y) / 2.0);
-                    let q = camera.world_to_screen(mid, s.map_size);
-                    let length = (d.width * scene.grid.cell_size * 10.0).round() / 10.0;
+                    let q = camera.world_to_screen(d.mid, s.map_size);
                     IssueBadge {
                         x: q.x as f32,
                         y: q.y as f32,
-                        label: format!("{length} {unit}").into(),
-                        current: s.wall_issue == Some(mid),
+                        label: d.label.as_str().into(),
+                        current: issues.current == Some(d.mid),
                     }
                 })
                 .collect()
@@ -142,62 +107,12 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
     ui.set_issue_badges(ModelRc::new(VecModel::from(badges)));
 }
 
-/// Centers the view on the next Wall check issue after the one shown last
-/// (overlaps first, then narrow doors), going round.
-fn next_issue(s: &mut State) {
-    let spots: Vec<(Point, String)> = {
-        let found = overlaps(s);
-        let narrow = wall_check::narrow_doors(s.session.document().scene());
-        let mid = |a: Point, b: Point| Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-        found
-            .iter()
-            .map(|o| {
-                let what = if o.blocks_door {
-                    "Wall over a door"
-                } else {
-                    "Overlapping wall"
-                };
-                (mid(o.from, o.to), what.to_string())
-            })
-            .chain(
-                narrow
-                    .iter()
-                    .map(|d| (mid(d.from, d.to), format!("Door {:.2} cells wide", d.width))),
-            )
-            .collect()
-    };
-    if spots.is_empty() {
-        s.status = "No wall issues".into();
-        return;
-    }
-    let index = s
-        .wall_issue
-        .and_then(|p| spots.iter().position(|(q, _)| *q == p))
-        .map_or(0, |i| (i + 1) % spots.len());
-    let (at, what) = &spots[index];
-    let zoom = s.session.camera().map_or(48.0, |c| c.zoom.max(48.0));
-    *s.session.camera_mut() = Some(Camera { center: *at, zoom });
-    s.wall_issue = Some(*at);
-    s.status = format!("Issue {} of {}: {what}", index + 1, spots.len());
-}
-
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_next_wall_issue(action(ui, state, |_, s| next_issue(s)));
-    ui.on_fix_overlaps(action(ui, state, |_, s| {
-        let State {
-            services, session, ..
-        } = s;
-        s.status = match wall_check::fix_overlaps(
-            session.document_mut().editor_mut(),
-            services.ids.as_mut(),
-        ) {
-            Ok(0) => "Nothing to fix (overlaps where both walls have doors need a hand)".into(),
-            Ok(n) => format!(
-                "Removed {n} overlapping wall pieces – doors let light and tokens through again"
-            ),
-            Err(e) => format!("Could not fix the walls: {e}"),
-        };
-        s.session.selection_mut().set_wall(None);
+    ui.on_next_wall_issue(action(ui, state, |ui, s| {
+        send(ui, s, Intent::NextWallIssue);
+    }));
+    ui.on_fix_overlaps(action(ui, state, |ui, s| {
+        send(ui, s, Intent::FixOverlaps);
     }));
     ui.on_confirm(action(ui, state, |ui, s| {
         hosted::key(ui, s, ToolKey::Enter);

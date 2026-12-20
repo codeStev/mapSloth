@@ -30,6 +30,7 @@ use mapsloth_application::{
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
     testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+    walls::{WallSnap, add_wall},
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
 use mapsloth_domain::{color::Appearance, geometry::Point};
@@ -492,6 +493,42 @@ fn the_palette_runs_a_command_and_the_checklist_shows_its_rows() {
             .collect();
         assert_eq!(titles[0], "Walls: no overlaps");
         assert_eq!(app.ui.get_check_issues(), 0);
+    });
+}
+
+#[test]
+fn the_wall_check_marks_overlaps_and_fixes_them() {
+    on_ui_thread(|| {
+        let app = window();
+        {
+            let mut s = app.state.borrow_mut();
+            let State {
+                session, services, ..
+            } = &mut *s;
+            let points = [
+                WallSnap::Grid(Point::new(1.0, 1.0)),
+                WallSnap::Grid(Point::new(6.0, 1.0)),
+            ];
+            for _ in 0..2 {
+                add_wall(
+                    session.document_mut().editor_mut(),
+                    services.ids.as_mut(),
+                    &points,
+                    Default::default(),
+                )
+                .unwrap();
+            }
+        }
+        app.ui.set_wall_check(true);
+        app.ui.invoke_next_wall_issue();
+        assert_eq!(app.ui.get_overlap_count(), 1);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Issue 1 of 1: Overlapping wall"
+        );
+        app.ui.invoke_fix_overlaps();
+        assert_eq!(app.ui.get_overlap_count(), 0);
+        assert!(!app.ui.get_wall_issues());
     });
 }
 

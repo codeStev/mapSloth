@@ -1,7 +1,7 @@
 //! New, open and save: the session decides (ADR-0098), the desktop asks
 //! the user with native dialogs (ADR-0022) for it (`intents.rs` sends).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::DocumentError;
@@ -206,14 +206,6 @@ pub fn confirm_discard(ui: &MainWindow, s: &mut State) -> bool {
     s.session.take_close_allowed()
 }
 
-/// Saves the map, to `path` if given, without asking; returns where it was
-/// saved (for services, ADR-0041).
-pub fn save_to(s: &mut State, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
-    let saved = s.session.save_to(path);
-    s.after_session(s.session.document().generation());
-    saved
-}
-
 /// Opens the map at `path` without asking about the open one; returns the
 /// status line (for services, ADR-0041).
 pub fn open_file(ui: &MainWindow, s: &mut State, path: &Path) -> Result<String, DocumentError> {
@@ -221,14 +213,6 @@ pub fn open_file(ui: &MainWindow, s: &mut State, path: &Path) -> Result<String, 
     let opened = with_session(ui, s, |session, cx| session.open(path, cx));
     s.after_session(generation);
     opened
-}
-
-/// Starts a new map of `size` cells without asking about the open one
-/// (for services, ADR-0041).
-pub fn new_document(ui: &MainWindow, s: &mut State, size: Point) {
-    let generation = s.session.document().generation();
-    with_session(ui, s, |session, cx| session.new_map(size, cx));
-    s.after_session(generation);
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {

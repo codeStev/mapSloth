@@ -61,12 +61,11 @@ use mapsloth_application::{
     },
     secrets::{MemorySecretStore, SecretStore},
     settings::SettingsStore,
-    wall_check::Overlap,
 };
 use mapsloth_domain::{
     color::Color,
     geometry::Point,
-    id::{DoorId, LayerId, LevelId},
+    id::{DoorId, LayerId},
     scene::GridKind,
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
@@ -130,7 +129,6 @@ pub struct Services {
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
 struct Ports {
-    repository: Arc<dyn SceneRepository>,
     ids: Box<dyn IdGenerator>,
     viewport: Box<dyn Viewport>,
     open_library: OpenLibrary,
@@ -144,9 +142,6 @@ struct Ports {
 /// layer rows were built for.
 type LayersShown = (u64, u64, Option<LayerId>, u64);
 
-/// Overlapping walls and the (generation, revision, level) they were found for.
-type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
-
 /// Everything the UI callbacks share.
 struct State {
     services: Ports,
@@ -159,23 +154,15 @@ struct State {
     gesture: input::Gesture,
     /// The tools on the plugin API.
     hosted: hosted::Hosted,
-    /// Service plugins and whether they run.
-    service_list: Vec<services::Hosted>,
     /// The inspector's File row last built (`None`: never built), so the
     /// library is asked only when it changes.
     located: RefCell<Option<Option<mapsloth_session::FileRow>>>,
-    /// Another map loaded to pick a link target from.
-    link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
     shown_layers: Cell<Option<LayersShown>>,
     /// Map size last pushed to the Map size row (so typing isn't overwritten).
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// The Wall check issue "Next" centered on last.
-    wall_issue: Option<Point>,
-    /// Overlapping walls of the current level and the document state they are for.
-    overlaps: RefCell<OverlapCache>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
     /// The door whose opening is being previewed, since when (ADR-0069).
@@ -232,7 +219,6 @@ impl State {
     /// Another map is open: what was shown belongs to the old one (the
     /// session forgets its selection and view itself).
     fn document_replaced(&mut self) {
-        self.link_choice = None;
         self.gesture = input::Gesture::None;
     }
 }
@@ -308,7 +294,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let browse = Rc::new(browse::FilterTree::default());
     ui.set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
-        repository: Arc::clone(&repository),
         ids,
         viewport,
         open_library,
@@ -331,6 +316,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             printer: Arc::clone(&services.printer),
             links,
             secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
+            services: service_plugins,
             changed: session_changed(&ui),
         },
         Document::new(new_scene(services.ids.as_mut())),
@@ -343,16 +329,12 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         map_left: None,
         gesture: input::Gesture::None,
         hosted: hosted::Hosted::default(),
-        service_list: services::hosted(service_plugins),
         located: RefCell::new(None),
         vision_from: None,
         door_preview: None,
-        link_choice: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        wall_issue: None,
-        overlaps: RefCell::new((None, Vec::new())),
         below: below::Below::default(),
         autosave_seconds: 30,
         status,

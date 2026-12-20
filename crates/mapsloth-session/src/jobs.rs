@@ -12,10 +12,11 @@ use std::sync::{
     mpsc::{self, Receiver, Sender},
 };
 
-use crate::Session;
+use crate::{Context, Session};
 
-/// What a job hands back: applied to the session on the UI's thread.
-type Apply = Box<dyn FnOnce(&mut Session) + Send>;
+/// What a job hands back: applied to the session on the UI's thread, with
+/// what the UI lends.
+type Apply = Box<dyn FnOnce(&mut Session, &mut Context) + Send>;
 
 /// Tells the UI the session has news; callable from any thread.
 pub type Changed = Arc<dyn Fn() + Send + Sync>;
@@ -55,9 +56,20 @@ pub(crate) struct Reporter {
 impl Reporter {
     /// Hands `apply` to the session (applied on the next poll).
     pub(crate) fn send(&self, apply: impl FnOnce(&mut Session) + Send + 'static) {
-        if self.sender.send(Box::new(apply)).is_ok() {
+        self.send_with_context(move |session, _| apply(session));
+    }
+
+    /// Hands `apply` to the session, applied with what the UI lends;
+    /// `false` if the session is gone.
+    pub(crate) fn send_with_context(
+        &self,
+        apply: impl FnOnce(&mut Session, &mut Context) + Send + 'static,
+    ) -> bool {
+        let sent = self.sender.send(Box::new(apply)).is_ok();
+        if sent {
             (self.changed)();
         }
+        sent
     }
 
     /// Shows `status` while the job runs.
@@ -73,10 +85,16 @@ impl Session {
         std::thread::spawn(move || job(reporter));
     }
 
+    /// A way back to the session for code on other threads (service
+    /// plugins).
+    pub(crate) fn reporter(&self) -> Reporter {
+        self.jobs.reporter()
+    }
+
     /// Applies what the jobs handed back since the last poll.
-    pub(crate) fn poll(&mut self) {
+    pub(crate) fn poll(&mut self, cx: &mut Context) {
         while let Ok(apply) = self.jobs.inbox.try_recv() {
-            apply(self);
+            apply(self, cx);
         }
     }
 }

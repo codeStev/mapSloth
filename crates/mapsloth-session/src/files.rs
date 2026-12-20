@@ -83,6 +83,7 @@ impl Session {
                 );
             }
             After::Close => self.close_allowed = true,
+            After::Follow(target) => self.open_elsewhere(&target),
         }
     }
 

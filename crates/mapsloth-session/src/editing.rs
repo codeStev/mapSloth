@@ -120,6 +120,7 @@ impl Session {
         self.camera = None;
         self.drag = None;
         self.guides.clear();
+        self.link_choice = None;
     }
 
     pub(crate) fn history_step(&mut self, redo: bool, cx: &mut Context) {
