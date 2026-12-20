@@ -16,6 +16,7 @@
 mod dragging;
 mod editing;
 mod files;
+mod levels;
 mod library;
 mod stamps;
 mod tools;
@@ -23,6 +24,7 @@ mod tools;
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use editing::{DARKNESS, darkness_index};
+pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
 pub use library::{FilterRow, Filters};
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
@@ -40,8 +42,8 @@ use mapsloth_domain::{
     color::Color,
     door::DoorSound,
     geometry::Point,
-    id::DoorId,
-    scene::{ContentHash, GridKind},
+    id::{DoorId, LayerId},
+    scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
@@ -146,6 +148,48 @@ pub enum Intent {
     RefreshStamps,
     /// The Stamps tab's search text changed.
     SearchStamps(String),
+    /// Show level `index` (bottom first).
+    SwitchLevel(usize),
+    /// Add a level above the others (`below`: under them).
+    AddLevel {
+        /// Under the lowest level.
+        below: bool,
+    },
+    /// Remove the current level.
+    RemoveLevel,
+    /// Rename the current level.
+    RenameLevel(String),
+    /// Typed floor and height of the current level.
+    SetLevelHeights {
+        /// Where its floor is.
+        elevation: String,
+        /// How high it is.
+        height: String,
+    },
+    /// Move the selection to level `index`.
+    MoveSelectionToLevel(usize),
+    /// Remove the current level's painted terrain (asks first).
+    RemoveTerrain,
+    /// Show or hide a layer.
+    ToggleLayerVisible(LayerId),
+    /// Add a layer above the target layer; new objects go on it.
+    AddLayer,
+    /// Remove the target layer (its content goes to the next one).
+    RemoveLayer,
+    /// Move the target layer up (`> 0`) or down.
+    MoveLayer(i32),
+    /// Rename the target layer.
+    RenameLayer(String),
+    /// Change the target layer's role.
+    SetLayerKind(LayerKind),
+    /// Change the target layer's opacity (0–1).
+    SetLayerOpacity(f64),
+    /// Send the target layer's objects to Foundry as tiles, or bake them.
+    SetLayerTiles(bool),
+    /// Move the selected objects or floor onto the target layer.
+    MoveSelectionToLayer,
+    /// New objects go on this layer.
+    TargetLayer(LayerId),
     /// A stamp was picked in the library: the tool that stamps prefabs
     /// gets it (`Handled::No`: there is none).
     PickPrefab(String),
@@ -228,6 +272,8 @@ pub enum Answer {
     Restore(bool),
     /// To [`Event::AskShrinkMap`]: remove the cells anyway (`true`).
     ShrinkMap(bool),
+    /// To [`Event::AskRemoveTerrain`]: remove it (`true`).
+    RemoveTerrain(bool),
 }
 
 /// What to do with unsaved changes.
@@ -279,6 +325,12 @@ pub enum Event {
         /// Assets were imported since the last search: cached counts are
         /// stale.
         library_changed: bool,
+    },
+    /// Ask whether to remove the painted terrain of level `level`;
+    /// answer with [`Answer::RemoveTerrain`].
+    AskRemoveTerrain {
+        /// The level's name.
+        level: String,
     },
     /// Play this door's opening and closing in the map view (ADR-0069).
     PreviewDoor(DoorId),
@@ -383,6 +435,8 @@ enum Pending {
     Restore(VecDeque<Recovery>),
     /// Whether to remove cells anyway.
     ShrinkMap(editing::Shrink),
+    /// Whether to remove the current level's terrain.
+    RemoveTerrain,
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -408,6 +462,7 @@ pub struct Session {
     library: library::Library,
     drag: Option<dragging::Drag>,
     stamps: stamps::Stamps,
+    levels_revision: u64,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -430,6 +485,7 @@ impl Session {
             library: library::Library::default(),
             drag: None,
             stamps: stamps::Stamps::default(),
+            levels_revision: 0,
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -481,6 +537,26 @@ impl Session {
             Intent::DropAsset => self.drop_asset(),
             Intent::RefreshStamps => self.refresh_stamps(),
             Intent::SearchStamps(text) => self.search_stamps(&text),
+            Intent::SwitchLevel(index) => self.switch_level(index),
+            Intent::AddLevel { below } => self.add_level(below, cx.ids),
+            Intent::RemoveLevel => self.remove_level(),
+            Intent::RenameLevel(name) => self.rename_level(&name),
+            Intent::SetLevelHeights { elevation, height } => {
+                self.levels_revision += 1;
+                self.set_level_heights(&elevation, &height);
+            }
+            Intent::MoveSelectionToLevel(index) => self.move_selection_to_level(index, cx.ids),
+            Intent::RemoveTerrain => self.remove_terrain(),
+            Intent::ToggleLayerVisible(id) => self.toggle_layer_visible(id),
+            Intent::AddLayer => self.add_layer(cx.ids),
+            Intent::RemoveLayer => self.remove_layer(),
+            Intent::MoveLayer(steps) => self.move_layer(steps),
+            Intent::RenameLayer(name) => self.rename_layer(&name),
+            Intent::SetLayerKind(kind) => self.set_layer_kind(kind),
+            Intent::SetLayerOpacity(opacity) => self.set_layer_opacity(opacity),
+            Intent::SetLayerTiles(on) => self.set_layer_tiles(on),
+            Intent::MoveSelectionToLayer => self.move_selection_to_layer(),
+            Intent::TargetLayer(id) => self.target_layer_picked(id),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -587,6 +663,9 @@ impl Session {
             (Pending::ShrinkMap(shrink), Answer::ShrinkMap(agreed)) => {
                 self.shrink_answered(shrink, agreed);
             }
+            (Pending::RemoveTerrain, Answer::RemoveTerrain(agreed)) => {
+                self.remove_terrain_answered(agreed);
+            }
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
@@ -595,6 +674,8 @@ impl Session {
 
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod levels_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]

@@ -14,7 +14,7 @@ use mapsloth_application::{
 use mapsloth_domain::{geometry::Point, id::LevelId};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated::CheckRow, layers, with_state};
+use crate::{MainWindow, Shared, State, action, generated::CheckRow, with_state};
 
 /// How often the checklist looks whether the map changed.
 const INTERVAL: Duration = Duration::from_millis(1500);
@@ -227,7 +227,7 @@ fn update(ui: &MainWindow, s: &mut State, force: bool) {
 fn show(s: &mut State, found: (&str, LevelId, Point)) {
     let (what, level, at) = found;
     if s.session.document().scene().level.id != level {
-        layers::forget_selection(s);
+        *s.session.selection_mut() = Default::default();
         if let Err(e) = levels::switch_level(s.session.document_mut().editor_mut(), level) {
             s.status = format!("Could not switch the level: {e}");
             return;

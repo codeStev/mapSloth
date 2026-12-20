@@ -16,6 +16,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool's panel no longer lists every stamp: stamps are picked in the library's **Stamps** tab, so the panel keeps to saving, the picked stamp and turning.
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
+### Fixed
+- Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.
+
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.
 

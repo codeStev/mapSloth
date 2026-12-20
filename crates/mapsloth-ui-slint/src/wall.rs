@@ -6,7 +6,6 @@ use std::cell::Ref;
 use mapsloth_application::camera::Camera;
 use mapsloth_application::wall_check::{self, Overlap};
 use mapsloth_domain::geometry::Point;
-use mapsloth_domain::scene::DistanceUnit;
 use slint::{ModelRc, SharedString, VecModel};
 
 use mapsloth_plugin_api::ToolKey;
@@ -119,7 +118,7 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
 
     // Badges with the width at narrow doors; the one "Next" showed is lit.
     let scene = s.session.document().scene();
-    let unit = unit_label(&scene.grid.unit);
+    let unit = mapsloth_session::unit_label(&scene.grid.unit);
     let badges: Vec<IssueBadge> = s
         .session
         .camera()
@@ -203,13 +202,4 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_confirm(action(ui, state, |ui, s| {
         hosted::key(ui, s, ToolKey::Enter);
     }));
-}
-
-/// The short name of the grid's unit ("ft", "m", …).
-pub(crate) fn unit_label(unit: &DistanceUnit) -> String {
-    match unit {
-        DistanceUnit::Feet => "ft".to_string(),
-        DistanceUnit::Meters => "m".to_string(),
-        DistanceUnit::Other(u) => u.clone(),
-    }
 }
