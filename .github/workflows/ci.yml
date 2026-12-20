@@ -47,8 +47,9 @@ jobs:
   android:
     # The Android app (ADR-0102): the Rust library for arm64 through
     # cargo-ndk, its Kotlin bindings, the Gradle dependencies' licences
-    # (checkLicense, ADR-0102), the Kotlin parity whens (ADR-0099) and the
-    # debug APK.
+    # (checkLicense, ADR-0102), the Kotlin parity whens (ADR-0099), the
+    # scenarios on Compose (Robolectric over the host's Rust library,
+    # ADR-0108) and the debug APK.
     name: android (debug APK)
     runs-on: ubuntu-24.04
     steps:
@@ -56,7 +57,10 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          # 25 for Robolectric's Android 16 (the test toolchain), 17 builds.
+          java-version: |
+            25
+            17
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -65,10 +69,14 @@ jobs:
         with:
           tool: cargo-ndk
       - uses: gradle/actions/setup-gradle@v5
-      - name: Build the debug APK
+      - name: Check, test and build the debug APK
         working-directory: android
-        # The runner's NDK path is a shell variable, not in the `env` context.
-        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew checkLicense parityCheck assembleDebug --console=plain
+        # The runner's NDK path is a shell variable, not in the `env` context;
+        # Gradle finds the Java 25 toolchain through setup-java's variable.
+        run: >-
+          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew
+          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64
+          checkLicense parityCheck testDebugUnitTest assembleDebug --console=plain
       - uses: actions/upload-artifact@v5
         with:
           name: mapsloth-debug-apk

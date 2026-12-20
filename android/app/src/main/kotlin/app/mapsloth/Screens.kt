@@ -193,13 +193,22 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(core.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(
+                        core.title,
+                        Modifier.testTag("title"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     TextButton(onClick = onBack, Modifier.testTag("back")) { Text("Maps") }
                 },
                 actions = {
                     TextButton(onClick = { core.send(Intent.FitView) }) { Text("Fit") }
-                    TextButton(onClick = { core.send(Intent.SaveMap) }) { Text("Save") }
+                    TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) {
+                        Text("Save")
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
@@ -209,7 +218,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
         bottomBar = {
             Text(
                 core.status,
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                Modifier.testTag("status").fillMaxWidth().background(MaterialTheme.colorScheme.surface)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,

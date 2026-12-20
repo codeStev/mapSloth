@@ -44,6 +44,10 @@ android {
         }
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -88,6 +92,29 @@ val uniffiBindgen = tasks.register<Exec>("uniffiBindgen") {
 
 tasks.named("preBuild") { dependsOn(uniffiBindgen) }
 
+/**
+ * The Rust library for this computer, for the JVM tests (Robolectric):
+ * the generated bindings load it through JNA from `target/debug`.
+ */
+val cargoHostBuild = tasks.register<Exec>("cargoHostBuild") {
+    group = "rust"
+    description = "Builds libmapsloth_android for the host, for the JVM tests."
+    workingDir = workspace
+    commandLine("cargo", "build", "-q", "-p", "mapsloth-android")
+    outputs.upToDateWhen { false }
+}
+
+tasks.withType<Test>().configureEach {
+    // Robolectric's Android 16 (SDK 36) needs Java 21 or newer.
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    dependsOn(cargoHostBuild)
+    systemProperty("jna.library.path", workspace.resolve("target/debug").path)
+    systemProperty("mapsloth.scenarios", workspace.resolve("scenarios").path)
+    // Re-run when a scenario or the Rust library changes.
+    inputs.dir(workspace.resolve("scenarios"))
+    inputs.file(workspace.resolve("target/debug/libmapsloth_android.so"))
+}
+
 dependencies {
     val bom = platform(libs.compose.bom)
     implementation(bom)
@@ -97,6 +124,14 @@ dependencies {
     implementation(libs.activity.compose)
     implementation("${libs.jna.get()}@aar")
     debugImplementation(libs.compose.ui.tooling)
+
+    testImplementation(bom)
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.junit)
+    // JNA for the JVM (the AAR's native part is Android's).
+    testImplementation(libs.jna)
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 /**

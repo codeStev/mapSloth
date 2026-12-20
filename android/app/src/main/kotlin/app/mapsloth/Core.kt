@@ -17,17 +17,22 @@ import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.PathRequest
 
+/** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
+fun documents(): File = File(
+    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+    "MapSloth",
+).apply { mkdirs() }
+
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
  * go in on the main thread; questions come back as events and wait in
  * [questions] until answered.
  */
-class Core(context: Context) {
-    /** Where maps and packs live (ADR-0097). */
-    val folder: File = File(
-        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-        "MapSloth",
-    ).apply { mkdirs() }
+class Core(
+    context: Context,
+    /** Where maps and packs live: [documents] (tests give their own). */
+    val folder: File = documents(),
+) {
 
     private val main = Handler(Looper.getMainLooper())
 
