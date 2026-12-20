@@ -18,8 +18,20 @@ use mapsloth_domain::{
 
 use crate::{art::DoorPreview, camera::Camera};
 
+/// A stored map, as a folder lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMap {
+    /// Where it is.
+    pub path: PathBuf,
+    /// When it was last written, in seconds since the Unix epoch.
+    pub modified: u64,
+}
+
 /// Loads and saves scenes (implemented by `mapsloth-adapter-file`).
 pub trait SceneRepository: Send + Sync {
+    /// The maps stored directly in `dir` (an empty list if it doesn't exist).
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError>;
+
     /// Reads the scene stored at `path`.
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError>;
 

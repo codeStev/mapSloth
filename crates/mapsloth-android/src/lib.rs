@@ -6,14 +6,18 @@
 
 mod gl;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
 
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Context, Event, FrameInputs, Intent, Session, SessionPorts,
-    app::{IdGenerator, ImageCache, Marks, SnapSettings, Viewport},
+    Assets, Context, Event, FrameInputs, Intent, MapCard, Session, SessionPorts,
+    app::{IdGenerator, ImageCache, Marks, SceneRepository, SnapSettings, Viewport},
     domain::{color::Color, geometry::Point},
+    map_cards,
     plugin_api::Handled,
 };
 use mapsloth_wiring::{Wired, wire};
@@ -53,19 +57,39 @@ pub enum StartError {
     /// A file or the asset library couldn't be opened.
     Files {
         /// What went wrong.
-        message: String,
+        reason: String,
     },
 }
 
 impl std::fmt::Display for StartError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Files { message } => f.write_str(message),
+            Self::Files { reason } => f.write_str(reason),
         }
     }
 }
 
 impl std::error::Error for StartError {}
+
+/// Why a folder couldn't be listed.
+#[derive(Debug, uniffi::Error)]
+pub enum FolderError {
+    /// Reading it failed.
+    Unreadable {
+        /// What went wrong.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for FolderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for FolderError {}
 
 /// What an intent did.
 #[derive(Debug, uniffi::Record)]
@@ -106,6 +130,8 @@ struct State {
 #[derive(uniffi::Object)]
 pub struct MapSloth {
     state: Mutex<State>,
+    /// Reads map folders without waiting for the session.
+    repository: Arc<dyn SceneRepository>,
 }
 
 impl MapSloth {
@@ -139,11 +165,12 @@ impl MapSloth {
             prefabs,
             links,
             printer,
-        } = wire(&dirs).map_err(|message| StartError::Files { message })?;
+        } = wire(&dirs).map_err(|reason| StartError::Files { reason })?;
         let cache = ImageCache::new(Arc::clone(&images), 2, IMAGE_CACHE_BYTES);
         let woken = Arc::clone(&listener);
         cache.set_wake(move || woken.images_ready());
         let changed = Arc::clone(&listener);
+        let maps = Arc::clone(&repository);
         let session = Session::with_new_map(
             SessionPorts {
                 repository,
@@ -172,6 +199,7 @@ impl MapSloth {
                 view_size: Point::new(1.0, 1.0),
                 trouble: None,
             }),
+            repository: maps,
         }))
     }
 
@@ -207,6 +235,13 @@ impl MapSloth {
             events.push(event);
         }
         Dispatched { handled, events }
+    }
+
+    /// The maps in folder `dir`, last written first (any thread; reads
+    /// every map, so not on the main thread).
+    pub fn map_cards(&self, dir: String) -> Result<Vec<MapCard>, FolderError> {
+        map_cards(self.repository.as_ref(), Path::new(&dir))
+            .map_err(|reason| FolderError::Unreadable { reason })
     }
 
     /// The status line, if the session has a new one.
@@ -317,6 +352,14 @@ mod tests {
         app.send(Intent::Answer(Answer::Path(Some(path.clone()))));
         assert!(path.is_file());
         assert_eq!(app.title(), "hall");
+        let cards = app
+            .map_cards(root.path().to_string_lossy().into_owned())
+            .unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(
+            (cards[0].name.as_str(), cards[0].meta.as_str()),
+            ("hall", "1 level")
+        );
         assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
         assert_eq!(app.take_status(), None);
     }
@@ -331,11 +374,11 @@ mod tests {
             config: root.path().to_string_lossy().into_owned(),
             assets: file.join("assets").to_string_lossy().into_owned(),
         };
-        let Err(StartError::Files { message }) = MapSloth::new(dirs, Arc::new(Count::default()))
+        let Err(StartError::Files { reason }) = MapSloth::new(dirs, Arc::new(Count::default()))
         else {
             panic!("starts without a library");
         };
-        assert!(message.starts_with("asset library at"), "{message}");
+        assert!(reason.starts_with("asset library at"), "{reason}");
     }
 
     #[test]

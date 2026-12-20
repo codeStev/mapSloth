@@ -90,7 +90,7 @@ mod tests {
     use super::*;
     use crate::{
         document::new_scene,
-        ports::{SceneRepository, SequentialIdGenerator},
+        ports::{SceneRepository, SequentialIdGenerator, StoredMap},
         testing::MemoryRecoveryStore,
     };
 
@@ -98,6 +98,9 @@ mod tests {
     struct DiscardSceneRepository;
 
     impl SceneRepository for DiscardSceneRepository {
+        fn list(&self, _: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+            Ok(Vec::new())
+        }
         fn load(&self, _: &Path) -> Result<Scene, RepositoryError> {
             Err(RepositoryError::NotFound)
         }

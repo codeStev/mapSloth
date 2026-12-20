@@ -989,3 +989,17 @@ fn tile_layers_are_written_only_where_they_differ_from_the_default() {
     assert_eq!(file_json(&path)["layers"][3]["tiles"], false);
     assert!(!repo.load(&path).unwrap().layers[3].tiles);
 }
+
+#[test]
+fn a_folder_lists_its_map_files_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let temple = fixture_file(dir.path());
+    std::fs::write(dir.path().join("notes.txt"), b"x").unwrap();
+    std::fs::create_dir(dir.path().join("packs.slothmap")).unwrap();
+    let maps = FileSceneRepository.list(dir.path()).unwrap();
+    assert_eq!(maps.len(), 1);
+    assert_eq!(maps[0].path, temple);
+    assert!(maps[0].modified > 1_700_000_000, "{}", maps[0].modified);
+    let missing = FileSceneRepository.list(&dir.path().join("nowhere"));
+    assert_eq!(missing.unwrap(), vec![]);
+}

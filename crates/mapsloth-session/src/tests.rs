@@ -14,7 +14,7 @@ use mapsloth_application::{
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
         AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, Recovery,
-        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
+        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator, StoredMap,
     },
     print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
@@ -50,6 +50,9 @@ fn check(broken: &Broken) -> Result<(), RepositoryError> {
 struct SharedRepository(Arc<MemorySceneRepository>, Broken);
 
 impl SceneRepository for SharedRepository {
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+        self.0.list(dir)
+    }
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
         self.0.load(path)
     }
