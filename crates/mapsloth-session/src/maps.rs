@@ -11,7 +11,7 @@ use mapsloth_application::ports::SceneRepository;
 pub struct MapCard {
     /// Where it is (what opening it answers).
     pub path: PathBuf,
-    /// Its name.
+    /// Its file name without the extension, as the title shows it once it's open.
     pub name: String,
     /// What else to say: `2 levels`, or why it can't be read.
     pub meta: String,
@@ -32,26 +32,20 @@ pub fn map_cards(repository: &dyn SceneRepository, dir: &Path) -> Result<Vec<Map
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let (name, meta) = match repository.load(&map.path) {
+            let meta = match repository.load(&map.path) {
                 Ok(scene) => {
                     let levels = 1 + scene.other_levels.len();
-                    let meta = if levels == 1 {
+                    if levels == 1 {
                         "1 level".to_string()
                     } else {
                         format!("{levels} levels")
-                    };
-                    let name = if scene.name.trim().is_empty() {
-                        stem
-                    } else {
-                        scene.name
-                    };
-                    (name, meta)
+                    }
                 }
-                Err(e) => (stem, format!("Can't be read: {e}")),
+                Err(e) => format!("Can't be read: {e}"),
             };
             MapCard {
                 path: map.path,
-                name,
+                name: stem,
                 meta,
                 modified: map.modified,
             }
@@ -134,7 +128,7 @@ mod tests {
                     "broken",
                     "Can't be read: the file is damaged or invalid: not a map"
                 ),
-                ("Great hall", "1 level"),
+                ("hall", "1 level"),
             ]
         );
         assert_eq!(cards[0].path, Path::new("/maps/cellar.slothmap"));

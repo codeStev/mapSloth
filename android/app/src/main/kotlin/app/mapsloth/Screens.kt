@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -173,7 +174,7 @@ private fun MapCardView(card: MapCard, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         )
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(card.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(card.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val date = DateFormat.getDateInstance(DateFormat.MEDIUM)
                 .format(Date(card.modified.toLong() * 1000))
             Text(
@@ -209,6 +210,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             Text(
                 core.status,
                 Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,

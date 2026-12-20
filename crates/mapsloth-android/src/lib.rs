@@ -358,7 +358,7 @@ mod tests {
         assert_eq!(cards.len(), 1);
         assert_eq!(
             (cards[0].name.as_str(), cards[0].meta.as_str()),
-            ("Untitled map", "1 level")
+            ("hall", "1 level")
         );
         assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
         assert_eq!(app.take_status(), None);
