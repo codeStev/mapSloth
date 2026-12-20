@@ -1,0 +1,34 @@
+[package]
+name = "mapsloth-android"
+description = "MapSloth's Android composition root: the session behind UniFFI for the Compose UI (ADR-0097, ADR-0100, ADR-0101)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# cdylib: loaded by the Android app; lib: the host tests and bindgen.
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[features]
+# The Kotlin binding generator (host only, for the Gradle build).
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+mapsloth-session = { workspace = true, features = ["uniffi"] }
+mapsloth-wiring.workspace = true
+mapsloth-adapter-file.workspace = true
+mapsloth-render.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

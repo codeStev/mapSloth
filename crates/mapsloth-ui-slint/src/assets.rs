@@ -1,5 +1,5 @@
-//! The asset library in the UI: lookups for map drawing and hit-testing,
-//! and the lazily loaded asset grid of the browser panel.
+//! The asset library in the UI: thumbnails and the lazily loaded asset
+//! grid of the browser panel (the session looks assets up for the map).
 
 use std::{
     cell::{Cell, RefCell},
@@ -8,14 +8,9 @@ use std::{
     sync::{Arc, Mutex, mpsc},
 };
 
-use mapsloth_session::app::{
-    ASSET_PIXELS_PER_CELL, AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
-    DecodedImage, ImageCache, ImageState,
-};
-use mapsloth_session::domain::{
-    geometry::Point,
-    scene::{ContentHash, PLACEHOLDER_SIZE},
-};
+pub use mapsloth_session::Assets;
+use mapsloth_session::app::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, ImageState};
+use mapsloth_session::domain::scene::ContentHash;
 use slint::{
     ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel,
     SharedPixelBuffer, VecModel,
@@ -26,123 +21,18 @@ use crate::{
     generated::{AssetCell, AssetRow, MainWindow},
 };
 
-/// Longest side of map textures, matching the renderer's texture slots.
-pub const TEXTURE_SIDE: u32 = 512;
 /// Longest side of browser thumbnails.
 pub const THUMBNAIL_SIDE: u32 = 96;
 /// Assets per row of the browser grid until the library reports its width.
 const COLUMNS: usize = 3;
 
-/// The library plus caches. Each part has its own `RefCell`: Slint calls the
-/// grid model synchronously, so nothing here may be borrowed across UI calls.
-/// Base size and kind of an asset, cached.
-#[derive(Debug, Clone, Copy)]
-struct AssetInfo {
-    size: Point,
-    colorable: bool,
-    wall_mounted: bool,
-    tintable: bool,
-}
-
-pub struct Assets {
-    pub library: RefCell<Box<dyn AssetLibrary>>,
-    pub images: RefCell<ImageCache>,
-    /// What the editor needs to know per asset.
-    sizes: RefCell<HashMap<ContentHash, AssetInfo>>,
-}
-
-impl Assets {
-    /// The asset's name for panels ("Missing asset" if the library lacks it).
-    pub fn name(&self, hash: &ContentHash) -> String {
-        self.library
-            .borrow()
-            .asset(hash)
-            .ok()
-            .flatten()
-            .map_or_else(|| "Missing asset".to_string(), |a| a.name)
-    }
-
-    /// The asset's thumbnail for panels, and whether it is final (`false`
-    /// while it is still decoding: ask again after `images-ready`).
-    pub fn thumbnail(&self, hash: &ContentHash) -> (Image, bool) {
-        match self.images.borrow_mut().get(hash, THUMBNAIL_SIDE) {
-            ImageState::Ready(decoded) => (slint_image(&decoded), true),
-            ImageState::Pending => (Image::default(), false),
-            ImageState::Failed(_) => (Image::default(), true),
-        }
-    }
-
-    pub fn new(library: Box<dyn AssetLibrary>, images: ImageCache) -> Self {
-        Self {
-            library: RefCell::new(library),
-            images: RefCell::new(images),
-            sizes: RefCell::default(),
-        }
-    }
-
-    /// Forgets cached sizes (after an import, assets may have become known).
-    pub fn forget_sizes(&self) {
-        self.sizes.borrow_mut().clear();
-    }
-}
-
-impl Assets {
-    fn info(&self, hash: &ContentHash) -> AssetInfo {
-        if let Some(info) = self.sizes.borrow().get(hash) {
-            return *info;
-        }
-        let info = match self.library.borrow().asset(hash) {
-            Ok(Some(a)) => AssetInfo {
-                size: if a.width > 0 && a.height > 0 {
-                    Point::new(
-                        a.width as f64 / ASSET_PIXELS_PER_CELL,
-                        a.height as f64 / ASSET_PIXELS_PER_CELL,
-                    )
-                } else {
-                    PLACEHOLDER_SIZE
-                },
-                colorable: a.colorable,
-                wall_mounted: a.wall_mounted,
-                tintable: a.tintable,
-            },
-            _ => AssetInfo {
-                size: PLACEHOLDER_SIZE,
-                colorable: false,
-                wall_mounted: false,
-                tintable: false,
-            },
-        };
-        self.sizes.borrow_mut().insert(hash.clone(), info);
-        info
-    }
-}
-
-impl AssetLookup for Assets {
-    fn base_size(&self, hash: &ContentHash) -> Point {
-        self.info(hash).size
-    }
-
-    fn colorable(&self, hash: &ContentHash) -> bool {
-        self.info(hash).colorable
-    }
-
-    fn wall_mounted(&self, hash: &ContentHash) -> bool {
-        self.info(hash).wall_mounted
-    }
-
-    fn tintable(&self, hash: &ContentHash) -> bool {
-        self.info(hash).tintable
-    }
-
-    fn name(&self, hash: &ContentHash) -> String {
-        Assets::name(self, hash)
-    }
-
-    fn texture(&self, hash: &ContentHash) -> Option<std::sync::Arc<DecodedImage>> {
-        match self.images.borrow_mut().get(hash, TEXTURE_SIDE) {
-            ImageState::Ready(image) => Some(image),
-            _ => None,
-        }
+/// The asset's thumbnail for panels, and whether it is final (`false`
+/// while it is still decoding: ask again after `images-ready`).
+pub fn thumbnail(assets: &Assets, hash: &ContentHash) -> (Image, bool) {
+    match assets.images.borrow_mut().get(hash, THUMBNAIL_SIDE) {
+        ImageState::Ready(decoded) => (slint_image(&decoded), true),
+        ImageState::Pending => (Image::default(), false),
+        ImageState::Failed(_) => (Image::default(), true),
     }
 }
 

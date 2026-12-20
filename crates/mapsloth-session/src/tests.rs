@@ -84,7 +84,7 @@ impl RecoveryStore for SharedRecovery {
 }
 
 /// Every asset is a grey square.
-struct Grey;
+pub(crate) struct Grey;
 
 impl AssetImages for Grey {
     fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
@@ -316,8 +316,13 @@ impl AssetLibrary for PackLibrary {
     fn facets(&self, query: &AssetQuery) -> Result<AssetFacets, AssetError> {
         EmptyAssetLibrary.facets(query)
     }
+    /// The crate, by its hash.
     fn asset(&self, hash: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
-        EmptyAssetLibrary.asset(hash)
+        let query = AssetQuery {
+            text: "crate".into(),
+            ..AssetQuery::default()
+        };
+        Ok(self.search(&query)?.into_iter().find(|a| &a.hash == hash))
     }
     fn find(&self, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {
         EmptyAssetLibrary.find(pack, path)

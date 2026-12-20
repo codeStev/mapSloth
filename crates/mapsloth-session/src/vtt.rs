@@ -85,6 +85,7 @@ pub struct VttRow {
 
 /// What the user fills in when sending.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SendForm {
     /// The scene's name (the map takes it).
     pub scene_name: String,

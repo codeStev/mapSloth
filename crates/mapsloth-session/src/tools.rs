@@ -55,6 +55,7 @@ pub struct ToolPanel {
 
 /// A pointer event on the map, in logical pixels of the map area.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PointerInput {
     /// What the pointer did.
     pub phase: PointerPhase,

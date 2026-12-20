@@ -150,6 +150,10 @@ crate = "mapsloth-session"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-android"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-wiring"
 allow = ["GPL-3.0-or-later"]
 
@@ -197,9 +201,9 @@ deny = [
     # Second line of defence for the hexagon at Cargo level (ADR-0002):
     # adapters are wired only by the composition roots and their shared
     # wiring (ADR-0100).
-    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app", "mapsloth-android", "mapsloth-wiring"] },
     { name = "mapsloth-adapter-assets", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
-    { name = "mapsloth-render", wrappers = ["mapsloth-app"] },
+    { name = "mapsloth-render", wrappers = ["mapsloth-app", "mapsloth-android"] },
     { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-export-image", wrappers = ["mapsloth-app", "mapsloth-wiring"] },

@@ -70,6 +70,7 @@ impl Command {
 
 /// The view switches the window keeps, for the commands that flip them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ViewSwitches {
     /// Light preview.
     pub light_preview: bool,

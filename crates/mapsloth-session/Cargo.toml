@@ -12,6 +12,11 @@ repository.workspace = true
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 mapsloth-plugin-api.workspace = true
+uniffi = { workspace = true, optional = true }
+
+[features]
+# The contract for Kotlin (ADR-0101): on in mapsloth-android only.
+uniffi = ["dep:uniffi"]
 
 [dev-dependencies]
 mapsloth-application = { workspace = true, features = ["test-support"] }

@@ -1,6 +1,6 @@
 //! Scenarios of switching tools and routing input to them.
 
-use std::{cell::RefCell, rc::Rc};
+use std::sync::{Arc, Mutex};
 
 use mapsloth_application::selection::Element;
 use mapsloth_domain::{
@@ -17,7 +17,7 @@ use mapsloth_plugin_api::{
 
 use crate::{Event, Intent, PointerInput, SELECT_TOOL, tests::Fixture};
 
-type Log = Rc<RefCell<Vec<String>>>;
+type Log = Arc<Mutex<Vec<String>>>;
 
 /// A tool that writes down what it gets.
 struct Probe {
@@ -44,7 +44,7 @@ impl Probe {
         Self {
             id,
             key,
-            log: Rc::clone(log),
+            log: Arc::clone(log),
             panel: false,
             lights: false,
             prefabs: false,
@@ -56,7 +56,7 @@ impl Probe {
     }
 
     fn note(&self, what: impl std::fmt::Display) {
-        self.log.borrow_mut().push(format!("{}:{what}", self.id));
+        self.log.lock().unwrap().push(format!("{}:{what}", self.id));
     }
 }
 
@@ -185,12 +185,12 @@ fn fixture() -> (Fixture, Log) {
     ];
     let mut f = Fixture::with_tools(tools);
     f.send(Intent::SelectTool(SELECT_TOOL.into()));
-    log.borrow_mut().clear();
+    log.lock().unwrap().clear();
     (f, log)
 }
 
 fn taken(log: &Log) -> Vec<String> {
-    std::mem::take(&mut *log.borrow_mut())
+    std::mem::take(&mut *log.lock().unwrap())
 }
 
 #[test]

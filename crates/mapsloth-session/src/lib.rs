@@ -13,6 +13,11 @@
 //! not-yet-moved UI code reach the map and its view; [`Context`] lends the
 //! session what the UI still owns.
 
+mod assets;
+#[cfg(feature = "uniffi")]
+mod ffi;
+#[cfg(feature = "uniffi")]
+uniffi::setup_scaffolding!("mapsloth_session");
 mod checklist;
 mod commands;
 mod dragging;
@@ -34,6 +39,7 @@ mod wall_check;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
+pub use assets::{Assets, TEXTURE_SIDE};
 pub use checklist::{CheckRow, CheckState};
 pub use commands::{Command, CommandGroup, PaletteRow, ViewSwitches, score};
 /// The domain model, for the types the UIs name.
@@ -102,6 +108,7 @@ pub use wall_check::{NarrowDoor, WallIssues};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Intent {
     /// Start a new map of this size in cells (asks to save the open one
     /// first if it has changes).
@@ -424,6 +431,7 @@ pub enum Intent {
 
 /// An answer to a question the session asked through an [`Event`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Answer {
     /// To [`Event::AskSaveChanges`].
     SaveChanges(SaveChoice),
@@ -448,6 +456,7 @@ pub enum Answer {
 
 /// What to do with unsaved changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SaveChoice {
     /// Save them first.
     Save,
@@ -459,6 +468,7 @@ pub enum SaveChoice {
 
 /// Something the UI shows, or asks the user.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Event {
     /// Ask whether to save the changes to map `map` first; answer with
     /// [`Answer::SaveChanges`].
@@ -589,6 +599,7 @@ pub enum Event {
 
 /// The file a question asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum PathRequest {
     /// A map to open, of one of these kinds.
     Open {
@@ -616,6 +627,7 @@ pub enum PathRequest {
 
 /// A kind of file, for a file picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FileFilter {
     /// Its name ("MapSloth map").
     pub name: String,
@@ -1083,3 +1095,9 @@ mod tests;
 mod tool_tests;
 #[cfg(test)]
 mod vtt_tests;
+/// The session moves between threads: Android draws on its GL thread and
+/// takes intents on its main thread (ADR-0106).
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<Session>();
+};

@@ -126,7 +126,7 @@ fn services() -> Services {
 }
 
 /// What the fake tools were told, oldest first.
-type ToolLog = Rc<RefCell<Vec<String>>>;
+type ToolLog = Arc<Mutex<Vec<String>>>;
 
 /// A tool that writes down what it gets; `panel`: it has a number field
 /// `size` (shown in cells, kept in half cells).
@@ -170,7 +170,8 @@ impl PluginTool for FakeTool {
     }
     fn panel_event(&mut self, _: &mut ToolContext, event: &PanelEvent) {
         self.log
-            .borrow_mut()
+            .lock()
+            .unwrap()
             .push(format!("{}: {event:?}", self.name));
     }
 }
@@ -184,7 +185,7 @@ fn window_with_tools() -> (App, ToolLog) {
             name,
             key,
             panel,
-            log: Rc::clone(&log),
+            log: Arc::clone(&log),
         })
     };
     let mut services = services();
@@ -643,7 +644,7 @@ fn a_number_typed_into_the_tool_panel_reaches_the_tool() {
         app.ui.invoke_tool_number("size".into(), "3".into());
         settle();
         assert_eq!(
-            *log.borrow(),
+            *log.lock().unwrap(),
             [
                 r#"Wall: Slider { id: "size", value: 1.5 }"#,
                 r#"Wall: SliderDone { id: "size" }"#

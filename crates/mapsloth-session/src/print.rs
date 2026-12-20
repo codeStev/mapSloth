@@ -69,6 +69,7 @@ const PREVIEW_SIDE: f64 = 2400.0;
 /// What the print panel asks for, as entered (menu indices and typed
 /// text; the session reads numbers from the text).
 #[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PrintForm {
     /// The poster size: 0 suggested, then [`print_result_sizes`], then
     /// custom.
