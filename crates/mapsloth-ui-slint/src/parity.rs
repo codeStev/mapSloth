@@ -36,8 +36,6 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::PickFilter(..) => "browse.rs",
         Intent::ToggleFilter(..) => "browse.rs",
         Intent::ClearFilters => "browse.rs",
-        Intent::AssetsFound { .. } => "import.rs",
-        Intent::FacetsFound { .. } => "browse.rs",
         Intent::DragAsset { .. } => "input.rs",
         Intent::DropAsset => "input.rs",
         Intent::RefreshStamps => "stamps.rs",
@@ -130,7 +128,6 @@ fn event(event: &Event) -> &'static str {
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",
-        Event::SearchAssets { .. } => "files.rs",
         Event::AskPacks { .. } => "files.rs",
         Event::AskImportRestricted { .. } => "files.rs",
         Event::LibraryImported => "files.rs",
@@ -239,16 +236,6 @@ fn level_fields(v: LevelFields) {
 fn file_filter(v: FileFilter) {
     let FileFilter { name, extensions } = v;
     let _ = (name, extensions);
-}
-
-/// Every field of [`Filters`] the desktop shows.
-fn filters(v: Filters) {
-    let Filters {
-        category,
-        pack,
-        tags,
-    } = v;
-    let _ = (category, pack, tags);
 }
 
 /// Every field of [`FilterRow`] the desktop shows.

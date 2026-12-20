@@ -5,21 +5,16 @@ use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     rc::Rc,
-    sync::{Arc, Mutex, mpsc},
 };
 
 pub use mapsloth_session::Assets;
-use mapsloth_session::app::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, ImageState};
+use mapsloth_session::app::{AssetSummary, DecodedImage, ImageState};
 use mapsloth_session::domain::scene::ContentHash;
 use slint::{
-    ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel,
-    SharedPixelBuffer, VecModel,
+    Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel, SharedPixelBuffer, VecModel,
 };
 
-use crate::{
-    OpenLibrary,
-    generated::{AssetCell, AssetRow, MainWindow},
-};
+use crate::generated::{AssetCell, AssetRow};
 
 /// Longest side of browser thumbnails.
 pub const THUMBNAIL_SIDE: u32 = 96;
@@ -44,92 +39,11 @@ pub fn slint_image(image: &DecodedImage) -> Image {
     ))
 }
 
-/// Results of the newest search, waiting for the UI thread.
-type Ready = Arc<Mutex<Option<(u64, Vec<AssetSummary>)>>>;
-/// Browse counts of the newest search, waiting for the UI thread.
-type FacetsReady = Arc<Mutex<Option<(u64, AssetFacets)>>>;
-
-/// A search for the worker: generation, query, and whether the library
-/// changed (an import) so cached counts are stale.
-type Request = (u64, AssetQuery, bool);
-
-/// Runs searches on a background thread with its own library connection,
-/// so the UI never waits for the index. Only the newest request counts.
-/// Posts the results first, then the browse counts.
-pub struct SearchWorker {
-    requests: mpsc::Sender<Request>,
-    ready: Ready,
-    facets: FacetsReady,
-}
-
-impl SearchWorker {
-    /// Starts the thread; it posts `search-ready` and `facets-ready` to `ui`
-    /// for each request.
-    pub fn start(open_library: OpenLibrary, ui: &MainWindow) -> Self {
-        let (requests, inbox) = mpsc::channel::<Request>();
-        let ready: Ready = Arc::default();
-        let facets: FacetsReady = Arc::default();
-        let (slot, facet_slot, weak) = (ready.clone(), facets.clone(), ui.as_weak());
-        std::thread::spawn(move || {
-            let library = match open_library() {
-                Ok(library) => library,
-                Err(e) => {
-                    let message = format!("Asset search unavailable: {e}");
-                    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
-                    return;
-                }
-            };
-            // Counts of the unfiltered library are the slowest and the most
-            // asked for; keep them until the library changes.
-            let mut unfiltered: Option<AssetFacets> = None;
-            while let Ok(mut request) = inbox.recv() {
-                // Typing sends many requests; only the newest one matters.
-                let mut changed = request.2;
-                while let Ok(newer) = inbox.try_recv() {
-                    changed |= newer.2;
-                    request = newer;
-                }
-                let (generation, query, _) = request;
-                if changed {
-                    unfiltered = None;
-                }
-                let results = library.search(&query).unwrap_or_default();
-                *slot.lock().unwrap() = Some((generation, results));
-                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_search_ready());
-
-                let plain = query.text.trim().is_empty()
-                    && query.category.is_none()
-                    && query.pack.is_none()
-                    && query.tags.is_empty();
-                let counts = match (&unfiltered, plain) {
-                    (Some(cached), true) => cached.clone(),
-                    _ => {
-                        let counts = library.facets(&query).unwrap_or_default();
-                        if plain {
-                            unfiltered = Some(counts.clone());
-                        }
-                        counts
-                    }
-                };
-                *facet_slot.lock().unwrap() = Some((generation, counts));
-                let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_facets_ready());
-            }
-        });
-        Self {
-            requests,
-            ready,
-            facets,
-        }
-    }
-}
-
 /// The browser grid: rows of as many assets as fit (`columns`) of the
 /// session's search result, with thumbnails requested only for rows Slint
-/// actually shows. Searches run on the [`SearchWorker`] when the session
-/// asks for one.
+/// actually shows. The session runs the searches (ADR-0098).
 pub struct AssetGrid {
     assets: Rc<Assets>,
-    worker: SearchWorker,
     items: RefCell<Vec<AssetSummary>>,
     thumbnails: RefCell<HashMap<ContentHash, Image>>,
     /// Thumbnails requested but not ready yet → row to refresh.
@@ -142,10 +56,9 @@ pub struct AssetGrid {
 }
 
 impl AssetGrid {
-    pub fn new(assets: Rc<Assets>, worker: SearchWorker) -> Self {
+    pub fn new(assets: Rc<Assets>) -> Self {
         Self {
             assets,
-            worker,
             items: RefCell::default(),
             thumbnails: RefCell::default(),
             waiting: RefCell::default(),
@@ -168,24 +81,6 @@ impl AssetGrid {
     /// Number of assets shown.
     pub fn count(&self) -> usize {
         self.items.borrow().len()
-    }
-
-    /// Runs the search the session asked for on the worker.
-    pub fn search(&self, generation: u64, query: AssetQuery, library_changed: bool) {
-        let _ = self
-            .worker
-            .requests
-            .send((generation, query, library_changed));
-    }
-
-    /// The newest search result, if one arrived.
-    pub fn take_results(&self) -> Option<(u64, Vec<AssetSummary>)> {
-        self.worker.ready.lock().unwrap().take()
-    }
-
-    /// The newest browse counts, if they arrived.
-    pub fn take_facets(&self) -> Option<(u64, AssetFacets)> {
-        self.worker.facets.lock().unwrap().take()
     }
 
     /// Shows the session's result `revision` if the grid doesn't yet.

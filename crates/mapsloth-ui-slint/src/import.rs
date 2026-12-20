@@ -35,12 +35,6 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     }));
 
-    ui.on_search_ready(action(ui, state, |ui, s| {
-        if let Some((generation, items)) = s.grid.take_results() {
-            send(ui, s, Intent::AssetsFound { generation, items });
-        }
-    }));
-
     ui.on_images_ready(action(ui, state, |_, s| {
         s.assets.images.borrow_mut().poll();
         s.grid.thumbnails_arrived();

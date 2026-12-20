@@ -277,8 +277,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         .count(&Default::default())
         .unwrap_or(0)
         == 0;
-    let worker = assets::SearchWorker::start(open_library.clone(), &ui);
-    let grid = Rc::new(assets::AssetGrid::new(assets.clone(), worker));
+    let grid = Rc::new(assets::AssetGrid::new(assets.clone()));
     ui.set_asset_rows(ModelRc::from(grid.clone()));
     let browse = Rc::new(browse::FilterTree::default());
     ui.set_filter_rows(ModelRc::from(browse.clone()));
