@@ -32,7 +32,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
         s.grid
             .set_recent(recent.split(' ').filter_map(ContentHash::parse).collect());
     }
-    s.color = Color::from_hex(&settings.color);
+    s.session.restore_color(Color::from_hex(&settings.color));
     s.autosave_seconds = settings.autosave_seconds;
     theme::set_density(ui, s, settings.density == theme::COMPACT);
     theme::choose(ui, s, &settings.theme);
@@ -51,7 +51,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),
-        color: s.color.map(Color::to_hex).unwrap_or_default(),
+        color: s.session.color().map(Color::to_hex).unwrap_or_default(),
         browse_open: ui.get_browse_open(),
         map_open: ui.get_map_open(),
         autosave_seconds: s.autosave_seconds,

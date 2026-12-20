@@ -51,8 +51,8 @@ use std::{
     time::Instant,
 };
 
+use mapsloth_application::camera::Camera;
 use mapsloth_application::{
-    camera::Camera,
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
@@ -60,7 +60,6 @@ use mapsloth_application::{
         SceneRepository, Viewport,
     },
     secrets::SecretStore,
-    selection::Selection,
     settings::SettingsStore,
     wall_check::Overlap,
 };
@@ -68,7 +67,7 @@ use mapsloth_domain::{
     color::Color,
     geometry::Point,
     id::{DoorId, LayerId, LevelId},
-    scene::{ContentHash, GridKind, Scene},
+    scene::{ContentHash, GridKind},
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
 use mapsloth_session::{Session, SessionPorts};
@@ -150,9 +149,6 @@ struct State {
     services: Ports,
     /// The open map and what happens to it (ADR-0098).
     session: Session,
-    selection: Selection,
-    /// `None` until the first frame knows the viewport size (then fitted).
-    camera: Option<Camera>,
     /// Map area size in logical pixels.
     map_size: Point,
     /// Left edge of the map area (window coordinates) at the last frame.
@@ -176,8 +172,6 @@ struct State {
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// Copied objects (around the origin) and where their center was.
-    clipboard: Option<(Scene, Point)>,
     /// The Wall check issue "Next" centered on last.
     wall_issue: Option<Point>,
     /// Overlapping walls of the current level and the document state they are for.
@@ -186,8 +180,6 @@ struct State {
     vision_from: Option<Point>,
     /// The door whose opening is being previewed, since when (ADR-0069).
     door_preview: Option<(DoorId, Instant)>,
-    /// Mask color for new colorable objects; `None` keeps the original.
-    color: Option<Color>,
     importing: bool,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
@@ -218,10 +210,9 @@ struct State {
 type Shared = Rc<RefCell<State>>;
 
 impl State {
+    /// The view, fitted to the map area if there is none yet.
     fn camera(&mut self) -> &mut Camera {
-        let (scene_size, view) = (self.session.document().scene().size, self.map_size);
-        self.camera
-            .get_or_insert_with(|| Camera::fit(scene_size, view))
+        self.session.fitted_camera(self.map_size)
     }
 
     fn screen_to_world(&mut self, screen: Point) -> Point {
@@ -241,27 +232,11 @@ impl State {
         }
     }
 
-    /// Another map is open: what was selected or shown belongs to the old one.
+    /// Another map is open: what was shown belongs to the old one (the
+    /// session forgets its selection and view itself).
     fn document_replaced(&mut self) {
-        self.selection.clear();
-        self.selection.set_fill(None);
-        self.selection.set_wall(None);
-        self.selection.set_door(None);
-        self.selection.set_light(None);
-        self.selection.set_note(None);
-        self.selection.set_path(None);
-        self.selection.set_portal(None);
         self.link_choice = None;
-        self.camera = None;
         self.gesture = input::Gesture::None;
-    }
-
-    fn selection_status(&self) -> String {
-        match self.selection.ids().len() {
-            0 => "Nothing selected".into(),
-            1 => "1 object selected".into(),
-            n => format!("{n} objects selected"),
-        }
     }
 }
 
@@ -346,7 +321,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         printer,
     };
     let status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
-    let session = Session::new(
+    let mut session = Session::new(
         SessionPorts {
             repository,
             recovery,
@@ -355,11 +330,10 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         },
         Document::new(new_scene(services.ids.as_mut())),
     );
+    session.restore_color(Color::from_hex(DEFAULT_COLOR));
     let state: Shared = Rc::new(RefCell::new(State {
         services,
         session,
-        selection: Selection::default(),
-        camera: None,
         map_size: Point::new(1.0, 1.0),
         map_left: None,
         gesture: input::Gesture::None,
@@ -373,10 +347,8 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        clipboard: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
-        color: Color::from_hex(DEFAULT_COLOR),
         importing: false,
         exporting: false,
         below: below::Below::default(),
@@ -485,8 +457,15 @@ fn refresh(ui: &MainWindow, state: &State) {
             .into(),
     );
     ui.set_importing(state.importing);
-    ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
-    color_wheel::show_current(ui, state.color);
+    ui.set_current_color(
+        state
+            .session
+            .color()
+            .map(Color::to_hex)
+            .unwrap_or_default()
+            .into(),
+    );
+    color_wheel::show_current(ui, state.session.color());
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
@@ -512,9 +491,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
-    ui.set_darkness_index(edit::darkness_index(
-        state.session.document().scene().darkness,
-    ));
+    ui.set_darkness_index(edit::shown_darkness(state));
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());

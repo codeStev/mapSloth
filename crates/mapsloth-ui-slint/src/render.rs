@@ -58,10 +58,11 @@ fn draw(ui: &MainWindow, s: &mut State) {
     // (the panel covers its left part instead of pushing it aside) –
     // unless the map's left edge was in view and the panel would hide it.
     let moved = s.map_left.is_some_and(|old| (old - left).abs() > 0.5);
-    if moved && let (Some(old), Some(camera)) = (s.map_left, s.camera.as_mut()) {
+    let map_width = s.session.document().scene().size.x;
+    if moved && let (Some(old), Some(camera)) = (s.map_left, s.session.camera_mut().as_mut()) {
         let shift = (left + w / 2.0) - (old + s.map_size.x / 2.0);
         camera.center.x += shift / camera.zoom;
-        let width = s.session.document().scene().size.x * camera.zoom;
+        let width = map_width * camera.zoom;
         // Where the map's left edge is in the new map area, and was in the old one.
         let edge = w / 2.0 - camera.center.x * camera.zoom;
         let was = edge + left - old;
@@ -74,7 +75,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
     // The first frame creates the camera; overlays placed in screen
     // coordinates (handles, note markers) need one refresh after that,
     // and after the view moved with the map area.
-    let first = s.camera.is_none();
+    let first = s.session.camera().is_none();
     let camera = *s.camera();
     if first || moved {
         crate::refresh(ui, s);
@@ -91,7 +92,6 @@ fn draw(ui: &MainWindow, s: &mut State) {
         services,
         session,
         below,
-        selection,
         map_size,
         assets,
         vision_from,
@@ -111,8 +111,8 @@ fn draw(ui: &MainWindow, s: &mut State) {
             session.document().generation(),
             session.document().editor().revision(),
         ),
-        selection: selection.ids(),
-        selection_state: selection.revision(),
+        selection: session.selection().ids(),
+        selection_state: session.selection().revision(),
         assets: assets.as_ref(),
         camera,
         size: *map_size,

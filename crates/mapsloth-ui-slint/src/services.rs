@@ -60,23 +60,23 @@ fn with_context(s: &mut State, job: MapJob) {
     let target_layer = s.session.document().object_layer().ok();
     let State {
         session,
-        selection,
         services,
         assets,
-        color,
         status,
         ..
     } = s;
+    let color = session.color();
+    let (document, selection) = session.document_and_selection_mut();
     let library = assets.library.borrow();
     let mut cx = HostContext {
-        editor: session.document_mut().editor_mut(),
+        editor: document.editor_mut(),
         selection,
         ids: services.ids.as_mut(),
         library: library.as_ref(),
         assets: assets.as_ref(),
         images: services.images.as_ref(),
         target_layer,
-        color: *color,
+        color,
         status,
     };
     job(&mut cx);

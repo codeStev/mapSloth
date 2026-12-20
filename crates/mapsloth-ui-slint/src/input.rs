@@ -16,7 +16,9 @@ use mapsloth_domain::{
 use mapsloth_plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, hosted, with_state};
+use mapsloth_session::Intent;
+
+use crate::{MainWindow, Shared, State, hosted, intents::send, with_state};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -140,8 +142,11 @@ impl State {
     /// for colorable assets, a tint for grey textures meant to be tinted.
     pub fn new_appearance(&self, asset: &ContentHash) -> Appearance {
         Appearance {
-            mask_color: self.color.filter(|_| self.assets.colorable(asset)),
-            tint: self.color.filter(|_| self.assets.tintable(asset)),
+            mask_color: self
+                .session
+                .color()
+                .filter(|_| self.assets.colorable(asset)),
+            tint: self.session.color().filter(|_| self.assets.tintable(asset)),
         }
     }
 }
@@ -173,9 +178,9 @@ fn drag(ui: &MainWindow, s: &mut State, p: Point, keys: Keys) {
         } => {
             *active |= beyond_slop(*start, p);
             if *active {
-                let (dx, dy) = (p.x - last.x, p.y - last.y);
+                let by = Point::new(p.x - last.x, p.y - last.y);
                 *last = p;
-                s.camera().pan_by(dx, dy);
+                send(ui, s, Intent::Pan(by));
             }
         }
         Gesture::Hosted => hosted::pointer(ui, s, PointerPhase::Drag, p, keys.shift, keys.ctrl),
@@ -333,13 +338,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     );
     ui.on_map_release(move |_button, x, y, shift, ctrl| on_release((x, y, shift, ctrl)));
 
-    let on_zoom = with_state(ui, state, |_, s, (x, y, delta): (f32, f32, f32)| {
-        let size = s.map_size;
-        s.camera().zoom_at(
-            Point::new(x as f64, y as f64),
-            size,
-            (delta as f64 * 0.0015).exp(),
-        );
+    let on_zoom = with_state(ui, state, |ui, s, (x, y, delta): (f32, f32, f32)| {
+        let at = Point::new(f64::from(x), f64::from(y));
+        let factor = (f64::from(delta) * 0.0015).exp();
+        send(ui, s, Intent::Zoom { at, factor });
     });
     ui.on_map_zoom(move |x, y, delta| on_zoom((x, y, delta)));
 

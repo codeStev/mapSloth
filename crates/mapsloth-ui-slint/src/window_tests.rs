@@ -30,9 +30,11 @@ use mapsloth_application::{
     testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
+use mapsloth_domain::{color::Appearance, geometry::Point};
 use mapsloth_plugin_api::{
-    Connection, Destination, ExportError, Exporter, LinkError, PrintWriter, SceneState, Sent,
-    VttFolder, VttLink, VttStructure, World,
+    Connection, Destination, ExportError, Exporter, LinkError, Panel, PanelEvent, PointerEvent,
+    PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
+    World,
 };
 use slint::{
     Model,
@@ -117,6 +119,76 @@ fn services() -> Services {
         secrets: Some(Arc::new(MemorySecretStore::default())),
         printer: Arc::new(NoPrintWriter),
     }
+}
+
+/// What the fake tools were told, oldest first.
+type ToolLog = Rc<RefCell<Vec<String>>>;
+
+/// A tool that writes down what it gets; `panel`: it has a number field
+/// `size` (shown in cells, kept in half cells).
+struct FakeTool {
+    id: &'static str,
+    name: &'static str,
+    key: char,
+    panel: bool,
+    log: ToolLog,
+}
+
+impl PluginTool for FakeTool {
+    fn id(&self) -> &str {
+        self.id
+    }
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn shortcut(&self) -> Option<char> {
+        Some(self.key)
+    }
+    fn hint(&self) -> &str {
+        "Click to try"
+    }
+    fn pointer(&mut self, _: &mut ToolContext, _: &PointerEvent) {}
+    fn panel(&self, _: &ToolView) -> Panel {
+        let mut panel = Panel::default();
+        if self.panel {
+            panel.widgets.push(Widget::Number {
+                id: "size".into(),
+                label: "Size".into(),
+                min: 0.0,
+                max: 10.0,
+                limit: 20.0,
+                value: 1.0,
+                scale: 2.0,
+                unit: "cells".into(),
+            });
+        }
+        panel
+    }
+    fn panel_event(&mut self, _: &mut ToolContext, event: &PanelEvent) {
+        self.log
+            .borrow_mut()
+            .push(format!("{}: {event:?}", self.name));
+    }
+}
+
+/// The window with a Select (1) and a Wall (2) tool.
+fn window_with_tools() -> (App, ToolLog) {
+    let log = ToolLog::default();
+    let tool = |id, name, key, panel| -> Box<dyn PluginTool> {
+        Box::new(FakeTool {
+            id,
+            name,
+            key,
+            panel,
+            log: Rc::clone(&log),
+        })
+    };
+    let mut services = services();
+    services.tools = vec![
+        tool(mapsloth_session::SELECT_TOOL, "Select", '1', false),
+        tool("mapsloth.wall", "Wall", '2', true),
+    ];
+    (build(services, None).expect("the window builds"), log)
 }
 
 /// Whether the window shows an element labelled `label` (dialogs
@@ -357,6 +429,97 @@ fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
         app.ui.invoke_tool_changed();
         settle();
         assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+    });
+}
+
+#[test]
+fn the_window_shows_the_tool_the_session_switched_to() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Select (1)");
+        assert!(app.ui.invoke_tool_shortcut("2".into()), "W is a shortcut");
+        settle();
+        assert_eq!(app.ui.get_tool().as_str(), "mapsloth.wall");
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
+        assert_eq!(app.ui.get_status().as_str(), "Click to try");
+        assert!(!app.ui.invoke_tool_shortcut("9".into()));
+        // The Wall tool doesn't use Esc: it leaves the tool.
+        app.ui.invoke_cancel();
+        settle();
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Left the Wall tool – Select tool"
+        );
+        // Clicking a tool's button switches too.
+        app.ui.set_tool("mapsloth.wall".into());
+        app.ui.invoke_tool_changed();
+        settle();
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
+    });
+}
+
+#[test]
+fn a_number_typed_into_the_tool_panel_reaches_the_tool() {
+    on_ui_thread(|| {
+        let (app, log) = window_with_tools();
+        *app.state.borrow_mut().session.camera_mut() = Some(Default::default());
+        app.ui.invoke_tool_shortcut("2".into());
+        settle();
+        app.ui.invoke_tool_number("size".into(), "3".into());
+        settle();
+        assert_eq!(
+            *log.borrow(),
+            [
+                r#"Wall: Slider { id: "size", value: 1.5 }"#,
+                r#"Wall: SliderDone { id: "size" }"#
+            ]
+        );
+        app.ui.invoke_tool_number("size".into(), "three".into());
+        settle();
+        assert_eq!(app.ui.get_status().as_str(), "Enter a number");
+    });
+}
+
+#[test]
+fn the_edit_menu_edits_the_map_through_the_session() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        {
+            let mut s = app.state.borrow_mut();
+            let State {
+                session, services, ..
+            } = &mut *s;
+            let asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+            for x in [1.0, 2.0] {
+                session
+                    .document_mut()
+                    .place_object(
+                        services.ids.as_mut(),
+                        asset.clone(),
+                        Point::new(x, 1.0),
+                        Appearance::default(),
+                    )
+                    .unwrap();
+            }
+        }
+        let objects = || app.state.borrow().session.document().scene().objects.len();
+        app.ui.invoke_select_all();
+        assert_eq!(app.ui.get_status().as_str(), "2 objects selected");
+        app.ui.invoke_copy_selection(false);
+        app.ui.invoke_paste();
+        assert_eq!(app.ui.get_status().as_str(), "Pasted 2 objects");
+        assert_eq!(objects(), 4);
+        assert!(app.ui.get_can_undo());
+        app.ui.invoke_undo();
+        assert_eq!(objects(), 2);
+        assert!(app.ui.get_can_redo());
+        app.ui.invoke_cancel();
+        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
+        app.ui.invoke_delete_selection();
+        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
+        assert_eq!(objects(), 2);
     });
 }
 

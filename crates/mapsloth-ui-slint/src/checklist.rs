@@ -233,8 +233,8 @@ fn show(s: &mut State, found: (&str, LevelId, Point)) {
             return;
         }
     }
-    let zoom = s.camera.map_or(48.0, |c| c.zoom.max(48.0));
-    s.camera = Some(Camera { center: at, zoom });
+    let zoom = s.session.camera().map_or(48.0, |c| c.zoom.max(48.0));
+    *s.session.camera_mut() = Some(Camera { center: at, zoom });
     s.status = format!("{what} on {}", s.session.document().scene().level.name);
 }
 
