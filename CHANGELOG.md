@@ -13,6 +13,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - A Foundry VTT export puts a copy of the map (`<name>.slothmap`) into its folder, next to the scene's JSON and images, so each exported scene keeps the map it was made from.
 
 ### Changed
+- New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
 - Stamps are saved from the Select tool (**Save as a stamp** in the inspector, with objects selected); the Stamp tool places them and makes variants.
 - The Stamp tool's panel no longer lists every stamp: stamps are picked in the library's **Stamps** tab, so the panel keeps to saving, the picked stamp and turning.
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.

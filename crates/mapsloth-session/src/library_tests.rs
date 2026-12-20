@@ -440,7 +440,7 @@ fn the_file_row_shows_the_selected_asset_or_the_one_being_placed() {
 }
 
 #[test]
-fn ctrl_turns_snapping_off_while_dragging() {
+fn a_dragged_asset_goes_where_it_is_put_and_ctrl_snaps_it() {
     let mut f = fixture();
     let drag = |ctrl| Intent::DragAsset {
         asset: hash('a'),
@@ -449,14 +449,14 @@ fn ctrl_turns_snapping_off_while_dragging() {
     };
     let position = |f: &Fixture| f.session.document().scene().objects[0].transform.position;
     f.send(drag(false));
-    let snapped = position(&f);
-    // The asset is 1 × 1 cells (placeholder size): edges on cell lines.
-    assert_eq!(snapped.x.fract().abs(), 0.5, "snapped: {snapped:?}");
-    f.send(drag(true));
     let free = position(&f);
     let camera = f.session.camera().unwrap();
     let cursor = camera.screen_to_world(Point::new(333.0, 247.0), Point::new(640.0, 480.0));
     assert!(free.distance(cursor) < 1e-9, "free: {free:?} at {cursor:?}");
+    f.send(drag(true));
+    let snapped = position(&f);
+    // The asset is 1 × 1 cells (placeholder size): edges on cell lines.
+    assert_eq!(snapped.x.fract().abs(), 0.5, "snapped: {snapped:?}");
 }
 
 #[test]

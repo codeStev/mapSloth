@@ -42,6 +42,19 @@ pub struct SnapSettings {
     pub threshold: f64,
 }
 
+/// The snapping for putting new assets down (placing, stamping, dropping
+/// from the library): where they are put, without grid snapping, unless
+/// Ctrl is held, which snaps them to the grid (the chosen mode; cells if
+/// it is off). Snapping to other objects follows its own setting.
+pub fn for_placing(snap: SnapSettings, ctrl: bool) -> SnapSettings {
+    let mode = match (ctrl, snap.mode) {
+        (false, _) => SnapMode::Off,
+        (true, SnapMode::Off) => SnapMode::Cells,
+        (true, mode) => mode,
+    };
+    SnapSettings { mode, ..snap }
+}
+
 /// Where a new asset goes (see [`place`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placement {
@@ -343,6 +356,16 @@ mod tests {
         );
         assert!(close(r.delta, Point::new(-0.3, 0.2)), "{:?}", r.delta);
         assert!(r.guides.is_empty());
+    }
+
+    #[test]
+    fn new_assets_go_where_they_are_put_unless_ctrl_snaps_them() {
+        let half = settings(SnapMode::HalfCells, true);
+        assert_eq!(for_placing(half, false).mode, SnapMode::Off);
+        assert!(for_placing(half, false).objects, "objects attract as set");
+        assert_eq!(for_placing(half, true).mode, SnapMode::HalfCells);
+        let off = settings(SnapMode::Off, false);
+        assert_eq!(for_placing(off, true).mode, SnapMode::Cells);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use mapsloth_application::{
     editor::SceneEditor,
     ports::{AssetLookup, DecodedImage, IdGenerator},
     selection::{Element, Selection},
-    snap::{SnapMode, SnapSettings},
+    snap::{SnapMode, SnapSettings, for_placing},
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
@@ -221,6 +221,13 @@ impl ToolView<'_> {
     /// Grid point `p` in screen coordinates.
     pub fn to_screen(&self, p: Point) -> Point {
         self.camera.world_to_screen(p, self.view_size)
+    }
+
+    /// The snapping for putting a new asset down with `modifiers`
+    /// ([`snap::for_placing`](mapsloth_application::snap::for_placing)):
+    /// where it is put, Ctrl snaps it to the grid.
+    pub fn placing_snap(&self, modifiers: Modifiers) -> SnapSettings {
+        for_placing(self.snap, modifiers.ctrl)
     }
 
     /// The snapping that applies with `modifiers`: holding Ctrl toggles it,

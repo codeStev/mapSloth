@@ -59,9 +59,14 @@ fn preview(prefab: &Scene, assets: &dyn AssetLookup, images: &dyn AssetImages) -
     })
 }
 
-/// Where a stamp at `world` lands: snapped unless Ctrl is held.
+/// Where a stamp at `world` lands: where it is put, snapped to the grid
+/// with Ctrl.
 fn target(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
-    snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
+    snap::snap_point_on(
+        view.scene.grid.kind,
+        world,
+        view.placing_snap(modifiers).mode,
+    )
 }
 
 impl StampTool {
@@ -359,7 +364,7 @@ impl Tool for StampTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick a stamp in the library's Stamps tab, then click the map to place a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
+        "Pick a stamp in the library's Stamps tab, then click the map to place a copy where you click (Ctrl: snapped to the grid). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {
