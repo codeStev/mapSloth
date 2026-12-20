@@ -14,10 +14,13 @@ use std::{
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Session, SessionPorts, ToolInfo,
-    ToolPanel, ViewContext, ViewSwitches,
-    app::{IdGenerator, ImageCache, Marks, SceneRepository, SnapSettings, Viewport},
-    domain::{color::Color, geometry::Point},
+    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Pixels, Session, SessionPorts,
+    ToolInfo, ToolPanel, ViewContext, ViewSwitches,
+    app::{
+        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SnapSettings,
+        Viewport,
+    },
+    domain::{color::Color, geometry::Point, scene::ContentHash},
     map_cards,
     plugin_api::Handled,
 };
@@ -26,6 +29,7 @@ use mapsloth_wiring::{Wired, wire};
 uniffi::setup_scaffolding!("mapsloth_android");
 // The session's mirror of the domain's point (ADR-0101).
 uniffi::use_remote_type!(mapsloth_session::Point);
+uniffi::use_remote_type!(mapsloth_session::AssetSummary);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -103,6 +107,26 @@ pub struct Dispatched {
     /// What the session asks for or tells, in order.
     pub events: Vec<Event>,
 }
+
+/// The library for the sheet.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LibraryView {
+    /// The assets found for what the library is narrowed to.
+    pub assets: Vec<AssetSummary>,
+    /// Counts up with each new result.
+    pub revision: u64,
+    /// Only the active tool's kind of assets.
+    pub for_tool: bool,
+    /// Only the assets picked lately.
+    pub recent: bool,
+    /// The picked asset's hash.
+    pub picked: Option<String>,
+    /// The browse filters in effect, in words (empty: none).
+    pub filters: String,
+}
+
+/// Longest side of library thumbnails, in pixels (96 dp at 2×).
+const THUMBNAIL_SIDE: u32 = 192;
 
 /// One frame of the map, in the GL surface's pixels.
 #[derive(Debug, Clone, Copy, uniffi::Record)]
@@ -258,6 +282,40 @@ impl MapSloth {
         self.state().session.document().title()
     }
 
+    /// The library as the session narrowed it (ADR-0098): the assets
+    /// found, the toggles, the picked asset.
+    pub fn library(&self) -> LibraryView {
+        let state = self.state();
+        let s = &state.session;
+        LibraryView {
+            assets: s.assets_shown().to_vec(),
+            revision: s.assets_revision(),
+            for_tool: s.library_for_tool(),
+            recent: s.library_recent(),
+            picked: s.picked_asset().map(|h| h.as_str().to_string()),
+            filters: s.filters().summary(),
+        }
+    }
+
+    /// An asset's thumbnail, if decoded; else it is decoded in the
+    /// background and [`Listener::images_ready`] says when.
+    pub fn thumbnail(&self, hash: String) -> Option<Pixels> {
+        let hash = ContentHash::parse(&hash)?;
+        let state = self.state();
+        let mut images = state.assets.images.borrow_mut();
+        // Takes in what the decoder finished since (its wake said so).
+        images.poll();
+        let image = images.get(&hash, THUMBNAIL_SIDE);
+        match image {
+            ImageState::Ready(decoded) => Some(Pixels {
+                width: decoded.width,
+                height: decoded.height,
+                rgba: decoded.rgba.clone(),
+            }),
+            _ => None,
+        }
+    }
+
     /// The tools, in the order the rail shows them.
     pub fn tools(&self) -> Vec<ToolInfo> {
         self.state().session.tools()
@@ -316,6 +374,9 @@ impl MapSloth {
     pub fn draw(&self, frame: Frame) -> bool {
         let mut guard = self.state();
         let state = &mut *guard;
+        // Takes in the images the decoder finished (its wake asked for
+        // this frame), so they are drawn instead of placeholders.
+        state.assets.images.borrow_mut().poll();
         if !state.gl_ready {
             if let Err(e) = state.viewport.init(&gl::proc_address) {
                 state.trouble = Some(format!("Could not set up the map renderer: {e}"));

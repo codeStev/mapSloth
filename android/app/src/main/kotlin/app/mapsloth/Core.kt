@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import uniffi.mapsloth_android.Dirs
+import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_session.Answer
@@ -76,6 +77,17 @@ class Core(
     var shift by mutableStateOf(false)
     var ctrl by mutableStateOf(false)
 
+    /** The library sheet is open (its state is fetched only then). */
+    var libraryOpen by mutableStateOf(false)
+
+    /** The library as the session narrowed it, while the sheet is open. */
+    var library by mutableStateOf<LibraryView?>(null)
+        private set
+
+    /** Counts up when decoded thumbnails arrived: the sheet asks again. */
+    var thumbnails by mutableStateOf(0)
+        private set
+
     /** Questions the session asked, oldest first. */
     val questions = mutableStateListOf<Event>()
 
@@ -89,6 +101,7 @@ class Core(
 
         override fun imagesReady() {
             redraw()
+            main.post { thumbnails++ }
         }
     }
 
@@ -151,6 +164,18 @@ class Core(
                 opening = null
                 send(Intent.Answer(Answer.Path(path)))
             }
+            // Packs live in the shared folder (ADR-0097): all of them are
+            // offered; the index skips what it has already.
+            event is Event.AskPacks -> {
+                val files = folder.walkTopDown()
+                    .filter { f -> f.isFile && event.filter.extensions.any { f.name.endsWith(".$it") } }
+                    .map { it.path }
+                    .toList()
+                send(Intent.Answer(Answer.Paths(files)))
+                // The desktop asks with a file dialog; here an empty folder
+                // would otherwise do nothing visible.
+                if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
+            }
             event is Event.AskPath && event.v1 is PathRequest.Save -> {
                 val suggested = event.v1.suggested
                 send(Intent.Answer(Answer.Path(File(folder, suggested).path)))
@@ -163,6 +188,7 @@ class Core(
         title = session.title()
         session.takeStatus()?.let { status = it }
         if (light) return
+        if (libraryOpen) library = session.library()
         activeTool = session.activeTool()
         panel = session.panel()
         val commands = session.commands()

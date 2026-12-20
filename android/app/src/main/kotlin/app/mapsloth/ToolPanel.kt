@@ -1,6 +1,5 @@
 package app.mapsloth
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,14 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.nio.ByteBuffer
 import uniffi.mapsloth_session.AssetItem
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.ListRow
@@ -140,8 +137,8 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
             modifier = Modifier.testTag("panel:${w.id}"),
         ) { Text(w.label) }
         is Widget.TextField -> TextFieldView(w, send)
-        is Widget.Assets -> Tiles(w.id, w.items, w.empty, send)
-        is Widget.Swatches -> Tiles(w.id, w.items, "", send)
+        is Widget.Assets -> Tiles(core, w.id, w.items, w.empty, send)
+        is Widget.Swatches -> Tiles(core, w.id, w.items, "", send)
         is Widget.Image -> PictureView(w.picture, w.rotation)
         is Widget.Rows -> ListView(w.id, w.rows, w.empty, send)
         is Widget.Row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -282,7 +279,7 @@ private fun TextFieldView(w: Widget.TextField, send: (PanelEvent) -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Tiles(id: String, items: List<AssetItem>, empty: String, send: (PanelEvent) -> Unit) {
+private fun Tiles(core: Core, id: String, items: List<AssetItem>, empty: String, send: (PanelEvent) -> Unit) {
     if (items.isEmpty()) {
         if (empty.isNotEmpty()) {
             Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -307,7 +304,11 @@ private fun Tiles(id: String, items: List<AssetItem>, empty: String, send: (Pane
                         .border(if (item.selected) 2.dp else 1.dp, border, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
+                    val thumb = item.asset?.let { hash ->
+                        remember(hash, core.thumbnails) { core.session.thumbnail(hash)?.bitmap() }
+                    }
                     when {
+                        thumb != null -> Image(thumb, contentDescription = item.caption, Modifier.size(52.dp))
                         item.adds -> Text("+", style = MaterialTheme.typography.titleLarge)
                         item.asset == null && color == null -> Text(
                             item.empty,
@@ -348,13 +349,7 @@ private fun ListView(id: String, rows: List<ListRow>, empty: String, send: (Pane
 /** A tool's picture (e.g. a door's image), turned by [rotation] degrees. */
 @Composable
 private fun PictureView(pixels: Pixels, rotation: Double) {
-    val bitmap = remember(pixels) {
-        val w = pixels.width.toInt().coerceAtLeast(1)
-        val h = pixels.height.toInt().coerceAtLeast(1)
-        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
-            copyPixelsFromBuffer(ByteBuffer.wrap(pixels.rgba))
-        }.asImageBitmap()
-    }
+    val bitmap = remember(pixels) { pixels.bitmap() }
     Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
         Image(bitmap, contentDescription = null, Modifier.fillMaxHeight().rotate(rotation.toFloat()))
     }
