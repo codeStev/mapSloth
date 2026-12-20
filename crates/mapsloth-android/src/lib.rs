@@ -14,7 +14,8 @@ use std::{
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Context, Event, FrameInputs, Intent, MapCard, Session, SessionPorts,
+    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Session, SessionPorts, ToolInfo,
+    ViewSwitches,
     app::{IdGenerator, ImageCache, Marks, SceneRepository, SnapSettings, Viewport},
     domain::{color::Color, geometry::Point},
     map_cards,
@@ -23,6 +24,8 @@ use mapsloth_session::{
 use mapsloth_wiring::{Wired, wire};
 
 uniffi::setup_scaffolding!("mapsloth_android");
+// The session's mirror of the domain's point (ADR-0101).
+uniffi::use_remote_type!(mapsloth_session::Point);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -255,6 +258,31 @@ impl MapSloth {
         self.state().session.document().title()
     }
 
+    /// The tools, in the order the rail shows them.
+    pub fn tools(&self) -> Vec<ToolInfo> {
+        self.state().session.tools()
+    }
+
+    /// The tool in use, if any.
+    pub fn active_tool(&self) -> Option<ToolInfo> {
+        self.state().session.active_tool()
+    }
+
+    /// The command registry (the app bar's undo and redo, the menu): what
+    /// can run now. Android keeps no view switches of its own yet.
+    pub fn commands(&self) -> Vec<Command> {
+        self.state().session.commands(&ViewSwitches::default())
+    }
+
+    /// Where grid point (`x`, `y`) is on the map view, in logical pixels.
+    pub fn screen_point(&self, x: f64, y: f64) -> Point {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        state
+            .session
+            .world_to_screen(Point::new(x, y), state.view_size)
+    }
+
     /// The map area is `width` × `height` logical pixels now.
     pub fn resize(&self, width: f64, height: f64) {
         self.state().view_size = Point::new(width.max(1.0), height.max(1.0));
@@ -310,7 +338,7 @@ impl MapSloth {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use mapsloth_session::{Answer, PathRequest};
+    use mapsloth_session::{Answer, PathRequest, PointerInput, plugin_api::PointerPhase};
 
     use super::*;
 
@@ -362,6 +390,39 @@ mod tests {
         );
         assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
         assert_eq!(app.take_status(), None);
+    }
+
+    #[test]
+    fn the_rail_s_tools_draw_where_the_screen_points_say() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.resize(800.0, 600.0);
+        let tools = app.tools();
+        assert!(
+            tools
+                .iter()
+                .any(|t| t.id == "mapsloth.wall" && !t.icon.is_empty())
+        );
+        let enabled = |id: &str| app.commands().iter().any(|c| c.id == id && c.enabled);
+        assert!(!enabled("undo"), "nothing to undo yet");
+        app.send(Intent::SelectTool("mapsloth.wall".into()));
+        assert_eq!(
+            app.active_tool().map(|t| t.id),
+            Some("mapsloth.wall".into())
+        );
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            let screen = app.screen_point(x, y);
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                }));
+            }
+        }
+        assert!(enabled("undo"), "the wall can be taken back");
+        assert!(app.title().ends_with('*'));
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub const PLACE_TOOL: &str = "mapsloth.place";
 
 /// A tool as menus, docks and shortcuts show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ToolInfo {
     /// Its id, e.g. `mapsloth.wall`.
     pub id: String,

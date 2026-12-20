@@ -1,0 +1,37 @@
+package app.mapsloth
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+private val icons = HashMap<String, ImageVector>()
+
+/**
+ * An icon from SVG path data on a 24 grid, stroked like the desktop's
+ * `Icon` (sloth-ui): 1.75 wide, round ends, no fill. Tools give theirs as
+ * `ToolInfo.icon` (ADR-0055). Tinted by the `Icon` that shows it.
+ */
+fun pathIcon(data: String): ImageVector = icons.getOrPut(data) {
+    ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = PathParser().parsePathString(data).toNodes(),
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.75f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        )
+        .build()
+}
+
+/** Icons of the app's own controls (the desktop's, ADR-0060). */
+object AppIcons {
+    const val BACK = "M19 12H5M11 6l-6 6 6 6"
+    const val UNDO = "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"
+    const val REDO = "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"
+    const val FIT = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+}
