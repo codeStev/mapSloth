@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -54,14 +55,14 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
         onDispose { core.redraw = {} }
     }
     // A pointer for the tool: where, and for a pen its pressure and end.
-    fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position) {
+    fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position, button: Boolean = false) {
         val (pressure, kind) = when (change.type) {
             PointerType.Stylus -> change.pressure to PointerKind.PEN
             PointerType.Eraser -> change.pressure to PointerKind.ERASER
             PointerType.Mouse -> null to PointerKind.MOUSE
             else -> null to PointerKind.TOUCH
         }
-        core.pointer(phase, at.x / density, at.y / density, pressure, kind)
+        core.pointer(phase, at.x / density, at.y / density, pressure, kind, shift = button)
     }
     Box(
         modifier
@@ -88,7 +89,7 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                         if (event.type == PointerEventType.Move && !change.pressed &&
                             change.type == PointerType.Stylus
                         ) {
-                            tool(PointerPhase.HOVER, change)
+                            tool(PointerPhase.HOVER, change, change.position, event.buttons.isSecondaryPressed)
                         }
                     }
                 }
@@ -106,8 +107,15 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     }
 }
 
-/** The tool gets a pointer: its phase, the change and where (if not its own). */
-private typealias ToTool = (PointerPhase, PointerInputChange, Offset) -> Unit
+/**
+ * The tool gets a pointer: its phase, the change, where (if not its own)
+ * and whether the S Pen's side button is held (the other mode).
+ */
+private typealias ToTool = (PointerPhase, PointerInputChange, Offset, Boolean) -> Unit
+
+/** The S Pen's side button (Android reports it as the secondary button). */
+private val AwaitPointerEventScope.penButton: Boolean
+    get() = currentEvent.buttons.isSecondaryPressed
 
 /**
  * A tool stroke: pressed where [down] went down (dragged on to [moved] if
@@ -118,9 +126,10 @@ private suspend fun AwaitPointerEventScope.stroke(
     tool: ToTool,
     moved: PointerInputChange? = null,
 ) {
-    tool(PointerPhase.PRESS, down, down.position)
+    val button = penButton
+    tool(PointerPhase.PRESS, down, down.position, button)
     var last = moved ?: down
-    if (moved != null) tool(PointerPhase.DRAG, moved, moved.position)
+    if (moved != null) tool(PointerPhase.DRAG, moved, moved.position, button)
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
         change.consume()
@@ -129,9 +138,9 @@ private suspend fun AwaitPointerEventScope.stroke(
             break
         }
         last = change
-        tool(PointerPhase.DRAG, change, change.position)
+        tool(PointerPhase.DRAG, change, change.position, button)
     }
-    tool(PointerPhase.RELEASE, last, last.position)
+    tool(PointerPhase.RELEASE, last, last.position, button)
 }
 
 /**
@@ -149,8 +158,8 @@ private suspend fun AwaitPointerEventScope.fingerFirst(
         if (event.changes.count { it.pressed } > 1) return moveView()
         val change = event.changes.firstOrNull { it.id == down.id } ?: return
         if (!change.pressed) {
-            tool(PointerPhase.PRESS, down, down.position)
-            tool(PointerPhase.RELEASE, change, change.position)
+            tool(PointerPhase.PRESS, down, down.position, false)
+            tool(PointerPhase.RELEASE, change, change.position, false)
             return
         }
         if ((change.position - down.position).getDistance() > slop) {

@@ -17,8 +17,8 @@ use mapsloth_session::{
     Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Pixels, Session, SessionPorts,
     ToolInfo, ToolPanel, ViewContext, ViewSwitches,
     app::{
-        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SnapSettings,
-        Viewport,
+        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SnapMode,
+        SnapSettings, Viewport,
     },
     domain::{color::Color, geometry::Point, scene::ContentHash},
     map_cards,
@@ -30,6 +30,7 @@ uniffi::setup_scaffolding!("mapsloth_android");
 // The session's mirror of the domain's point (ADR-0101).
 uniffi::use_remote_type!(mapsloth_session::Point);
 uniffi::use_remote_type!(mapsloth_session::AssetSummary);
+uniffi::use_remote_type!(mapsloth_session::SnapMode);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -151,6 +152,8 @@ struct State {
     view_size: Point,
     /// A problem of the bridge itself, for the status line.
     trouble: Option<String>,
+    /// Grid snapping and snapping to objects, as the app sets them.
+    snap: (SnapMode, bool),
 }
 
 /// The open map and everything around it, for the Compose UI.
@@ -225,6 +228,7 @@ impl MapSloth {
                 gl_ready: false,
                 view_size: Point::new(1.0, 1.0),
                 trouble: None,
+                snap: (SnapMode::Cells, false),
             }),
             repository: maps,
         }))
@@ -238,6 +242,7 @@ impl MapSloth {
             ids,
             assets,
             view_size,
+            snap,
             ..
         } = &mut *guard;
         let zoom = session.camera().unwrap_or_default().zoom;
@@ -248,8 +253,9 @@ impl MapSloth {
             assets: &*assets,
             view_size: *view_size,
             snap: SnapSettings {
+                mode: snap.0,
+                objects: snap.1,
                 threshold: SNAP_REACH / zoom,
-                ..SnapSettings::default()
             },
         };
         let handled = session.dispatch(intent, &mut cx) == Handled::Yes;
@@ -342,8 +348,9 @@ impl MapSloth {
             assets: &guard.assets,
             view_size: guard.view_size,
             snap: SnapSettings {
+                mode: guard.snap.0,
+                objects: guard.snap.1,
                 threshold: SNAP_REACH / zoom,
-                ..SnapSettings::default()
             },
         };
         guard.session.panel(&view)
@@ -362,6 +369,12 @@ impl MapSloth {
         state
             .session
             .world_to_screen(Point::new(x, y), state.view_size)
+    }
+
+    /// Snapping from now on: the grid `mode` and whether other objects
+    /// attract (ADR-0097: the map corner's switch, no Ctrl on a tablet).
+    pub fn set_snap(&self, mode: SnapMode, objects: bool) {
+        self.state().snap = (mode, objects);
     }
 
     /// The map area is `width` × `height` logical pixels now.
