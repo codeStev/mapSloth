@@ -20,8 +20,9 @@ use std::{
 };
 
 use i_slint_backend_testing::ElementHandle;
+use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::scenario::{self, Reply};
-use mapsloth_session::{Answer, Event, domain::geometry::Point};
+use mapsloth_session::{Answer, Event};
 use slint::platform::{PointerEventButton, update_timers_and_animations};
 
 use crate::{App, Services, build};
