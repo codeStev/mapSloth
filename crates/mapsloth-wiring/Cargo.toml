@@ -1,0 +1,29 @@
+[package]
+name = "mapsloth-wiring"
+description = "MapSloth's shared wiring: the adapters behind the ports, for each platform's composition root (ADR-0100)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+mapsloth-session.workspace = true
+mapsloth-adapter-file.workspace = true
+mapsloth-adapter-assets.workspace = true
+mapsloth-export-uvtt.workspace = true
+mapsloth-export-foundry.workspace = true
+mapsloth-export-image.workspace = true
+mapsloth-export-pdf.workspace = true
+mapsloth-import-dungeondraft.workspace = true
+mapsloth-tools.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

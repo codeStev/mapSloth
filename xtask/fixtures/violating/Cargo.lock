@@ -31,6 +31,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_android"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_app",
+ "mapsloth_ui_slint",
+]
+
+[[package]]
 name = "mapsloth_app"
 version = "0.0.0"
 
@@ -139,6 +147,15 @@ dependencies = [
  "mapsloth_application",
  "mapsloth_domain",
  "mapsloth_plugin_api",
+]
+
+[[package]]
+name = "mapsloth_wiring"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_android",
+ "mapsloth_app",
+ "mapsloth_ui_slint",
 ]
 
 [[package]]

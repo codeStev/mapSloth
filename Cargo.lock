@@ -3283,21 +3283,12 @@ dependencies = [
 name = "mapsloth-app"
 version = "0.2.0"
 dependencies = [
- "mapsloth-adapter-assets",
  "mapsloth-adapter-file",
  "mapsloth-application",
- "mapsloth-domain",
- "mapsloth-export-foundry",
- "mapsloth-export-image",
- "mapsloth-export-pdf",
- "mapsloth-export-uvtt",
- "mapsloth-import-dungeondraft",
  "mapsloth-mcp",
- "mapsloth-plugin-api",
  "mapsloth-render",
- "mapsloth-tools",
  "mapsloth-ui-slint",
- "uuid",
+ "mapsloth-wiring",
 ]
 
 [[package]]
@@ -3445,6 +3436,25 @@ dependencies = [
  "slint-build",
  "sloth-ui",
  "tempfile",
+]
+
+[[package]]
+name = "mapsloth-wiring"
+version = "0.2.0"
+dependencies = [
+ "mapsloth-adapter-assets",
+ "mapsloth-adapter-file",
+ "mapsloth-application",
+ "mapsloth-export-foundry",
+ "mapsloth-export-image",
+ "mapsloth-export-pdf",
+ "mapsloth-export-uvtt",
+ "mapsloth-import-dungeondraft",
+ "mapsloth-plugin-api",
+ "mapsloth-session",
+ "mapsloth-tools",
+ "tempfile",
+ "uuid",
 ]
 
 [[package]]
