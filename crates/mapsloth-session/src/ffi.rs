@@ -4,12 +4,12 @@
 //! field by field; the compiler checks them against it, so they can't drift.
 //! Ids, hashes and paths cross as text, indices as `u64`.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use mapsloth_application::{
     arrange::Arrange,
     map_size::Side,
-    ports::{AssetFacets, AssetQuery, AssetSummary, FacetCount, TagSet},
+    ports::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, FacetCount, TagSet},
 };
 use mapsloth_domain::{
     color::Color,
@@ -18,7 +18,10 @@ use mapsloth_domain::{
     id::LayerId,
     scene::{ContentHash, GridKind, LayerKind},
 };
-use mapsloth_plugin_api::{Cursor, Modifiers, PanelEvent, PointerKind, PointerPhase, ToolKey};
+use mapsloth_plugin_api::{
+    AssetItem, Cursor, Drops, ListRow, Modifiers, Panel, PanelEvent, Picture, PointerKind,
+    PointerPhase, ToolKey, Widget,
+};
 
 /// Why a value from Kotlin isn't one.
 #[derive(Debug)]
@@ -54,6 +57,31 @@ uniffi::custom_type!(PathBuf, String, {
     remote,
     lower: |path| path.to_string_lossy().into_owned(),
     try_lift: |text| Ok(PathBuf::from(text)),
+});
+
+/// A picture's pixels for Kotlin: `width * height * 4` bytes, RGBA.
+#[derive(uniffi::Record)]
+pub struct Pixels {
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The pixels, row by row.
+    pub rgba: Vec<u8>,
+}
+
+uniffi::custom_type!(Picture, Pixels, {
+    remote,
+    lower: |picture| Pixels {
+        width: picture.0.width,
+        height: picture.0.height,
+        rgba: picture.0.rgba.clone(),
+    },
+    try_lift: |p| Ok(Picture(Arc::new(DecodedImage {
+        width: p.width,
+        height: p.height,
+        rgba: p.rgba,
+    }))),
 });
 
 uniffi::custom_type!(ContentHash, String, {
@@ -262,4 +290,108 @@ pub struct AssetFacets {
     pub packs: Vec<FacetCount>,
     pub tag_sets: Vec<TagSet>,
     pub tags: Vec<FacetCount>,
+}
+
+// A tool's panel (ADR-0036), shown by the Compose renderer.
+
+#[uniffi::remote(Record)]
+pub struct Panel {
+    pub widgets: Vec<Widget>,
+    pub selected_from: Option<usize>,
+    pub footer_from: Option<usize>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Widget {
+    Caption(String),
+    Hint(String),
+    Menu {
+        id: String,
+        options: Vec<String>,
+        selected: usize,
+    },
+    Slider {
+        id: String,
+        label: String,
+        min: f64,
+        max: f64,
+        value: f64,
+    },
+    Number {
+        id: String,
+        label: String,
+        min: f64,
+        max: f64,
+        limit: f64,
+        value: f64,
+        scale: f64,
+        unit: String,
+    },
+    Button {
+        id: String,
+        label: String,
+        enabled: bool,
+    },
+    TextField {
+        id: String,
+        label: String,
+        value: String,
+        placeholder: String,
+        multiline: bool,
+    },
+    Assets {
+        id: String,
+        items: Vec<AssetItem>,
+        empty: String,
+        removable: bool,
+        drops: Drops,
+    },
+    Image {
+        picture: Picture,
+        rotation: f64,
+    },
+    // `List` would hide Kotlin's own `List` inside the sealed class.
+    #[uniffi(name = "Rows")]
+    List {
+        id: String,
+        rows: Vec<ListRow>,
+        empty: String,
+    },
+    Choice {
+        id: String,
+        label: String,
+        options: Vec<String>,
+        selected: usize,
+    },
+    Swatches {
+        id: String,
+        items: Vec<AssetItem>,
+        removable: bool,
+        drops: Drops,
+    },
+    Row(Vec<Widget>),
+}
+
+#[uniffi::remote(Record)]
+pub struct ListRow {
+    pub key: String,
+    pub label: String,
+    pub selected: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Drops {
+    None,
+    Widget,
+    Items,
+}
+
+#[uniffi::remote(Record)]
+pub struct AssetItem {
+    pub asset: Option<ContentHash>,
+    pub caption: String,
+    pub empty: String,
+    pub selected: bool,
+    pub color: Option<Color>,
+    pub adds: bool,
 }

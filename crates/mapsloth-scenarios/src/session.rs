@@ -9,7 +9,7 @@ use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::{
     Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
     app::{IdGenerator, ImageCache, SnapSettings},
-    plugin_api::{PointerKind, PointerPhase},
+    plugin_api::{PanelEvent, PointerKind, PointerPhase},
     scenario::{self, Reply, Scenario, Step},
 };
 use mapsloth_wiring::{Wired, wire};
@@ -166,6 +166,12 @@ fn run(s: &Scenario) {
                             status = said;
                         }
                     }
+                }
+            }
+            Step::PanelButton(id) => {
+                let events = r.send(Intent::Panel(PanelEvent::Button { id: id.clone() }));
+                if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                    status = said;
                 }
             }
             Step::Expect { id, how, text } => {

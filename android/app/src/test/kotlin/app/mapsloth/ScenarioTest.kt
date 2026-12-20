@@ -25,6 +25,7 @@ sealed interface Step {
     data class Answer(val reply: String) : Step
     data class Tool(val id: String) : Step
     data class Tap(val points: List<Pair<Double, Double>>) : Step
+    data class PanelButton(val id: String) : Step
     data class Expect(val id: String, val startsWith: Boolean, val text: String) : Step
 }
 
@@ -37,6 +38,7 @@ fun parseScenario(text: String): List<Step> =
             "press" -> Step.Press(rest)
             "answer" -> Step.Answer(rest)
             "tool" -> Step.Tool(rest)
+            "panel" -> Step.PanelButton(rest)
             "tap" -> Step.Tap(
                 rest.split(' ').filter(String::isNotEmpty).map {
                     val (x, y) = it.split(',')
@@ -91,6 +93,7 @@ class ScenarioTest(private val name: String) {
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> compose.onNodeWithTag(step.id).performClick()
+                is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
                 is Step.Tool -> {
                     check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
                     compose.onNodeWithTag("tool:${step.id}").performScrollTo().performClick()

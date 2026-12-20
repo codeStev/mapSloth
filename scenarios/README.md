@@ -7,6 +7,7 @@ Steps address elements by their semantic id, listed in `crates/mapsloth-session/
 - `press <id>`: presses an action (a button, a menu entry).
 - `tool <tool id>`: switches to a tool, e.g. `mapsloth.wall`.
 - `tap <x>,<y> …`: taps the map at grid points, in order.
+- `panel <widget id>`: presses a button in the active tool's panel (ids are the tool's, ADR-0036).
 - `answer save`: the next question where to save takes the suggested name. Written before the step that asks.
 - `expect <id> "<text>"` or `expect <id> starts "<text>"`: what a text shows.
 

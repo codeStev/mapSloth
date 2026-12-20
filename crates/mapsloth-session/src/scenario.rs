@@ -19,6 +19,7 @@
 //! - `tool <tool id>`: switches to a tool (one of the session's tools).
 //! - `tap <x>,<y> …`: taps the map at grid points (a press and a release
 //!   each, without modifiers), in order.
+//! - `panel <widget id>`: presses a button in the active tool's panel.
 //! - `answer save`: the next question where to save a map takes the
 //!   suggested name (in the runner's folder). Answers are given before the
 //!   step that asks; a runner fails on a question nobody answered, and on
@@ -121,6 +122,8 @@ pub enum Step {
     Tool(String),
     /// Tap the map at these grid points.
     Tap(Vec<Point>),
+    /// Press the button with this id in the tool's panel.
+    PanelButton(String),
     /// A text element shows `text`.
     Expect {
         /// The text element.
@@ -200,6 +203,7 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
             "press" => Step::Press(element(rest, Kind::Action, n)?),
             "tool" if !rest.is_empty() => Step::Tool(rest.to_string()),
             "tap" => Step::Tap(points(rest, n)?),
+            "panel" if !rest.is_empty() => Step::PanelButton(rest.to_string()),
             "answer" => match rest {
                 "save" => Step::Answer(Reply::SaveAsSuggested),
                 _ => return Err(format!("line {n}: can't answer `{rest}`")),
@@ -309,6 +313,7 @@ mod tests {
         );
         assert_eq!(err("tap"), "line 1: points are written x,y (grid cells)");
         assert_eq!(err("tool"), "line 1: unknown step `tool`");
+        assert_eq!(err("panel"), "line 1: unknown step `panel`");
     }
 
     #[test]

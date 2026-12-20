@@ -44,6 +44,7 @@ pub struct ToolInfo {
 /// The tool panel shown: the active tool's, or the one of the tool editing
 /// the selected element.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ToolPanel {
     /// The tool it belongs to (stays the same while that tool's panel shows).
     pub tool: usize,

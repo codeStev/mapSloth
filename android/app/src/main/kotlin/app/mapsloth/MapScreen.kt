@@ -52,6 +52,10 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
         MapBar(core, onBack)
         Row(Modifier.weight(1f)) {
             ToolRail(core)
+            core.panel?.let { panel ->
+                val title = if (panel.inspects) "Selected" else core.activeTool?.name.orEmpty()
+                ToolPanelView(core, panel, title, Modifier.width(320.dp).fillMaxHeight())
+            }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
                 ModifierChips(core, Modifier.align(Alignment.BottomStart).padding(16.dp))

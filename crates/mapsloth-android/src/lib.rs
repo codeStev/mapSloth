@@ -15,7 +15,7 @@ use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Session, SessionPorts, ToolInfo,
-    ViewSwitches,
+    ToolPanel, ViewContext, ViewSwitches,
     app::{IdGenerator, ImageCache, Marks, SceneRepository, SnapSettings, Viewport},
     domain::{color::Color, geometry::Point},
     map_cards,
@@ -268,6 +268,25 @@ impl MapSloth {
         self.state().session.active_tool()
     }
 
+    /// The panel to show: the active tool's settings, or the inspector of
+    /// the selected element (ADR-0036, ADR-0055).
+    pub fn panel(&self) -> Option<ToolPanel> {
+        let mut guard = self.state();
+        // Tools see the view: fitted now if no frame was drawn yet.
+        let size = guard.view_size;
+        guard.session.fitted_camera(size);
+        let zoom = guard.session.camera().unwrap_or_default().zoom;
+        let view = ViewContext {
+            assets: &guard.assets,
+            view_size: guard.view_size,
+            snap: SnapSettings {
+                threshold: SNAP_REACH / zoom,
+                ..SnapSettings::default()
+            },
+        };
+        guard.session.panel(&view)
+    }
+
     /// The command registry (the app bar's undo and redo, the menu): what
     /// can run now. Android keeps no view switches of its own yet.
     pub fn commands(&self) -> Vec<Command> {
@@ -340,7 +359,7 @@ mod tests {
 
     use mapsloth_session::{
         Answer, PathRequest, PointerInput,
-        plugin_api::{PointerKind, PointerPhase},
+        plugin_api::{PointerKind, PointerPhase, Widget},
     };
 
     use super::*;
@@ -413,6 +432,14 @@ mod tests {
             app.active_tool().map(|t| t.id),
             Some("mapsloth.wall".into())
         );
+        let panel = app.panel().expect("the wall tool's panel");
+        assert!(!panel.inspects);
+        let has_use = panel
+            .panel
+            .widgets
+            .iter()
+            .any(|w| matches!(w, Widget::Button { id, .. } if id == "use"));
+        assert!(has_use, "{:?}", panel.panel.widgets);
         for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
             let screen = app.screen_point(x, y);
             for phase in [PointerPhase::Press, PointerPhase::Release] {
