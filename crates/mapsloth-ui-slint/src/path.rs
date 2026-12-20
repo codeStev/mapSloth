@@ -8,7 +8,7 @@ use crate::{State, fill};
 /// Forgets a selected path that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.path()
-        && s.document.scene().path(id).is_none()
+        && s.session.document().scene().path(id).is_none()
     {
         s.selection.set_path(None);
     }
@@ -19,7 +19,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_path() else {
         return false;
     };
-    s.status = match paths::remove_path(s.document.editor_mut(), id) {
+    s.status = match paths::remove_path(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Path deleted".into(),
         Err(e) => format!("Could not delete the path: {e}"),
     };
@@ -31,6 +31,6 @@ pub fn highlight(s: &State) -> Option<String> {
     let path = s
         .selection
         .path()
-        .and_then(|id| s.document.scene().path(id))?;
+        .and_then(|id| s.session.document().scene().path(id))?;
     Some(fill::path(s, &path.points, path.closed))
 }

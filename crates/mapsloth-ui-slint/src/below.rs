@@ -64,12 +64,15 @@ pub fn update(ui: &MainWindow, s: &mut State) {
     if !ui.get_levels_below() {
         return;
     }
-    let state = (s.document.generation(), s.document.editor().revision());
+    let state = (
+        s.session.document().generation(),
+        s.session.document().editor().revision(),
+    );
     if s.below.seen == Some(state) || s.below.running {
         return;
     }
     s.below.seen = Some(state);
-    let key = below_key(s.document.scene());
+    let key = below_key(s.session.document().scene());
     if key == s.below.key {
         return;
     }
@@ -79,7 +82,7 @@ pub fn update(ui: &MainWindow, s: &mut State) {
         return;
     };
     s.below.running = true;
-    let scene = s.document.scene().clone();
+    let scene = s.session.document().scene().clone();
     let open_library = s.services.open_library.clone();
     let images = Arc::clone(&s.services.images);
     let done = Arc::clone(&s.below.done);

@@ -1,5 +1,5 @@
-// ADL: docs/architecture/hexagonal.adl sha256=ff79e21c30844b76db8d58b3d048d6703436da2a2a2a706a29793083f5e09743
-//! Hexagonal dependency rule (ADR-0002).
+// ADL: docs/architecture/hexagonal.adl sha256=bb7a3e594a18d1c0ace6ce37c974fec4ac69d23fafca681a4b0b5efc17141cc3
+//! Hexagonal dependency rule (ADR-0002, ADR-0098).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -39,11 +39,12 @@ pub fn rules(r: &mut Rules) {
     };
 
     r.assert(
-        "ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Adapters, App, SlothFormat})",
+        "ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Session, Adapters, App, SlothFormat})",
         |b, name| {
             let denied = with(&[
                 "mapsloth_application",
                 "mapsloth_plugin_api",
+                "mapsloth_session",
                 "mapsloth_app",
                 "sloth_format",
             ]);
@@ -51,26 +52,31 @@ pub fn rules(r: &mut Rules) {
         },
     );
     r.assert(
-        "ASSERT(Application has NO DEPENDENCY on {PluginApi, Adapters, App, SlothFormat})",
+        "ASSERT(Application has NO DEPENDENCY on {PluginApi, Session, Adapters, App, SlothFormat})",
         |b, name| {
             deny(
                 b,
                 sev,
                 name,
                 "mapsloth_application",
-                with(&["mapsloth_plugin_api", "mapsloth_app", "sloth_format"]),
+                with(&[
+                    "mapsloth_plugin_api",
+                    "mapsloth_session",
+                    "mapsloth_app",
+                    "sloth_format",
+                ]),
             )
         },
     );
     r.assert(
-        "ASSERT(PluginApi has NO DEPENDENCY on {Adapters, App, SlothFormat})",
+        "ASSERT(PluginApi has NO DEPENDENCY on {Session, Adapters, App, SlothFormat})",
         |b, name| {
             deny(
                 b,
                 sev,
                 name,
                 "mapsloth_plugin_api",
-                with(&["mapsloth_app", "sloth_format"]),
+                with(&["mapsloth_session", "mapsloth_app", "sloth_format"]),
             )
         },
     );
@@ -97,6 +103,18 @@ pub fn rules(r: &mut Rules) {
                 "mapsloth_app",
             ]);
             deny(b, sev, name, "sloth_format", denied)
+        },
+    );
+    r.assert(
+        "ASSERT(Session has NO DEPENDENCY on {Adapters, App, SlothFormat})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_session",
+                with(&["mapsloth_app", "sloth_format"]),
+            )
         },
     );
 }

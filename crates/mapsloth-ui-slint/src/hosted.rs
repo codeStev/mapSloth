@@ -106,7 +106,7 @@ fn run<R>(
     f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
 ) -> R {
     // Another document: drafts of the old one are dropped first.
-    let generation = s.document.generation();
+    let generation = s.session.document().generation();
     if s.hosted.generation != generation {
         s.hosted.generation = generation;
         for i in 0..s.hosted.tools.len() {
@@ -130,7 +130,7 @@ fn with_context<R>(
     let snap = snap(ui, view_camera.zoom);
     let State {
         hosted,
-        document,
+        session,
         selection,
         camera,
         services,
@@ -142,11 +142,11 @@ fn with_context<R>(
         door_preview,
         ..
     } = s;
-    let target_layer = document.object_layer().ok();
+    let target_layer = session.document().object_layer().ok();
     let mut preview = None;
     let mut sound = None;
     let mut cx = ToolContext {
-        editor: document.editor_mut(),
+        editor: session.document_mut().editor_mut(),
         selection,
         camera: &mut view_camera,
         ids: services.ids.as_mut(),
@@ -183,7 +183,7 @@ fn view<R>(
 ) -> Option<R> {
     let camera = s.camera?;
     let view = ToolView {
-        scene: s.document.scene(),
+        scene: s.session.document().scene(),
         selection: &s.selection,
         camera,
         view_size: s.map_size,
@@ -191,7 +191,7 @@ fn view<R>(
         assets: s.assets.as_ref(),
         picked_asset: s.selected_asset.as_ref(),
         color: s.color,
-        target_layer: s.document.object_layer().ok(),
+        target_layer: s.session.document().object_layer().ok(),
     };
     Some(f(s.hosted.tools[index].as_ref(), &view))
 }
@@ -263,7 +263,7 @@ pub fn key(ui: &MainWindow, s: &mut State, key: ToolKey) -> bool {
 /// haven't changed the map yet (a portal entrance, wall points) stay.
 pub fn settle(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
-    if !s.document.editor().in_transaction() {
+    if !s.session.document().editor().in_transaction() {
         return;
     }
     let targets = [

@@ -32,7 +32,7 @@ pub struct LinkChoice {
 /// Forgets a selected portal that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.portal()
-        && s.document.scene().portal(id).is_none()
+        && s.session.document().scene().portal(id).is_none()
     {
         s.selection.set_portal(None);
     }
@@ -43,7 +43,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_portal() else {
         return false;
     };
-    s.status = match portals::remove_portal(s.document.editor_mut(), id) {
+    s.status = match portals::remove_portal(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Portal deleted".into(),
         Err(e) => format!("Could not delete the portal: {e}"),
     };
@@ -92,7 +92,7 @@ pub fn show(ui: &MainWindow, s: &State) {
         });
     };
     let center = |r: Rect| Point::new((r.min.x + r.max.x) / 2.0, (r.min.y + r.max.y) / 2.0);
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let level = scene.level.id;
     for p in scene.level_portals() {
         let selected = s.selection.portal() == Some(p.id);
@@ -120,10 +120,10 @@ pub fn show(ui: &MainWindow, s: &State) {
     let portal = s
         .selection
         .portal()
-        .and_then(|id| s.document.scene().portal(id));
+        .and_then(|id| s.session.document().scene().portal(id));
     ui.set_portal_selected(portal.is_some());
     if let Some(p) = portal {
-        ui.set_portal_target(describe(s.document.scene(), &p.target).into());
+        ui.set_portal_target(describe(s.session.document().scene(), &p.target).into());
     }
     let choices: Vec<SharedString> = s
         .link_choice
@@ -166,7 +166,7 @@ fn choose_map(s: &mut State) {
             }
             s.status = format!("Pick the target in “{}” and press Link", scene.name);
             s.link_choice = Some(LinkChoice {
-                file: Some(relative(s.document.path(), &path)),
+                file: Some(relative(s.session.document().path(), &path)),
                 anchors,
                 scene,
             });
@@ -186,7 +186,7 @@ fn link(s: &mut State, index: i32) {
         return;
     };
     s.status = match portals::link_elsewhere(
-        s.document.editor_mut(),
+        s.session.document_mut().editor_mut(),
         id,
         &choice.scene,
         *anchor,
@@ -214,7 +214,7 @@ fn follow(s: &mut State) {
     let Some(portal) = s
         .selection
         .portal()
-        .and_then(|id| s.document.scene().portal(id))
+        .and_then(|id| s.session.document().scene().portal(id))
         .cloned()
     else {
         return;
@@ -223,14 +223,14 @@ fn follow(s: &mut State) {
         Target::None => s.status = "This portal isn't linked yet".into(),
         Target::Here(a) => {
             // Stairs: go to the other end's level.
-            let here = s.document.scene().level.id;
+            let here = s.session.document().scene().level.id;
             let to = match a.level {
                 Some(l) if l == here => portal.levels.first().copied(),
                 Some(l) => Some(l),
                 None => None,
             };
             if let Some(to) = to
-                && let Err(e) = levels::switch_level(s.document.editor_mut(), to)
+                && let Err(e) = levels::switch_level(s.session.document_mut().editor_mut(), to)
             {
                 s.status = format!("Could not switch the level: {e}");
                 return;
@@ -253,7 +253,7 @@ fn follow(s: &mut State) {
                 s.status = "The linked map's file is unknown – link it again".into();
                 return;
             };
-            let path = match s.document.path().and_then(Path::parent) {
+            let path = match s.session.document().path().and_then(Path::parent) {
                 Some(dir) if Path::new(&file).is_relative() => dir.join(&file),
                 _ => PathBuf::from(&file),
             };
@@ -264,7 +264,9 @@ fn follow(s: &mut State) {
                 Ok(doc) if doc.scene().id == scene => {
                     let target = doc.scene().portal_with_anchor(anchor).map(|p| p.id);
                     let rect = portals::anchor_rect(doc.scene(), anchor);
-                    s.set_document(doc);
+                    let generation = s.session.document().generation();
+                    s.session.replace_document(doc);
+                    s.after_session(generation);
                     if let Some(rect) = rect {
                         show_area(s, rect, target);
                     }

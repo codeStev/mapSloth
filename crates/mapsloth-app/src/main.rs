@@ -116,7 +116,7 @@ fn services(dir: &Path) -> Result<Services, String> {
         SqliteAssetLibrary::open(&owned).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
     });
     Ok(Services {
-        repository: Box::new(FileSceneRepository),
+        repository: Arc::new(FileSceneRepository),
         ids: Box::new(RandomIdGenerator),
         viewport: Box::new(GlViewport::default()),
         library: Box::new(library),

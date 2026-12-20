@@ -11,7 +11,7 @@ use crate::{MainWindow, Shared, State, with_state};
 /// Forgets a selected light that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.light()
-        && s.document.scene().light(id).is_none()
+        && s.session.document().scene().light(id).is_none()
     {
         s.selection.set_light(None);
     }
@@ -22,7 +22,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_light() else {
         return false;
     };
-    s.status = match lights::remove_light(s.document.editor_mut(), id) {
+    s.status = match lights::remove_light(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Light deleted".into(),
         Err(e) => format!("Could not delete the light: {e}"),
     };
@@ -34,7 +34,8 @@ pub fn toggle_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.light() else {
         return false;
     };
-    s.status = match lights::edit_light(s.document.editor_mut(), id, |l| l.on = !l.on) {
+    s.status = match lights::edit_light(s.session.document_mut().editor_mut(), id, |l| l.on = !l.on)
+    {
         Ok(()) => "Light switched".into(),
         Err(e) => format!("Could not switch the light: {e}"),
     };
@@ -46,7 +47,9 @@ pub fn recolor_selected(s: &mut State, color: Option<Color>) -> bool {
     let (Some(id), Some(color)) = (s.selection.light(), color) else {
         return false;
     };
-    s.status = match lights::edit_light(s.document.editor_mut(), id, |l| l.color = color) {
+    s.status = match lights::edit_light(s.session.document_mut().editor_mut(), id, |l| {
+        l.color = color
+    }) {
         Ok(()) => format!("Light color {}", color.to_hex()),
         Err(e) => format!("Could not recolor the light: {e}"),
     };
@@ -59,7 +62,7 @@ pub fn highlight(s: &State) -> Option<String> {
     let light = s
         .selection
         .light()
-        .and_then(|id| s.document.scene().light(id))?;
+        .and_then(|id| s.session.document().scene().light(id))?;
     let camera = s.camera?;
     let c = camera.world_to_screen(light.position, s.map_size);
     let r = light.dim * camera.zoom;
@@ -94,14 +97,16 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         let Some(id) = s.selection.light() else {
             return;
         };
-        s.status = match lights::scale_light(s.document.editor_mut(), id, factor as f64) {
-            Ok(()) => s
-                .document
-                .scene()
-                .light(id)
-                .map(|l| format!("Light radius {:.1} / {:.1} cells", l.bright, l.dim))
-                .unwrap_or_default(),
-            Err(e) => format!("Could not resize the light: {e}"),
-        };
+        s.status =
+            match lights::scale_light(s.session.document_mut().editor_mut(), id, factor as f64) {
+                Ok(()) => s
+                    .session
+                    .document()
+                    .scene()
+                    .light(id)
+                    .map(|l| format!("Light radius {:.1} / {:.1} cells", l.bright, l.dim))
+                    .unwrap_or_default(),
+                Err(e) => format!("Could not resize the light: {e}"),
+            };
     }));
 }

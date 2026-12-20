@@ -57,9 +57,9 @@ fn run_job(s: &mut State, job: HostJob) {
 }
 
 fn with_context(s: &mut State, job: MapJob) {
-    let target_layer = s.document.object_layer().ok();
+    let target_layer = s.session.document().object_layer().ok();
     let State {
-        document,
+        session,
         selection,
         services,
         assets,
@@ -69,7 +69,7 @@ fn with_context(s: &mut State, job: MapJob) {
     } = s;
     let library = assets.library.borrow();
     let mut cx = HostContext {
-        editor: document.editor_mut(),
+        editor: session.document_mut().editor_mut(),
         selection,
         ids: services.ids.as_mut(),
         library: library.as_ref(),
@@ -88,7 +88,7 @@ struct AppDocuments<'a>(&'a mut State);
 
 impl Documents for AppDocuments<'_> {
     fn state(&self) -> DocumentState {
-        let document = &self.0.document;
+        let document = self.0.session.document();
         DocumentState {
             path: document.path().map(Path::to_path_buf),
             title: document.title().trim_end_matches(" *").to_string(),

@@ -116,7 +116,7 @@ fn rows_of(scene: &Scene, source: Source, suffix: &str) -> Vec<Row> {
 
 /// The panel's level list again, keeping earlier choices.
 fn rebuild_rows(s: &mut State) {
-    let scene = s.document.scene();
+    let scene = s.session.document().scene();
     let mut rows = rows_of(scene, Source::Open, "");
     if let Some((other, name)) = &s.print.other {
         rows.extend(rows_of(other, Source::Other, &format!(" ({name})")));
@@ -296,7 +296,7 @@ struct Work {
 impl Work {
     fn of(ui: &MainWindow, s: &State) -> Self {
         Self {
-            open: s.document.scene().clone(),
+            open: s.session.document().scene().clone(),
             other: s.print.other.clone(),
             choices: s
                 .print
@@ -630,10 +630,10 @@ fn pick_other(ui: &MainWindow, s: &mut State) {
 }
 
 fn save(ui: &MainWindow, s: &mut State) {
-    let name = if s.document.scene().name.is_empty() {
+    let name = if s.session.document().scene().name.is_empty() {
         "Poster".to_string()
     } else {
-        s.document.scene().name.clone()
+        s.session.document().scene().name.clone()
     };
     let Some(mut path) = FileDialog::new()
         .set_title("Save the print as PDF")

@@ -33,7 +33,7 @@ pub fn path(s: &State, points: &[Point], closed: bool) -> String {
 /// Forgets a selected fill that no longer exists (e.g. after undo).
 pub fn retain_selected(s: &mut State) {
     if let Some(id) = s.selection.fill()
-        && s.document.scene().fill(id).is_none()
+        && s.session.document().scene().fill(id).is_none()
     {
         s.selection.set_fill(None);
     }
@@ -44,7 +44,7 @@ pub fn delete_selected(s: &mut State) -> bool {
     let Some(id) = s.selection.take_fill() else {
         return false;
     };
-    s.status = match fills::remove_fill(s.document.editor_mut(), id) {
+    s.status = match fills::remove_fill(s.session.document_mut().editor_mut(), id) {
         Ok(()) => "Fill deleted".into(),
         Err(e) => format!("Could not delete the fill: {e}"),
     };

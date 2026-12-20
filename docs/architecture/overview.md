@@ -1,6 +1,6 @@
 # Architecture Overview
 
-MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-architecture.md)). Dependency rule: **adapters → application → domain**.
+MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-architecture.md)). Dependency rule: **adapters → session → application → domain**; the UIs share their behaviour through `mapsloth-session` ([ADR-0098](../adr/0098-a-session-layer-shared-by-the-uis.md)).
 
 ```
  driving adapters                         driven adapters
@@ -9,10 +9,11 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ mapsloth-tools (built-in │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
  │ tools), mapsloth-mcp     │             │ mapsloth-import-dungeondraft │  Importer
  └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter
-              │ calls use cases           │   -uvtt, -image              │
-              │                           │ mapsloth-render              │  Viewport (OpenGL)
-              │                           └──────────────┬───────────────┘
-              │                                          │ implements ports
+              │ intents in, events out    │   -uvtt, -image              │
+ ┌────────────▼─────────────┐             │ mapsloth-render              │  Viewport (OpenGL)
+ │ mapsloth-session: the    │             └──────────────┬───────────────┘
+ │ app's behaviour (0098)   │                            │ implements ports
+ └────────────┬─────────────┘                            │
  ┌────────────▼──────────────────────────────────────────▼───────────────┐
  │ mapsloth-application: use cases, ports, bake                          │
  │ ┌───────────────────────────────────────────────────────────────────┐ │
@@ -20,6 +21,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
+ mapsloth-session     the app's behaviour shared by the UIs: intents in, events and view state out (ADR-0098); files, unsaved changes and autosave so far
  mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, PrintWriter, VttLink, Importer; AssetSource to come)
  mapsloth-app         composition root, the only crate that sees everything
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O

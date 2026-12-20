@@ -51,7 +51,6 @@ use std::{
 };
 
 use mapsloth_application::{
-    autosave::Autosave as AutosaveState,
     camera::Camera,
     document::{Document, new_scene},
     images::ImageCache,
@@ -71,6 +70,7 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
+use mapsloth_session::{Context, Session, SessionPorts};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -93,7 +93,7 @@ pub type OpenLibrary =
 /// The driven ports the UI works with, provided by the composition root.
 pub struct Services {
     /// Where maps are loaded from and saved to.
-    pub repository: Box<dyn SceneRepository>,
+    pub repository: Arc<dyn SceneRepository>,
     /// Source of new ids.
     pub ids: Box<dyn IdGenerator>,
     /// Draws the map.
@@ -131,15 +131,13 @@ pub struct Services {
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
 struct Ports {
-    repository: Box<dyn SceneRepository>,
+    repository: Arc<dyn SceneRepository>,
     ids: Box<dyn IdGenerator>,
     viewport: Box<dyn Viewport>,
     open_library: OpenLibrary,
     images: Arc<dyn AssetImages>,
     exporters: Vec<Arc<dyn Exporter>>,
-    recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
-    importers: Vec<Arc<dyn Importer>>,
     printer: Arc<dyn PrintWriter>,
 }
 
@@ -149,7 +147,8 @@ type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
 /// Everything the UI callbacks share.
 struct State {
     services: Ports,
-    document: Document,
+    /// The open map and what happens to it (ADR-0098).
+    session: Session,
     selection: Selection,
     /// `None` until the first frame knows the viewport size (then fitted).
     camera: Option<Camera>,
@@ -189,8 +188,6 @@ struct State {
     /// Mask color for new colorable objects; `None` keeps the original.
     color: Option<Color>,
     importing: bool,
-    /// What was autosaved last.
-    autosave: AutosaveState,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
     /// An export is running on a background thread.
@@ -221,7 +218,7 @@ type Shared = Rc<RefCell<State>>;
 
 impl State {
     fn camera(&mut self) -> &mut Camera {
-        let (scene_size, view) = (self.document.scene().size, self.map_size);
+        let (scene_size, view) = (self.session.document().scene().size, self.map_size);
         self.camera
             .get_or_insert_with(|| Camera::fit(scene_size, view))
     }
@@ -232,8 +229,19 @@ impl State {
     }
 
     /// Replaces the document (new/open) and resets view and selection.
-    fn set_document(&mut self, document: Document) {
-        self.document = document;
+    /// Shows the session's status line, and starts afresh in the window if
+    /// the session opened another map since `generation`.
+    fn after_session(&mut self, generation: u64) {
+        if let Some(status) = self.session.take_status() {
+            self.status = status;
+        }
+        if self.session.document().generation() != generation {
+            self.document_replaced();
+        }
+    }
+
+    /// Another map is open: what was selected or shown belongs to the old one.
+    fn document_replaced(&mut self) {
         self.selection.clear();
         self.selection.set_fill(None);
         self.selection.set_wall(None);
@@ -327,34 +335,39 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     let browse = Rc::new(browse::FilterTree::new(grid.clone()));
     ui.set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
-        repository,
+        repository: Arc::clone(&repository),
         ids,
         viewport,
         open_library,
         images,
         exporters,
-        recovery,
         settings,
-        importers,
         printer,
     };
     let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
-    let document = match open {
-        Some(path) => match Document::open(services.repository.as_ref(), &path) {
-            Ok(doc) => {
-                status = format!("Opened {}", path.display());
-                doc
-            }
-            Err(e) => {
-                files::error_dialog("Could not open map", &format!("{}: {e}", path.display()));
-                Document::new(new_scene(services.ids.as_mut()))
-            }
+    let mut session = Session::new(
+        SessionPorts {
+            repository,
+            recovery,
+            importers,
         },
-        None => Document::new(new_scene(services.ids.as_mut())),
-    };
+        Document::new(new_scene(services.ids.as_mut())),
+    );
+    if let Some(path) = open {
+        let library = assets.library.borrow();
+        let mut cx = Context {
+            ids: services.ids.as_mut(),
+            library: library.as_ref(),
+        };
+        match session.open(&path, &mut cx) {
+            Ok(opened) => status = opened,
+            Err(e) => files::error_dialog("Could not open map", &e.to_string()),
+        }
+        let _ = session.take_status();
+    }
     let state: Shared = Rc::new(RefCell::new(State {
         services,
-        document,
+        session,
         selection: Selection::default(),
         camera: None,
         map_size: Point::new(1.0, 1.0),
@@ -377,7 +390,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         importing: false,
         exporting: false,
         below: below::Below::default(),
-        autosave: AutosaveState::default(),
         autosave_seconds: 30,
         status,
         assets,
@@ -439,8 +451,8 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
 
 /// Pushes document state into the UI and requests a redraw.
 fn refresh(ui: &MainWindow, state: &State) {
-    let editor = state.document.editor();
-    ui.set_document_title(state.document.title().into());
+    let editor = state.session.document().editor();
+    ui.set_document_title(state.session.document().title().into());
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
     if ui.get_status().as_str() != state.status {
@@ -462,11 +474,12 @@ fn refresh(ui: &MainWindow, state: &State) {
         ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
     }
     ui.set_status(state.status.clone().into());
-    let scene = state.document.scene();
+    let scene = state.session.document().scene();
     ui.set_map_level(scene.level.name.clone().into());
     ui.set_map_layer(
         state
-            .document
+            .session
+            .document()
             .object_layer()
             .ok()
             .and_then(|id| scene.layers.iter().find(|l| l.id == id))
@@ -490,7 +503,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     );
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    ui.set_grid_kind(match state.document.scene().grid.kind {
+    ui.set_grid_kind(match state.session.document().scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,
         GridKind::HexColumn => 2,
@@ -502,7 +515,9 @@ fn refresh(ui: &MainWindow, state: &State) {
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
-    ui.set_darkness_index(edit::darkness_index(state.document.scene().darkness));
+    ui.set_darkness_index(edit::darkness_index(
+        state.session.document().scene().darkness,
+    ));
     ui.set_filter_summary(state.grid.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
