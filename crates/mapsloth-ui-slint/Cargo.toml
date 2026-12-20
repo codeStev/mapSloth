@@ -9,9 +9,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-mapsloth-domain.workspace = true
-mapsloth-application.workspace = true
-mapsloth-plugin-api.workspace = true
 mapsloth-session.workspace = true
 slint.workspace = true
 # The suite's components and tokens, imported as @sloth-ui (ADR-0060).

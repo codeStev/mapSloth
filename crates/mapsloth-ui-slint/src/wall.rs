@@ -1,9 +1,9 @@
 //! Walls in the Select tool and Wall check: select a wall, drag its
 //! points, mark and fix overlaps (the Wall tool is in `mapsloth-tools`).
 
-use mapsloth_domain::geometry::Point;
-use mapsloth_plugin_api::ToolKey;
 use mapsloth_session::Intent;
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::plugin_api::ToolKey;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{

@@ -2,10 +2,10 @@
 //! left button for the active tool (`hosted.rs`), and drag-and-drop from
 //! the asset browser.
 
-use mapsloth_application::snap::Guide;
-use mapsloth_domain::{geometry::Point, scene::ContentHash};
-use mapsloth_plugin_api::PointerPhase;
 use mapsloth_session::Intent;
+use mapsloth_session::app::Guide;
+use mapsloth_session::domain::{geometry::Point, scene::ContentHash};
+use mapsloth_session::plugin_api::PointerPhase;
 use slint::{SharedString, platform::PointerEventButton};
 
 use crate::{MainWindow, Shared, State, hosted, intents::send, with_state};

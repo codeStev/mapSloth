@@ -77,9 +77,16 @@ fn contents(scene: &Scene) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRow {
     /// The asset.
-    pub asset: ContentHash,
-    /// Whether it is the picked one.
-    pub picked: bool,
+    pub(crate) asset: ContentHash,
+    /// Whether it is the picked one (says the title).
+    pub(crate) picked: bool,
+}
+
+impl FileRow {
+    /// The asset the row is about.
+    pub fn asset(&self) -> &ContentHash {
+        &self.asset
+    }
 }
 
 impl Session {

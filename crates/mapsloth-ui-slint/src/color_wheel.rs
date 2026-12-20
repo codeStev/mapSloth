@@ -2,7 +2,7 @@
 //! saturation on the wheel, brightness on a slider, or as hex. Apply goes
 //! through the palette's `pick-color`, so recolouring stays one undo step.
 
-use mapsloth_domain::color::Color;
+use mapsloth_session::domain::color::Color;
 use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
 use crate::{MainWindow, Shared, State, action};

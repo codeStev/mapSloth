@@ -3,10 +3,8 @@
 //! answered with native dialogs (`files.rs`); the active tool is mirrored
 //! into the window.
 
-use std::time::Instant;
-
-use mapsloth_application::snap::{SnapMode, SnapSettings};
-use mapsloth_plugin_api::{Cursor, Handled};
+use mapsloth_session::app::{SnapMode, SnapSettings};
+use mapsloth_session::plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 use slint::ComponentHandle;
 
@@ -72,7 +70,6 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
         let mut answer = None;
         while let Some(event) = s.session.next_event() {
             match event {
-                Event::PreviewDoor(door) => s.door_preview = Some((door, Instant::now())),
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
                 Event::SearchAssets {
                     generation,

@@ -1,7 +1,7 @@
 //! Doors in the Select tool: select them, resize them by their ends,
 //! toggle them open (the Door tool is in `mapsloth-tools`).
 
-use mapsloth_domain::{geometry::Point, id::DoorId};
+use mapsloth_session::domain::{geometry::Point, id::DoorId};
 
 use mapsloth_session::Intent;
 

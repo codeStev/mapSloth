@@ -16,6 +16,7 @@
 mod checklist;
 mod commands;
 mod dragging;
+mod drawing;
 mod editing;
 mod export;
 mod files;
@@ -35,6 +36,31 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use checklist::{CheckRow, CheckState};
 pub use commands::{Command, CommandGroup, PaletteRow, ViewSwitches, score};
+/// The domain model, for the types the UIs name.
+pub use mapsloth_domain as domain;
+/// The plugin API: tool panels and the ports plugins implement.
+pub use mapsloth_plugin_api as plugin_api;
+
+/// Application types the UIs name: ports the composition root wires,
+/// view data and the image cache. Application logic stays behind the
+/// session (ADR-0098); the UIs depend on the session alone.
+pub mod app {
+    pub use mapsloth_application::{
+        camera::Camera,
+        images::{ImageCache, ImageState},
+        marks::{Entry as LegendEntry, Section as LegendSection, Swatch},
+        ports::{
+            ASSET_PIXELS_PER_CELL, AssetError, AssetFacets, AssetImages, AssetLibrary,
+            AssetLocation, AssetLookup, AssetQuery, AssetSummary, DecodedImage, IdGenerator, Marks,
+            NoAssets, PrefabStore, RecoveryStore, SceneRepository, Viewport,
+        },
+        secrets::{MemorySecretStore, SecretStore},
+        selection::{Selection, SelectionColor},
+        settings::{Settings, SettingsStore},
+        snap::{Guide, SnapMode, SnapSettings},
+    };
+}
+pub use drawing::{FrameInputs, stamp_thumbnail};
 pub use editing::{DARKNESS, darkness_index};
 pub use export::RESOLUTIONS;
 pub use jobs::Changed;
@@ -45,7 +71,7 @@ pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
     autosave::Autosave,
     camera::Camera,
-    document::Document,
+    document::{Document, new_scene},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
         IdGenerator, PrefabStore, Recovery, RecoveryStore, SceneRepository,
@@ -100,8 +126,6 @@ pub enum Intent {
     SelectTool(String),
     /// A key that may switch to the tool it is the shortcut of.
     ToolShortcut(char),
-    /// Back to the Select tool (`Handled::No` if it is active already).
-    LeaveTool,
     /// Switch to the tool that stamps prefabs (`Handled::No`: there is none).
     OpenPrefabTool,
     /// The pointer on the map, for the active tool.
@@ -155,8 +179,6 @@ pub enum Intent {
         /// The counts.
         facets: AssetFacets,
     },
-    /// Assets were imported into the library: search again.
-    LibraryChanged,
     /// An asset from the library is dragged: a preview object follows
     /// the cursor over the map.
     DragAsset {
@@ -554,8 +576,6 @@ pub enum Event {
         /// The level's name.
         level: String,
     },
-    /// Play this door's opening and closing in the map view (ADR-0069).
-    PreviewDoor(DoorId),
     /// Play a door sound (ADR-0085).
     PreviewSound(DoorSound),
     /// Something failed; tell the user.
@@ -746,6 +766,9 @@ pub struct Session {
     services: Vec<services::Hosted>,
     wall_check: wall_check::WallCheck,
     link_choice: Option<portals::LinkChoice>,
+    /// The door whose opening is being previewed, since when (ADR-0069).
+    door_preview: Option<(DoorId, std::time::Instant)>,
+    below: drawing::Below,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -754,6 +777,11 @@ pub struct Session {
 }
 
 impl Session {
+    /// A session on a new, empty map (new ids from `ids`).
+    pub fn with_new_map(ports: SessionPorts, ids: &mut dyn IdGenerator) -> Self {
+        Self::new(ports, Document::new(new_scene(ids)))
+    }
+
     /// A session on `document`.
     pub fn new(mut ports: SessionPorts, document: Document) -> Self {
         let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
@@ -785,6 +813,8 @@ impl Session {
             services,
             wall_check: wall_check::WallCheck::default(),
             link_choice: None,
+            door_preview: None,
+            below: drawing::Below::default(),
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -809,7 +839,6 @@ impl Session {
             Intent::Answer(answer) => self.answer(answer, cx),
             Intent::SelectTool(id) => return self.select_tool(&id, cx),
             Intent::ToolShortcut(key) => return self.tool_shortcut(key, cx),
-            Intent::LeaveTool => return self.leave_tool(cx),
             Intent::OpenPrefabTool => {
                 if self.open_prefab_tool(cx).is_none() {
                     self.set_status("No tool stamps prefabs".into());
@@ -831,7 +860,6 @@ impl Session {
             Intent::ClearFilters => self.clear_filters(),
             Intent::AssetsFound { generation, items } => self.assets_found(generation, items),
             Intent::FacetsFound { generation, facets } => self.facets_found(generation, facets),
-            Intent::LibraryChanged => self.search_assets(true),
             Intent::DragAsset { asset, at, ctrl } => self.drag_asset(asset, at, ctrl, cx),
             Intent::DropAsset => self.drop_asset(),
             Intent::RefreshStamps => self.refresh_stamps(),

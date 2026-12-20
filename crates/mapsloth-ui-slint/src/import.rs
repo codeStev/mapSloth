@@ -2,8 +2,8 @@
 //! packs (the session runs it, ADR-0098), and refreshing when decoded
 //! images arrive.
 
-use mapsloth_domain::scene::ContentHash;
 use mapsloth_session::Intent;
+use mapsloth_session::domain::scene::ContentHash;
 
 use crate::{MainWindow, Shared, action, intents::send, with_state};
 

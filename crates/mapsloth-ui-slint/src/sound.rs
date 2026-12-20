@@ -15,8 +15,8 @@ use std::{
 };
 
 use lewton::inside_ogg::OggStreamReader;
-use mapsloth_domain::door::DoorSound;
-use mapsloth_plugin_api::DoorSoundFiles;
+use mapsloth_session::domain::door::DoorSound;
+use mapsloth_session::plugin_api::DoorSoundFiles;
 use rodio::{DeviceSinkBuilder, Float, Player, buffer::SamplesBuffer};
 use slint::ComponentHandle;
 

@@ -610,6 +610,21 @@
                 ),
             ],
         )),
+        Module((
+            name: "hexagonal::assert_7",
+            matches: Module("^mapsloth_ui_slint(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_domain(::|$)",
+                        "^mapsloth_application(::|$)",
+                        "^mapsloth_plugin_api(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
         Struct((
             name: "naming::assert_1",
             matches: ImplementsTrait("^mapsloth_domain::command::Command$"),

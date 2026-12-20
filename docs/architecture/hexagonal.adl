@@ -9,6 +9,7 @@ DEFINE DOMAIN PluginApi AS mapsloth_plugin_api
 DEFINE DOMAIN Session AS mapsloth_session
 DEFINE DOMAIN Adapters AS mapsloth_adapter_file, mapsloth_adapter_assets, mapsloth_render, mapsloth_export_uvtt, mapsloth_export_foundry, mapsloth_export_image, mapsloth_export_pdf, mapsloth_import_dungeondraft, mapsloth_ui_slint, mapsloth_tools, mapsloth_mcp
 DEFINE DOMAIN App AS mapsloth_app
+DEFINE DOMAIN UiAdapter AS mapsloth_ui_slint
 DEFINE LIBRARY SlothFormat AS sloth_format
 ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Session, Adapters, App, SlothFormat})
 ASSERT(Application has NO DEPENDENCY on {PluginApi, Session, Adapters, App, SlothFormat})
@@ -18,3 +19,4 @@ FOREACH $X IN Adapters DO
 END
 ASSERT(SlothFormat has NO DEPENDENCY on {Domain, Application, PluginApi, Adapters, App})
 ASSERT(Session has NO DEPENDENCY on {Adapters, App, SlothFormat})
+ASSERT(UiAdapter has NO DEPENDENCY on {Domain, Application, PluginApi})

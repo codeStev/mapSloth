@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use mapsloth_plugin_api::ToolSettings;
 use mapsloth_session::Intent;
+use mapsloth_session::plugin_api::ToolSettings;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{MainWindow, Shared, State, generated::ServiceRow, intents::send, with_state};

@@ -1,9 +1,9 @@
 //! Undo/redo, view and selection commands (menus, buttons and shortcuts):
 //! the session does them (ADR-0098), this only sends the intents.
 
-use mapsloth_application::selection::SelectionColor;
-use mapsloth_domain::{color::Color, geometry::Point, scene::GridKind};
-use mapsloth_plugin_api::Handled;
+use mapsloth_session::app::SelectionColor;
+use mapsloth_session::domain::{color::Color, geometry::Point, scene::GridKind};
+use mapsloth_session::plugin_api::Handled;
 use mapsloth_session::{Arrange, DARKNESS, Intent, Side, darkness_index};
 
 use crate::{

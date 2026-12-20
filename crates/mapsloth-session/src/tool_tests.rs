@@ -206,9 +206,11 @@ fn switching_deactivates_the_old_tool_and_activates_the_new_one() {
     let (again, _) = f.dispatch(Intent::SelectTool("mapsloth.wall".into()));
     assert_eq!(again, Handled::No, "already active");
     assert_eq!(f.dispatch(Intent::ToolShortcut('9')).0, Handled::No);
-    assert_eq!(f.dispatch(Intent::LeaveTool).0, Handled::Yes);
+    assert_eq!(
+        f.dispatch(Intent::SelectTool(SELECT_TOOL.into())).0,
+        Handled::Yes
+    );
     assert!(f.session.in_select());
-    assert_eq!(f.dispatch(Intent::LeaveTool).0, Handled::No);
 }
 
 #[test]
@@ -255,10 +257,8 @@ fn keys_the_tool_uses_can_preview_doors_and_sounds() {
     assert_eq!(handled, Handled::Yes);
     assert_eq!(
         events,
-        vec![
-            Event::PreviewDoor(DoorId(7)),
-            Event::PreviewSound(DoorSound::SlidingWood)
-        ]
+        vec![Event::PreviewSound(DoorSound::SlidingWood)],
+        "the door preview plays in the map view itself"
     );
     assert_eq!(taken(&log).len(), 2);
 }
@@ -463,7 +463,6 @@ fn without_an_active_tool_input_goes_back_to_the_ui() {
     for intent in [
         Intent::Pointer(pointer),
         Intent::ToolKey(ToolKey::Enter),
-        Intent::LeaveTool,
         Intent::OpenPrefabTool,
         Intent::PickPrefab("cart".into()),
         Intent::Panel(PanelEvent::Button { id: "b".into() }),

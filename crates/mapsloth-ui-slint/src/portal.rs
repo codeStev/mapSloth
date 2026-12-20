@@ -2,8 +2,8 @@
 //! (ADR-0098); this draws the areas and links and sends what is picked
 //! (the Portal tool is in `mapsloth-tools`).
 
-use mapsloth_domain::geometry::Point;
 use mapsloth_session::Intent;
+use mapsloth_session::domain::geometry::Point;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{

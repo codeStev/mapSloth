@@ -1,7 +1,7 @@
 //! The Layers section of the right dock (ADR-0043) and the levels: the
 //! session decides (ADR-0098); this shows its rows and sends intents.
 
-use mapsloth_domain::id::LayerId;
+use mapsloth_session::domain::id::LayerId;
 use mapsloth_session::{Intent, LAYER_KINDS};
 use slint::{ModelRc, SharedString, VecModel};
 

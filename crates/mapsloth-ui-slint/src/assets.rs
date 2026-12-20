@@ -8,14 +8,11 @@ use std::{
     sync::{Arc, Mutex, mpsc},
 };
 
-use mapsloth_application::{
-    images::{ImageCache, ImageState},
-    ports::{
-        ASSET_PIXELS_PER_CELL, AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
-        DecodedImage,
-    },
+use mapsloth_session::app::{
+    ASSET_PIXELS_PER_CELL, AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
+    DecodedImage, ImageCache, ImageState,
 };
-use mapsloth_domain::{
+use mapsloth_session::domain::{
     geometry::Point,
     scene::{ContentHash, PLACEHOLDER_SIZE},
 };

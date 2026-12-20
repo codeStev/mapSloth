@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use mapsloth_domain::geometry::Point;
-use mapsloth_plugin_api::DocumentError;
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::plugin_api::DocumentError;
 use mapsloth_session::{Answer, Event, Intent, PathRequest, SaveChoice};
 use rfd::{FileDialog, MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use slint::{CloseRequestResponse, ComponentHandle};
@@ -183,8 +183,7 @@ pub fn show(event: Event) -> Option<Answer> {
                 .show();
             Some(Answer::RemoveTerrain(answer == MessageDialogResult::Ok))
         }
-        Event::PreviewDoor(_)
-        | Event::PreviewSound(_)
+        Event::PreviewSound(_)
         | Event::SearchAssets { .. }
         | Event::LibraryImported
         | Event::FillSendFields { .. }

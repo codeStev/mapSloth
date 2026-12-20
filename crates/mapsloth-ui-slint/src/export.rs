@@ -2,9 +2,9 @@
 //! a background job (ADR-0098); this shows the export dialog's summary and
 //! sends the intent.
 
-use mapsloth_plugin_api::Exporter;
 use mapsloth_session::Intent;
 pub use mapsloth_session::RESOLUTIONS;
+use mapsloth_session::plugin_api::Exporter;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{MainWindow, Shared, State, action, intents::send};

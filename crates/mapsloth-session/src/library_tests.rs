@@ -129,7 +129,8 @@ fn only_the_newest_search_is_shown_from_the_top() {
     assert!(f.session.take_scroll_to_top(), "a new search");
     assert!(!f.session.take_scroll_to_top(), "once");
     // After an import the same search runs again, keeping the position.
-    let (third, query, changed) = search(&f.send(Intent::LibraryChanged));
+    f.session.search_assets(true);
+    let (third, query, changed) = search(&f.send(Intent::Poll));
     assert!(changed, "cached counts are stale");
     assert_eq!(query.text, "oak tree");
     f.send(Intent::AssetsFound {
