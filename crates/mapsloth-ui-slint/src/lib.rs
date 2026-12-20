@@ -141,6 +141,10 @@ struct Ports {
     printer: Arc<dyn PrintWriter>,
 }
 
+/// The (generation, revision, target layer, session levels revision) the
+/// layer rows were built for.
+type LayersShown = (u64, u64, Option<LayerId>, u64);
+
 /// Overlapping walls and the (generation, revision, level) they were found for.
 type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
 
@@ -164,7 +168,7 @@ struct State {
     /// Another map loaded to pick a link target from.
     link_choice: Option<portal::LinkChoice>,
     /// Scene state and target layer the layer rows were last built from.
-    shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
+    shown_layers: Cell<Option<LayersShown>>,
     /// Map size last pushed to the Map size row (so typing isn't overwritten).
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.

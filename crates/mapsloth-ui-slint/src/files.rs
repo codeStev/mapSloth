@@ -88,6 +88,17 @@ pub fn show(event: Event) -> Option<Answer> {
         }
         // Not for dialogs (`intents.rs` plays them).
         Event::AskShrinkMap { lost } => Some(Answer::ShrinkMap(confirm_outside(&lost))),
+        Event::AskRemoveTerrain { level } => {
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Warning)
+                .set_title("Remove the terrain?")
+                .set_description(format!(
+                    "Removes everything painted with the Terrain tool on the ground of {level}. It gets transparent there (levels below show through in VTTs). Undo brings it back."
+                ))
+                .set_buttons(MessageButtons::OkCancel)
+                .show();
+            Some(Answer::RemoveTerrain(answer == MessageDialogResult::Ok))
+        }
         Event::PreviewDoor(_) | Event::PreviewSound(_) | Event::SearchAssets { .. } => None,
     }
 }

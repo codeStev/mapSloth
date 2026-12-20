@@ -363,6 +363,46 @@ fn limits(app: &App, side: Orientation) -> (f32, f32) {
 }
 
 #[test]
+fn levels_are_added_switched_and_their_heights_typed() {
+    on_ui_thread(|| {
+        let app = window();
+        let levels = || -> Vec<(String, String, bool)> {
+            app.ui
+                .get_level_rows()
+                .iter()
+                .map(|r| (r.name.to_string(), r.meta.to_string(), r.current))
+                .collect()
+        };
+        assert_eq!(
+            levels(),
+            [("Ground floor".to_string(), "0 ft".to_string(), true)]
+        );
+        app.ui.invoke_level_added();
+        assert_eq!(levels().len(), 2);
+        assert_eq!(
+            levels()[0],
+            ("Level 2".to_string(), "+10 ft".to_string(), true)
+        );
+        assert_eq!(app.ui.get_level_names().row_count(), 2);
+        assert_eq!(app.ui.get_level_index(), 1);
+        assert_eq!(app.ui.get_move_level_index(), 0, "another level to move to");
+        app.ui.invoke_level_switched(0);
+        assert_eq!(app.ui.get_status().as_str(), "Level: Ground floor");
+        assert_eq!(app.ui.get_level_name().as_str(), "Ground floor");
+        app.ui.invoke_level_heights("-12,5".into(), "8".into());
+        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
+        // Wrong text: the fields show the level's values again.
+        app.ui.set_level_elevation("low".into());
+        app.ui.invoke_level_heights("low".into(), "8".into());
+        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Type numbers for the floor and the height"
+        );
+    });
+}
+
+#[test]
 fn a_layer_is_set_to_send_its_objects_as_tiles() {
     on_ui_thread(|| {
         let app = window();
