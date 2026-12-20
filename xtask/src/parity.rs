@@ -238,8 +238,9 @@ fn camel(snake: &str) -> String {
 
 /// The items of `contract` that the Kotlin UI in `ui` doesn't use:
 /// `Intent.<Variant>` never written, `.<field>` never read. With `typed`,
-/// a field counts only where its file also names the field's type (names
-/// like `.id` are everywhere; Kotlin has no compile-time check for fields).
+/// a field counts only where its file imports the field's type from the
+/// generated bindings (`import uniffi.mapsloth_session.<Type>`): names like
+/// `.id` are everywhere, and Kotlin has no compile-time check for fields.
 pub fn missing_kotlin(contract: &Contract, ui: &Path, typed: bool) -> Vec<String> {
     let files: Vec<String> = sources(ui, &[], ".kt")
         .iter()
@@ -256,7 +257,8 @@ pub fn missing_kotlin(contract: &Contract, ui: &Path, typed: bool) -> Vec<String
         let (ty, field) = item.split_once('.').unwrap_or_default();
         let field = format!(".{}", camel(field));
         let read = if typed {
-            files.iter().any(|f| uses(f, ty) && uses(f, &field))
+            let import = format!("import uniffi.mapsloth_session.{ty}");
+            files.iter().any(|f| uses(f, &import) && uses(f, &field))
         } else {
             uses(&text, &field)
         };

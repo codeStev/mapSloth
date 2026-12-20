@@ -23,9 +23,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,8 +54,10 @@ import uniffi.mapsloth_session.ToolInfo
 @Composable
 fun MapScreen(core: Core, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    var library by remember { mutableStateOf(false) }
+    if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-        MapBar(core, onBack)
+        MapBar(core, onBack) { library = true }
         Row(Modifier.weight(1f)) {
             ToolRail(core)
             val parts = core.panel?.let(::parts)
@@ -93,7 +100,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MapBar(core: Core, onBack: () -> Unit) {
+private fun MapBar(core: Core, onBack: () -> Unit, onLibrary: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surface)
             .padding(start = 8.dp, end = 12.dp),
@@ -116,6 +123,7 @@ private fun MapBar(core: Core, onBack: () -> Unit) {
         IconButton(onClick = { core.send(Intent.Redo) }, Modifier.testTag("redo"), enabled = core.canRedo) {
             Icon(pathIcon(AppIcons.REDO), contentDescription = "Redo")
         }
+        OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
         TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
     }
 }
