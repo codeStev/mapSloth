@@ -330,6 +330,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             exporters: services.exporters.clone(),
             open_library: services.open_library.clone(),
             images: Arc::clone(&services.images),
+            printer: Arc::clone(&services.printer),
             changed: session_changed(&ui),
         },
         Document::new(new_scene(services.ids.as_mut())),
@@ -478,6 +479,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
     stamps::show(ui, state);
+    print::show(ui, state);
     ui.set_selected_asset(
         state
             .session

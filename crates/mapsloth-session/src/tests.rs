@@ -16,6 +16,7 @@ use mapsloth_application::{
         AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, Recovery,
         RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
     },
+    print::{bake::PageImages, model::Page},
     snap::SnapSettings,
     testing::{EmptyAssetLibrary, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
 };
@@ -24,7 +25,9 @@ use mapsloth_domain::{
     geometry::Point,
     scene::{ContentHash, Scene},
 };
-use mapsloth_plugin_api::{ExportError, Exporter, Handled, ImportError, Imported, Importer, Tool};
+use mapsloth_plugin_api::{
+    ExportError, Exporter, Handled, ImportError, Imported, Importer, PrintWriter, Tool,
+};
 
 use super::*;
 
@@ -111,6 +114,34 @@ impl Exporter for NoteExporter {
     }
     fn map_copy(&self, path: &Path) -> Option<PathBuf> {
         Some(path.with_extension("slothmap"))
+    }
+}
+
+/// Writes the number of pages to the file (failing for paths with
+/// `broken` in them), with progress per page.
+struct PagePrinter;
+
+impl PrintWriter for PagePrinter {
+    fn name(&self) -> &str {
+        "PDF"
+    }
+    fn extension(&self) -> &str {
+        "pdf"
+    }
+    fn write(
+        &self,
+        pages: &[Page],
+        _: &dyn PageImages,
+        path: &Path,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), ExportError> {
+        if path.to_string_lossy().contains("broken") {
+            return Err(ExportError::Io("the printer jammed".into()));
+        }
+        for i in 0..pages.len() {
+            progress(i + 1, pages.len());
+        }
+        std::fs::write(path, pages.len().to_string()).map_err(|e| ExportError::Io(e.to_string()))
     }
 }
 
@@ -240,6 +271,7 @@ impl Fixture {
             exporters: vec![exporter.clone() as Arc<dyn Exporter>],
             open_library: Arc::new(|| Ok(Box::new(PackLibrary) as Box<dyn AssetLibrary + Send>)),
             images: Arc::new(Grey),
+            printer: Arc::new(PagePrinter),
             changed: Arc::new(move || {
                 signal.fetch_add(1, Ordering::SeqCst);
             }),
@@ -267,6 +299,11 @@ impl Fixture {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the job didn't finish");
+    }
+
+    /// Puts a map file at `path`.
+    pub(crate) fn save_map(&self, scene: &Scene, path: &Path) {
+        self.repository.save(scene, path).unwrap();
     }
 
     /// Whether the session saved a map to `path`.

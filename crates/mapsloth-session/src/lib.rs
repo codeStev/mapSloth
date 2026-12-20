@@ -21,6 +21,7 @@ mod import;
 mod jobs;
 mod levels;
 mod library;
+mod print;
 mod stamps;
 mod tools;
 
@@ -50,7 +51,12 @@ use mapsloth_domain::{
     id::{DoorId, LayerId},
     scene::{ContentHash, GridKind, LayerKind},
 };
-use mapsloth_plugin_api::{Exporter, Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
+use mapsloth_plugin_api::{
+    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Tool, ToolKey,
+};
+pub use print::{
+    PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
+};
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 
@@ -206,6 +212,33 @@ pub enum Intent {
     ImportPacks,
     /// Import a folder of images into the library (asks for it).
     ImportFolder,
+    /// Turn print mode on, with what the print panel asks for.
+    EnterPrint(PrintForm),
+    /// Back from print mode to the map.
+    LeavePrint,
+    /// The print panel changed: lay the print out again.
+    PrintChanged(PrintForm),
+    /// Print level `row` of the panel's list as `role` (its index in the
+    /// row's roles).
+    SetPrintRole {
+        /// The row.
+        row: usize,
+        /// The role's index.
+        role: usize,
+    },
+    /// Print level `row`'s roof as an overlay, or not.
+    SetPrintRoof {
+        /// The row.
+        row: usize,
+        /// Printed.
+        roof: bool,
+    },
+    /// Print levels of another map too (asks for it).
+    PickPrintMap,
+    /// Print only the open map's levels again.
+    DropPrintMap,
+    /// Save the print (asks where).
+    SavePrint(PrintForm),
     /// The session signalled news ([`SessionPorts::changed`]): take what
     /// the background jobs handed back.
     Poll,
@@ -448,6 +481,8 @@ pub struct SessionPorts {
     pub open_library: OpenLibrary,
     /// Decodes asset images (for baking).
     pub images: Arc<dyn AssetImages>,
+    /// Writes printed posters (ADR-0091).
+    pub printer: Arc<dyn PrintWriter>,
     /// The change signal (ADR-0098): called from any thread when the
     /// session has news; the UI then sends [`Intent::Poll`].
     pub changed: Changed,
@@ -518,6 +553,10 @@ enum Pending {
     ImportFolder,
     /// Whether to import these, some asking not to be read.
     ImportRestricted(Vec<PathBuf>),
+    /// Another map to print levels of.
+    PrintMap,
+    /// Where to save the print.
+    PrintPath,
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -547,6 +586,7 @@ pub struct Session {
     jobs: jobs::Jobs,
     exporting: bool,
     importing: bool,
+    print: print::PrintMode,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -574,6 +614,7 @@ impl Session {
             jobs,
             exporting: false,
             importing: false,
+            print: print::PrintMode::default(),
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -649,6 +690,14 @@ impl Session {
             Intent::Poll => self.poll(),
             Intent::ImportPacks => self.import_packs(),
             Intent::ImportFolder => self.import_folder(),
+            Intent::EnterPrint(form) => self.enter_print(form),
+            Intent::LeavePrint => self.leave_print(),
+            Intent::PrintChanged(form) => self.print_changed(form),
+            Intent::SetPrintRole { row, role } => self.set_print_role(row, role),
+            Intent::SetPrintRoof { row, roof } => self.set_print_roof(row, roof),
+            Intent::PickPrintMap => self.pick_print_map(),
+            Intent::DropPrintMap => self.drop_print_map(),
+            Intent::SavePrint(form) => self.save_print(form),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -773,6 +822,8 @@ impl Session {
             (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
                 self.import_restricted_answered(paths, import);
             }
+            (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
+            (Pending::PrintPath, Answer::Path(Some(path))) => self.print_path_picked(path),
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
@@ -787,6 +838,8 @@ mod job_tests;
 mod levels_tests;
 #[cfg(test)]
 mod library_tests;
+#[cfg(test)]
+mod print_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

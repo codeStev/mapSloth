@@ -3417,6 +3417,7 @@ dependencies = [
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-plugin-api",
+ "tempfile",
 ]
 
 [[package]]
