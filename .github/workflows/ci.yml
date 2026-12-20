@@ -73,10 +73,15 @@ jobs:
         working-directory: android
         # The runner's NDK path is a shell variable, not in the `env` context;
         # Gradle finds the Java 25 toolchain through setup-java's variable.
-        run: >-
-          ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew
-          -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64
-          checkLicense parityCheck testDebugUnitTest assembleDebug --console=plain
+        # Resolving the Gradle plugins sometimes fails on the runner's
+        # network (plugin not found in any repository): one more try.
+        run: |
+          gradle() {
+            ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew \
+              -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64 \
+              checkLicense parityCheck testDebugUnitTest assembleDebug --console=plain
+          }
+          gradle || { echo "::warning::Gradle failed, trying once more"; sleep 30; gradle; }
       - uses: actions/upload-artifact@v5
         with:
           name: mapsloth-debug-apk
