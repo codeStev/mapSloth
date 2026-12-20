@@ -181,8 +181,9 @@ impl Tool for ScatterTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                // Shift removes instead, for this drag.
-                let remove = event.modifiers.shift;
+                // Shift removes instead, for this drag; so does a pen's
+                // eraser end (ADR-0103).
+                let remove = event.modifiers.shift || event.is_eraser();
                 cx.editor.begin_transaction(if remove {
                     "remove scattered objects"
                 } else {
@@ -340,6 +341,8 @@ impl Tool for ScatterTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn asset(c: char) -> ContentHash {
@@ -473,5 +476,17 @@ mod tests {
         assert!(h.scene().objects.len() < scattered / 2, "most are gone");
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().objects.len(), scattered, "one undo step");
+    }
+
+    #[test]
+    fn a_pen_s_eraser_end_removes_like_shift() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        tool.asset_picked(&mut h.cx(), &asset('a'));
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        let scattered = h.scene().objects.len();
+        h.kind = PointerKind::Eraser;
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        assert!(h.scene().objects.len() < scattered / 2, "most are gone");
     }
 }

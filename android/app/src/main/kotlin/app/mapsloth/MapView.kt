@@ -27,6 +27,7 @@ import javax.microedition.khronos.opengles.GL10
 import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
+import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 
 /** Whether a pen has been used: from then on fingers only move the view. */
@@ -52,10 +53,15 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     DisposableEffect(core) {
         onDispose { core.redraw = {} }
     }
-    fun at(p: Offset) = p.x / density to p.y / density
-    fun tool(phase: PointerPhase, p: Offset) {
-        val (x, y) = at(p)
-        core.pointer(phase, x, y)
+    // A pointer for the tool: where, and for a pen its pressure and end.
+    fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position) {
+        val (pressure, kind) = when (change.type) {
+            PointerType.Stylus -> change.pressure to PointerKind.PEN
+            PointerType.Eraser -> change.pressure to PointerKind.ERASER
+            PointerType.Mouse -> null to PointerKind.MOUSE
+            else -> null to PointerKind.TOUCH
+        }
+        core.pointer(phase, at.x / density, at.y / density, pressure, kind)
     }
     Box(
         modifier
@@ -82,7 +88,7 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                         if (event.type == PointerEventType.Move && !change.pressed &&
                             change.type == PointerType.Stylus
                         ) {
-                            tool(PointerPhase.HOVER, change.position)
+                            tool(PointerPhase.HOVER, change)
                         }
                     }
                 }
@@ -100,29 +106,32 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     }
 }
 
+/** The tool gets a pointer: its phase, the change and where (if not its own). */
+private typealias ToTool = (PointerPhase, PointerInputChange, Offset) -> Unit
+
 /**
  * A tool stroke: pressed where [down] went down (dragged on to [moved] if
  * it already moved), dragging until it lifts.
  */
 private suspend fun AwaitPointerEventScope.stroke(
     down: PointerInputChange,
-    tool: (PointerPhase, Offset) -> Unit,
-    moved: Offset? = null,
+    tool: ToTool,
+    moved: PointerInputChange? = null,
 ) {
-    tool(PointerPhase.PRESS, down.position)
-    var last = down.position
-    if (moved != null) {
-        last = moved
-        tool(PointerPhase.DRAG, moved)
-    }
+    tool(PointerPhase.PRESS, down, down.position)
+    var last = moved ?: down
+    if (moved != null) tool(PointerPhase.DRAG, moved, moved.position)
     while (true) {
         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-        last = change.position
         change.consume()
-        if (!change.pressed) break
-        tool(PointerPhase.DRAG, last)
+        if (!change.pressed) {
+            last = change
+            break
+        }
+        last = change
+        tool(PointerPhase.DRAG, change, change.position)
     }
-    tool(PointerPhase.RELEASE, last)
+    tool(PointerPhase.RELEASE, last, last.position)
 }
 
 /**
@@ -132,7 +141,7 @@ private suspend fun AwaitPointerEventScope.stroke(
 private suspend fun AwaitPointerEventScope.fingerFirst(
     down: PointerInputChange,
     slop: Float,
-    tool: (PointerPhase, Offset) -> Unit,
+    tool: ToTool,
     moveView: suspend AwaitPointerEventScope.() -> Unit,
 ) {
     while (true) {
@@ -140,12 +149,12 @@ private suspend fun AwaitPointerEventScope.fingerFirst(
         if (event.changes.count { it.pressed } > 1) return moveView()
         val change = event.changes.firstOrNull { it.id == down.id } ?: return
         if (!change.pressed) {
-            tool(PointerPhase.PRESS, down.position)
-            tool(PointerPhase.RELEASE, change.position)
+            tool(PointerPhase.PRESS, down, down.position)
+            tool(PointerPhase.RELEASE, change, change.position)
             return
         }
         if ((change.position - down.position).getDistance() > slop) {
-            return stroke(down, tool, moved = change.position)
+            return stroke(down, tool, moved = change)
         }
     }
 }

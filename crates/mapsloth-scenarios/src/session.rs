@@ -9,7 +9,7 @@ use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::{
     Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
     app::{IdGenerator, ImageCache, SnapSettings},
-    plugin_api::PointerPhase,
+    plugin_api::{PointerKind, PointerPhase},
     scenario::{self, Reply, Scenario, Step},
 };
 use mapsloth_wiring::{Wired, wire};
@@ -159,6 +159,8 @@ fn run(s: &Scenario) {
                             screen,
                             shift: false,
                             ctrl: false,
+                            pressure: None,
+                            kind: PointerKind::Touch,
                         }));
                         if let Some(said) = answer_all(&mut r, events, &mut replies) {
                             status = said;

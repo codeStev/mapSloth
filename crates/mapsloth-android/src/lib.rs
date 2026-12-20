@@ -338,7 +338,10 @@ impl MapSloth {
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use mapsloth_session::{Answer, PathRequest, PointerInput, plugin_api::PointerPhase};
+    use mapsloth_session::{
+        Answer, PathRequest, PointerInput,
+        plugin_api::{PointerKind, PointerPhase},
+    };
 
     use super::*;
 
@@ -418,6 +421,8 @@ mod tests {
                     screen,
                     shift: false,
                     ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
                 }));
             }
         }

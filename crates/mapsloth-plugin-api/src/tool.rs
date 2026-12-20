@@ -45,6 +45,20 @@ pub struct Modifiers {
     pub alt: bool,
 }
 
+/// What the pointer is (ADR-0103).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PointerKind {
+    /// A mouse (or a platform that doesn't say).
+    #[default]
+    Mouse,
+    /// A finger.
+    Touch,
+    /// A pen's tip.
+    Pen,
+    /// A pen's eraser end: brushes erase with it.
+    Eraser,
+}
+
 /// What the pointer did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PointerPhase {
@@ -73,6 +87,24 @@ pub struct PointerEvent {
     pub screen: Point,
     /// Modifier keys held.
     pub modifiers: Modifiers,
+    /// How hard a pen presses, 0 to 1 (`None`: the pointer doesn't say,
+    /// full strength). Brushes multiply their strength by it (ADR-0103).
+    pub pressure: Option<f32>,
+    /// What the pointer is.
+    pub kind: PointerKind,
+}
+
+impl PointerEvent {
+    /// The share of a brush's strength this event paints with: the
+    /// pressure, or all of it without one.
+    pub fn strength(&self) -> f64 {
+        self.pressure.map_or(1.0, |p| f64::from(p.clamp(0.0, 1.0)))
+    }
+
+    /// Whether a pen's eraser end did this: brushes erase.
+    pub fn is_eraser(&self) -> bool {
+        self.kind == PointerKind::Eraser
+    }
 }
 
 /// A key the active tool may handle.

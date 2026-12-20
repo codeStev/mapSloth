@@ -18,6 +18,7 @@ import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
+import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 import uniffi.mapsloth_session.ToolInfo
 
@@ -110,10 +111,11 @@ class Core(
 
     /**
      * A pointer on the map for the active tool, at ([x], [y]) logical
-     * pixels in the map area, with the modifier chips held.
+     * pixels in the map area, with the modifier chips held; a pen's
+     * [pressure] and what the pointer is (ADR-0103).
      */
-    fun pointer(phase: PointerPhase, x: Double, y: Double) {
-        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl)))
+    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind) {
+        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, ctrl, pressure, kind)))
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */
