@@ -32,9 +32,9 @@ use mapsloth_application::{
     testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
     walls::{WallSnap, add_wall},
 };
-use mapsloth_domain::scene::{ContentHash, Scene};
-use mapsloth_domain::{color::Appearance, geometry::Point};
-use mapsloth_plugin_api::{
+use mapsloth_session::domain::scene::{ContentHash, Scene};
+use mapsloth_session::domain::{color::Appearance, geometry::Point};
+use mapsloth_session::plugin_api::{
     Connection, Destination, ExportError, Exporter, LinkError, Panel, PanelEvent, PointerEvent,
     PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
     World,

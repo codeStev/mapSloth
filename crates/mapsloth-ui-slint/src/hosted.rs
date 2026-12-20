@@ -4,14 +4,14 @@
 
 use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
 
-use mapsloth_domain::{
+use mapsloth_session::domain::{
     color::Color,
     geometry::{Point, Rect},
     scene::ContentHash,
 };
-use mapsloth_plugin_api::{
-    Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS, Shape,
-    Style, ToolKey, ToolView, Widget,
+use mapsloth_session::plugin_api::{
+    AssetItem, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerPhase, SWATCH_COLUMNS,
+    Shape, Style, ToolKey, ToolSettings, ToolView, Widget,
 };
 use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
@@ -135,12 +135,12 @@ pub fn is_brush(s: &State) -> bool {
 }
 
 /// Options of every hosted tool, for the settings file.
-pub fn settings(s: &State) -> BTreeMap<String, mapsloth_plugin_api::ToolSettings> {
+pub fn settings(s: &State) -> BTreeMap<String, ToolSettings> {
     s.session.tool_settings()
 }
 
 /// Takes over options from the settings file.
-pub fn restore(s: &mut State, options: &BTreeMap<String, mapsloth_plugin_api::ToolSettings>) {
+pub fn restore(s: &mut State, options: &BTreeMap<String, ToolSettings>) {
     s.session.restore_tool_settings(options);
 }
 
@@ -374,11 +374,7 @@ fn widget_row(s: &impl RowImages, w: &Widget) -> (PanelWidget, bool) {
 
 /// The entries of an assets or swatches widget; `ready` turns false while
 /// a thumbnail decodes.
-fn asset_entries(
-    s: &impl RowImages,
-    items: &[mapsloth_plugin_api::AssetItem],
-    ready: &mut bool,
-) -> ModelRc<PanelAsset> {
+fn asset_entries(s: &impl RowImages, items: &[AssetItem], ready: &mut bool) -> ModelRc<PanelAsset> {
     let assets: Vec<PanelAsset> = items
         .iter()
         .map(|item| match &item.asset {
@@ -1178,18 +1174,13 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
 mod tests {
     use std::sync::Arc;
 
-    use mapsloth_application::{
-        camera::Camera,
-        ports::{DecodedImage, NoAssets},
-        selection::Selection,
-        snap::SnapSettings,
-    };
-    use mapsloth_domain::{
+    use mapsloth_session::app::{Camera, DecodedImage, NoAssets, Selection, SnapSettings};
+    use mapsloth_session::domain::{
         geometry::Rect,
         id::SceneId,
         scene::{Grid, Scene},
     };
-    use mapsloth_plugin_api::{AssetItem, ListRow};
+    use mapsloth_session::plugin_api::{AssetItem, ListRow};
 
     use super::*;
 

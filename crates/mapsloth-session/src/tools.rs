@@ -305,7 +305,7 @@ impl Session {
             self.set_status(status);
         }
         if let Some(door) = door {
-            self.events.push_back(Event::PreviewDoor(door));
+            self.preview_door(door);
         }
         if let Some(sound) = sound {
             self.events.push_back(Event::PreviewSound(sound));

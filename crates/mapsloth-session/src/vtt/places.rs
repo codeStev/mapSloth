@@ -5,7 +5,7 @@ use mapsloth_plugin_api::{VttFolder, VttScene, VttStructure};
 
 /// A row of the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Place {
+pub(crate) enum Place {
     /// The top level of the scene list.
     Top,
     /// A folder: the map's scene goes into it.
@@ -16,14 +16,14 @@ pub enum Place {
 
 /// A row with its indent.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
-    pub place: Place,
-    pub depth: i32,
+pub(crate) struct Row {
+    pub(crate) place: Place,
+    pub(crate) depth: i32,
 }
 
 impl Row {
     /// The row's text.
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match &self.place {
             Place::Top => "Scenes (top level)".into(),
             Place::Folder(f) => f.path.last().cloned().unwrap_or_default(),
@@ -34,7 +34,7 @@ impl Row {
 
 /// The tree: the top level first, then each folder followed by what is
 /// in it (subfolders, then scenes), as Foundry lists them.
-pub fn rows(structure: &VttStructure) -> Vec<Row> {
+pub(crate) fn rows(structure: &VttStructure) -> Vec<Row> {
     let mut out = vec![Row {
         place: Place::Top,
         depth: 0,
@@ -69,7 +69,7 @@ fn add(structure: &VttStructure, parent: Option<&VttFolder>, depth: i32, out: &m
 }
 
 /// Where `place` is in `rows` (folders and scenes by id), if it still is.
-pub fn position(rows: &[Row], place: &Place) -> Option<usize> {
+pub(crate) fn position(rows: &[Row], place: &Place) -> Option<usize> {
     rows.iter().position(|r| match (&r.place, place) {
         (Place::Top, Place::Top) => true,
         (Place::Folder(a), Place::Folder(b)) => a.id == b.id,
@@ -80,7 +80,7 @@ pub fn position(rows: &[Row], place: &Place) -> Option<usize> {
 
 /// What sending to `place` does: the scene (id) created or updated, and
 /// the folder (id) it is put into. `own` is the map's scene in the world.
-pub fn aim(place: &Place, own: &str) -> (String, Option<String>) {
+pub(crate) fn aim(place: &Place, own: &str) -> (String, Option<String>) {
     match place {
         Place::Top => (own.to_string(), None),
         Place::Folder(f) => (own.to_string(), Some(f.id.clone())),
@@ -90,7 +90,7 @@ pub fn aim(place: &Place, own: &str) -> (String, Option<String>) {
 
 /// The row picked when the tree is shown: the map's scene if the world
 /// has it, else the folder used last, else the top level.
-pub fn preselect(rows: &[Row], own: &str, last_folder: &str) -> usize {
+pub(crate) fn preselect(rows: &[Row], own: &str, last_folder: &str) -> usize {
     let scene = rows
         .iter()
         .position(|r| matches!(&r.place, Place::Scene(s) if s.id == own));
@@ -102,7 +102,7 @@ pub fn preselect(rows: &[Row], own: &str, last_folder: &str) -> usize {
 }
 
 /// The line under the tree: what *Send* will do.
-pub fn plan(structure: &VttStructure, place: &Place, own: &str, name: &str) -> String {
+pub(crate) fn plan(structure: &VttStructure, place: &Place, own: &str, name: &str) -> String {
     let existing = structure.scenes.iter().find(|s| s.id == own);
     match (place, existing) {
         (Place::Scene(s), _) if s.id == own => {

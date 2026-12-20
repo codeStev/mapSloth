@@ -19,9 +19,9 @@ use mapsloth_application::{
 };
 
 /// A level baked for the preview, at `ppc` pixels per cell.
-pub struct LevelImage {
-    pub image: DecodedImage,
-    pub ppc: f64,
+pub(crate) struct LevelImage {
+    pub(crate) image: DecodedImage,
+    pub(crate) ppc: f64,
 }
 
 /// A page drawn for the preview.

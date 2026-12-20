@@ -5,7 +5,6 @@
 
 mod assets;
 mod autosave;
-mod below;
 mod browse;
 mod checklist;
 mod color_wheel;
@@ -25,6 +24,8 @@ mod legend;
 mod light;
 mod location;
 mod note;
+#[cfg(all(test, not(parity_warn)))]
+mod parity;
 mod path;
 mod portal;
 mod print;
@@ -48,27 +49,17 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
 };
 
-use mapsloth_application::camera::Camera;
-use mapsloth_application::{
-    document::{Document, new_scene},
-    images::ImageCache,
-    ports::{
-        AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore, SceneRepository,
-        Viewport,
-    },
-    secrets::{MemorySecretStore, SecretStore},
-    settings::SettingsStore,
+use mapsloth_session::app::Camera;
+use mapsloth_session::app::{
+    AssetImages, AssetLibrary, IdGenerator, ImageCache, MemorySecretStore, PrefabStore,
+    RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
 };
-use mapsloth_domain::{
-    color::Color,
-    geometry::Point,
-    id::{DoorId, LayerId},
-    scene::GridKind,
+use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
+use mapsloth_session::plugin_api::{
+    Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink,
 };
-use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
 use mapsloth_session::{Session, SessionPorts};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
@@ -165,12 +156,8 @@ struct State {
     hover: Option<(Point, bool)>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
-    /// The door whose opening is being previewed, since when (ADR-0069).
-    door_preview: Option<(DoorId, Instant)>,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
-    /// The levels below the current one, shown under it.
-    below: below::Below,
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
@@ -303,7 +290,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         printer,
     };
     let status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
-    let mut session = Session::new(
+    let mut session = Session::with_new_map(
         SessionPorts {
             repository,
             recovery,
@@ -319,7 +306,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             services: service_plugins,
             changed: session_changed(&ui),
         },
-        Document::new(new_scene(services.ids.as_mut())),
+        services.ids.as_mut(),
     );
     session.restore_color(Color::from_hex(DEFAULT_COLOR));
     let state: Shared = Rc::new(RefCell::new(State {
@@ -331,11 +318,9 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hosted: hosted::Hosted::default(),
         located: RefCell::new(None),
         vision_from: None,
-        door_preview: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        below: below::Below::default(),
         autosave_seconds: 30,
         status,
         assets,

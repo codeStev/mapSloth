@@ -8,8 +8,8 @@ use std::{
     process::{Command, Stdio},
 };
 
-use mapsloth_application::ports::AssetLocation;
-use mapsloth_domain::scene::ContentHash;
+use mapsloth_session::app::AssetLocation;
+use mapsloth_session::domain::scene::ContentHash;
 use mapsloth_session::{asset_locations, asset_name};
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -46,7 +46,7 @@ pub fn show_selection_file(ui: &MainWindow, s: &State) {
             let library = s.assets.library.borrow();
             let title = s.session.file_row_title(row, library.as_ref());
             drop(library);
-            (places(s, &row.asset), title)
+            (places(s, row.asset()), title)
         }
         None => (ModelRc::default(), String::new()),
     };

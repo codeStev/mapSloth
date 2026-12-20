@@ -1,4 +1,4 @@
-// ADL: docs/architecture/hexagonal.adl sha256=bb7a3e594a18d1c0ace6ce37c974fec4ac69d23fafca681a4b0b5efc17141cc3
+// ADL: docs/architecture/hexagonal.adl sha256=ef519e7840df2fdb2dc309b8c53ab0166e525899396f61fb745e9e8cea026e4c
 //! Hexagonal dependency rule (ADR-0002, ADR-0098).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
@@ -114,6 +114,22 @@ pub fn rules(r: &mut Rules) {
                 name,
                 "mapsloth_session",
                 with(&["mapsloth_app", "sloth_format"]),
+            )
+        },
+    );
+    r.assert(
+        "ASSERT(UiAdapter has NO DEPENDENCY on {Domain, Application, PluginApi})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_ui_slint",
+                krates(&[
+                    "mapsloth_domain",
+                    "mapsloth_application",
+                    "mapsloth_plugin_api",
+                ]),
             )
         },
     );

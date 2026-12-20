@@ -7,12 +7,12 @@ use std::{
     collections::HashMap,
 };
 
-use mapsloth_application::{
-    ports::{AssetImages, AssetLookup},
-    prefabs,
+use mapsloth_session::domain::scene::Scene;
+use mapsloth_session::{
+    Intent, Stamp,
+    app::{AssetImages, AssetLookup},
+    stamp_thumbnail,
 };
-use mapsloth_domain::scene::Scene;
-use mapsloth_session::{Intent, Stamp};
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::{
@@ -70,8 +70,8 @@ impl StampShelf {
                     .filter(|(scene, _)| *scene == stamp.scene)
                     .map(|(_, image)| image.clone());
                 let image = fresh.unwrap_or_else(|| {
-                    let image = prefabs::preview(&stamp.scene, assets, images, THUMBNAIL_SIDE)
-                        .map(|p| slint_image(&p.image))
+                    let image = stamp_thumbnail(&stamp.scene, assets, images, THUMBNAIL_SIDE)
+                        .map(|image| slint_image(&image))
                         .unwrap_or_default();
                     thumbnails.insert(stamp.key.clone(), (stamp.scene.clone(), image.clone()));
                     image

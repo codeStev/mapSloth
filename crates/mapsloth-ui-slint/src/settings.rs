@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use mapsloth_application::settings::Settings;
-use mapsloth_domain::{color::Color, scene::ContentHash};
+use mapsloth_session::app::Settings;
+use mapsloth_session::domain::{color::Color, scene::ContentHash};
 
 use mapsloth_session::Intent;
 

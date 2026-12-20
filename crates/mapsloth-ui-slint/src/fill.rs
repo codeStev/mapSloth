@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use mapsloth_domain::geometry::Point;
+use mapsloth_session::domain::geometry::Point;
 
 use crate::State;
 
