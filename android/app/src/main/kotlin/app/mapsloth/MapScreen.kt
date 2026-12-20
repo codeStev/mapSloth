@@ -207,7 +207,7 @@ private fun HintPill(core: Core, modifier: Modifier) {
         // are put (ADR-0097: a switch, as a tablet has no Ctrl).
         TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap) }
         IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
-            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map")
+            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map", tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
