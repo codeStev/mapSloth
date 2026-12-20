@@ -7,50 +7,19 @@
 // (errors still show in dialogs).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-    sync::Arc,
-};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
-use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
-use mapsloth_adapter_file::{
-    FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore, SystemSecretStore,
-};
-use mapsloth_application::{
-    ports::{AssetImages, AssetLibrary, IdGenerator},
-    settings::SettingsStore,
-};
-use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
-use mapsloth_export_image::PngExporter;
-use mapsloth_export_pdf::PdfPrintWriter;
-use mapsloth_export_uvtt::UvttExporter;
-use mapsloth_import_dungeondraft::DungeondraftImporter;
+use mapsloth_adapter_file::{FilePrefabStore, FileSceneRepository, SystemSecretStore};
+use mapsloth_application::settings::SettingsStore;
 use mapsloth_mcp::{McpService, Ports, SERVICE_ID, configured_url, run_stdio_bridge};
-use mapsloth_plugin_api::Exporter;
 use mapsloth_render::GlViewport;
-use mapsloth_ui_slint::{OpenLibrary, Services, run, startup_error};
-use uuid::Uuid;
-
-/// Random UUIDv4 ids for everything created in the app.
-struct RandomIdGenerator;
-
-impl IdGenerator for RandomIdGenerator {
-    fn next_id(&mut self) -> u128 {
-        Uuid::new_v4().as_u128()
-    }
-}
+use mapsloth_ui_slint::{Services, run, startup_error};
+use mapsloth_wiring::{Dirs, Wired, settings_store, wire};
 
 fn env(key: &str) -> Option<PathBuf> {
     std::env::var_os(key)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-}
-
-/// Where the asset library lives: `<data dir>/assets`.
-/// `MAPSLOTH_ASSETS_DIR` overrides it (testing, portable setups).
-fn library_dir() -> PathBuf {
-    env("MAPSLOTH_ASSETS_DIR").unwrap_or_else(|| data_dir().join("assets"))
 }
 
 /// MapSloth's data directory: `$XDG_DATA_HOME/mapsloth` (or
@@ -92,57 +61,65 @@ fn config_dir() -> PathBuf {
     base.unwrap_or_else(|| PathBuf::from(".mapsloth"))
 }
 
-/// All ports wired to their adapters, with the asset library in `dir`.
-fn services(dir: &Path) -> Result<Services, String> {
-    let library = SqliteAssetLibrary::open(dir)
-        .map_err(|e| format!("asset library at {}: {e}", dir.display()))?;
-    let images: Arc<dyn AssetImages> =
-        Arc::new(AssetImageDecoder::open(dir).map_err(|e| e.to_string())?);
-    // The first one is the export dialog's default.
-    let exporters: Vec<Arc<dyn Exporter>> = vec![
-        Arc::new(FoundryExporter),
-        Arc::new(UvttExporter),
-        Arc::new(PngExporter),
-    ];
-    let prefab_dir = data_dir().join("prefabs");
+/// The desktop's directories: the asset library in `<data dir>/assets`
+/// unless `MAPSLOTH_ASSETS_DIR` says otherwise (testing, portable setups).
+fn dirs() -> Dirs {
+    let data = data_dir();
+    Dirs {
+        assets: env("MAPSLOTH_ASSETS_DIR").unwrap_or_else(|| data.join("assets")),
+        data,
+        config: config_dir(),
+    }
+}
+
+/// The shared wiring plus the desktop's own pieces: the MCP server, the
+/// system's password store, the user's themes.
+fn services(dirs: &Dirs) -> Result<Services, String> {
+    let Wired {
+        repository,
+        ids,
+        library,
+        images,
+        open_library,
+        exporters,
+        recovery,
+        settings,
+        importers,
+        tools,
+        prefabs,
+        links,
+        printer,
+    } = wire(dirs)?;
     let mcp = McpService::new(Ports {
-        images: images.clone(),
-        prefabs: Box::new(FilePrefabStore::new(prefab_dir.clone())),
+        images: Arc::clone(&images),
+        prefabs: Box::new(FilePrefabStore::new(dirs.prefabs())),
         exporters: exporters.clone(),
         maps: Arc::new(FileSceneRepository),
     });
-    let owned = dir.to_path_buf();
-    let open_library: OpenLibrary = Arc::new(move || {
-        SqliteAssetLibrary::open(&owned).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
-    });
     Ok(Services {
-        repository: Arc::new(FileSceneRepository),
-        ids: Box::new(RandomIdGenerator),
+        repository,
+        ids,
         viewport: Box::new(GlViewport::default()),
-        library: Box::new(library),
-        images: images.clone(),
+        library,
+        images,
         open_library,
-        recovery: Box::new(FileRecoveryStore::new(data_dir().join("recovery"))),
-        tools: mapsloth_tools::built_in(Arc::new(FilePrefabStore::new(prefab_dir.clone())), images),
-        prefabs: Box::new(FilePrefabStore::new(prefab_dir)),
+        recovery,
+        tools,
+        prefabs,
         services: vec![Box::new(mcp)],
-        themes_dir: Some(config_dir().join("themes")),
-        importers: vec![Arc::new(DungeondraftImporter)],
-        settings: Box::new(settings_store()),
+        themes_dir: Some(dirs.config.join("themes")),
+        importers,
+        settings,
         exporters,
-        links: vec![Arc::new(FoundryVttLink)],
-        secrets: Some(Arc::new(SystemSecretStore::new(config_dir()))),
-        printer: Arc::new(PdfPrintWriter),
+        links,
+        secrets: Some(Arc::new(SystemSecretStore::new(dirs.config.clone()))),
+        printer,
     })
-}
-
-fn settings_store() -> FileSettingsStore {
-    FileSettingsStore::new(config_dir().join("settings.json"))
 }
 
 /// Bridges stdio to the app's MCP server, on the port from the settings.
 fn mcp_stdio() -> ExitCode {
-    let settings = settings_store().load().ok();
+    let settings = settings_store(&dirs()).load().ok();
     let options = settings.as_ref().and_then(|s| s.services.get(SERVICE_ID));
     match run_stdio_bridge(configured_url(options)) {
         Ok(()) => ExitCode::SUCCESS,
@@ -161,7 +138,7 @@ fn main() -> ExitCode {
         return mcp_stdio();
     }
     let open = std::env::args_os().nth(1).map(PathBuf::from);
-    let result = services(&library_dir()).and_then(|services| run(services, open));
+    let result = services(&dirs()).and_then(|services| run(services, open));
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

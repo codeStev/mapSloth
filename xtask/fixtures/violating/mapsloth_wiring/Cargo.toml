@@ -1,0 +1,10 @@
+[package]
+name = "mapsloth_wiring"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_app = { path = "../mapsloth_app" }
+mapsloth_android = { path = "../mapsloth_android" }
+mapsloth_ui_slint = { path = "../mapsloth_ui_slint" }

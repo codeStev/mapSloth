@@ -17,6 +17,7 @@ members = [
     "crates/mapsloth-mcp",
     "crates/mapsloth-session",
     "crates/mapsloth-ui-slint",
+    "crates/mapsloth-wiring",
     "crates/sloth-ui",
     "crates/mapsloth-app",
     "xtask",
@@ -55,6 +56,7 @@ sloth-ui = { path = "crates/sloth-ui" }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
 mapsloth-session = { path = "crates/mapsloth-session" }
+mapsloth-wiring = { path = "crates/mapsloth-wiring" }
 
 # File format (ADR-0020).
 serde = { version = "1.0", features = ["derive"] }
