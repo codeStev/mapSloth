@@ -5,10 +5,10 @@
 use std::{collections::VecDeque, path::Path, sync::Arc};
 
 use mapsloth_application::secrets::MemorySecretStore;
+use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::{
     Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
     app::{IdGenerator, ImageCache, SnapSettings},
-    domain::geometry::Point,
     plugin_api::PointerPhase,
     scenario::{self, Reply, Scenario, Step},
 };

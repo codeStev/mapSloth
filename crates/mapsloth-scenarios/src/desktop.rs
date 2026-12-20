@@ -9,10 +9,8 @@ use mapsloth_application::{
     ports::{Viewport, ViewportError, ViewportFrame},
     secrets::MemorySecretStore,
 };
-use mapsloth_session::{
-    domain::geometry::Point,
-    scenario::{Scenario, Step},
-};
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::scenario::{Scenario, Step};
 use mapsloth_ui_slint::{
     Services,
     testing::{TestWindow, on_ui_thread},
