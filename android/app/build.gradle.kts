@@ -1,8 +1,13 @@
+import com.github.jk1.license.filter.DependencyFilter
+import com.github.jk1.license.filter.LicenseBundleNormalizer
+import com.github.jk1.license.render.ReportRenderer
+import com.github.jk1.license.render.TextReportRenderer
 import org.gradle.api.tasks.Exec
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.license.report)
 }
 
 /** The Cargo workspace with the Rust core. */
@@ -103,4 +108,17 @@ tasks.register("parityCheck") {
     group = "verification"
     description = "Compiles the exhaustive parity whens over the session's intents and events."
     dependsOn("compileDebugUnitTestKotlin")
+}
+
+/**
+ * The Gradle dependencies' licences (ADR-0057, ADR-0102): `checkLicense`
+ * fails on one not in `allowed-licenses.json` (permissive only, like
+ * deny.toml); `generateLicenseReport` writes their notices for the app's
+ * third-party licences. Only what the APK contains.
+ */
+licenseReport {
+    configurations = arrayOf("releaseRuntimeClasspath")
+    filters = arrayOf<DependencyFilter>(LicenseBundleNormalizer())
+    allowedLicensesFile = rootProject.file("allowed-licenses.json")
+    renderers = arrayOf<ReportRenderer>(TextReportRenderer("THIRD-PARTY-NOTICES.txt"))
 }

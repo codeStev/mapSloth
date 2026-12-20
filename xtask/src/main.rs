@@ -8,7 +8,7 @@
 //!   only if every lint reports a violation there.
 //! - `gen`: regenerate `pup.ron` only.
 //! - `parity`: the UI parity scan (ADR-0099).
-//! - `check --full` also runs `./gradlew parityCheck` where `ANDROID_HOME` is set.
+//! - `check --full` also runs `./gradlew checkLicense parityCheck` where `ANDROID_HOME` is set.
 //! - `--parity=warn` (after `check` or `check --full`): UI parity gaps
 //!   only warn; refused when `CI` is set, so nothing with gaps merges.
 
@@ -246,18 +246,16 @@ fn check_full(mode: Parity) -> Result<()> {
     check(mode)?;
     pup_fixture()?;
     step(&repo_root(), "cargo", &["deny", "check"])?;
-    android_parity(mode)
+    android_checks(mode)
 }
 
-/// The Kotlin half of the parity gate (`./gradlew parityCheck`), where the
-/// Android SDK is set up (`ANDROID_HOME`); CI runs it in its Android job.
-/// Left out with `--parity=warn`.
-fn android_parity(mode: Parity) -> Result<()> {
-    if mode == Parity::Warn {
-        return Ok(());
-    }
+/// The Android app's checks where its SDK is set up (`ANDROID_HOME`; CI
+/// runs them in its Android job): the Gradle dependencies' licences
+/// (`checkLicense`, ADR-0102) and the Kotlin half of the parity gate
+/// (`parityCheck`, left out with `--parity=warn`).
+fn android_checks(mode: Parity) -> Result<()> {
     if std::env::var_os("ANDROID_HOME").is_none() {
-        println!("xtask: no ANDROID_HOME, ./gradlew parityCheck left to CI");
+        println!("xtask: no ANDROID_HOME, the Gradle checks are left to CI");
         return Ok(());
     }
     let gradlew = if cfg!(windows) {
@@ -265,9 +263,9 @@ fn android_parity(mode: Parity) -> Result<()> {
     } else {
         "./gradlew"
     };
-    step(
-        &repo_root().join("android"),
-        gradlew,
-        &["-q", "parityCheck"],
-    )
+    let mut tasks = vec!["-q", "checkLicense"];
+    if mode == Parity::Strict {
+        tasks.push("parityCheck");
+    }
+    step(&repo_root().join("android"), gradlew, &tasks)
 }
