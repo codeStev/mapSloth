@@ -1,0 +1,22 @@
+# Android dependencies: stable and broadly used, permissive licences
+# (ADR-0018, ADR-0057, ADR-0102).
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+compose-bom = "2026.12.00"
+activity-compose = "1.13.1"
+jna = "5.19.1"
+
+[libraries]
+compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
+# UniFFI's Kotlin bindings call the Rust library through JNA (ADR-0101).
+jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

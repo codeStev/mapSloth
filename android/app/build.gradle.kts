@@ -1,0 +1,95 @@
+import org.gradle.api.tasks.Exec
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+/** The Cargo workspace with the Rust core. */
+val workspace: File = rootDir.parentFile
+/** Where cargo-ndk puts the Rust library, by ABI. */
+val rustLibs = layout.buildDirectory.dir("rust/jniLibs")
+/** The Kotlin bindings UniFFI generates from it (never edited, ADR-0101). */
+val bindings = layout.buildDirectory.dir("generated/uniffi")
+/** Rust in release mode unless `-Prust.debug` (debug Rust is slow to draw). */
+val rustRelease = !project.hasProperty("rust.debug")
+val rustProfile = if (rustRelease) "release" else "debug"
+
+android {
+    namespace = "app.mapsloth"
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
+
+    defaultConfig {
+        applicationId = "app.mapsloth"
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.2.0"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    buildFeatures { compose = true }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.directories.add(rustLibs.get().asFile.path)
+            kotlin.directories.add(bindings.get().asFile.path)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+kotlin { jvmToolchain(17) }
+
+/** Builds the Rust library for the device with cargo-ndk (ADR-0102). */
+val cargoBuild = tasks.register<Exec>("cargoBuild") {
+    group = "rust"
+    description = "Builds libmapsloth_android.so for arm64-v8a."
+    workingDir = workspace
+    val args = mutableListOf(
+        "cargo", "ndk", "-t", "arm64-v8a", "-P", "30",
+        "-o", rustLibs.get().asFile.path,
+        "build", "-p", "mapsloth-android",
+    )
+    if (rustRelease) args += "--release"
+    commandLine(args)
+    outputs.dir(rustLibs)
+    outputs.upToDateWhen { false } // cargo knows what changed
+}
+
+/** Generates the Kotlin bindings from the built library (ADR-0101). */
+val uniffiBindgen = tasks.register<Exec>("uniffiBindgen") {
+    group = "rust"
+    description = "Generates the UniFFI Kotlin bindings."
+    dependsOn(cargoBuild)
+    workingDir = workspace
+    val library = workspace.resolve("target/aarch64-linux-android/$rustProfile/libmapsloth_android.so")
+    commandLine(
+        "cargo", "run", "-q", "-p", "mapsloth-android", "--features", "bindgen",
+        "--bin", "uniffi-bindgen", "--", "generate",
+        "--library", library.path,
+        "--language", "kotlin", "--no-format",
+        "--out-dir", bindings.get().asFile.path,
+    )
+    outputs.dir(bindings)
+    outputs.upToDateWhen { false }
+}
+
+tasks.named("preBuild") { dependsOn(uniffiBindgen) }
+
+dependencies {
+    val bom = platform(libs.compose.bom)
+    implementation(bom)
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.compose.ui.tooling.preview)
+    implementation(libs.activity.compose)
+    implementation("${libs.jna.get()}@aar")
+    debugImplementation(libs.compose.ui.tooling)
+}

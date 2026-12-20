@@ -8,9 +8,9 @@ mod recovery;
 mod secrets;
 mod settings;
 
-use std::path::Path;
+use std::{path::Path, time::UNIX_EPOCH};
 
-use mapsloth_application::ports::{RepositoryError, SceneRepository};
+use mapsloth_application::ports::{RepositoryError, SceneRepository, StoredMap};
 use mapsloth_domain::scene::Scene;
 pub use prefabs::FilePrefabStore;
 pub use recovery::FileRecoveryStore;
@@ -22,7 +22,34 @@ use sloth_format::{FormatError, read_map_file, write_map_file};
 #[derive(Debug, Default, Clone, Copy)]
 pub struct FileSceneRepository;
 
+/// The extension of map files.
+const MAP_EXTENSION: &str = "slothmap";
+
 impl SceneRepository for FileSceneRepository {
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(RepositoryError::Io(e.to_string())),
+        };
+        let mut maps: Vec<StoredMap> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == MAP_EXTENSION))
+            .map(|path| {
+                let modified = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                StoredMap { path, modified }
+            })
+            .collect();
+        maps.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(maps)
+    }
+
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
         let doc = read_map_file(path).map_err(error)?;
         mapping::to_domain(doc).map_err(RepositoryError::Invalid)

@@ -13,7 +13,7 @@ use mapsloth_application::{
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetLookup,
         AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
-        SceneRepository, SequentialIdGenerator, TagSet,
+        SceneRepository, SequentialIdGenerator, StoredMap, TagSet,
     },
     testing::MemoryPrefabStore,
 };
@@ -163,6 +163,9 @@ pub(crate) fn test_ports() -> Ports {
 struct MemorySceneRepository(Mutex<HashMap<PathBuf, Scene>>);
 
 impl SceneRepository for MemorySceneRepository {
+    fn list(&self, _: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+        Ok(Vec::new())
+    }
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
         self.0
             .lock()

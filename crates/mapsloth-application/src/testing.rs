@@ -20,7 +20,7 @@ use crate::{
     ports::{
         AssetError, AssetFacets, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
         ImportReport, PackInfo, PrefabInfo, PrefabStore, Recovery, RecoveryStore, RepositoryError,
-        SceneRepository, SequentialIdGenerator,
+        SceneRepository, SequentialIdGenerator, StoredMap,
     },
 };
 
@@ -33,6 +33,19 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct MemorySceneRepository(Mutex<HashMap<PathBuf, Scene>>);
 
 impl SceneRepository for MemorySceneRepository {
+    /// The maps whose path is in `dir`, all written at time 0.
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+        let mut maps: Vec<StoredMap> = locked(&self.0)
+            .keys()
+            .filter(|p| p.parent() == Some(dir))
+            .map(|path| StoredMap {
+                path: path.clone(),
+                modified: 0,
+            })
+            .collect();
+        maps.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(maps)
+    }
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
         locked(&self.0)
             .get(path)

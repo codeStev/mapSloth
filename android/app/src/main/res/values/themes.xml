@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the window before Compose draws; Compose themes the rest. -->
+    <style name="Theme.MapSloth" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101214</item>
+        <item name="android:statusBarColor">#181b1e</item>
+        <item name="android:navigationBarColor">#101214</item>
+    </style>
+</resources>
