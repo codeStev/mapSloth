@@ -694,7 +694,7 @@ pub enum PanelEvent {
 pub type ToolSettings = BTreeMap<String, String>;
 
 /// An interactive editing tool (select, place, wall, …). Named `*Tool`.
-pub trait Tool {
+pub trait Tool: Send {
     /// Stable id, e.g. `mapsloth.light`.
     fn id(&self) -> &str;
 

@@ -14,6 +14,7 @@ use crate::{Event, Session};
 /// What the connection fields hold (a typed key is taken and cleared; a
 /// kept one is never shown).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ConnForm {
     /// The connection's name.
     pub name: String,

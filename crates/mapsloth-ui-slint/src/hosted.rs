@@ -18,7 +18,7 @@ use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel
 
 use crate::{
     MainWindow, Shared, State,
-    assets::slint_image,
+    assets::{slint_image, thumbnail},
     generated::{
         PanelAsset, PanelCell, PanelItem, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow,
     },
@@ -179,7 +179,7 @@ trait RowImages {
 
 impl RowImages for State {
     fn thumbnail(&self, hash: &ContentHash) -> (slint::Image, bool) {
-        self.assets.thumbnail(hash)
+        thumbnail(&self.assets, hash)
     }
 
     fn name(&self, hash: &ContentHash) -> String {

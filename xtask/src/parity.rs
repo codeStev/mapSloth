@@ -111,12 +111,13 @@ fn top_level_lines(body: &str) -> Vec<&str> {
 }
 
 /// Reads the session's contract from its sources in `session` (test
-/// files left out).
+/// files left out, and `ffi.rs`: its UniFFI mirrors of other crates'
+/// types aren't the session's view state).
 pub fn contract(session: &Path) -> Contract {
     let mut c = Contract::default();
     for file in sources(session, &[]) {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name.ends_with("_tests.rs") || name == "tests.rs" {
+        if name.ends_with("_tests.rs") || name == "tests.rs" || name == "ffi.rs" {
             continue;
         }
         let Ok(text) = fs::read_to_string(&file) else {
