@@ -15,25 +15,33 @@
 
 mod dragging;
 mod editing;
+mod export;
 mod files;
+mod import;
+mod jobs;
 mod levels;
 mod library;
+mod print;
 mod stamps;
 mod tools;
+mod vtt;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use editing::{DARKNESS, darkness_index};
+pub use export::RESOLUTIONS;
+pub use jobs::Changed;
 pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
 pub use library::{FilterRow, Filters};
+use mapsloth_application::secrets::SecretStore;
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{
     autosave::Autosave,
     camera::Camera,
     document::Document,
     ports::{
-        AssetFacets, AssetLibrary, AssetLookup, AssetQuery, AssetSummary, IdGenerator, PrefabStore,
-        Recovery, RecoveryStore, SceneRepository,
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLookup, AssetQuery, AssetSummary,
+        IdGenerator, PrefabStore, Recovery, RecoveryStore, SceneRepository,
     },
     selection::Selection,
     snap::{Guide, SnapSettings},
@@ -45,9 +53,15 @@ use mapsloth_domain::{
     id::{DoorId, LayerId},
     scene::{ContentHash, GridKind, LayerKind},
 };
-use mapsloth_plugin_api::{Handled, Importer, Modifiers, PanelEvent, Tool, ToolKey};
+use mapsloth_plugin_api::{
+    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Tool, ToolKey, VttLink,
+};
+pub use print::{
+    PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
+};
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
+pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
@@ -190,6 +204,92 @@ pub enum Intent {
     MoveSelectionToLayer,
     /// New objects go on this layer.
     TargetLayer(LayerId),
+    /// Export the map in format `format` (asks for the file).
+    Export {
+        /// Index into [`Session::export_formats`].
+        format: usize,
+        /// Pixels per grid cell.
+        ppc: u32,
+    },
+    /// Import Dungeondraft packs into the library (asks for them).
+    ImportPacks,
+    /// Import a folder of images into the library (asks for it).
+    ImportFolder,
+    /// Turn print mode on, with what the print panel asks for.
+    EnterPrint(PrintForm),
+    /// Back from print mode to the map.
+    LeavePrint,
+    /// The print panel changed: lay the print out again.
+    PrintChanged(PrintForm),
+    /// Print level `row` of the panel's list as `role` (its index in the
+    /// row's roles).
+    SetPrintRole {
+        /// The row.
+        row: usize,
+        /// The role's index.
+        role: usize,
+    },
+    /// Print level `row`'s roof as an overlay, or not.
+    SetPrintRoof {
+        /// The row.
+        row: usize,
+        /// Printed.
+        roof: bool,
+    },
+    /// Print levels of another map too (asks for it).
+    PickPrintMap,
+    /// Print only the open map's levels again.
+    DropPrintMap,
+    /// Save the print (asks where).
+    SavePrint(PrintForm),
+    /// The send dialog opened on target `target` (0: File, then the
+    /// connections; the UI keeps which one is chosen).
+    VttOpened(usize),
+    /// The send dialog's target changed (0: File, then the connections).
+    VttTargetChanged(usize),
+    /// List the chosen connection's worlds again.
+    VttRefresh,
+    /// A world was picked in the send dialog (`None`: none).
+    VttWorldPicked(Option<usize>),
+    /// A row of the *Where* tree was picked.
+    VttRowPicked {
+        /// The row.
+        row: usize,
+        /// The scene name typed (for what *Send* does).
+        scene_name: String,
+    },
+    /// Create a folder in the picked world, in the picked folder.
+    VttCreateFolder(String),
+    /// Send the map to the chosen connection.
+    VttSend(SendForm),
+    /// *Update in Foundry*: send again where the map went last.
+    VttQuickSend {
+        /// Pixels per grid cell.
+        ppc: u32,
+    },
+    /// *VTT connections* opened.
+    ConnOpened,
+    /// Another connection was picked there (the fields as they are go to
+    /// the one shown first).
+    ConnPicked {
+        /// Its index among the connections.
+        index: usize,
+        /// The fields.
+        form: ConnForm,
+    },
+    /// Add a connection.
+    ConnAdd(ConnForm),
+    /// Remove the connection shown, with its key.
+    ConnRemove,
+    /// Remove the connection's kept API key.
+    ConnForgetKey,
+    /// Check the connection shown (asks its relay for its worlds).
+    ConnCheck(ConnForm),
+    /// Take the fields into the connection shown.
+    ConnApply(ConnForm),
+    /// The session signalled news ([`SessionPorts::changed`]): take what
+    /// the background jobs handed back.
+    Poll,
     /// A stamp was picked in the library: the tool that stamps prefabs
     /// gets it (`Handled::No`: there is none).
     PickPrefab(String),
@@ -274,6 +374,15 @@ pub enum Answer {
     ShrinkMap(bool),
     /// To [`Event::AskRemoveTerrain`]: remove it (`true`).
     RemoveTerrain(bool),
+    /// To [`Event::AskReplaceFiles`]: replace them (`true`).
+    ReplaceFiles(bool),
+    /// To [`Event::AskPacks`]: the files picked (none: cancelled).
+    Paths(Vec<PathBuf>),
+    /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
+    ImportRestricted(bool),
+    /// To [`Event::AskUpdateScene`] and [`Event::AskReplaceScene`]: send
+    /// (`true`).
+    SendScene(bool),
 }
 
 /// What to do with unsaved changes.
@@ -326,6 +435,76 @@ pub enum Event {
         /// stale.
         library_changed: bool,
     },
+    /// Ask for packs to import (several files of this kind); answer with
+    /// [`Answer::Paths`].
+    AskPacks {
+        /// The kind of file.
+        filter: FileFilter,
+    },
+    /// Ask whether to import packs whose authors ask other mapping
+    /// software not to read them (never refused, ADR-0031); answer with
+    /// [`Answer::ImportRestricted`].
+    AskImportRestricted {
+        /// The packs' names.
+        packs: Vec<String>,
+    },
+    /// Assets were imported: what the UI cached about them is stale.
+    LibraryImported,
+    /// Ask before updating scene `name` sent to `world` earlier; answer
+    /// with [`Answer::SendScene`].
+    AskUpdateScene {
+        /// The scene's name.
+        name: String,
+        /// The world's title.
+        world: String,
+    },
+    /// Ask before updating a scene MapSloth didn't send in `world`; answer
+    /// with [`Answer::SendScene`].
+    AskReplaceScene {
+        /// The world's title.
+        world: String,
+    },
+    /// Fill the send dialog's fields.
+    FillSendFields {
+        /// The scene's name.
+        scene_name: String,
+        /// Shown in the navigation.
+        navigation: bool,
+        /// Activated.
+        activate: bool,
+        /// Starts at the map's view.
+        start_view: bool,
+    },
+    /// Close the send dialog (the send runs).
+    CloseSendDialog,
+    /// Choose *File* as the send target again (the connection chosen was
+    /// removed).
+    SendTargetReset,
+    /// Open *VTT connections* (there is none to send with).
+    OpenVttConnections,
+    /// Open the send dialog (no world picked yet).
+    OpenSendDialog,
+    /// A folder was created: the new folder's field empties.
+    FolderCreated,
+    /// Fill *VTT connections*' fields with the connection shown.
+    FillConnFields {
+        /// Its name.
+        name: String,
+        /// Its relay's address.
+        url: String,
+        /// Smaller images.
+        smaller: bool,
+    },
+    /// The typed API key was kept: its field empties.
+    ConnKeyTaken,
+    /// Ask whether to replace files an export would write; answer with
+    /// [`Answer::ReplaceFiles`].
+    AskReplaceFiles {
+        /// The folder they are in.
+        folder: PathBuf,
+        /// Their names, relative to the folder.
+        files: Vec<String>,
+    },
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].
     AskRemoveTerrain {
@@ -353,6 +532,16 @@ pub enum PathRequest {
         /// The kinds of file that open.
         filters: Vec<FileFilter>,
     },
+    /// Where to export the map to, as one of these kinds (the chosen one
+    /// first).
+    Export {
+        /// The file name suggested (without extension).
+        suggested: String,
+        /// The kinds of file written.
+        filters: Vec<FileFilter>,
+    },
+    /// A folder of images to import.
+    Folder,
     /// Where to save the map.
     Save {
         /// The file name suggested.
@@ -384,7 +573,26 @@ pub struct SessionPorts {
     pub tools: Vec<Box<dyn Tool>>,
     /// The saved stamps (ADR-0034).
     pub prefabs: Box<dyn PrefabStore>,
+    /// Export formats (the first is the default).
+    pub exporters: Vec<Arc<dyn Exporter>>,
+    /// Opens the asset library again, for background jobs.
+    pub open_library: OpenLibrary,
+    /// Decodes asset images (for baking).
+    pub images: Arc<dyn AssetImages>,
+    /// Writes printed posters (ADR-0091).
+    pub printer: Arc<dyn PrintWriter>,
+    /// Running VTTs a map can be sent to (ADR-0073).
+    pub links: Vec<Arc<dyn VttLink>>,
+    /// Where the connections' API keys are kept (ADR-0078).
+    pub secrets: Arc<dyn SecretStore>,
+    /// The change signal (ADR-0098): called from any thread when the
+    /// session has news; the UI then sends [`Intent::Poll`].
+    pub changed: Changed,
 }
+
+/// Opens another handle to the asset library, e.g. for a background job.
+pub type OpenLibrary =
+    Arc<dyn Fn() -> Result<Box<dyn AssetLibrary + Send>, AssetError> + Send + Sync>;
 
 /// What the UI still owns and lends the session for one intent, until its
 /// step of ADR-0098 moves it here.
@@ -437,6 +645,22 @@ enum Pending {
     ShrinkMap(editing::Shrink),
     /// Whether to remove the current level's terrain.
     RemoveTerrain,
+    /// Where to export to.
+    ExportPath(export::PendingExport),
+    /// Whether to replace the files the export would write.
+    ExportReplace(export::PendingExport),
+    /// The packs to import.
+    ImportPaths,
+    /// The folder to import.
+    ImportFolder,
+    /// Whether to import these, some asking not to be read.
+    ImportRestricted(Vec<PathBuf>),
+    /// Another map to print levels of.
+    PrintMap,
+    /// Where to save the print.
+    PrintPath,
+    /// Whether to send over the scene found.
+    SendScene(Box<vtt::Check>),
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -463,6 +687,11 @@ pub struct Session {
     drag: Option<dragging::Drag>,
     stamps: stamps::Stamps,
     levels_revision: u64,
+    jobs: jobs::Jobs,
+    exporting: bool,
+    importing: bool,
+    print: print::PrintMode,
+    vtt: vtt::Vtt,
     guides: Vec<Guide>,
     pending: Option<Pending>,
     events: VecDeque<Event>,
@@ -474,6 +703,8 @@ impl Session {
     /// A session on `document`.
     pub fn new(mut ports: SessionPorts, document: Document) -> Self {
         let tools = tools::Tools::new(std::mem::take(&mut ports.tools));
+        let jobs = jobs::Jobs::new(Arc::clone(&ports.changed));
+        let vtt = vtt::Vtt::new(ports.links.clone(), Arc::clone(&ports.secrets));
         Self {
             ports,
             tools,
@@ -486,6 +717,11 @@ impl Session {
             drag: None,
             stamps: stamps::Stamps::default(),
             levels_revision: 0,
+            jobs,
+            exporting: false,
+            importing: false,
+            print: print::PrintMode::default(),
+            vtt,
             guides: Vec::new(),
             autosave: Autosave::default(),
             pending: None,
@@ -557,6 +793,33 @@ impl Session {
             Intent::SetLayerTiles(on) => self.set_layer_tiles(on),
             Intent::MoveSelectionToLayer => self.move_selection_to_layer(),
             Intent::TargetLayer(id) => self.target_layer_picked(id),
+            Intent::Export { format, ppc } => self.export(format, ppc),
+            Intent::Poll => self.poll(),
+            Intent::ImportPacks => self.import_packs(),
+            Intent::ImportFolder => self.import_folder(),
+            Intent::EnterPrint(form) => self.enter_print(form),
+            Intent::LeavePrint => self.leave_print(),
+            Intent::PrintChanged(form) => self.print_changed(form),
+            Intent::SetPrintRole { row, role } => self.set_print_role(row, role),
+            Intent::SetPrintRoof { row, roof } => self.set_print_roof(row, roof),
+            Intent::PickPrintMap => self.pick_print_map(),
+            Intent::DropPrintMap => self.drop_print_map(),
+            Intent::SavePrint(form) => self.save_print(form),
+            Intent::VttOpened(target) => self.vtt_opened(target),
+            Intent::VttTargetChanged(target) => self.vtt_target_changed(target),
+            Intent::VttRefresh => self.vtt_refresh(),
+            Intent::VttWorldPicked(world) => self.vtt_world_picked(world),
+            Intent::VttRowPicked { row, scene_name } => self.vtt_row_picked(row, scene_name),
+            Intent::VttCreateFolder(name) => self.vtt_create_folder(&name),
+            Intent::VttSend(form) => self.vtt_send(form),
+            Intent::VttQuickSend { ppc } => self.vtt_quick_send(ppc),
+            Intent::ConnOpened => self.conn_opened(),
+            Intent::ConnPicked { index, form } => self.conn_picked(index, &form),
+            Intent::ConnAdd(form) => self.conn_add(&form),
+            Intent::ConnRemove => self.conn_remove(),
+            Intent::ConnForgetKey => self.conn_forget_key(),
+            Intent::ConnCheck(form) => self.conn_check(&form),
+            Intent::ConnApply(form) => self.conn_apply(&form),
             Intent::PickPrefab(key) => return self.prefab_picked(&key, cx),
             Intent::Panel(event) => return self.panel_event(&event, cx),
             Intent::PanelNumber { id, text } => return self.panel_number(&id, &text, cx),
@@ -666,6 +929,30 @@ impl Session {
             (Pending::RemoveTerrain, Answer::RemoveTerrain(agreed)) => {
                 self.remove_terrain_answered(agreed);
             }
+            (Pending::ExportPath(pending), Answer::Path(Some(path))) => {
+                self.export_path_picked(pending, path);
+            }
+            (Pending::ExportReplace(pending), Answer::ReplaceFiles(replace)) => {
+                self.export_replace_answered(pending, replace);
+            }
+            (Pending::ImportPaths, Answer::Paths(paths)) => {
+                self.import_picked(paths, cx.library);
+            }
+            (Pending::ImportFolder, Answer::Path(Some(folder))) => {
+                self.import_picked(vec![folder], cx.library);
+            }
+            (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
+                self.import_restricted_answered(paths, import);
+            }
+            (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
+            (Pending::PrintPath, Answer::Path(Some(path))) => self.print_path_picked(path),
+            (Pending::SendScene(check), Answer::SendScene(send)) => {
+                self.send_scene_answered(*check, send);
+            }
+            (Pending::SendScene(_), _) => {
+                // Cancelled: the send stops.
+                self.exporting = false;
+            }
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }
@@ -675,10 +962,16 @@ impl Session {
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
+mod job_tests;
+#[cfg(test)]
 mod levels_tests;
 #[cfg(test)]
 mod library_tests;
 #[cfg(test)]
+mod print_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tool_tests;
+#[cfg(test)]
+mod vtt_tests;

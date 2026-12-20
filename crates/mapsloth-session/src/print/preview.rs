@@ -27,12 +27,15 @@ pub struct LevelImage {
 /// A page drawn for the preview.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Composed {
+    /// What the page is ("Sheet 2-C3").
     pub title: String,
+    /// Its size.
     pub paper: Paper,
     /// The map parts on white paper.
     pub image: DecodedImage,
     /// Path commands per (width, grey), in millimetres.
     pub strokes: Vec<(String, Mm, f32)>,
+    /// Texts on the page, in millimetres.
     pub texts: Vec<Text>,
 }
 

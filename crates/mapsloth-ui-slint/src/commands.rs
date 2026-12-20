@@ -9,7 +9,7 @@ use mapsloth_domain::scene::ContentHash;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    MainWindow, OpenLibrary, Shared, State, action, generated::CommandRow, hosted, refresh, vtt,
+    MainWindow, OpenLibrary, Shared, State, action, generated::CommandRow, hosted, refresh,
     with_state,
 };
 
@@ -163,7 +163,7 @@ fn commands(ui: &MainWindow, s: &State) -> Vec<Entry> {
     for (label, detail, name) in window {
         out.push(Entry::new("Commands", label, detail, Action::Window(name)));
     }
-    for (i, name) in (0..).zip(vtt::targets(s)).skip(1) {
+    for (i, name) in (0..).zip(s.session.vtt_targets()).skip(1) {
         out.push(Entry::new(
             "Commands",
             format!("Send to {name}…"),

@@ -56,10 +56,10 @@ use mapsloth_application::{
     document::{Document, new_scene},
     images::ImageCache,
     ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
-        SceneRepository, Viewport,
+        AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore, SceneRepository,
+        Viewport,
     },
-    secrets::SecretStore,
+    secrets::{MemorySecretStore, SecretStore},
     settings::SettingsStore,
     wall_check::Overlap,
 };
@@ -87,8 +87,7 @@ const DEFAULT_COLOR: &str = "#8a6a4b";
 
 /// Opens another handle to the asset library, e.g. for importing on a
 /// background thread.
-pub type OpenLibrary =
-    Arc<dyn Fn() -> Result<Box<dyn AssetLibrary + Send>, AssetError> + Send + Sync>;
+pub use mapsloth_session::OpenLibrary;
 
 /// The driven ports the UI works with, provided by the composition root.
 pub struct Services {
@@ -181,11 +180,8 @@ struct State {
     vision_from: Option<Point>,
     /// The door whose opening is being previewed, since when (ADR-0069).
     door_preview: Option<(DoorId, Instant)>,
-    importing: bool,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
-    /// An export is running on a background thread.
-    exporting: bool,
     /// The levels below the current one, shown under it.
     below: below::Below,
     status: String,
@@ -329,6 +325,13 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             importers,
             tools,
             prefabs,
+            exporters: services.exporters.clone(),
+            open_library: services.open_library.clone(),
+            images: Arc::clone(&services.images),
+            printer: Arc::clone(&services.printer),
+            links,
+            secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
+            changed: session_changed(&ui),
         },
         Document::new(new_scene(services.ids.as_mut())),
     );
@@ -350,8 +353,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hover: None,
         wall_issue: None,
         overlaps: RefCell::new((None, Vec::new())),
-        importing: false,
-        exporting: false,
         below: below::Below::default(),
         autosave_seconds: 30,
         status,
@@ -362,7 +363,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
-        vtt: vtt::Vtt::new(links, secrets),
+        vtt: vtt::Vtt::default(),
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
     }));
@@ -376,6 +377,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     if library_is_empty {
         state.borrow_mut().status = "Your asset library is empty: use “Import packs…” (Dungeondraft packs) or “Folder…” (images).".into();
     }
+    intents::connect(&ui, &state);
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
@@ -462,7 +464,7 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    ui.set_importing(state.importing);
+    ui.set_importing(state.session.importing());
     ui.set_current_color(
         state
             .session
@@ -476,6 +478,8 @@ fn refresh(ui: &MainWindow, state: &State) {
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
     stamps::show(ui, state);
+    print::show(ui, state);
+    vtt::show(ui, state);
     ui.set_selected_asset(
         state
             .session
@@ -504,6 +508,22 @@ fn refresh(ui: &MainWindow, state: &State) {
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();
+}
+
+/// The session's change signal (ADR-0098): posts one `session-changed`
+/// to the UI thread per batch of news.
+fn session_changed(ui: &MainWindow) -> mapsloth_session::Changed {
+    let weak = ui.as_weak();
+    let posted = Arc::new(AtomicBool::new(false));
+    Arc::new(move || {
+        if !posted.swap(true, Ordering::AcqRel) {
+            let posted = posted.clone();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                posted.store(false, Ordering::Release);
+                ui.invoke_session_changed();
+            });
+        }
+    })
 }
 
 /// Decodes finish on worker threads; post one `images-ready` to the UI

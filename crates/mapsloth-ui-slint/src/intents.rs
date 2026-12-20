@@ -9,7 +9,7 @@ use mapsloth_application::snap::{SnapMode, SnapSettings};
 use mapsloth_plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 
-use crate::{MainWindow, State, browse, files, sound};
+use crate::{MainWindow, State, browse, files, sound, vtt};
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -78,6 +78,8 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
                     query,
                     library_changed,
                 } => s.grid.search(generation, query, library_changed),
+                Event::LibraryImported => s.assets.forget_sizes(),
+                event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),
             }
         }
@@ -126,4 +128,11 @@ fn show_library(ui: &MainWindow, s: &mut State) {
         ui.set_asset_scroll(0.0);
     }
     browse::show(s);
+}
+
+/// The session's change signal arrives on the UI thread: take the news.
+pub fn connect(ui: &MainWindow, state: &crate::Shared) {
+    ui.on_session_changed(crate::action(ui, state, |ui, s| {
+        send(ui, s, Intent::Poll);
+    }));
 }
