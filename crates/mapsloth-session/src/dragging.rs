@@ -148,7 +148,11 @@ impl Session {
             self.document.editor_mut().commit_transaction();
             // Not selected (like the Place tool): a colour picked next is
             // for the next object, not this one.
-            self.set_status("Placed – Ctrl+Z takes it back".into());
+            self.set_status(if self.touch() {
+                "Placed – Undo takes it back".into()
+            } else {
+                "Placed – Ctrl+Z takes it back".into()
+            });
         }
     }
 

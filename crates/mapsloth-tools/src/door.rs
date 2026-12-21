@@ -215,7 +215,10 @@ impl DoorTool {
         if let Some(id) = doors::door_at(cx.scene(), world, reach) {
             cx.selection.clear();
             cx.selection.set_door(Some(id));
-            cx.say("Door selected – O opens or closes it, drag its end dots to resize, Delete removes it");
+            cx.say(cx.view().says(
+            "Door selected – O opens or closes it, drag its end dots to resize, Delete removes it",
+            "Door selected – its panel opens or closes it, drag its end dots to resize, Delete removes it",
+        ));
             return;
         }
         let square = cx.scene().grid.kind == GridKind::Square;
@@ -253,9 +256,20 @@ impl DoorTool {
             Ok(Some(id)) => {
                 cx.selection.clear();
                 cx.selection.set_door(Some(id));
-                "Door added – O opens or closes it".to_string()
+                cx.view()
+                    .says(
+                        "Door added – O opens or closes it",
+                        "Door added – its panel opens or closes it",
+                    )
+                    .to_string()
             }
-            Ok(None) => "Click on a wall to put a door into it".to_string(),
+            Ok(None) => cx
+                .view()
+                .says(
+                    "Click on a wall to put a door into it",
+                    "Tap a wall to put a door into it",
+                )
+                .to_string(),
             Err(e) => format!("Could not add the door: {e}"),
         };
         cx.say(message);
@@ -362,6 +376,9 @@ impl Tool for DoorTool {
     fn hint(&self) -> &str {
         "Click a wall to add a door, snapped to the cell edge (Ctrl: where you click). Click a door to select it; O opens or closes it, drag its end dots to resize it (Ctrl: snapping on/off)."
     }
+    fn touch_hint(&self) -> &str {
+        "Tap a wall to add a door, snapped to the cell edge. Tap a door to select it; its panel opens or closes it, drag its end dots to resize it."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -445,7 +462,7 @@ impl Tool for DoorTool {
         widgets.extend(image_widgets("", &self.look, picked));
         widgets.extend(sound_widgets("sound", self.look.sound, None));
         widgets.push(Widget::Hint(
-            "Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed."
+            view.says("Click a door image in the library (category \"portals\") or drop one here; it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed.", "Tap a door image in the Library (category \"portals\"); it fills the gap. In Foundry the door opens with it, elsewhere it is drawn closed.")
                 .into(),
         ));
         let mut panel = Panel::new(widgets);
@@ -469,10 +486,11 @@ impl Tool for DoorTool {
                 } else {
                     Widget::Button {
                         id: "toggle".into(),
-                        label: if door.state == DoorState::Open {
-                            "Close it (O)"
-                        } else {
-                            "Open it (O)"
+                        label: match (door.state == DoorState::Open, view.touch) {
+                            (true, false) => "Close it (O)",
+                            (true, true) => "Close it",
+                            (false, false) => "Open it (O)",
+                            (false, true) => "Open it",
                         }
                         .into(),
                         enabled: true,
@@ -619,7 +637,10 @@ impl Tool for DoorTool {
     // Like the Wall tool: a clicked asset is the image of new doors.
     fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
         self.look.art = Some(asset.clone());
-        cx.say("New doors get this image – click a wall to put one in");
+        cx.say(cx.view().says(
+            "New doors get this image – click a wall to put one in",
+            "New doors get this image – tap a wall to put one in",
+        ));
         Handled::Yes
     }
 

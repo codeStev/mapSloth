@@ -154,3 +154,56 @@ mod icon_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod touch_tests {
+    use std::sync::Arc;
+
+    use mapsloth_application::{
+        ports::{AssetError, AssetImages, DecodedImage},
+        testing::MemoryPrefabStore,
+    };
+    use mapsloth_domain::scene::ContentHash;
+
+    struct NoImages;
+
+    impl AssetImages for NoImages {
+        fn decode(&self, hash: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+            Err(AssetError::UnknownAsset(hash.clone()))
+        }
+    }
+
+    /// Mouse and keyboard words a touch text must not use (ADR-0109).
+    const MOUSE_WORDS: [&str; 12] = [
+        "click",
+        "Esc",
+        "Enter",
+        "Backspace",
+        "Shift",
+        "Ctrl",
+        "Alt",
+        "wheel",
+        "on the right",
+        "[ and ]",
+        "PageUp",
+        "right-click",
+    ];
+
+    /// Every built-in tool words its touch hint for touch: no clicks, keys
+    /// or the wheel.
+    #[test]
+    fn touch_hints_name_no_mouse_or_keys() {
+        let tools = super::built_in(Arc::new(MemoryPrefabStore::default()), Arc::new(NoImages));
+        for tool in &tools {
+            let hint = tool.touch_hint().to_lowercase();
+            for word in MOUSE_WORDS {
+                assert!(
+                    !hint.contains(&word.to_lowercase()),
+                    "{}'s touch hint says “{word}”: {}",
+                    tool.name(),
+                    tool.touch_hint()
+                );
+            }
+        }
+    }
+}

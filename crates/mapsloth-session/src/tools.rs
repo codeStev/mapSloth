@@ -86,6 +86,8 @@ pub(crate) struct Tools {
     generation: Option<u64>,
     /// The last pointer was a finger (pick distances a finger's size).
     pub(crate) finger: bool,
+    /// The UI is a touch UI: tools word their texts for it (ADR-0109).
+    pub(crate) touch: bool,
 }
 
 impl Tools {
@@ -93,6 +95,7 @@ impl Tools {
         Self {
             list,
             finger: false,
+            touch: false,
             active: None,
             generation: None,
         }
@@ -151,7 +154,19 @@ impl Session {
             color: self.color,
             target_layer: self.document.object_layer().ok(),
             finger: self.tools.finger,
+            touch: self.tools.touch,
         })
+    }
+
+    /// Whether the UI is used by touch and pen (Android): tools and the
+    /// session word their texts for it (ADR-0109).
+    pub fn set_touch(&mut self, touch: bool) {
+        self.tools.touch = touch;
+    }
+
+    /// Whether texts are worded for touch.
+    pub fn touch(&self) -> bool {
+        self.tools.touch
     }
 
     /// The tools, in the order they were given.
@@ -167,7 +182,12 @@ impl Session {
             shortcut: t.shortcut(),
             group: t.group().into(),
             icon: t.icon().into(),
-            hint: t.hint().into(),
+            hint: if self.tools.touch {
+                t.touch_hint()
+            } else {
+                t.hint()
+            }
+            .into(),
             asset_category: t.asset_category().into(),
             cursor: t.cursor(),
             is_brush: t.is_brush(),
@@ -389,6 +409,7 @@ impl Session {
             color: self.color,
             target_layer,
             finger: self.tools.finger,
+            touch: self.tools.touch,
             status: &mut status,
             preview_door: &mut door,
             preview_sound: &mut sound,
@@ -431,7 +452,7 @@ impl Session {
         self.tool_category_changed();
         // How the tool works, until it says something itself.
         if let Some(i) = new {
-            let hint = self.tools.list[i].hint().to_string();
+            let hint = self.info(i).hint;
             self.set_status(hint);
         }
         Handled::Yes

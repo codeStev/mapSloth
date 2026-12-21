@@ -273,3 +273,35 @@ fn the_palette_finds_commands_stamps_and_assets() {
     f.send(Intent::RunPaletteRow(index));
     assert!(f.session.picked_asset().is_some());
 }
+
+/// A touch UI (ADR-0109) gets the tools' touch hints and the session's
+/// own texts worded for touch.
+#[test]
+fn a_touch_ui_gets_texts_worded_for_touch() {
+    struct Worded;
+    impl Tool for Worded {
+        fn id(&self) -> &str {
+            "worded"
+        }
+        fn name(&self) -> &str {
+            "Worded"
+        }
+        fn hint(&self) -> &str {
+            "Click it"
+        }
+        fn touch_hint(&self) -> &str {
+            "Tap it"
+        }
+        fn pointer(&mut self, _: &mut ToolContext, _: &PointerEvent) {}
+    }
+    let mut f = Fixture::with_tools(vec![Box::new(Worded)]);
+    assert_eq!(f.session.tools()[0].hint, "Click it");
+    f.session.set_touch(true);
+    assert_eq!(f.session.tools()[0].hint, "Tap it");
+    f.send(Intent::Paste(None));
+    let said = status(&mut f);
+    assert!(
+        said.contains("Duplicate") && !said.contains("Ctrl"),
+        "{said}"
+    );
+}
