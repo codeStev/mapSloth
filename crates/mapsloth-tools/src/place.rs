@@ -264,9 +264,7 @@ impl Tool for PlaceTool {
                 enabled: self.rotation != 0.0,
             },
             Widget::Hint(if view.touch {
-                format!(
-                    "Goes on layer “{layer}” (tap another in the Layers list); the palette colours it."
-                )
+                format!("Goes on layer “{layer}”; the palette in the Library colours it.")
             } else {
                 format!(
                     "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
