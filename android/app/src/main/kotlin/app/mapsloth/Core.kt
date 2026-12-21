@@ -21,6 +21,7 @@ import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
@@ -58,6 +59,10 @@ class Core(
 
     /** The tool in use. */
     var activeTool by mutableStateOf<ToolInfo?>(null)
+        private set
+
+    /** The active tool's overlay on the map (screen pixels; hover too). */
+    var overlay by mutableStateOf<List<Shape>>(emptyList())
         private set
 
     /** The panel shown: the active tool's settings, or the inspector. */
@@ -196,6 +201,7 @@ class Core(
     private fun refresh(light: Boolean = false) {
         title = session.title()
         session.takeStatus()?.let { status = it }
+        overlay = session.overlay()
         if (light) return
         if (libraryOpen) library = session.library()
         activeTool = session.activeTool()

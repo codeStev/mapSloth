@@ -15,13 +15,13 @@ use mapsloth_application::{
 use mapsloth_domain::{
     color::Color,
     door::DoorSound,
-    geometry::Point,
+    geometry::{Point, Rect},
     id::LayerId,
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
     AssetItem, Cursor, Drops, ListRow, Modifiers, Panel, PanelEvent, Picture, PointerKind,
-    PointerPhase, ToolKey, Widget,
+    PointerPhase, Shape, Style, ToolKey, Widget,
 };
 
 /// Why a value from Kotlin isn't one.
@@ -405,4 +405,64 @@ pub enum SnapMode {
     Cells,
     HalfCells,
     Centers,
+}
+
+// A tool's overlay, drawn by the Compose map (`Session::screen_overlay`).
+
+#[uniffi::remote(Record)]
+pub struct Rect {
+    pub min: Point,
+    pub max: Point,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Style {
+    Draft,
+    Next,
+    Highlight,
+    Warning,
+    Notice,
+    Brush,
+    BrushEdge,
+    Selection,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Shape {
+    Line {
+        points: Vec<Point>,
+        closed: bool,
+        style: Style,
+    },
+    Dots {
+        points: Vec<Point>,
+        style: Style,
+    },
+    Circle {
+        center: Point,
+        radius: f64,
+        style: Style,
+    },
+    Rect {
+        rect: Rect,
+        style: Style,
+    },
+    Label {
+        at: Point,
+        text: String,
+    },
+    Handles {
+        rect: Rect,
+    },
+    Guide {
+        vertical: bool,
+        at: f64,
+    },
+    Image {
+        picture: Picture,
+        at: Point,
+        origin: Point,
+        size: Point,
+        rotation: f64,
+    },
 }
