@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         core?.send(uniffi.mapsloth_session.Intent.AutosaveTick)
+        core?.session?.saveSettings()
     }
 
     /** All files access lives in the system settings. */

@@ -137,9 +137,25 @@ class Core(
         )
     }
 
+    /** Counts up when a map was opened by answering a question (a restore). */
+    var opened by mutableStateOf(0)
+        private set
+
+    /** Autosave (ADR-0029): unsaved changes go to recovery copies regularly. */
+    private val autosave: Runnable = object : Runnable {
+        override fun run() {
+            send(Intent.AutosaveTick)
+            main.postDelayed(this, session.autosaveSeconds().toLong() * 1000)
+        }
+    }
+
     init {
         tools = session.tools()
+        snapMode = session.snapMode()
         refresh()
+        main.postDelayed(autosave, session.autosaveSeconds().toLong() * 1000)
+        // Copies an earlier run left behind (it ended without saving).
+        send(Intent.OfferRecoveries)
     }
 
     /**
@@ -192,8 +208,10 @@ class Core(
 
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {
-        questions.removeFirstOrNull()
+        val question = questions.removeFirstOrNull()
         send(Intent.Answer(answer))
+        // A restored copy is the open map now: show it.
+        if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
     }
 
     private fun handle(event: Event) {
