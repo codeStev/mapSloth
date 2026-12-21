@@ -17,8 +17,8 @@ use mapsloth_session::{
     Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Pixels, Session, SessionPorts,
     ToolInfo, ToolPanel, ViewContext, ViewSwitches,
     app::{
-        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SnapMode,
-        SnapSettings, Viewport,
+        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, Settings,
+        SettingsStore, SnapMode, SnapSettings, Viewport,
     },
     domain::{color::Color, geometry::Point, scene::ContentHash},
     map_cards,
@@ -155,6 +155,10 @@ struct State {
     trouble: Option<String>,
     /// Grid snapping and snapping to objects, as the app sets them.
     snap: (SnapMode, bool),
+    /// The settings as loaded (fields Android doesn't use stay as they are).
+    settings: Settings,
+    /// Where they are kept.
+    settings_store: Box<dyn SettingsStore>,
     /// The map area's left edge in the window and its width, once placed.
     map_area: Option<(f64, f64)>,
 }
@@ -192,7 +196,7 @@ impl MapSloth {
             open_library,
             exporters,
             recovery,
-            settings: _,
+            settings: settings_store,
             importers,
             tools,
             prefabs,
@@ -204,7 +208,7 @@ impl MapSloth {
         cache.set_wake(move || woken.images_ready());
         let changed = Arc::clone(&listener);
         let maps = Arc::clone(&repository);
-        let session = Session::with_new_map(
+        let mut session = Session::with_new_map(
             SessionPorts {
                 repository,
                 recovery,
@@ -222,6 +226,17 @@ impl MapSloth {
             },
             ids.as_mut(),
         );
+        // The user's settings (the session's share, and snapping); a file
+        // that can't be read leaves the defaults (ADR-0063's settings).
+        let settings = settings_store.load().unwrap_or_default();
+        session.restore_settings(&settings);
+        let snap = (
+            SnapMode::ALL
+                .get(settings.snap_mode as usize)
+                .copied()
+                .unwrap_or_default(),
+            settings.snap_objects,
+        );
         Ok(Arc::new(Self {
             state: Mutex::new(State {
                 session,
@@ -231,7 +246,9 @@ impl MapSloth {
                 gl_ready: false,
                 view_size: Point::new(1.0, 1.0),
                 trouble: None,
-                snap: (SnapMode::Cells, false),
+                snap,
+                settings,
+                settings_store,
                 map_area: None,
             }),
             repository: maps,
@@ -373,6 +390,36 @@ impl MapSloth {
     /// attract (ADR-0097: the map corner's switch, no Ctrl on a tablet).
     pub fn set_snap(&self, mode: SnapMode, objects: bool) {
         self.state().snap = (mode, objects);
+    }
+
+    /// Grid snapping as the settings left it.
+    pub fn snap_mode(&self) -> SnapMode {
+        self.state().snap.0
+    }
+
+    /// How often unsaved changes go to recovery copies (ADR-0029).
+    pub fn autosave_seconds(&self) -> u32 {
+        self.state().settings.autosave_seconds
+    }
+
+    /// Stores the user's settings (when the app goes to the background):
+    /// snapping and the session's share; a failure only shows in the
+    /// status line.
+    pub fn save_settings(&self) {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let mut settings = state.settings.clone();
+        settings.snap_mode = SnapMode::ALL
+            .iter()
+            .position(|m| *m == state.snap.0)
+            .unwrap_or(1) as u32;
+        settings.snap_objects = state.snap.1;
+        state.session.store_settings(&mut settings);
+        let settings = settings.sanitized();
+        if let Err(e) = state.settings_store.save(&settings) {
+            state.trouble = Some(format!("Could not save the settings: {e}"));
+        }
+        state.settings = settings;
     }
 
     /// The map area is `width` × `height` logical pixels now, its left

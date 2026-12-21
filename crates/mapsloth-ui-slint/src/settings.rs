@@ -3,11 +3,10 @@
 use std::collections::BTreeMap;
 
 use mapsloth_session::app::Settings;
-use mapsloth_session::domain::{color::Color, scene::ContentHash};
 
 use mapsloth_session::Intent;
 
-use crate::{MainWindow, State, hosted, intents::send, print, services, stamps, theme};
+use crate::{MainWindow, State, intents::send, print, services, stamps, theme};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -27,25 +26,19 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     apply_layout(ui, &settings.layout);
     print::restore_settings(ui, &settings.layout);
     stamps::refresh_if_shown(ui, s);
-    // What was picked lately and the library's filters.
-    if let Some(recent) = settings.layout.get(RECENT) {
-        let recent = recent.split(' ').filter_map(ContentHash::parse).collect();
-        s.session.restore_recent_assets(recent);
-    }
+    // The session's share: tools, colour, recent assets, VTT connections.
+    s.session.restore_settings(settings);
     send(ui, s, Intent::LibraryForTool(ui.get_library_for_tool()));
     send(ui, s, Intent::LibraryRecent(ui.get_library_recent()));
-    s.session.restore_color(Color::from_hex(&settings.color));
     s.autosave_seconds = settings.autosave_seconds;
     theme::set_density(ui, s, settings.density == theme::COMPACT);
     theme::choose(ui, s, &settings.theme);
-    hosted::restore(s, &settings.tools);
     services::restore(ui, s, &settings.services);
-    s.session.restore_vtt_settings(settings.links.clone());
 }
 
 /// The current settings from the window and the state.
 pub fn collect(ui: &MainWindow, s: &State) -> Settings {
-    Settings {
+    let mut settings = Settings {
         snap_mode: index(ui.get_snap_mode()),
         snap_objects: ui.get_snap_objects(),
         light_preview: ui.get_light_preview(),
@@ -53,25 +46,24 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),
-        color: s.session.color().map(Color::to_hex).unwrap_or_default(),
+        color: String::new(),
         browse_open: ui.get_browse_open(),
         map_open: ui.get_map_open(),
         autosave_seconds: s.autosave_seconds,
         theme: s.themes.choice().to_string(),
         density: s.themes.density().to_string(),
-        tools: hosted::settings(s),
+        tools: Default::default(),
         services: services::settings(s),
-        links: s.session.vtt_settings(),
+        links: Default::default(),
         layout: {
             let mut layout = layout(ui);
-            let recent = s.session.recent_assets();
-            let recent: Vec<&str> = recent.iter().map(ContentHash::as_str).collect();
-            layout.insert(RECENT.to_string(), recent.join(" "));
             print::store_settings(ui, &mut layout);
             layout
         },
-    }
-    .sanitized()
+    };
+    // The session's share: tools, colour, recent assets, VTT connections.
+    s.session.store_settings(&mut settings);
+    settings.sanitized()
 }
 
 /// Dock sizes (logical pixels), folded docks and the library's thumbnail
@@ -159,8 +151,6 @@ const FOR_TOOL: &str = "libraryForTool";
 const SHOW_RECENT: &str = "libraryRecent";
 /// The library's tab: `assets` or `stamps`.
 const LIBRARY_TAB: &str = "libraryTab";
-/// Assets picked lately, newest first, separated by spaces.
-const RECENT: &str = "libraryRecentAssets";
 const THUMB_SIZE: &str = "thumbnailSize";
 /// The map's legend is shown (with editor marks); folded to a button.
 const LEGEND: &str = "mapLegend";
