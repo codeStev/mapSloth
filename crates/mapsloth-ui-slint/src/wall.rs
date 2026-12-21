@@ -2,59 +2,27 @@
 //! points, mark and fix overlaps (the Wall tool is in `mapsloth-tools`).
 
 use mapsloth_session::Intent;
-use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::plugin_api::ToolKey;
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{
-    MainWindow, Shared, State, action, door, fill, generated::IssueBadge, hosted, intents::send,
-    light, path,
+    MainWindow, Shared, State, action, fill,
+    generated::IssueBadge,
+    hosted,
+    intents::{look, send},
 };
 
-/// Dots of `radius` logical pixels at `points` (path commands).
-fn dots(s: &State, points: &[Point], radius: f64) -> String {
-    let Some(camera) = s.session.camera() else {
-        return String::new();
-    };
-    points
-        .iter()
-        .map(|p| {
-            let q = camera.world_to_screen(*p, s.map_size);
-            let r = radius;
-            format!(
-                "M {:.1} {:.1} A {r} {r} 0 1 0 {:.1} {:.1} A {r} {r} 0 1 0 {:.1} {:.1} Z ",
-                q.x - r,
-                q.y,
-                q.x + r,
-                q.y,
-                q.x - r,
-                q.y
-            )
-        })
-        .collect()
-}
-
-/// Pushes the outlines of what is being drawn and what is selected: the
-/// draft's points as dots and a line on to the cursor, so the first click
-/// already shows.
+/// Pushes the outlines of what is selected, as the session marks them
+/// (`Session::map_marks`, shared with Android): the selected element's
+/// outline and a selected door's end handles.
 pub fn show_outlines(ui: &MainWindow, s: &State) {
-    // The selected door's ends are handles for resizing.
-    let handles = door::selected_ends(s).map_or_else(Vec::new, |(_, ends)| ends.to_vec());
-    ui.set_draft_dots(dots(s, &handles, 4.0).into());
-    let scene = s.session.document().scene();
-    let highlight = if let Some(p) = path::highlight(s) {
-        p
-    } else if let Some(light) = light::highlight(s) {
-        light
-    } else if let Some(door) = door::highlight(s) {
-        door
-    } else if let Some(wall) = s.session.selection().wall().and_then(|id| scene.wall(id)) {
-        fill::path(s, &wall.points, false)
-    } else if let Some(f) = s.session.selection().fill().and_then(|id| scene.fill(id)) {
-        fill::path(s, &f.polygon, true)
-    } else {
-        String::new()
-    };
+    let paths = look(ui, s, |session, cx| {
+        session
+            .tool_view(cx)
+            .map(|v| hosted::overlay_paths(&v, &session.map_marks(false)))
+    });
+    let [_, dots, _, highlight, ..] = paths.unwrap_or_default();
+    ui.set_draft_dots(dots.into());
     ui.set_highlight_path(highlight.into());
 }
 

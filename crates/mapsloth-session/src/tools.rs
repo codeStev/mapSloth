@@ -207,11 +207,13 @@ impl Session {
             .unwrap_or_default()
     }
 
-    /// The active tool's overlay in the map area's logical pixels, for a
-    /// UI that draws it as it is (Android): positions, radii, rectangles
-    /// and guides on the screen; an image's `origin` and `size` in pixels
-    /// too (its picture and turn as they are).
-    pub fn screen_overlay(&self, cx: &ViewContext) -> Vec<Shape> {
+    /// What the map shows over the art, in the map area's logical pixels
+    /// for a UI that draws it as it is (Android): the session's marks
+    /// ([`Session::map_marks`], Wall check's with `wall_check`), then the
+    /// active tool's overlay. Positions, radii, rectangles and guides on
+    /// the screen; an image's `origin` and `size` in pixels too (its
+    /// picture and turn as they are).
+    pub fn screen_overlay(&self, cx: &ViewContext, wall_check: bool) -> Vec<Shape> {
         let Some(view) = self.view(cx) else {
             return Vec::new();
         };
@@ -219,7 +221,9 @@ impl Session {
         let s = |p: Point| view.to_screen(p);
         let rect = |r: Rect| Rect::spanning(s(r.min), s(r.max));
         let scaled = |p: Point| Point::new(p.x * zoom, p.y * zoom);
-        self.overlay(&view)
+        let mut shapes = self.map_marks(wall_check);
+        shapes.extend(self.overlay(&view));
+        shapes
             .into_iter()
             .map(|shape| match shape {
                 Shape::Line {

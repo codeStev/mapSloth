@@ -602,7 +602,7 @@ fn circle(c: Point, r: f64, out: &mut String) {
 
 /// The overlay's path commands by layer: draft, dots, next, highlight,
 /// warning, notice, brush, selection, guides, brush edge.
-fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 10] {
+pub(crate) fn overlay_paths(v: &ToolView, shapes: &[Shape]) -> [String; 10] {
     let mut out: [String; 10] = Default::default();
     let slot = |style: Style| match style {
         Style::Draft => 0,

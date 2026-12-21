@@ -65,7 +65,11 @@ class Core(
     var activeTool by mutableStateOf<ToolInfo?>(null)
         private set
 
-    /** The active tool's overlay on the map (screen pixels; hover too). */
+    /**
+     * What the map shows over the art: the selection's outline, guides
+     * and the active tool's overlay (screen pixels; hover too). Wall
+     * check's marks come with its switch.
+     */
     var overlay by mutableStateOf<List<Shape>>(emptyList())
         private set
 
@@ -152,6 +156,17 @@ class Core(
     }
 
     /**
+     * The map area is [width] × [height] logical pixels now (a panel or
+     * the inspector came or went): the overlay follows at once, as the
+     * map does.
+     */
+    fun resized(width: Double, height: Double) {
+        session.resize(width, height)
+        overlay = session.overlay(false)
+        redraw()
+    }
+
+    /**
      * A pointer on the map for the active tool, at ([x], [y]) logical
      * pixels in the map area; a pen's [pressure] and what the pointer is
      * (ADR-0103); [shift]: the S Pen's side button is held (the other
@@ -205,7 +220,7 @@ class Core(
     private fun refresh(light: Boolean = false) {
         title = session.title()
         session.takeStatus()?.let { status = it }
-        overlay = session.overlay()
+        overlay = session.overlay(false)
         if (light) return
         if (libraryOpen) library = session.library()
         activeTool = session.activeTool()
