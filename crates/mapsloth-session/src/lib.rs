@@ -32,6 +32,7 @@ mod jobs;
 mod levels;
 mod library;
 mod maps;
+mod marks;
 mod portals;
 mod print;
 pub mod scenario;

@@ -26,7 +26,6 @@ mod location;
 mod note;
 #[cfg(all(test, not(parity_warn)))]
 mod parity;
-mod path;
 mod portal;
 mod print;
 mod render;
