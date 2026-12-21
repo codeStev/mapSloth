@@ -38,7 +38,11 @@ private object Canvas {
     val brushEdge = Color(0x66FFFFFF)
     val card = Color(0xE61D1F22)
     val ink = Color(0xFFECE8E1)
+    val onSelect = Color(0xFF101214)
 }
+
+/** How far above the selection the rotate handle sits (logical pixels), as `mapsloth_tools::ROTATE_HANDLE_OFFSET`. */
+private const val ROTATE_HANDLE_OFFSET = 24f
 
 /** A style's colour and width (logical pixels), as the desktop draws it. */
 private fun stroke(style: Style): Pair<Color, Float> = when (style) {
@@ -97,12 +101,25 @@ fun MapOverlay(shapes: List<Shape>, modifier: Modifier = Modifier) {
                     drawLine(Canvas.draft, from, to, strokeWidth = 1f * density)
                 }
                 is Shape.Handles -> {
+                    // As the desktop draws them: the frame, the rotate
+                    // handle 24 above its middle (the Select tool's
+                    // ROTATE_HANDLE_OFFSET, where it looks for it) and the
+                    // four corners for scaling.
                     val a = o(shape.rect.min)
                     val b = o(shape.rect.max)
-                    drawRect(Canvas.select, a, Size(b.x - a.x, b.y - a.y), style = Stroke(1f * density))
+                    val faint = Canvas.select.copy(alpha = 0.5f)
+                    val line = 1f * density
+                    drawRect(faint, a, Size(b.x - a.x, b.y - a.y), style = Stroke(line))
+                    val top = Offset((a.x + b.x) / 2, a.y)
+                    val knob = Offset(top.x, top.y - ROTATE_HANDLE_OFFSET * density)
+                    drawLine(faint, top, knob, strokeWidth = line)
+                    drawCircle(Canvas.select, 5f * density, knob)
+                    drawCircle(Canvas.onSelect, 5f * density, knob, style = Stroke(line))
                     val h = 8f * density
                     for (c in listOf(a, Offset(b.x, a.y), b, Offset(a.x, b.y))) {
-                        drawRect(Canvas.select, Offset(c.x - h / 2, c.y - h / 2), Size(h, h))
+                        val corner = Offset(c.x - h / 2, c.y - h / 2)
+                        drawRect(Canvas.ink, corner, Size(h, h))
+                        drawRect(Canvas.onSelect, corner, Size(h, h), style = Stroke(line))
                     }
                 }
                 is Shape.Label -> {

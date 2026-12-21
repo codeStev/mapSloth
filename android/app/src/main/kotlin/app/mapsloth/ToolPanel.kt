@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -92,7 +94,9 @@ fun PanelColumn(
     extra: @Composable () -> Unit = {},
 ) {
     val send: (PanelEvent) -> Unit = { core.send(Intent.Panel(it)) }
-    Column(modifier.background(MaterialTheme.colorScheme.surface)) {
+    // Above the on-screen keyboard, so a field being typed in stays in
+    // view (scrolled to).
+    Column(modifier.background(MaterialTheme.colorScheme.surface).imePadding()) {
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -226,6 +230,7 @@ private fun shown(v: Double): String {
 @Composable
 private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit) {
     var typing by remember(w.id) { mutableStateOf<String?>(null) }
+    val focus = LocalFocusManager.current
     val done = {
         typing?.let { core.send(Intent.PanelNumber(w.id, it)) }
         typing = null
@@ -245,8 +250,13 @@ private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit)
                 onValueChange = { typing = it },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { done() }),
-                modifier = Modifier.width(96.dp).onFocusChanged { if (!it.isFocused) done() },
+                // OK applies and leaves the field, as Enter on the desktop
+                // (closing the keyboard).
+                keyboardActions = KeyboardActions(onDone = {
+                    done()
+                    focus.clearFocus()
+                }),
+                modifier = Modifier.width(112.dp).onFocusChanged { if (!it.isFocused) done() },
             )
         }
     }
@@ -255,6 +265,7 @@ private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit)
 @Composable
 private fun TextFieldView(w: Widget.TextField, send: (PanelEvent) -> Unit) {
     var text by remember(w.id, w.value) { mutableStateOf(w.value) }
+    val focus = LocalFocusManager.current
     OutlinedTextField(
         value = text,
         onValueChange = {
@@ -265,7 +276,10 @@ private fun TextFieldView(w: Widget.TextField, send: (PanelEvent) -> Unit) {
         placeholder = { Text(w.placeholder) },
         singleLine = !w.multiline,
         keyboardOptions = KeyboardOptions(imeAction = if (w.multiline) ImeAction.Default else ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { send(PanelEvent.TextDone(w.id, text)) }),
+        keyboardActions = KeyboardActions(onDone = {
+            send(PanelEvent.TextDone(w.id, text))
+            focus.clearFocus()
+        }),
         modifier = Modifier.fillMaxWidth().testTag("panel:${w.id}")
             .onFocusChanged { if (!it.isFocused && text != w.value) send(PanelEvent.TextDone(w.id, text)) },
     )
