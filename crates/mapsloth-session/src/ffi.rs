@@ -10,6 +10,7 @@ use mapsloth_application::{
     arrange::Arrange,
     map_size::Side,
     ports::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, FacetCount, TagSet},
+    selection::SelectionColor,
     snap::SnapMode,
 };
 use mapsloth_domain::{
@@ -465,4 +466,12 @@ pub enum Shape {
         size: Point,
         rotation: f64,
     },
+}
+
+/// The selected objects' colour (the inspector's Colour row).
+#[uniffi::remote(Enum)]
+pub enum SelectionColor {
+    Nothing,
+    Mixed,
+    One(Option<Color>),
 }

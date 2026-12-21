@@ -51,6 +51,14 @@ pub(crate) struct Shrink {
     cells: i32,
 }
 
+/// The palette's swatches, as both UIs show them (hex; picking one sends
+/// `Intent::PickColor`, in the inspector `Intent::RecolorSelection`), and
+/// after them the assets' own colours (`None`).
+pub const PALETTE: [&str; 9] = [
+    "#8a6a4b", "#5b3a24", "#9b2d2d", "#2f5d8a", "#3f6b3a", "#c9a646", "#6b4a8a", "#d8d2c4",
+    "#3a3a3a",
+];
+
 impl Session {
     /// The selected objects and element.
     pub fn selection(&self) -> &Selection {
@@ -108,6 +116,7 @@ impl Session {
     }
 
     /// The selected objects' colour, for the inspector's Colour row.
+    /// (The palette's swatches: [`PALETTE`](crate::PALETTE).)
     pub fn selection_color(&self, cx: &ViewContext) -> SelectionColor {
         selection::selection_color(self.document.scene(), &self.selection, cx.assets)
     }

@@ -61,14 +61,16 @@ data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val foo
 /**
  * Splits [panel] as the designs show it, one panel at a time so the map
  * keeps its room: a tool's panel beside the rail (its settings, then the
- * selected element's section, the footer always in view); a panel shown
- * for the selection (the Select tool) is the inspector at the right.
+ * selected element's section, the footer always in view); a panel that
+ * is all about the selection (the Select tool's, or one shown for it) is
+ * the inspector at the right.
  */
 fun parts(panel: ToolPanel): PanelParts {
     val widgets = panel.panel.widgets
     val footer = panel.panel.footerFrom?.toInt()?.coerceIn(0, widgets.size) ?: widgets.size
     val selected = panel.panel.selectedFrom?.toInt()?.coerceIn(0, footer)
-    return if (panel.inspects) {
+    // All of it is about the selection (the Select tool's): an inspector.
+    return if (panel.inspects || (selected == 0 && footer == widgets.size)) {
         PanelParts(emptyList(), widgets.subList(selected ?: 0, footer), emptyList())
     } else {
         PanelParts(widgets.subList(0, footer), emptyList(), widgets.subList(footer, widgets.size))
@@ -87,6 +89,7 @@ fun PanelColumn(
     widgets: List<Widget>,
     footer: List<Widget>,
     modifier: Modifier = Modifier,
+    extra: @Composable () -> Unit = {},
 ) {
     val send: (PanelEvent) -> Unit = { core.send(Intent.Panel(it)) }
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -96,6 +99,7 @@ fun PanelColumn(
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             widgets.forEach { WidgetView(core, it, send) }
+            extra()
         }
         if (footer.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
