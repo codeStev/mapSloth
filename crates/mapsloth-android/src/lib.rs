@@ -22,7 +22,7 @@ use mapsloth_session::{
     },
     domain::{color::Color, geometry::Point, scene::ContentHash},
     map_cards,
-    plugin_api::Handled,
+    plugin_api::{Handled, Shape},
 };
 use mapsloth_wiring::{Wired, wire};
 
@@ -31,6 +31,7 @@ uniffi::setup_scaffolding!("mapsloth_android");
 uniffi::use_remote_type!(mapsloth_session::Point);
 uniffi::use_remote_type!(mapsloth_session::AssetSummary);
 uniffi::use_remote_type!(mapsloth_session::SnapMode);
+uniffi::use_remote_type!(mapsloth_session::Shape);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -335,25 +336,13 @@ impl MapSloth {
     /// The panel to show: the active tool's settings, or the inspector of
     /// the selected element (ADR-0036, ADR-0055).
     pub fn panel(&self) -> Option<ToolPanel> {
-        let mut guard = self.state();
-        // Tools see the view: fitted now if no frame was drawn yet, once
-        // the map area's size is known (not the placeholder before it is
-        // laid out, which would fit the map into a dot).
-        let size = guard.view_size;
-        if size.x > 1.0 && size.y > 1.0 {
-            guard.session.fitted_camera(size);
-        }
-        let zoom = guard.session.camera().unwrap_or_default().zoom;
-        let view = ViewContext {
-            assets: &guard.assets,
-            view_size: guard.view_size,
-            snap: SnapSettings {
-                mode: guard.snap.0,
-                objects: guard.snap.1,
-                threshold: SNAP_REACH / zoom,
-            },
-        };
-        guard.session.panel(&view)
+        self.look(|session, view| session.panel(view))
+    }
+
+    /// The active tool's overlay on the map, in the map area's logical
+    /// pixels (the placement preview, drafts, brush rings, handles).
+    pub fn overlay(&self) -> Vec<Shape> {
+        self.look(|session, view| session.screen_overlay(view))
     }
 
     /// The command registry (the app bar's undo and redo, the menu): what
@@ -431,6 +420,31 @@ impl MapSloth {
     }
 }
 
+impl MapSloth {
+    /// Runs `f` with what the tools see: the view fitted now if no frame
+    /// was drawn yet, once the map area's size is known (not the
+    /// placeholder before it is laid out, which would fit the map into a
+    /// dot).
+    fn look<R>(&self, f: impl FnOnce(&Session, &ViewContext) -> R) -> R {
+        let mut guard = self.state();
+        let size = guard.view_size;
+        if size.x > 1.0 && size.y > 1.0 {
+            guard.session.fitted_camera(size);
+        }
+        let zoom = guard.session.camera().unwrap_or_default().zoom;
+        let view = ViewContext {
+            assets: &guard.assets,
+            view_size: guard.view_size,
+            snap: SnapSettings {
+                mode: guard.snap.0,
+                objects: guard.snap.1,
+                threshold: SNAP_REACH / zoom,
+            },
+        };
+        f(&guard.session, &view)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -490,6 +504,48 @@ mod tests {
         );
         assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
         assert_eq!(app.take_status(), None);
+    }
+
+    #[test]
+    fn a_wall_in_the_making_is_in_the_overlay_on_the_screen() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.resize(800.0, 600.0);
+        app.send(Intent::SelectTool("mapsloth.wall".into()));
+        assert!(app.overlay().is_empty(), "nothing drawn yet");
+        let (a, b) = (app.screen_point(2.0, 2.0), app.screen_point(8.0, 2.0));
+        for screen in [a, b] {
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
+                }));
+            }
+        }
+        let overlay = app.overlay();
+        let dots: Vec<Point> = overlay
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Dots { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let near = |p: &Point, q: Point| p.distance(q) < 0.5;
+        assert!(
+            dots.iter().any(|p| near(p, a)) && dots.iter().any(|p| near(p, b)),
+            "{overlay:?}"
+        );
+        assert!(
+            overlay
+                .iter()
+                .any(|s| matches!(s, Shape::Line { points, .. } if points.len() >= 2)),
+            "the draft line: {overlay:?}"
+        );
     }
 
     #[test]

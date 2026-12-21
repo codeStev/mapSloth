@@ -73,6 +73,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
+                MapOverlay(core.overlay, Modifier.fillMaxSize())
                 if ("delete" in core.enabled) {
                     SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
                 }

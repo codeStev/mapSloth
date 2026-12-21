@@ -4,7 +4,11 @@
 use std::collections::BTreeMap;
 
 use mapsloth_application::camera::Camera;
-use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
+use mapsloth_domain::{
+    color::Color,
+    geometry::{Point, Rect},
+    scene::ContentHash,
+};
 use mapsloth_plugin_api::{
     Button, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerKind,
     PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
@@ -192,6 +196,73 @@ impl Session {
             .active
             .map(|i| self.tools.list[i].overlay(view))
             .unwrap_or_default()
+    }
+
+    /// The active tool's overlay in the map area's logical pixels, for a
+    /// UI that draws it as it is (Android): positions, radii, rectangles
+    /// and guides on the screen; an image's `origin` and `size` in pixels
+    /// too (its picture and turn as they are).
+    pub fn screen_overlay(&self, cx: &ViewContext) -> Vec<Shape> {
+        let Some(view) = self.view(cx) else {
+            return Vec::new();
+        };
+        let zoom = view.camera.zoom;
+        let s = |p: Point| view.to_screen(p);
+        let rect = |r: Rect| Rect::spanning(s(r.min), s(r.max));
+        let scaled = |p: Point| Point::new(p.x * zoom, p.y * zoom);
+        self.overlay(&view)
+            .into_iter()
+            .map(|shape| match shape {
+                Shape::Line {
+                    points,
+                    closed,
+                    style,
+                } => Shape::Line {
+                    points: points.into_iter().map(s).collect(),
+                    closed,
+                    style,
+                },
+                Shape::Dots { points, style } => Shape::Dots {
+                    points: points.into_iter().map(s).collect(),
+                    style,
+                },
+                Shape::Circle {
+                    center,
+                    radius,
+                    style,
+                } => Shape::Circle {
+                    center: s(center),
+                    radius: radius * zoom,
+                    style,
+                },
+                Shape::Rect { rect: r, style } => Shape::Rect {
+                    rect: rect(r),
+                    style,
+                },
+                Shape::Label { at, text } => Shape::Label { at: s(at), text },
+                Shape::Handles { rect: r } => Shape::Handles { rect: rect(r) },
+                Shape::Guide { vertical, at } => {
+                    let q = s(Point::new(at, at));
+                    Shape::Guide {
+                        vertical,
+                        at: if vertical { q.x } else { q.y },
+                    }
+                }
+                Shape::Image {
+                    picture,
+                    at,
+                    origin,
+                    size,
+                    rotation,
+                } => Shape::Image {
+                    picture,
+                    at: s(at),
+                    origin: scaled(origin),
+                    size: scaled(size),
+                    rotation,
+                },
+            })
+            .collect()
     }
 
     /// The panel shown: the active tool's, or for a tool without one (the
