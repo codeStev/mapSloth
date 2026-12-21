@@ -84,12 +84,15 @@ pub(crate) struct Tools {
     active: Option<usize>,
     /// The map the tools last worked on.
     generation: Option<u64>,
+    /// The last pointer was a finger (pick distances a finger's size).
+    pub(crate) finger: bool,
 }
 
 impl Tools {
     pub(crate) fn new(list: Vec<Box<dyn Tool>>) -> Self {
         Self {
             list,
+            finger: false,
             active: None,
             generation: None,
         }
@@ -147,6 +150,7 @@ impl Session {
             picked_asset: self.library.picked_asset(),
             color: self.color,
             target_layer: self.document.object_layer().ok(),
+            finger: self.tools.finger,
         })
     }
 
@@ -384,6 +388,7 @@ impl Session {
             picked_asset: self.library.picked_asset(),
             color: self.color,
             target_layer,
+            finger: self.tools.finger,
             status: &mut status,
             preview_door: &mut door,
             preview_sound: &mut sound,
@@ -509,6 +514,7 @@ impl Session {
             // The tool editing the selection finishes what is open (typing).
             self.run(tool, cx, |tool, tcx| tool.deactivate(tcx));
         }
+        self.tools.finger = input.kind == PointerKind::Touch;
         let camera = *self.fitted_camera(cx.view_size);
         let event = PointerEvent {
             phase: input.phase,

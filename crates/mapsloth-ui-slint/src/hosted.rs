@@ -1211,6 +1211,7 @@ mod tests {
             picked_asset: None,
             color: None,
             target_layer: None,
+            finger: false,
         };
         overlay_paths(&view, shapes)
     }

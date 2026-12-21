@@ -189,7 +189,7 @@ pub(crate) fn end_under(view: &ToolView, p: Point) -> Option<(DoorId, usize)> {
         .iter()
         .position(|e| {
             let q = view.to_screen(*e);
-            q.distance(p) <= WALL_REACH
+            q.distance(p) <= view.pixels(WALL_REACH)
         })
         .map(|end| (id, end))
 }

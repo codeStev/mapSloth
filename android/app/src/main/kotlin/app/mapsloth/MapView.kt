@@ -18,7 +18,8 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
@@ -67,7 +68,10 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     Box(
         modifier
             .testTag("map")
-            .onSizeChanged { core.resized(it.width / density, it.height / density) }
+            .onGloballyPositioned {
+                val left = it.positionInWindow().x / density
+                core.placed(left, it.size.width / density, it.size.height / density)
+            }
             .pointerInput(core) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

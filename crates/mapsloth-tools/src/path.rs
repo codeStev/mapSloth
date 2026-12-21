@@ -112,7 +112,7 @@ fn end_near(view: &ToolView, screen: Point, skip: Option<End>) -> Option<End> {
         .into_iter()
         .filter(|e| skip.is_none_or(|s| (s.path, s.at_start) != (e.path, e.at_start)))
         .map(|e| (e, view.to_screen(e.point).distance(screen)))
-        .filter(|&(_, d)| d <= REACH)
+        .filter(|&(_, d)| d <= view.pixels(REACH))
         .min_by(|a, b| {
             let rank = |(e, d): &(End, f64)| (Some(e.path) != selected, (d * 1e3).round() as i64);
             rank(a).cmp(&rank(b))
@@ -148,7 +148,10 @@ impl PathTool {
     fn join_at(&self, view: &ToolView, screen: Point) -> Option<Join> {
         let first = *self.draft.first()?;
         let own = match self.continued {
-            None => self.draft.len() >= 3 && view.to_screen(first).distance(screen) <= REACH,
+            None => {
+                self.draft.len() >= 3
+                    && view.to_screen(first).distance(screen) <= view.pixels(REACH)
+            }
             Some(_) => false,
         };
         if own {
@@ -299,8 +302,8 @@ impl PathTool {
         if let Some(&last) = self.draft.last()
             && (self.draft.len() >= 2 || self.continued.is_some())
         {
-            let q = cx.view().to_screen(last);
-            if q.distance(event.screen) <= REACH {
+            let view = cx.view();
+            if view.to_screen(last).distance(event.screen) <= view.pixels(REACH) {
                 self.finish(cx);
                 return;
             }

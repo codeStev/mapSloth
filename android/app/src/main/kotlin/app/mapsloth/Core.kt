@@ -155,13 +155,19 @@ class Core(
         return done.handled
     }
 
+    /** Where the map area was last placed (left, width, height). */
+    private var mapArea: Triple<Double, Double, Double>? = null
+
     /**
-     * The map area is [width] × [height] logical pixels now (a panel or
-     * the inspector came or went): the overlay follows at once, as the
-     * map does.
+     * The map area is [width] × [height] logical pixels now, [left] from
+     * the window's edge (a panel or the inspector came or went): the map
+     * stays where it is on screen, and the overlay follows at once.
      */
-    fun resized(width: Double, height: Double) {
-        session.resize(width, height)
+    fun placed(left: Double, width: Double, height: Double) {
+        val area = Triple(left, width, height)
+        if (area == mapArea) return
+        mapArea = area
+        session.place(left, width, height)
         overlay = session.overlay(false)
         redraw()
     }
