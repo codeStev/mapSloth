@@ -90,6 +90,8 @@ fun App(core: Core) {
     } else {
         StartScreen(core, onOpen = { onMap = true })
     }
+    // A map opened by answering a question (a restored copy) is shown.
+    LaunchedEffect(core.opened) { if (core.opened > 0) onMap = true }
     Questions(core)
 }
 
@@ -216,6 +218,23 @@ private fun Questions(core: Core) {
             text = { Text(question.message) },
             confirmButton = {
                 TextButton(onClick = { core.questions.removeFirstOrNull() }) { Text("OK") }
+            },
+        )
+        is Event.AskRestore -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Restore unsaved changes?") },
+            text = {
+                val place = question.file?.let { " ($it)" }.orEmpty()
+                Text(
+                    "MapSloth closed without saving “${question.map}”$place. The last " +
+                        "autosave is from ${question.saved}.\n\nRestore it? “Delete” deletes the autosave.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.Restore(true)) }) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.Restore(false)) }) { Text("Delete") }
             },
         )
         is Event.AskImportRestricted -> AlertDialog(

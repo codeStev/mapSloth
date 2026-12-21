@@ -2,7 +2,7 @@
 //! (ADR-0098); this draws the active tool's overlay and panel and turns
 //! the window's input into intents.
 
-use std::{cell::RefCell, collections::BTreeMap, fmt::Write, rc::Rc};
+use std::{cell::RefCell, fmt::Write, rc::Rc};
 
 use mapsloth_session::domain::{
     color::Color,
@@ -11,7 +11,7 @@ use mapsloth_session::domain::{
 };
 use mapsloth_session::plugin_api::{
     AssetItem, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerKind, PointerPhase,
-    SWATCH_COLUMNS, Shape, Style, ToolKey, ToolSettings, ToolView, Widget,
+    SWATCH_COLUMNS, Shape, Style, ToolKey, ToolView, Widget,
 };
 use mapsloth_session::{Intent, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops};
 use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel};
@@ -135,16 +135,6 @@ pub fn palette_hint(ui: &MainWindow, s: &State) -> String {
 /// Whether the active tool's pointer is a brush.
 pub fn is_brush(s: &State) -> bool {
     s.session.active_tool().is_some_and(|t| t.is_brush)
-}
-
-/// Options of every hosted tool, for the settings file.
-pub fn settings(s: &State) -> BTreeMap<String, ToolSettings> {
-    s.session.tool_settings()
-}
-
-/// Takes over options from the settings file.
-pub fn restore(s: &mut State, options: &BTreeMap<String, ToolSettings>) {
-    s.session.restore_tool_settings(options);
 }
 
 /// `picture` as a window image, converted once while it stays in use.

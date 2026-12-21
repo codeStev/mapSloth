@@ -16,7 +16,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
         Intent.SaveMap -> "MapScreen.kt"
         Intent.SaveMapAs -> "backlog"
         Intent.Close -> "backlog"
-        Intent.OfferRecoveries -> "backlog"
+        Intent.OfferRecoveries -> "Core.kt"
         Intent.AutosaveTick -> "MainActivity.kt"
         is Intent.Answer -> "Core.kt"
         is Intent.SelectTool -> "MapScreen.kt"
@@ -123,7 +123,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
 fun eventHandledIn(event: Event): String = when (event) {
         is Event.AskSaveChanges -> "Screens.kt"
         is Event.AskPath -> "Core.kt"
-        is Event.AskRestore -> "backlog"
+        is Event.AskRestore -> "Screens.kt"
         is Event.AskShrinkMap -> "backlog"
         is Event.AskPacks -> "Core.kt"
         is Event.AskImportRestricted -> "Screens.kt"

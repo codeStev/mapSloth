@@ -38,6 +38,7 @@ mod print;
 pub mod scenario;
 mod search;
 mod services;
+mod settings;
 mod stamps;
 mod tools;
 mod vtt;
@@ -108,6 +109,7 @@ pub use print::{
     PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
 };
 pub use services::ServiceRow;
+pub use settings::RECENT_ASSETS;
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
