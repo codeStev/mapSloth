@@ -67,7 +67,7 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     Box(
         modifier
             .testTag("map")
-            .onSizeChanged { core.session.resize(it.width / density, it.height / density) }
+            .onSizeChanged { core.resized(it.width / density, it.height / density) }
             .pointerInput(core) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

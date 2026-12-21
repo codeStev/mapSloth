@@ -341,8 +341,8 @@ impl MapSloth {
 
     /// The active tool's overlay on the map, in the map area's logical
     /// pixels (the placement preview, drafts, brush rings, handles).
-    pub fn overlay(&self) -> Vec<Shape> {
-        self.look(|session, view| session.screen_overlay(view))
+    pub fn overlay(&self, wall_check: bool) -> Vec<Shape> {
+        self.look(|session, view| session.screen_overlay(view, wall_check))
     }
 
     /// The command registry (the app bar's undo and redo, the menu): what
@@ -451,7 +451,7 @@ mod tests {
 
     use mapsloth_session::{
         Answer, PathRequest, PointerInput,
-        plugin_api::{PointerKind, PointerPhase, Widget},
+        plugin_api::{PointerKind, PointerPhase, Style, Widget},
     };
 
     use super::*;
@@ -512,7 +512,7 @@ mod tests {
         let app = start(root.path());
         app.resize(800.0, 600.0);
         app.send(Intent::SelectTool("mapsloth.wall".into()));
-        assert!(app.overlay().is_empty(), "nothing drawn yet");
+        assert!(app.overlay(false).is_empty(), "nothing drawn yet");
         let (a, b) = (app.screen_point(2.0, 2.0), app.screen_point(8.0, 2.0));
         for screen in [a, b] {
             for phase in [PointerPhase::Press, PointerPhase::Release] {
@@ -526,7 +526,7 @@ mod tests {
                 }));
             }
         }
-        let overlay = app.overlay();
+        let overlay = app.overlay(false);
         let dots: Vec<Point> = overlay
             .iter()
             .filter_map(|s| match s {
@@ -546,6 +546,29 @@ mod tests {
                 .any(|s| matches!(s, Shape::Line { points, .. } if points.len() >= 2)),
             "the draft line: {overlay:?}"
         );
+        // Finished (the last point again), then picked with the Select
+        // tool: its outline is a highlight under the tool's overlay.
+        let tap = |screen: Point| {
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
+                }));
+            }
+        };
+        tap(b);
+        app.send(Intent::SelectTool("mapsloth.select".into()));
+        tap(app.screen_point(5.0, 2.0));
+        let overlay = app.overlay(false);
+        let highlighted = overlay.iter().any(|s| {
+            matches!(s, Shape::Line { style: Style::Highlight, points, .. }
+                if points.iter().any(|p| near(p, a)))
+        });
+        assert!(highlighted, "the selected wall's outline: {overlay:?}");
     }
 
     #[test]
