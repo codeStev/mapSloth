@@ -155,6 +155,8 @@ struct State {
     trouble: Option<String>,
     /// Grid snapping and snapping to objects, as the app sets them.
     snap: (SnapMode, bool),
+    /// The map area's left edge in the window and its width, once placed.
+    map_area: Option<(f64, f64)>,
 }
 
 /// The open map and everything around it, for the Compose UI.
@@ -230,6 +232,7 @@ impl MapSloth {
                 view_size: Point::new(1.0, 1.0),
                 trouble: None,
                 snap: (SnapMode::Cells, false),
+                map_area: None,
             }),
             repository: maps,
         }))
@@ -372,7 +375,30 @@ impl MapSloth {
         self.state().snap = (mode, objects);
     }
 
-    /// The map area is `width` × `height` logical pixels now.
+    /// The map area is `width` × `height` logical pixels now, its left
+    /// edge `left` from the window's: when a panel opened or closed beside
+    /// it, the view moves with it so the map stays where it is on screen
+    /// (`Session::map_area_moved`, as on the desktop).
+    pub fn place(&self, left: f64, width: f64, height: f64) {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let (width, height) = (width.max(1.0), height.max(1.0));
+        // Compared with where it was placed last, not with the size drawing
+        // set (the GL surface's, a fraction of a pixel off): only a panel
+        // coming or going moves the view.
+        if let Some((old_left, old_width)) = state.map_area
+            && ((old_left - left).abs() > 0.5 || (old_width - width).abs() > 0.5)
+        {
+            state
+                .session
+                .map_area_moved(old_left, old_width, left, width);
+        }
+        state.map_area = Some((left, width));
+        state.view_size = Point::new(width, height);
+    }
+
+    /// The map area is `width` × `height` logical pixels now (where it is
+    /// unknown: the map isn't kept in place).
     pub fn resize(&self, width: f64, height: f64) {
         self.state().view_size = Point::new(width.max(1.0), height.max(1.0));
     }
@@ -616,6 +642,7 @@ mod tests {
                 }));
             }
         }
+        assert!(!app.drafting(), "the last point again finished the wall");
         assert!(enabled("undo"), "the wall can be taken back");
         assert!(app.title().ends_with('*'));
     }

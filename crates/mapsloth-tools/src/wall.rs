@@ -135,7 +135,7 @@ impl WallTool {
         let view = cx.view();
         let near = |p: Point| {
             let q = view.to_screen(p);
-            q.distance(event.screen) <= WALL_REACH
+            q.distance(event.screen) <= view.pixels(WALL_REACH)
         };
         let long = self.draft.len() >= 2;
         if long && self.draft.last().is_some_and(|w| near(w.point())) {
@@ -592,6 +592,8 @@ mod tests {
     use mapsloth_domain::{command::SetWallCommand, opaque::Opaque};
 
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn stone() -> ContentHash {
@@ -607,6 +609,25 @@ mod tests {
             },
         );
         h.panel_event(tool, PanelEvent::SliderDone { id: id.into() });
+    }
+
+    #[test]
+    fn a_finger_finishes_a_wall_near_its_last_point() {
+        let finish = |kind: PointerKind| {
+            let mut h = Harness::new();
+            h.kind = kind;
+            let mut tool = WallTool::default();
+            h.click(&mut tool, 2.0, 2.0);
+            h.click(&mut tool, 6.0, 2.0);
+            // 16 px (half a cell at the harness's zoom) beside the last point.
+            h.click(&mut tool, 6.5, 2.0);
+            tool.drafting()
+        };
+        assert!(
+            !finish(PointerKind::Touch),
+            "a fingertip's reach finishes it"
+        );
+        assert!(finish(PointerKind::Mouse), "a mouse adds a point there");
     }
 
     #[test]

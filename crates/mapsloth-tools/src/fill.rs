@@ -153,7 +153,8 @@ impl FillTool {
     /// last point again fills it.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let view = cx.view();
-        let near = |p: &Point| view.to_screen(*p).distance(event.screen) <= CLOSE_REACH;
+        let near =
+            |p: &Point| view.to_screen(*p).distance(event.screen) <= view.pixels(CLOSE_REACH);
         if self.draft.len() >= 3
             && (self.draft.first().is_some_and(near) || self.draft.last().is_some_and(near))
         {

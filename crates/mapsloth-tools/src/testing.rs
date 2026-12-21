@@ -199,6 +199,7 @@ impl Harness {
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
+            finger: self.kind == PointerKind::Touch,
             status: &mut self.status,
             preview_door: &mut self.preview_door,
             preview_sound: &mut self.preview_sound,
@@ -216,6 +217,7 @@ impl Harness {
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
+            finger: self.kind == PointerKind::Touch,
         }
     }
 

@@ -1,8 +1,10 @@
+# Taps are in the map's right half, which stays in view beside a tool's
+# panel (the map keeps its place when a panel opens, as on the desktop).
 # Walls are drawn by tapping points (the last one again finishes);
 # Undo takes the edit back, Redo does it again.
 press new-map
 tool mapsloth.wall
-tap 2,2 8,2 8,6 8,6
+tap 14,2 20,2 20,6 20,6
 expect title "Untitled map *"
 expect status starts "Wall"
 press undo

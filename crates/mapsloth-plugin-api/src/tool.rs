@@ -23,6 +23,10 @@ use mapsloth_domain::{
 /// A press that moves more than this many logical pixels is a drag.
 pub const CLICK_SLOP: f64 = 4.0;
 
+/// How much farther a finger reaches than a mouse or a pen: 8 px become
+/// 24, half Material's 48 dp touch target (ADR-0097).
+pub const FINGER: f64 = 3.0;
+
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -196,6 +200,9 @@ pub struct ToolView<'a> {
     pub color: Option<Color>,
     /// The layer new objects go on (`None`: the map has no object layer).
     pub target_layer: Option<LayerId>,
+    /// The pointer is a finger (touch): pick distances grow to a finger's
+    /// size ([`ToolView::reach`], [`ToolView::pixels`]).
+    pub finger: bool,
 }
 
 impl ToolView<'_> {
@@ -213,9 +220,17 @@ impl ToolView<'_> {
         }
     }
 
-    /// `pixels` logical pixels in grid units at the current zoom (pick distances).
+    /// A pick distance of `pixels` logical pixels in grid units at the
+    /// current zoom; a finger's is [`FINGER`] times as far.
     pub fn reach(&self, pixels: f64) -> f64 {
-        pixels / self.camera.zoom
+        self.pixels(pixels) / self.camera.zoom
+    }
+
+    /// A pick distance of `pixels` logical pixels on the screen, for the
+    /// pointer in use: a finger's is [`FINGER`] times as far (a fingertip
+    /// covers what a mouse or a pen points at exactly).
+    pub fn pixels(&self, pixels: f64) -> f64 {
+        if self.finger { pixels * FINGER } else { pixels }
     }
 
     /// Grid point `p` in screen coordinates.
@@ -283,6 +298,8 @@ pub struct ToolContext<'a> {
     pub preview_door: &'a mut Option<DoorId>,
     /// Set to hear a door sound (ADR-0085), as the VTT plays it.
     pub preview_sound: &'a mut Option<DoorSound>,
+    /// The pointer is a finger (touch), as [`ToolView::finger`].
+    pub finger: bool,
 }
 
 impl ToolContext<'_> {
@@ -298,6 +315,7 @@ impl ToolContext<'_> {
             picked_asset: self.picked_asset,
             color: self.color,
             target_layer: self.target_layer,
+            finger: self.finger,
         }
     }
 
@@ -938,6 +956,7 @@ mod tests {
             picked_asset: None,
             color: None,
             target_layer: None,
+            finger: false,
         };
         assert_eq!(view.snap(Modifiers::default()), snap);
         let off = view.snap(Modifiers {

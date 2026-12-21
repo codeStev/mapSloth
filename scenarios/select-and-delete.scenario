@@ -2,9 +2,9 @@
 # Undo brings it back.
 press new-map
 tool mapsloth.wall
-tap 2,2 8,2 8,2
+tap 14,2 20,2 20,2
 tool mapsloth.select
-tap 5,2
+tap 17,2
 press delete
 expect status "Wall deleted"
 press undo
