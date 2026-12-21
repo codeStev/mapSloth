@@ -114,6 +114,16 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            // The palette, as in the desktop's library dock: colour for new
+            // colourable objects (or what the hint says).
+            PaletteRow(
+                core.palette,
+                current = core.color,
+                hint = core.paletteHint,
+                tag = "palette",
+                onPick = { core.send(Intent.PickColor(it)) },
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
             val assets = library?.assets.orEmpty()
             if (assets.isEmpty()) {
                 Text(

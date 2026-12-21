@@ -1015,3 +1015,23 @@ impl VttLink for FakeVtt {
         })
     }
 }
+
+#[test]
+fn the_palette_shows_the_session_s_swatches_and_the_assets_own_colours() {
+    on_ui_thread(|| {
+        let app = window();
+        let shown: Vec<String> = app
+            .ui
+            .get_palette()
+            .iter()
+            .map(|c| c.hex.to_string())
+            .collect();
+        let mut expected: Vec<String> = mapsloth_session::PALETTE
+            .iter()
+            .map(|c| (*c).to_string())
+            .collect();
+        // Last: the assets' own colours.
+        expected.push(String::new());
+        assert_eq!(shown, expected, "the same swatches as Android");
+    });
+}
