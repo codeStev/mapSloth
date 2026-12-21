@@ -153,9 +153,11 @@ impl WallTool {
         self.draft
             .push(wall_point(&view, event.world, event.modifiers));
         let n = self.draft.len();
-        cx.say(format!(
-            "{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels"
-        ));
+        cx.say(if cx.touch {
+            format!("{n} points – tap the last point again or Done to finish, Undo point takes a point back, Cancel stops")
+        } else {
+            format!("{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels")
+        });
     }
 }
 
@@ -325,6 +327,9 @@ impl Tool for WallTool {
     fn hint(&self) -> &str {
         "Click wall points; click the last point again or press Enter to finish, the first point to close a room; Backspace takes a point back, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw new walls with it."
     }
+    fn touch_hint(&self) -> &str {
+        "Tap wall points; tap the last point again or Done to finish, the first point to close a room; Undo point takes a point back, Cancel stops. Points snap to the grid and to other walls; walls join the walls they touch. Tap a wall texture in the Library to draw new walls with it."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -419,7 +424,7 @@ impl Tool for WallTool {
             },
             texture_slot("texture", self.texture.clone()),
             Widget::Hint(
-                "Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high."
+                view.says("Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high.", "Tap a wall texture in the Library (category \"walls\"); walls are drawn with it, as thick as it is high.")
                     .into(),
             ),
             Widget::Button {
@@ -609,6 +614,25 @@ mod tests {
             },
         );
         h.panel_event(tool, PanelEvent::SliderDone { id: id.into() });
+    }
+
+    #[test]
+    fn a_touch_ui_says_tap_and_done_instead_of_click_and_enter() {
+        let said = |touch: bool| {
+            let mut h = Harness::new();
+            h.touch = touch;
+            let mut tool = WallTool::default();
+            h.click(&mut tool, 2.0, 2.0);
+            h.click(&mut tool, 6.0, 2.0);
+            h.status.clone()
+        };
+        assert!(said(false).contains("press Enter"), "{}", said(false));
+        let touch = said(true);
+        assert!(touch.contains("Done") && touch.contains("tap"), "{touch}");
+        assert!(
+            !touch.contains("Enter") && !touch.contains("Esc"),
+            "{touch}"
+        );
     }
 
     #[test]

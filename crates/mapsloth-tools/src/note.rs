@@ -90,6 +90,9 @@ impl Tool for NoteTool {
     fn hint(&self) -> &str {
         "Click to add a numbered note (snapped to half cells, Ctrl: snapping on/off); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
     }
+    fn touch_hint(&self) -> &str {
+        "Tap to add a numbered note (snapped to half cells, the Snap switch turns snapping on or off); drag notes to move them. Edit them in the tool panel; its list selects a note and shows it."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -133,7 +136,10 @@ impl Tool for NoteTool {
                 self.gesture = Some(match notes::note_at(cx.scene(), event.world, reach) {
                     Some(id) => {
                         Self::select(cx, id);
-                        cx.say("Note selected – edit it in the panel, drag it, Delete removes");
+                        cx.say(cx.view().says(
+                            "Note selected – edit it in the panel, drag it, Delete removes",
+                            "Note selected – edit it in the panel, drag it, Delete removes it",
+                        ));
                         Gesture::Grab { id, click }
                     }
                     None => Gesture::Place(click),

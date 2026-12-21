@@ -149,6 +149,9 @@ impl Tool for ScatterTool {
     fn hint(&self) -> &str {
         "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; Shift-drag removes copies of them. Click an asset to add it to the list. [ and ] change the brush size."
     }
+    fn touch_hint(&self) -> &str {
+        "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; hold the pen's button to remove copies of them. Tap an asset in the Library to add it to the list. The Size slider changes the brush."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -282,8 +285,11 @@ impl Tool for ScatterTool {
                 drops: Drops::Widget,
             },
             Widget::Hint(
-                "Each asset keeps its colour: click one, then a palette colour to change it."
-                    .into(),
+                view.says(
+                    "Each asset keeps its colour: click one, then a palette colour to change it.",
+                    "Each asset keeps its colour: tap one, then a palette colour to change it.",
+                )
+                .into(),
             ),
             Widget::Caption("Density".into()),
             Widget::Menu {
@@ -292,7 +298,13 @@ impl Tool for ScatterTool {
                 selected: self.density,
             },
             self.size.slider(view),
-            Widget::Hint("Shift-drag removes copies of the listed assets.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift-drag removes copies of the listed assets.",
+                    "Holding the pen's button removes copies of the listed assets.",
+                )
+                .into(),
+            ),
         ])
     }
 
