@@ -294,6 +294,10 @@ impl WallTool {
 }
 
 impl Tool for WallTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.wall"
     }

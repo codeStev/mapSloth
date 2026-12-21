@@ -190,6 +190,15 @@ impl Session {
         self.view(cx)
     }
 
+    /// Whether the active tool is drawing something that Enter finishes,
+    /// Delete takes a point back from and Esc cancels (a touch UI shows
+    /// buttons for them).
+    pub fn drafting(&self) -> bool {
+        self.tools
+            .active
+            .is_some_and(|i| self.tools.list[i].drafting())
+    }
+
     /// The active tool's overlay.
     pub fn overlay(&self, view: &ToolView) -> Vec<Shape> {
         self.tools

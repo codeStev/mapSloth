@@ -83,6 +83,10 @@ fn press(w: &TestWindow, id: &str) {
         "save" => w.command("save"),
         "undo" => w.command("undo"),
         "redo" => w.command("redo"),
+        // Enter, Backspace and Esc.
+        "done" => w.confirm(),
+        "undo-point" => w.delete_selection(),
+        "cancel" => w.cancel(),
         // The library's Import button.
         "import-packs" => w.import_packs(),
         // The Edit menu's and the inspector's actions.

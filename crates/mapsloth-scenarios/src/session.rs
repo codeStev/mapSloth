@@ -10,7 +10,7 @@ use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::{
     Assets, Context, Event, Intent, PointerInput, Session, SessionPorts,
     app::{IdGenerator, ImageCache, SnapSettings},
-    plugin_api::{PanelEvent, PointerKind, PointerPhase},
+    plugin_api::{PanelEvent, PointerKind, PointerPhase, ToolKey},
     scenario::{self, Reply, Scenario, Step},
 };
 use mapsloth_wiring::{Wired, wire};
@@ -91,6 +91,9 @@ fn intents(id: &str) -> Vec<Intent> {
         "undo" => vec![Intent::Undo],
         "redo" => vec![Intent::Redo],
         "import-packs" => vec![Intent::ImportPacks],
+        "done" => vec![Intent::ToolKey(ToolKey::Enter)],
+        "undo-point" => vec![Intent::Delete],
+        "cancel" => vec![Intent::Cancel],
         "delete" => vec![Intent::Delete],
         "duplicate" => vec![Intent::Copy { cut: false }, Intent::Paste(None)],
         "turn" => vec![Intent::Rotate(90.0)],

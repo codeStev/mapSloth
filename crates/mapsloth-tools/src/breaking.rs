@@ -245,6 +245,10 @@ impl BreakTool {
 }
 
 impl Tool for BreakTool {
+    fn drafting(&self) -> bool {
+        !self.points.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.break"
     }

@@ -798,6 +798,14 @@ pub trait Tool: Send {
         false
     }
 
+    /// Whether something is being drawn (ADR-0055): [`ToolKey::Enter`]
+    /// finishes it, [`ToolKey::Delete`] takes its last point back,
+    /// [`ToolKey::Escape`] cancels it. A touch UI shows those as buttons
+    /// while it is.
+    fn drafting(&self) -> bool {
+        false
+    }
+
     /// The tool became active.
     fn activate(&mut self, _cx: &mut ToolContext) {}
 

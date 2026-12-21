@@ -168,6 +168,18 @@ impl TestWindow {
         settle();
     }
 
+    /// Enter: finishes what the tool draws.
+    pub fn confirm(&self) {
+        self.app.ui.invoke_confirm();
+        settle();
+    }
+
+    /// Esc: cancels what the tool draws, again leaves the tool.
+    pub fn cancel(&self) {
+        self.app.ui.invoke_cancel();
+        settle();
+    }
+
     /// Deletes the selection (Delete).
     pub fn delete_selection(&self) {
         self.app.ui.invoke_delete_selection();

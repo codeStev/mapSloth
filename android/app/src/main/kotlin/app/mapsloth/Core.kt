@@ -57,6 +57,10 @@ class Core(
     var tools by mutableStateOf<List<ToolInfo>>(emptyList())
         private set
 
+    /** The active tool is drawing something: Done, Undo point, Cancel show. */
+    var drafting by mutableStateOf(false)
+        private set
+
     /** The tool in use. */
     var activeTool by mutableStateOf<ToolInfo?>(null)
         private set
@@ -220,6 +224,7 @@ class Core(
         if (light) return
         if (libraryOpen) library = session.library()
         activeTool = session.activeTool()
+        drafting = session.drafting()
         panel = session.panel()
         val commands = session.commands()
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()

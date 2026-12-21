@@ -170,6 +170,10 @@ impl FillTool {
 }
 
 impl Tool for FillTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.fill"
     }

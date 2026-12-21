@@ -102,6 +102,10 @@ impl PortalTool {
 }
 
 impl Tool for PortalTool {
+    fn drafting(&self) -> bool {
+        self.entrance.is_some() || self.rect.is_some()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.portal"
     }

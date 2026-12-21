@@ -59,19 +59,19 @@ import uniffi.mapsloth_session.Widget
 data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val footer: List<Widget>)
 
 /**
- * Splits [panel] as the design shows it: the tool's settings for new
- * elements beside the rail, the selected element's section in the
- * inspector at the right (ADR-0059's inspector), the footer under the
- * settings. A panel shown for the selection is all inspector.
+ * Splits [panel] as the designs show it, one panel at a time so the map
+ * keeps its room: a tool's panel beside the rail (its settings, then the
+ * selected element's section, the footer always in view); a panel shown
+ * for the selection (the Select tool) is the inspector at the right.
  */
 fun parts(panel: ToolPanel): PanelParts {
     val widgets = panel.panel.widgets
     val footer = panel.panel.footerFrom?.toInt()?.coerceIn(0, widgets.size) ?: widgets.size
     val selected = panel.panel.selectedFrom?.toInt()?.coerceIn(0, footer)
-    return when {
-        panel.inspects -> PanelParts(emptyList(), widgets.subList(selected ?: 0, footer), emptyList())
-        selected != null -> PanelParts(widgets.subList(0, selected), widgets.subList(selected, footer), widgets.subList(footer, widgets.size))
-        else -> PanelParts(widgets.subList(0, footer), emptyList(), widgets.subList(footer, widgets.size))
+    return if (panel.inspects) {
+        PanelParts(emptyList(), widgets.subList(selected ?: 0, footer), emptyList())
+    } else {
+        PanelParts(widgets.subList(0, footer), emptyList(), widgets.subList(footer, widgets.size))
     }
 }
 
@@ -147,20 +147,15 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
     }
 }
 
-/** A label above a control, with the shown value at its right. */
+/** A label above a control; [value] (e.g. a unit) in small type under it. */
 @Composable
 private fun Labelled(label: String, value: String?, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (label.isNotEmpty() || value != null) {
-            Row(Modifier.fillMaxWidth()) {
-                Text(
-                    label,
-                    Modifier.weight(1f),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                if (value != null) Text(value, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelMedium)
-            }
+        if (label.isNotEmpty()) {
+            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        }
+        if (!value.isNullOrEmpty()) {
+            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         content()
     }
