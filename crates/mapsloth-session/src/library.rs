@@ -418,9 +418,11 @@ impl Session {
             return Handled::Yes;
         }
         self.select_tool(PLACE_TOOL, cx);
-        self.set_status(format!(
-            "Placing “{name}”: click on the map (Esc or Select (1) to stop)"
-        ));
+        self.set_status(if self.touch() {
+            format!("Placing “{name}”: tap the map (Select stops it)")
+        } else {
+            format!("Placing “{name}”: click on the map (Esc or Select (1) to stop)")
+        });
         Handled::No
     }
 }

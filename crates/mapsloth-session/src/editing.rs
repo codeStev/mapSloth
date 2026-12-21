@@ -179,7 +179,11 @@ impl Session {
             // The rule for every tool: a second Esc leaves it.
             if !self.in_select() {
                 let name = self.active_tool().map(|t| t.name).unwrap_or_default();
-                let leaves = format!("Esc again leaves the {name} tool");
+                let leaves = if self.touch() {
+                    format!("Cancel again leaves the {name} tool")
+                } else {
+                    format!("Esc again leaves the {name} tool")
+                };
                 let status = match self.status.take() {
                     Some(said) => format!("{said} – {leaves}"),
                     None => leaves,
@@ -323,10 +327,12 @@ impl Session {
                 selection::delete_selection(s.document.editor_mut(), &mut s.selection)
             });
         } else {
-            self.set_status(format!(
-                "Copied {n} object{} – Ctrl+V pastes at the cursor",
-                plural(n)
-            ));
+            let paste = if self.touch() {
+                "Duplicate pastes a copy"
+            } else {
+                "Ctrl+V pastes at the cursor"
+            };
+            self.set_status(format!("Copied {n} object{} – {paste}", plural(n)));
         }
     }
 
@@ -334,7 +340,11 @@ impl Session {
     /// pixels), else a cell off where the copy came from.
     pub(crate) fn paste(&mut self, at: Option<Point>, cx: &mut Context) {
         let Some((copy, from)) = self.clipboard.clone() else {
-            self.set_status("Nothing to paste – copy objects with Ctrl+C".into());
+            self.set_status(if self.touch() {
+                "Nothing to paste – select objects and Duplicate them".into()
+            } else {
+                "Nothing to paste – copy objects with Ctrl+C".into()
+            });
             return;
         };
         let at = match at {

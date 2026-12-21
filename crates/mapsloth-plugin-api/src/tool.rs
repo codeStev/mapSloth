@@ -203,6 +203,9 @@ pub struct ToolView<'a> {
     /// The pointer is a finger (touch): pick distances grow to a finger's
     /// size ([`ToolView::reach`], [`ToolView::pixels`]).
     pub finger: bool,
+    /// The UI is used by touch and pen (Android), not mouse and keyboard:
+    /// texts say so ([`ToolView::says`], ADR-0109).
+    pub touch: bool,
 }
 
 impl ToolView<'_> {
@@ -224,6 +227,13 @@ impl ToolView<'_> {
     /// current zoom; a finger's is [`FINGER`] times as far.
     pub fn reach(&self, pixels: f64) -> f64 {
         self.pixels(pixels) / self.camera.zoom
+    }
+
+    /// The text for the UI in use (ADR-0109): `mouse` for mouse and
+    /// keyboard, `touch` for touch and pen (Tap, Done, Cancel, the Snap
+    /// switch, the pen's button, the Library).
+    pub fn says<'t>(&self, mouse: &'t str, touch: &'t str) -> &'t str {
+        if self.touch { touch } else { mouse }
     }
 
     /// A pick distance of `pixels` logical pixels on the screen, for the
@@ -300,6 +310,8 @@ pub struct ToolContext<'a> {
     pub preview_sound: &'a mut Option<DoorSound>,
     /// The pointer is a finger (touch), as [`ToolView::finger`].
     pub finger: bool,
+    /// The UI is used by touch and pen, as [`ToolView::touch`].
+    pub touch: bool,
 }
 
 impl ToolContext<'_> {
@@ -316,6 +328,7 @@ impl ToolContext<'_> {
             color: self.color,
             target_layer: self.target_layer,
             finger: self.finger,
+            touch: self.touch,
         }
     }
 
@@ -787,6 +800,12 @@ pub trait Tool: Send {
     /// How the tool works, for the status bar.
     fn hint(&self) -> &str;
 
+    /// How the tool works in a touch UI (ADR-0109): taps, Done / Undo point
+    /// / Cancel, the Snap switch, the pen's button; by default the hint.
+    fn touch_hint(&self) -> &str {
+        self.hint()
+    }
+
     /// Whether the tool's panel also edits a selected `element` of this
     /// kind while a tool without a panel (the Select tool) is active, e.g.
     /// the Light tool for lights.
@@ -957,6 +976,7 @@ mod tests {
             color: None,
             target_layer: None,
             finger: false,
+            touch: false,
         };
         assert_eq!(view.snap(Modifiers::default()), snap);
         let off = view.snap(Modifiers {

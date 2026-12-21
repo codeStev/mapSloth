@@ -230,6 +230,8 @@ impl MapSloth {
         // that can't be read leaves the defaults (ADR-0063's settings).
         let settings = settings_store.load().unwrap_or_default();
         session.restore_settings(&settings);
+        // A touch UI: tools and the session word their texts for it.
+        session.set_touch(true);
         let snap = (
             SnapMode::ALL
                 .get(settings.snap_mode as usize)
