@@ -10,6 +10,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The library's Stamps tab has a search by name and the colour palette.
 - Where an asset is stored: right-click an asset in the library, or select objects of one asset (the inspector's **File** row; with the Place tool, the picked asset), to see its pack, the file on disk and its path inside a pack file, copy them, or open the folder in your file manager (**Show in folder**). The assistant can ask too (MCP `asset_location`).
 - Plugin API: pointer events say what the pointer is (`PointerEvent::kind`: mouse, finger, pen or a pen's eraser end) and how hard a pen presses (`pressure`, 0 to 1). The built-in brushes use them on tablets: Terrain paints with the pen's pressure (its Strength slider is the most), and the eraser end erases with Terrain and Liquid and removes with Scatter. Plugins that build `PointerEvent`s need the two new fields.
+- Plugin API: tools can word their texts for touch UIs (`ToolView::touch`, `ToolView::says`, `Tool::touch_hint`); the built-in tools do ("Tap", Done, Undo point, Cancel, the pen's button), so the Android app no longer asks for clicks, keys or the wheel. Plugins that build `ToolView`s or `ToolContext`s need the new `touch` field.
 - A Foundry VTT export puts a copy of the map (`<name>.slothmap`) into its folder, next to the scene's JSON and images, so each exported scene keeps the map it was made from.
 
 ### Changed

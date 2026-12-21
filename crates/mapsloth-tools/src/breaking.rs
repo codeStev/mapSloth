@@ -176,8 +176,14 @@ impl BreakTool {
     fn apply(&mut self, cx: &mut ToolContext) {
         let (Some(target), Some(cut)) = (self.target, self.cut()) else {
             cx.say(match self.mode {
-                Mode::Impacts => "Click an object, then where it is struck",
-                Mode::Line => "Click an object, then at least two points of the crack",
+                Mode::Impacts => cx.view().says(
+                    "Click an object, then where it is struck",
+                    "Tap an object, then where it is struck",
+                ),
+                Mode::Line => cx.view().says(
+                    "Click an object, then at least two points of the crack",
+                    "Tap an object, then at least two points of the crack",
+                ),
             });
             return;
         };
@@ -226,17 +232,27 @@ impl BreakTool {
                 self.reset();
                 cx.selection.set([id]);
                 cx.say(match self.mode {
-                    Mode::Impacts => "Click where it is struck (several points: several impacts)",
-                    Mode::Line => "Click the crack's points across it; Enter breaks it",
+                    Mode::Impacts => cx.view().says(
+                        "Click where it is struck (several points: several impacts)",
+                        "Tap where it is struck (several points: several impacts)",
+                    ),
+                    Mode::Line => cx.view().says(
+                        "Click the crack's points across it; Enter breaks it",
+                        "Tap the crack's points across it; Done breaks it",
+                    ),
                 });
             }
-            (None, None) => cx.say("Click the object to break"),
+            (None, None) => cx.say(
+                cx.view()
+                    .says("Click the object to break", "Tap the object to break"),
+            ),
             _ => {
                 self.points.push(p);
                 if self.mode == Mode::Impacts {
-                    cx.say(
+                    cx.say(cx.view().says(
                         "Enter breaks it; another click adds an impact; Backspace takes one back",
-                    );
+                        "Done breaks it; another tap adds an impact; Undo point takes one back",
+                    ));
                 }
             }
         }
@@ -271,6 +287,9 @@ impl Tool for BreakTool {
 
     fn hint(&self) -> &str {
         "Click an object, then where it is struck (or a crack line across it); Enter breaks it, Backspace takes a point back, Esc starts over. Click a door or window to break it, a wall to break a breach into it (or drag along the wall); those break their own way, without the object settings."
+    }
+    fn touch_hint(&self) -> &str {
+        "Tap an object, then where it is struck (or a crack line across it); Done breaks it, Undo point takes a point back, Cancel starts over. Tap a door or window to break it, a wall to break a breach into it (or drag along the wall); those break their own way, without the object settings."
     }
 
     fn cursor(&self) -> Cursor {
@@ -309,7 +328,10 @@ impl Tool for BreakTool {
             ToolKey::Escape if self.target.is_some() => {
                 self.target = None;
                 cx.selection.clear();
-                cx.say("Click the object to break");
+                cx.say(
+                    cx.view()
+                        .says("Click the object to break", "Tap the object to break"),
+                );
                 Handled::Yes
             }
             ToolKey::Delete if !self.points.is_empty() => {
@@ -391,13 +413,22 @@ impl Tool for BreakTool {
     fn panel(&self, view: &ToolView) -> Panel {
         let pieces = self.pieces(view).map_or(0, <[_]>::len);
         let state = match (self.object(view), pieces) {
-            (None, _) => "Click the object to break.".to_string(),
+            (None, _) => view
+                .says("Click the object to break.", "Tap the object to break.")
+                .to_string(),
             (Some(_), 0) if self.points.is_empty() => match self.mode {
-                Mode::Impacts => "Click where it is struck.".to_string(),
-                Mode::Line => "Click the crack's points across it.".to_string(),
+                Mode::Impacts => view
+                    .says("Click where it is struck.", "Tap where it is struck.")
+                    .to_string(),
+                Mode::Line => view
+                    .says(
+                        "Click the crack's points across it.",
+                        "Tap the crack's points across it.",
+                    )
+                    .to_string(),
             },
             (Some(_), 0) => "That doesn't split it yet.".to_string(),
-            (Some(_), n) => format!("Breaks into {n} pieces (Enter)."),
+            (Some(_), n) => format!("Breaks into {n} pieces ({}).", view.says("Enter", "Done")),
         };
         Panel::new(vec![
                 Widget::Caption("Objects".into()),
@@ -432,7 +463,7 @@ impl Tool for BreakTool {
                     enabled: pieces > 0,
                 },
                 Widget::Hint(
-                    "Backspace takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool."
+                    view.says("Backspace takes the last point back; Esc starts over. Pieces stay in place: move them with the Select tool.", "Undo point takes the last point back; Cancel starts over. Pieces stay in place: move them with the Select tool.")
                         .into(),
                 ),
                 Widget::Caption("Walls, doors and windows".into()),
@@ -444,7 +475,7 @@ impl Tool for BreakTool {
                     value: self.breach,
                 },
                 Widget::Hint(
-                    "Click a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. They break their own way: the settings for objects above don't change them. The Door tool repairs them."
+                    view.says("Click a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. They break their own way: the settings for objects above don't change them. The Door tool repairs them.", "Tap a door or window to break it, a wall to break a breach into it, or drag along a wall for a breach that long. They break their own way: the settings for objects above don't change them. The Door tool repairs them.")
                         .into(),
                 ),
         ])

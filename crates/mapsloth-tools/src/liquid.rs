@@ -86,6 +86,9 @@ impl Tool for LiquidTool {
     fn hint(&self) -> &str {
         "Drag to paint the liquid, or erase in Erase mode (Shift: the other one). [ and ] change the brush size."
     }
+    fn touch_hint(&self) -> &str {
+        "Drag to paint the liquid, or erase in Erase mode (the pen's button: the other one). The Size slider changes the brush."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -163,7 +166,10 @@ impl Tool for LiquidTool {
                 if let Some(stroke) = self.stroke.take() {
                     cx.editor.commit_transaction();
                     cx.say(match stroke.work {
-                        Work::Paint { .. } => "Painted liquid – Shift-drag erases",
+                        Work::Paint { .. } => cx.view().says(
+                            "Painted liquid – Shift-drag erases",
+                            "Painted liquid – hold the pen's button to erase",
+                        ),
                         Work::Erase(_) => "Erased liquid",
                     });
                 }
@@ -190,7 +196,13 @@ impl Tool for LiquidTool {
                 selected: self.kind,
             },
             self.size.slider(view),
-            Widget::Hint("Shift-drag does the other mode.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift-drag does the other mode.",
+                    "Holding the pen's button does the other mode.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "remove".into(),
                 label: "Remove all liquid on this level".into(),

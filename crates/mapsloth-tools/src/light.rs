@@ -185,7 +185,7 @@ fn animation_with(
 /// The beam widgets for a light with `angle` and `rotation`: its width and
 /// where it points. Both always show, so the panel doesn't change under a
 /// dragged slider.
-fn beam_widgets(prefix: &str, angle: f64, rotation: f64) -> Vec<Widget> {
+fn beam_widgets(prefix: &str, angle: f64, rotation: f64, touch: bool) -> Vec<Widget> {
     vec![
         degrees(
             &format!("{prefix}angle"),
@@ -201,7 +201,11 @@ fn beam_widgets(prefix: &str, angle: f64, rotation: f64) -> Vec<Widget> {
             &format!("{prefix}rotation"),
             "Direction",
             rotation,
-            "° clockwise from down (Shift/Alt + wheel)",
+            if touch {
+                "° clockwise from down"
+            } else {
+                "° clockwise from down (Shift/Alt + wheel)"
+            },
         ),
     ]
 }
@@ -302,7 +306,12 @@ impl LightTool {
                 cx.editor.commit_transaction();
                 cx.selection.clear();
                 cx.selection.set_light(Some(id));
-                "Light added – change it under Selected light, O switches it".to_string()
+                cx.view()
+                    .says(
+                        "Light added – change it under Selected light, O switches it",
+                        "Light added – change it under Selected light, its panel switches it",
+                    )
+                    .to_string()
             }
             Err(e) => {
                 let _ = cx.editor.rollback_transaction();
@@ -359,6 +368,9 @@ impl Tool for LightTool {
 
     fn hint(&self) -> &str {
         "Click to place a light, drag lights to move them (snapped to half cells, Ctrl: snapping on/off). Click a light to select it: [ and ] resize it, O switches it on or off, the palette recolours it, Shift/Alt + wheel turn its beam."
+    }
+    fn touch_hint(&self) -> &str {
+        "Tap to place a light, drag lights to move them (snapped to half cells, the Snap switch turns snapping on or off). Tap a light to select it: its panel resizes it and switches it on or off, the palette recolours it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -417,7 +429,10 @@ impl Tool for LightTool {
                     Some(id) => {
                         cx.selection.clear();
                         cx.selection.set_light(Some(id));
-                        cx.say("Light selected – drag it, [ ] resize, O switches, Delete removes");
+                        cx.say(cx.view().says(
+            "Light selected – drag it, [ ] resize, O switches, Delete removes",
+            "Light selected – drag it; its panel resizes and switches it, Delete removes it",
+        ));
                         Gesture::Grab { id, click }
                     }
                     None => Gesture::Place(click),
@@ -470,7 +485,7 @@ impl Tool for LightTool {
             radius(view, "dim", "Dim", self.dim, DIM),
         ];
         let mut widgets = widgets;
-        widgets.extend(beam_widgets("", self.angle, self.rotation));
+        widgets.extend(beam_widgets("", self.angle, self.rotation, view.touch));
         widgets.extend(animation_widgets("", self.animation, None));
         widgets.push(Widget::Hint(match self.color {
             Some(c) => format!(
@@ -486,7 +501,12 @@ impl Tool for LightTool {
                 radius(view, "sel-bright", "Bright", light.bright, BRIGHT),
                 radius(view, "sel-dim", "Dim", light.dim, DIM),
             ];
-            selected.extend(beam_widgets("sel-", light.angle, light.rotation));
+            selected.extend(beam_widgets(
+                "sel-",
+                light.angle,
+                light.rotation,
+                view.touch,
+            ));
             selected.extend(animation_widgets(
                 "sel-",
                 light.animation,
@@ -495,10 +515,11 @@ impl Tool for LightTool {
             selected.extend([
                 Widget::Button {
                     id: "toggle".into(),
-                    label: if light.on {
-                        "Switch it off (O)"
-                    } else {
-                        "Switch it on (O)"
+                    label: match (light.on, view.touch) {
+                        (true, false) => "Switch it off (O)",
+                        (true, true) => "Switch it off",
+                        (false, false) => "Switch it on (O)",
+                        (false, true) => "Switch it on",
                     }
                     .into(),
                     enabled: true,

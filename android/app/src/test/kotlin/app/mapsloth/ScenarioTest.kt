@@ -28,7 +28,7 @@ sealed interface Step {
     data class Tool(val id: String) : Step
     data class Tap(val points: List<Pair<Double, Double>>) : Step
     data class PanelButton(val id: String) : Step
-    data class Expect(val id: String, val startsWith: Boolean, val text: String) : Step
+    data class Expect(val id: String, val how: String, val text: String) : Step
 }
 
 /** Reads a scenario; the Rust parser checks the ids against the registry. */
@@ -50,9 +50,14 @@ fun parseScenario(text: String): List<Step> =
             "expect" -> {
                 val id = rest.substringBefore(' ')
                 var expected = rest.substringAfter(' ').trim()
-                val starts = expected.startsWith("starts ")
-                if (starts) expected = expected.removePrefix("starts ").trim()
-                Step.Expect(id, starts, expected.removeSurrounding("\""))
+                var how = "is"
+                for (word in listOf("starts", "contains")) {
+                    if (expected.startsWith("$word ")) {
+                        how = word
+                        expected = expected.removePrefix("$word ").trim()
+                    }
+                }
+                Step.Expect(id, how, expected.removeSurrounding("\""))
             }
             else -> error("unknown step `$verb` in `$line`")
         }
@@ -124,7 +129,13 @@ class ScenarioTest(private val name: String) {
                 // answer needs a reply.
                 is Step.Answer -> check(step.reply in setOf("save", "packs")) { "can't answer `${step.reply}`" }
                 is Step.Expect -> {
-                    val fits = { shown: String -> if (step.startsWith) shown.startsWith(step.text) else shown == step.text }
+                    val fits = { shown: String ->
+                        when (step.how) {
+                            "starts" -> shown.startsWith(step.text)
+                            "contains" -> shown.contains(step.text)
+                            else -> shown == step.text
+                        }
+                    }
                     // Background jobs (an import) finish in their time; the
                     // session's change signal posts the poll.
                     runCatching {

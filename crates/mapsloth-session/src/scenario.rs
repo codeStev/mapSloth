@@ -26,8 +26,9 @@
 //!   (the runners copy `scenarios/packs` there). Answers are given before the
 //!   step that asks; a runner fails on a question nobody answered, and on
 //!   an answer left over at the end.
-//! - `expect <id> "<text>"`, `expect <id> starts "<text>"`: what a text
-//!   element shows, waited for up to [`WAIT`] (background jobs, e.g. an
+//! - `expect <id> "<text>"`, `expect <id> starts "<text>"`,
+//!   `expect <id> contains "<text>"`: what a text element shows (`contains`
+//!   for texts worded per UI, ADR-0109), waited for up to [`WAIT`] (background jobs, e.g. an
 //!   import, finish in their time).
 
 use std::{fs, path::Path, time::Duration};
@@ -162,6 +163,8 @@ pub enum Match {
     Is,
     /// Its start.
     StartsWith,
+    /// A part of it (texts worded per UI, ADR-0109).
+    Contains,
 }
 
 /// One step.
@@ -194,6 +197,7 @@ impl Match {
         match self {
             Match::Is => shown == expected,
             Match::StartsWith => shown.starts_with(expected),
+            Match::Contains => shown.contains(expected),
         }
     }
 }
@@ -266,9 +270,12 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
                 let (id, rest) = rest.split_once(' ').unwrap_or((rest, ""));
                 let id = element(id, Kind::Text, n)?;
                 let rest = rest.trim();
-                let (how, text) = match rest.strip_prefix("starts ") {
-                    Some(text) => (Match::StartsWith, text.trim()),
-                    None => (Match::Is, rest),
+                let (how, text) = if let Some(text) = rest.strip_prefix("starts ") {
+                    (Match::StartsWith, text.trim())
+                } else if let Some(text) = rest.strip_prefix("contains ") {
+                    (Match::Contains, text.trim())
+                } else {
+                    (Match::Is, rest)
                 };
                 Step::Expect {
                     id,
@@ -376,6 +383,15 @@ mod tests {
         );
         assert_eq!(err("answer open"), "line 1: can't answer `open`");
         assert!(parse("x", "answer packs").is_ok());
+        assert_eq!(
+            parse("x", "expect status contains \"wall\"").unwrap().steps,
+            [Step::Expect {
+                id: "status",
+                how: Match::Contains,
+                text: "wall".into()
+            }]
+        );
+        assert!(Match::Contains.fits("Tap wall points", "wall points"));
         assert_eq!(err("click save"), "line 1: unknown step `click`");
         assert_eq!(
             err("tap 2;3"),

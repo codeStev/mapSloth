@@ -100,6 +100,10 @@ impl PlaceTool {
         let at = transform.position;
         let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
         let message = match result {
+            Ok(_) if cx.touch => format!(
+                "Placed at x {:.1}, y {:.1} – Undo takes it back, Select edits it",
+                at.x, at.y
+            ),
             Ok(_) => format!(
                 "Placed at x {:.1}, y {:.1} – Ctrl+Z takes it back, Select (1) edits it",
                 at.x, at.y
@@ -137,6 +141,9 @@ impl Tool for PlaceTool {
 
     fn hint(&self) -> &str {
         "Pick an asset on the right, then click the map or drag the asset onto it. It goes where you put it (Ctrl: snapped to the grid), snapping to other objects if that is on; wall-mounted assets hang on nearby walls. Shift + wheel turns it by 90°, Alt + wheel freely."
+    }
+    fn touch_hint(&self) -> &str {
+        "Pick an asset in the Library, then tap the map. It goes where you put it, snapping to other objects if that is on; wall-mounted assets hang on nearby walls. The Turn slider turns it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -226,7 +233,9 @@ impl Tool for PlaceTool {
                 items: vec![AssetItem {
                     asset: view.picked_asset.cloned(),
                     caption: "Picked asset".into(),
-                    empty: "Pick one on the right".into(),
+                    empty: view
+                        .says("Pick one on the right", "Pick one in the Library")
+                        .into(),
                     selected: false,
                     color: view.color,
                     adds: false,
@@ -242,15 +251,25 @@ impl Tool for PlaceTool {
                 max: 360.0,
                 value: self.rotation,
             },
-            Widget::Hint("Shift + wheel turns by 90°, Alt + wheel freely.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift + wheel turns by 90°, Alt + wheel freely.",
+                    "The Turn slider turns the next object.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "unturn".into(),
                 label: "Don't turn".into(),
                 enabled: self.rotation != 0.0,
             },
-            Widget::Hint(format!(
-                "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
-            )),
+            Widget::Hint(if view.touch {
+                format!("Goes on layer “{layer}”; the palette in the Library colours it.")
+            } else {
+                format!(
+                    "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
+                )
+            }),
         ])
     }
 

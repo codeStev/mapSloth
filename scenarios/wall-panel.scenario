@@ -1,7 +1,8 @@
 # The Wall tool shows its panel; "Use picked asset" stays disabled until an
-# asset is picked in the library, so pressing it changes nothing.
+# asset is picked in the library, so pressing it changes nothing. The hint is
+# worded per UI ("Click" / "Tap", ADR-0109).
 press new-map
 tool mapsloth.wall
-expect status starts "Click wall points"
+expect status contains "wall points"
 panel use
-expect status starts "Click wall points"
+expect status contains "wall points"

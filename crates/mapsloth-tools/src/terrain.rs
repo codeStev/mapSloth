@@ -396,6 +396,9 @@ impl Tool for TerrainTool {
     fn hint(&self) -> &str {
         "Drag to paint the chosen texture, Shift-drag to erase (or the other way round in Erase). A library click adds a texture. [ and ] change the brush size."
     }
+    fn touch_hint(&self) -> &str {
+        "Drag to paint the chosen texture; hold the pen's button (or its eraser end) to erase, or the other way round in Erase. Tapping a texture in the Library adds it. The Size slider changes the brush."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -459,7 +462,10 @@ impl Tool for TerrainTool {
                 }
                 if !erase && self.slot >= slot_count(cx.scene(), Some(surface)) {
                     let _ = cx.editor.rollback_transaction();
-                    cx.say("Click a texture in the library first, or pick one to paint with");
+                    cx.say(cx.view().says(
+                        "Click a texture in the library first, or pick one to paint with",
+                        "Tap a texture in the Library first, or pick one to paint with",
+                    ));
                     return;
                 }
                 let mut stroke = self.stroke(surface, erase);
@@ -486,7 +492,10 @@ impl Tool for TerrainTool {
                     cx.say(if erase {
                         "Erased terrain"
                     } else {
-                        "Painted terrain – Shift-drag erases"
+                        cx.view().says(
+                            "Painted terrain – Shift-drag erases",
+                            "Painted terrain – hold the pen's button to erase",
+                        )
                     });
                 }
             }
@@ -611,7 +620,13 @@ impl Tool for TerrainTool {
                 options: vec!["Paint".into(), "Erase".into()],
                 selected: usize::from(erasing),
             },
-            Widget::Hint("Hold Shift to do the other for one stroke".into()),
+            Widget::Hint(
+                view.says(
+                    "Hold Shift to do the other for one stroke",
+                    "Hold the pen's button to do the other for one stroke",
+                )
+                .into(),
+            ),
             self.size.slider(view),
             Widget::Row(vec![
                 Widget::Slider {
@@ -656,10 +671,18 @@ impl Tool for TerrainTool {
             drops: if erasing { Drops::None } else { Drops::Items },
         });
         let hint = match self.erase_only {
-            _ if !erasing => {
-                "A library click adds a texture · drop one on a texture to replace it".to_string()
-            }
-            None => "Every texture: transparent under the brush · click one to leave it".into(),
+            _ if !erasing => view
+                .says(
+                    "A library click adds a texture · drop one on a texture to replace it",
+                    "Tapping a texture in the Library adds it",
+                )
+                .to_string(),
+            None => view
+                .says(
+                    "Every texture: transparent under the brush · click one to leave it",
+                    "Every texture: transparent under the brush · tap one to leave it",
+                )
+                .into(),
             Some(0) => "Choose at least one texture to erase".into(),
             Some(mask) => {
                 let n = mask.count_ones();
@@ -734,7 +757,8 @@ impl Tool for TerrainTool {
             PanelEvent::Menu { id, index } if id == "erase-what" => {
                 self.erase_only = (*index == 1).then_some(0);
                 cx.say(if *index == 1 {
-                    "Click the textures to erase"
+                    cx.view()
+                        .says("Click the textures to erase", "Tap the textures to erase")
                 } else {
                     "Erases every texture"
                 });

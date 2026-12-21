@@ -9,7 +9,7 @@ Steps address elements by their semantic id, listed in `crates/mapsloth-session/
 - `tap <x>,<y> …`: taps the map at grid points, in order.
 - `panel <widget id>`: presses a button in the active tool's panel (ids are the tool's, ADR-0036).
 - `answer save`: the next question where to save takes the suggested name; `answer packs`: the next question which packs to import takes the packs in `packs/` (the runners copy them into their folder). Written before the step that asks.
-- `expect <id> "<text>"` or `expect <id> starts "<text>"`: what a text shows, waited for up to 10 s (background jobs such as an import).
+- `expect <id> "<text>"`, `expect <id> starts "<text>"` or `expect <id> contains "<text>"`: what a text shows (`contains` for texts worded differently per UI, ADR-0109), waited for up to 10 s (background jobs such as an import).
 
 `packs/` holds a synthetic pack (`synthetic.dungeondraft_pack`, written by `mapsloth-adapter-assets`' test `the_scenario_pack_is_current`; never a bought pack).
 
