@@ -14,11 +14,11 @@ use std::{
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, Pixels, Session, SessionPorts,
-    ToolInfo, ToolPanel, ViewContext, ViewSwitches,
+    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, PALETTE, Pixels, Session,
+    SessionPorts, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
     app::{
-        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SnapMode,
-        SnapSettings, Viewport,
+        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SelectionColor,
+        SnapMode, SnapSettings, Viewport,
     },
     domain::{color::Color, geometry::Point, scene::ContentHash},
     map_cards,
@@ -32,6 +32,8 @@ uniffi::use_remote_type!(mapsloth_session::Point);
 uniffi::use_remote_type!(mapsloth_session::AssetSummary);
 uniffi::use_remote_type!(mapsloth_session::SnapMode);
 uniffi::use_remote_type!(mapsloth_session::Shape);
+uniffi::use_remote_type!(mapsloth_session::SelectionColor);
+uniffi::use_remote_type!(mapsloth_session::Color);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -324,6 +326,26 @@ impl MapSloth {
             }),
             _ => None,
         }
+    }
+
+    /// The palette colour new colourable objects get (`None`: assets' own).
+    pub fn color(&self) -> Option<Color> {
+        self.state().session.color()
+    }
+
+    /// What picking a colour does now ("A colour is for new objects", …).
+    pub fn palette_hint(&self) -> String {
+        self.look(|session, view| session.palette_hint(view))
+    }
+
+    /// The selected objects' colour, for the inspector's Colour row.
+    pub fn selection_color(&self) -> SelectionColor {
+        self.look(|session, view| session.selection_color(view))
+    }
+
+    /// The palette's swatches (hex), as both UIs show them.
+    pub fn palette(&self) -> Vec<String> {
+        PALETTE.iter().map(|c| (*c).to_string()).collect()
     }
 
     /// The tools, in the order the rail shows them.

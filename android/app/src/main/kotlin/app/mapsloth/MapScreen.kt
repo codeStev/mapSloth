@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.SelectionColor
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolKey
@@ -73,7 +74,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                     parts.own,
                     parts.footer,
                     Modifier.width(320.dp).fillMaxHeight().testTag("tool-panel"),
-                )
+                ) { SelectionColorRow(core) }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
@@ -92,7 +93,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                     parts.selected,
                     emptyList(),
                     Modifier.width(360.dp).fillMaxHeight().testTag("inspector"),
-                )
+                ) { SelectionColorRow(core) }
             }
         }
         Text(
@@ -283,4 +284,22 @@ private fun DraftBar(core: Core, modifier: Modifier) {
         TextButton(onClick = { core.send(Intent.Delete) }, Modifier.testTag("undo-point")) { Text("Undo point") }
         Button(onClick = { core.send(Intent.ToolKey(ToolKey.Enter)) }, Modifier.testTag("done")) { Text("Done") }
     }
+}
+
+/**
+ * The selection's Colour row (the desktop inspector's): shown while the
+ * selected objects take a colour; a swatch recolours only them.
+ */
+@Composable
+private fun SelectionColorRow(core: Core) {
+    val now = core.selectionColor
+    if (now is SelectionColor.Nothing) return
+    Text("COLOUR", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    PaletteRow(
+        core.palette,
+        current = (now as? SelectionColor.One)?.v1,
+        hint = if (now is SelectionColor.Mixed) "The selected objects have different colours" else null,
+        tag = "selection-colour",
+        onPick = { core.send(Intent.RecolorSelection(it)) },
+    )
 }

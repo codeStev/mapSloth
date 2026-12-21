@@ -73,7 +73,7 @@ pub mod app {
     };
 }
 pub use drawing::{FrameInputs, stamp_thumbnail};
-pub use editing::{DARKNESS, darkness_index};
+pub use editing::{DARKNESS, PALETTE, darkness_index};
 pub use export::RESOLUTIONS;
 pub use jobs::Changed;
 pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};

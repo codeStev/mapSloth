@@ -73,6 +73,23 @@ class Core(
     var overlay by mutableStateOf<List<Shape>>(emptyList())
         private set
 
+    /** The palette's swatches (the session's, the desktop's too). */
+    val palette: List<String> by lazy { session.palette() }
+
+    /** The palette colour new colourable objects get (`null`: assets' own). */
+    var color by mutableStateOf<uniffi.mapsloth_session.Color?>(null)
+        private set
+
+    /** What picking a colour does now. */
+    var paletteHint by mutableStateOf("")
+        private set
+
+    /** The selected objects' colour (the inspector's Colour row). */
+    var selectionColor by mutableStateOf<uniffi.mapsloth_session.SelectionColor>(
+        uniffi.mapsloth_session.SelectionColor.Nothing,
+    )
+        private set
+
     /** The panel shown: the active tool's settings, or the inspector. */
     var panel by mutableStateOf<ToolPanel?>(null)
         private set
@@ -232,6 +249,9 @@ class Core(
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()
+        color = session.color()
+        paletteHint = session.paletteHint()
+        selectionColor = session.selectionColor()
         val commands = session.commands()
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
