@@ -1056,3 +1056,21 @@ mod tests {
         assert!(!has_save(&SelectTool::default(), &h));
     }
 }
+
+#[cfg(test)]
+mod android_tests {
+    /// Android draws the rotate handle where this tool looks for it.
+    #[test]
+    fn android_draws_the_rotate_handle_at_the_same_offset() {
+        let overlay = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../android/app/src/main/kotlin/app/mapsloth/MapOverlay.kt"
+        );
+        let kotlin = std::fs::read_to_string(overlay).expect("the Android overlay");
+        let line = format!(
+            "const val ROTATE_HANDLE_OFFSET = {}f",
+            super::ROTATE_HANDLE_OFFSET
+        );
+        assert!(kotlin.contains(&line), "MapOverlay.kt should have `{line}`");
+    }
+}
