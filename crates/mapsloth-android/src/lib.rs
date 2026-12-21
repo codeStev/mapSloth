@@ -328,6 +328,12 @@ impl MapSloth {
         self.state().session.tools()
     }
 
+    /// Whether the active tool is drawing something (Done, Undo point and
+    /// Cancel show while it is).
+    pub fn drafting(&self) -> bool {
+        self.state().session.drafting()
+    }
+
     /// The tool in use, if any.
     pub fn active_tool(&self) -> Option<ToolInfo> {
         self.state().session.active_tool()

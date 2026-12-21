@@ -432,6 +432,10 @@ fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
 }
 
 impl Tool for PathTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.path"
     }

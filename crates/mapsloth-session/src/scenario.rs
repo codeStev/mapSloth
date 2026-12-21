@@ -110,6 +110,21 @@ pub const ELEMENTS: &[Element] = &[
         about: "Moves the selected objects below the next one they overlap.",
     },
     Element {
+        id: "done",
+        kind: Kind::Action,
+        about: "Finishes what the tool is drawing (Enter).",
+    },
+    Element {
+        id: "undo-point",
+        kind: Kind::Action,
+        about: "Takes the last point of what is drawn back (Backspace).",
+    },
+    Element {
+        id: "cancel",
+        kind: Kind::Action,
+        about: "Cancels what is drawn; again: leaves the tool (Esc).",
+    },
+    Element {
         id: "import-packs",
         kind: Kind::Action,
         about: "Imports asset packs into the library (asks which ones).",

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +48,7 @@ import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
+import uniffi.mapsloth_session.ToolKey
 
 /**
  * The open map (the design's "Tablet · Map"): the bar with the title and
@@ -55,6 +57,8 @@ import uniffi.mapsloth_session.ToolInfo
 @Composable
 fun MapScreen(core: Core, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    // Back cancels what is being drawn first, as Esc does on the desktop.
+    BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
     var library by remember { mutableStateOf(false) }
     if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
@@ -74,7 +78,9 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
                 MapOverlay(core.overlay, Modifier.fillMaxSize())
-                if ("delete" in core.enabled) {
+                if (core.drafting) {
+                    DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+                } else if ("delete" in core.enabled) {
                     SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
                 }
                 HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
@@ -258,5 +264,23 @@ private fun SelectionBar(core: Core, modifier: Modifier) {
                 Text(action.label, color = ink, style = MaterialTheme.typography.labelSmall)
             }
         }
+    }
+}
+
+/**
+ * While a tool draws something (a wall, a path, a floor): Done, Undo
+ * point and Cancel, the desktop's Enter, Backspace and Esc (ADR-0055).
+ */
+@Composable
+private fun DraftBar(core: Core, modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextButton(onClick = { core.send(Intent.Cancel) }, Modifier.testTag("cancel")) { Text("Cancel") }
+        TextButton(onClick = { core.send(Intent.Delete) }, Modifier.testTag("undo-point")) { Text("Undo point") }
+        Button(onClick = { core.send(Intent.ToolKey(ToolKey.Enter)) }, Modifier.testTag("done")) { Text("Done") }
     }
 }
