@@ -1,5 +1,7 @@
 package app.mapsloth.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -195,6 +197,17 @@ private fun AssetFilters(
             enabled = !importing,
         ) {
             Text("Import packs")
+        }
+        val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
+            core.packs.import(uris.map { it.toString() })
+        }
+        OutlinedButton(
+            // Packs have no type of their own: all files show.
+            onClick = { picker.launch(arrayOf("*/*")) },
+            Modifier.testTag("choose-packs"),
+            enabled = !importing,
+        ) {
+            Text("Choose packs…")
         }
         OutlinedButton(
             onClick = { core.send(Intent.ImportFolder) },

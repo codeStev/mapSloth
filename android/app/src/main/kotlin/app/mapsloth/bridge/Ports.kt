@@ -6,12 +6,10 @@ class Ports(
     val vault: Vault,
     /** Whose certificates count when talking to a relay. */
     val roots: Roots,
-    /** Hands PDFs to a printer. */
-    val printer: Printer,
-    /** Hands exports to other apps. */
-    val sharer: Sharer,
-    /** Plays door sounds. */
-    val sounds: SoundPlayer,
+    /** Packs only other apps can read. */
+    val files: PackFiles,
+    /** Printing, sharing, sounds. */
+    val outputs: Outputs,
     /** Other builds of the app to install. */
     val builds: BuildSource,
 )

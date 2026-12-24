@@ -29,13 +29,17 @@ fun AssetFiles(files: List<AssetFile>) {
             files.forEach {
                 Column {
                     Text(it.pack, style = MaterialTheme.typography.labelLarge)
-                    Text(it.file, color = quiet, style = small)
+                    Text(shown(it.file), color = quiet, style = small)
                     if (it.inside.isNotEmpty()) Text(it.inside, color = quiet, style = small)
                 }
             }
         }
     }
 }
+
+/** A path as it is; of an address (ADR-0116) the file's name, the rest means nothing to the user. */
+private fun shown(file: String): String =
+    if ("://" in file) "${file.substringAfterLast('/')} (from another app)" else file
 
 /** Where the asset [name] is stored. */
 @Composable
