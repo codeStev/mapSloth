@@ -82,7 +82,7 @@ pub use levels::{
     LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label,
 };
 pub use library::{FilterRow, Filters};
-pub use maps::{MapCard, map_cards};
+pub use maps::{MapCard, map_cards, map_picture};
 use mapsloth_application::secrets::SecretStore;
 pub use mapsloth_application::{arrange::Arrange, map_size::Side};
 use mapsloth_application::{

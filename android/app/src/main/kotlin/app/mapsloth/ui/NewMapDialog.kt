@@ -1,0 +1,82 @@
+package app.mapsloth.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Core
+import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.Point
+
+/** A new map's size in cells unless typed otherwise, and the largest side (the desktop's). */
+private const val WIDTH = "30"
+private const val HEIGHT = "20"
+private const val LARGEST = 1000
+
+private fun cells(typed: String): Int? = typed.trim().toIntOrNull()?.takeIf { it in 1..LARGEST }
+
+/** Asks for a new map's size and starts it ([onCreate] follows). */
+@Composable
+fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
+    var width by remember { mutableStateOf(WIDTH) }
+    var height by remember { mutableStateOf(HEIGHT) }
+    val x = cells(width)
+    val y = cells(height)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("New map") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Size in grid cells, up to $LARGEST a side. Cells can be added or removed later in Map settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Side("Width", width, x == null, Modifier.weight(1f).testTag("new-map-width")) { width = it }
+                    Side("Height", height, y == null, Modifier.weight(1f).testTag("new-map-height")) { height = it }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (x != null && y != null) {
+                        onClose()
+                        core.send(Intent.NewMap(Point(x.toDouble(), y.toDouble())))
+                        onCreate()
+                    }
+                },
+                Modifier.testTag("create-map"),
+                enabled = x != null && y != null,
+            ) { Text("Create") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun Side(label: String, typed: String, wrong: Boolean, modifier: Modifier, onType: (String) -> Unit) {
+    OutlinedTextField(
+        value = typed,
+        onValueChange = onType,
+        label = { Text(label) },
+        isError = wrong,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+}

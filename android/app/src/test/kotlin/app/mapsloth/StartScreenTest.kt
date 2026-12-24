@@ -1,0 +1,74 @@
+package app.mapsloth
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import app.mapsloth.bridge.Core
+import app.mapsloth.ui.App
+import app.mapsloth.ui.MapSlothTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.Intent
+import java.io.File
+
+/** New maps of a chosen size, and the maps' cards. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
+class StartScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private lateinit var core: Core
+    private lateinit var files: File
+
+    @Before
+    fun open() {
+        files = ApplicationProvider.getApplicationContext<Context>().filesDir
+        core = testCore(files, tmp.newFolder("maps"))
+        compose.setContent { MapSlothTheme { App(core) } }
+    }
+
+    private fun press(tag: String) {
+        compose.onNodeWithTag(tag).performClick()
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun aNewMapHasTheSizeTyped() {
+        press("new-map")
+        compose.onNodeWithTag("new-map-width").performTextReplacement("0")
+        compose.onNodeWithTag("create-map").assertIsNotEnabled()
+        compose.onNodeWithTag("new-map-width").performTextReplacement("12")
+        compose.onNodeWithTag("new-map-height").performTextReplacement("8")
+        press("create-map")
+        assertEquals("New map, 12 × 8 cells", core.status)
+    }
+
+    @Test
+    fun aSavedMapShowsItsPicture() {
+        press("new-map")
+        press("create-map")
+        core.send(Intent.SaveMap)
+        core.answer(Answer.Path(File(core.folder, "Hall.slothmap").path))
+        press("back")
+        compose.waitUntil(WAIT) { compose.onAllNodesWithTag("map-picture").fetchSemanticsNodes().isNotEmpty() }
+        val kept = File(files, "map-pictures").listFiles().orEmpty().single()
+        assertTrue("kept for the next time", kept.length() > 0)
+    }
+}
+
+private const val WAIT = 20_000L
