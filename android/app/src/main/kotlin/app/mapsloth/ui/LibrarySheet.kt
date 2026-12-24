@@ -50,6 +50,7 @@ import app.mapsloth.bridge.Core
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Pixels
+import uniffi.mapsloth_session.ToolInfo
 import java.nio.ByteBuffer
 
 /**
@@ -124,7 +125,7 @@ private fun AssetBrowser(core: Core, close: () -> Unit) {
     val library = core.library
     var browsing by remember { mutableStateOf(false) }
     SearchField("Search the library", "library-search") { core.send(Intent.SearchAssets(it)) }
-    AssetFilters(core, library, browsing) { browsing = !browsing }
+    AssetFilters(core, core.activeTool, library, browsing) { browsing = !browsing }
     LibraryPalette(core)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (browsing) BrowseTree(core, library?.browse.orEmpty(), Modifier.width(280.dp).fillMaxHeight())
@@ -134,18 +135,24 @@ private fun AssetBrowser(core: Core, close: () -> Unit) {
 
 /** What narrows the library, and importing. */
 @Composable
-private fun AssetFilters(core: Core, library: LibraryView?, browsing: Boolean, onBrowse: () -> Unit) {
+private fun AssetFilters(
+    core: Core,
+    tool: ToolInfo?,
+    library: LibraryView?,
+    browsing: Boolean,
+    onBrowse: () -> Unit,
+) {
     val filters = library?.filters.orEmpty()
     FlowRow(
         Modifier.padding(vertical = 8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val tool = core.activeTool?.assetCategory.orEmpty()
+        val category = tool?.assetCategory.orEmpty()
         FilterChip(
             selected = library?.forTool == true,
             onClick = { core.send(Intent.LibraryForTool(library?.forTool != true)) },
-            label = { Text(if (tool.isEmpty()) "For this tool" else "For this tool: $tool") },
+            label = { Text(if (category.isEmpty()) "For this tool" else "For this tool: $category") },
             modifier = Modifier.testTag("library-for-tool"),
         )
         FilterChip(

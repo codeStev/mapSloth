@@ -92,6 +92,7 @@ pub struct ViewSwitches {
 
 /// A row of the palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PaletteRow {
     /// The first row of its group (shows the heading).
     pub head: bool,

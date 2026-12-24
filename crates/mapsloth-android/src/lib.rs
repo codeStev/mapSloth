@@ -18,9 +18,9 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FilterRow,
     FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow,
-    MapCard, OpenLibrary, PALETTE, Pixels, PortalView, PrintForm, PrintPreview, PrintRow,
-    RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel, ViewContext,
-    ViewSwitches, VttView,
+    MapCard, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm, PrintPreview,
+    PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel,
+    ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetSummary, IdGenerator, ImageCache, ImageState, LibraryLookup,
         SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode, SnapSettings, Swatch,
@@ -703,6 +703,16 @@ impl MapSloth {
     pub fn commands(&self) -> Vec<Command> {
         let state = self.state();
         state.session.commands(&state.switches)
+    }
+
+    /// What the command palette found, best first.
+    pub fn palette_rows(&self) -> Vec<PaletteRow> {
+        self.state().session.palette_rows()
+    }
+
+    /// Counts up whenever [`Self::palette_rows`] change.
+    pub fn palette_revision(&self) -> u64 {
+        self.state().session.palette_revision()
     }
 
     /// Where grid point (`x`, `y`) is on the map view, in logical pixels.

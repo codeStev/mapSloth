@@ -69,6 +69,11 @@ jobs:
         with:
           tool: cargo-ndk
       - uses: gradle/actions/setup-gradle@v5
+        with:
+          # By default only `main` saves the cache, so every other branch
+          # downloaded all of it each time, until Maven Central refused (429).
+          # Pull requests read develop's.
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Check, test and build the debug APK
         working-directory: android
         # The runner's NDK path is a shell variable, not in the `env` context;

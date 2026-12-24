@@ -14,25 +14,38 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_android.Frame
+import uniffi.mapsloth_session.Cursor
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.Modifiers
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.ToolInfo
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
+import kotlin.math.exp
 
 /** Whether a pen has been used: from then on fingers only move the view. */
 private class Palm {
@@ -47,32 +60,26 @@ private class Palm {
  * - one finger draws too until a pen has been used, but only once it
  *   moves past the touch slop or lifts, so a second finger arriving first
  *   turns the touch into moving the view;
- * - two fingers (or one, once a pen was used) move and zoom the view.
+ * - two fingers (or one, once a pen was used) move and zoom the view;
+ * - a mouse draws, its other buttons move the view, its wheel zooms.
  */
 @Composable
 fun MapView(core: Core, modifier: Modifier = Modifier) {
     val density = LocalDensity.current.density.toDouble()
     val slop = LocalViewConfiguration.current.touchSlop
     val palm = remember { Palm() }
+    val focus = LocalFocusManager.current
+    val held = LocalWindowInfo.current
     DisposableEffect(core) {
         onDispose { core.redraw = {} }
     }
     // A pointer for the tool: where, and for a pen its pressure and end.
-    fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position, button: Boolean = false) {
-        val (pressure, kind) = when (change.type) {
-            PointerType.Stylus -> change.pressure to PointerKind.PEN
-            PointerType.Eraser -> change.pressure to PointerKind.ERASER
-            PointerType.Mouse -> null to PointerKind.MOUSE
-            else -> null to PointerKind.TOUCH
-        }
-        // The pen's side button is Shift (the other mode); no Ctrl: snapping
-        // is the map corner's switch.
-        val place = Point(at.x / density, at.y / density)
-        core.pointer(PointerInput(phase, place, button, false, pressure, kind))
-    }
+    fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position, button: Boolean = false) =
+        core.pointer(input(phase, change, Point(at.x / density, at.y / density), button, held.keyboardModifiers))
     Box(
         modifier
             .testTag("map")
+            .pointerHoverIcon(pointer(core.activeTool))
             .onGloballyPositioned {
                 val left = it.positionInWindow().x / density
                 core.placed(left, it.size.width / density, it.size.height / density)
@@ -80,25 +87,22 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
             .pointerInput(core) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val pen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
-                    if (pen) palm.penSeen = true
-                    when {
-                        pen -> stroke(down, ::tool)
-                        palm.penSeen -> moveView(core, density)
-                        else -> fingerFirst(down, slop, ::tool) { moveView(core, density) }
-                    }
+                    // A field being typed in is done.
+                    focus.clearFocus()
+                    gesture(down, palm, slop, ::tool) { moveView(core, density) }
                 }
             }
             .pointerInput(core) {
-                // A pen hovering: the tool shows where it would draw.
+                // A pen or mouse hovering: the tool shows where it would draw.
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: continue
-                        if (event.type == PointerEventType.Move && !change.pressed &&
-                            change.type == PointerType.Stylus
-                        ) {
+                        val hovers = change.type == PointerType.Stylus || change.type == PointerType.Mouse
+                        if (event.type == PointerEventType.Move && !change.pressed && hovers) {
                             tool(PointerPhase.HOVER, change, change.position, event.buttons.isSecondaryPressed)
+                        } else if (event.type == PointerEventType.Scroll) {
+                            wheel(core, change, density, held.keyboardModifiers)
                         }
                     }
                 }
@@ -121,6 +125,46 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
  * and whether the S Pen's side button is held (the other mode).
  */
 private typealias ToTool = (PointerPhase, PointerInputChange, Offset, Boolean) -> Unit
+
+/** What the session hears of a pointer at [place]. */
+private fun input(
+    phase: PointerPhase,
+    change: PointerInputChange,
+    place: Point,
+    button: Boolean,
+    keys: PointerKeyboardModifiers,
+): PointerInput {
+    val (pressure, kind) = when (change.type) {
+        PointerType.Stylus -> change.pressure to PointerKind.PEN
+        PointerType.Eraser -> change.pressure to PointerKind.ERASER
+        PointerType.Mouse -> null to PointerKind.MOUSE
+        else -> null to PointerKind.TOUCH
+    }
+    // The pen's side button is Shift (the other mode), like an attached
+    // keyboard's; Ctrl only comes from there: snapping is the map corner's
+    // switch.
+    return PointerInput(phase, place, button || keys.isShiftPressed, keys.isCtrlPressed, pressure, kind)
+}
+
+/** What went [down] on the map: a stroke of the tool, or moving the view. */
+private suspend fun AwaitPointerEventScope.gesture(
+    down: PointerInputChange,
+    palm: Palm,
+    slop: Float,
+    tool: ToTool,
+    moveView: suspend AwaitPointerEventScope.() -> Unit,
+) {
+    val pen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
+    if (pen) palm.penSeen = true
+    when {
+        pen -> stroke(down, tool)
+        // A mouse draws; its other buttons move the view.
+        down.type == PointerType.Mouse ->
+            if (currentEvent.buttons.isPrimaryPressed) stroke(down, tool) else moveView()
+        palm.penSeen -> moveView()
+        else -> fingerFirst(down, slop, tool, moveView)
+    }
+}
 
 /** The S Pen's side button (Android reports it as the secondary button). */
 private val AwaitPointerEventScope.penButton: Boolean
@@ -172,8 +216,37 @@ private suspend fun AwaitPointerEventScope.fingerFirst(
     }
 }
 
+/** The mouse's look over the map: what the active [tool] asks for. */
+private fun pointer(tool: ToolInfo?): PointerIcon = when (tool?.cursor) {
+    Cursor.CROSSHAIR -> PointerIcon.Crosshair
+    Cursor.GRAB -> PointerIcon.Hand
+    else -> PointerIcon.Default
+}
+
+/** A notch of the mouse wheel in the desktop's units, and its zoom per unit. */
+private const val NOTCH = 60.0
+private const val WHEEL_ZOOM = 0.0015
+
+/**
+ * The mouse wheel: with Shift or Alt for the tool (it turns what is put
+ * down), else it zooms at the pointer.
+ */
+private fun wheel(core: Core, change: PointerInputChange, density: Double, keys: PointerKeyboardModifiers) {
+    val by = change.scrollDelta
+    // Shift + wheel may arrive as horizontal scrolling. Up is positive.
+    val delta = -(if (by.y != 0f) by.y else by.x) * NOTCH
+    val modifiers = Modifiers(shift = keys.isShiftPressed, ctrl = false, alt = keys.isAltPressed)
+    if (!core.send(Intent.ToolWheel(delta, modifiers))) {
+        val at = Point(change.position.x / density, change.position.y / density)
+        core.send(Intent.Zoom(at, exp(delta * WHEEL_ZOOM)))
+    }
+    change.consume()
+}
+
 /** Moves and zooms the view with the fingers down, until all lift. */
 private suspend fun AwaitPointerEventScope.moveView(core: Core, density: Double) {
+    // An open edit is finished first, as on the desktop.
+    core.send(Intent.Settle)
     while (true) {
         val event = awaitPointerEvent()
         if (event.changes.none { it.pressed }) return

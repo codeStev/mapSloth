@@ -19,15 +19,15 @@ import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.ViewSwitches
 
 /** A switch of the View menu: its tag and label, its state, itself flipped. */
-private class ViewSwitch(
+class ViewSwitch(
     val tag: String,
     val label: String,
     val on: (ViewSwitches) -> Boolean,
     val flip: (ViewSwitches) -> ViewSwitches,
 )
 
-/** The desktop's View menu. */
-private val VIEW = listOf(
+/** The desktop's View menu; the tags are the commands' ids. */
+val VIEW = listOf(
     ViewSwitch("light-preview", "Light preview", { it.lightPreview }) { it.copy(lightPreview = !it.lightPreview) },
     ViewSwitch("levels-below", "Levels below", { it.levelsBelow }) { it.copy(levelsBelow = !it.levelsBelow) },
     ViewSwitch("vision-preview", "Vision preview", { it.visionPreview }) { it.copy(visionPreview = !it.visionPreview) },
@@ -57,7 +57,7 @@ fun ViewMenu(core: Core) {
 }
 
 /** An entry of [MoreMenu]. */
-class MenuEntry(val tag: String, val label: String, val onClick: () -> Unit)
+class MenuEntry(val tag: String, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /** What the bar has no room for, behind the three dots. */
 @Composable
@@ -76,6 +76,7 @@ fun MoreMenu(entries: List<MenuEntry>) {
                         entry.onClick()
                     },
                     modifier = Modifier.testTag(entry.tag),
+                    enabled = entry.enabled,
                 )
             }
         }

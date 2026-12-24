@@ -23,9 +23,11 @@ import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_android.StampsView
 import uniffi.mapsloth_android.WallFindings
 import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.Command
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
+import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
@@ -67,6 +69,9 @@ class Core(
 
     /** Asks the map view to draw again (set by it). */
     var redraw: () -> Unit = {}
+
+    /** Runs a command the session leaves to the window (set by the map screen). */
+    var window: (String) -> Unit = {}
 
     var title by mutableStateOf("")
         private set
@@ -123,6 +128,17 @@ class Core(
         private set
     var canRedo by mutableStateOf(false)
         private set
+
+    /** The command registry: what the menus offer. */
+    var commands by mutableStateOf<List<Command>>(emptyList())
+        private set
+
+    /** What the command palette found. */
+    var found by mutableStateOf<List<PaletteRow>>(emptyList())
+        private set
+
+    /** The session's palette revision shown. */
+    private var foundShown: ULong? = null
 
     /** The ids of the commands that can run now (the registry's). */
     var enabled by mutableStateOf<Set<String>>(emptySet())
@@ -421,6 +437,9 @@ class Core(
             }
             // Assets may have become known: ask for their thumbnails again.
             event is Event.LibraryImported -> thumbnails++
+            event is Event.WindowCommand -> window(event.v1)
+            // Door sounds aren't played here yet (ADR-0097): say so.
+            event is Event.PreviewSound -> status = "Door sounds can't be played on Android yet; the desktop app can."
             vtt.handle(event) -> {}
             else -> questions.add(event)
         }
@@ -460,7 +479,12 @@ class Core(
         color = session.color()
         paletteHint = session.paletteHint()
         selectionColor = session.selectionColor()
-        val commands = session.commands()
+        val finds = session.paletteRevision()
+        if (finds != foundShown) {
+            foundShown = finds
+            found = session.paletteRows()
+        }
+        commands = session.commands()
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled

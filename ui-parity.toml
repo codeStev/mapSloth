@@ -3,11 +3,8 @@
 # ("desktop" or "android") and why. Anything else a UI lacks fails
 # `cargo xtask check`. A feature lands in both UIs in the same PR.
 #
-# The one exception is the Android backlog at the end (ADR-0107): what the
-# Android app lacked when it joined the gate. It only shrinks: CI fails
-# when an entry is added (compared with the branch merged into), and when
-# Android uses an entry's item (drop it then). It goes when it's empty,
-# at the end of the Android plan's phase 4.
+# The Android backlog of ADR-0107 (what the app lacked when it joined the
+# gate) was worked off and is gone: there are no other exceptions.
 
 [[difference]]
 item = "Intent::RunCommand"
@@ -54,44 +51,57 @@ item = "NarrowDoor.label"
 platform = "android"
 reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
 
-[android-backlog]
-reason = "The Android app is being built up (ADR-0097 phases 2-4); new features still land in both UIs."
-items = [
-    "Assets.images",
-    "Assets.library",
-    "Command.detail",
-    "Command.enabled",
-    "Command.group",
-    "Command.id",
-    "Command.label",
-    "Event::PreviewSound",
-    "Event::WindowCommand",
-    "Intent::Close",
-    "Intent::DragAsset",
-    "Intent::DropAsset",
-    "Intent::Nudge",
-    "Intent::PaletteOpened",
-    "Intent::PaletteSearch",
-    "Intent::ResizeLight",
-    "Intent::RunCommand",
-    "Intent::RunPaletteRow",
-    "Intent::Scale",
-    "Intent::SelectAll",
-    "Intent::Settle",
-    "Intent::ToggleSelected",
-    "Intent::ToggleService",
-    "Intent::ToolShortcut",
-    "Intent::ToolWheel",
-    "PaletteRow.detail",
-    "PaletteRow.group",
-    "PaletteRow.head",
-    "PaletteRow.label",
-    "ServiceRow.id",
-    "ServiceRow.on",
-    "ToolInfo.asset_category",
-    "ToolInfo.cursor",
-    "ToolInfo.group",
-    "ToolInfo.is_brush",
-    "ToolInfo.shortcut",
-    "ToolPanel.tool",
-]
+[[difference]]
+item = "Intent::Close"
+platform = "android"
+reason = "Android apps are not quit: leaving the app keeps the map open and writes the recovery copy (Intent::AutosaveTick), and opening another map asks about unsaved changes itself."
+
+[[difference]]
+item = "Intent::DragAsset"
+platform = "android"
+reason = "The library is a sheet over the map, so there is nowhere to drag to: a tap picks the asset and the next tap on the map places it."
+
+[[difference]]
+item = "Intent::DropAsset"
+platform = "android"
+reason = "The library is a sheet over the map, so there is nowhere to drag to: a tap picks the asset and the next tap on the map places it."
+
+[[difference]]
+item = "Intent::ToggleService"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "ServiceRow.id"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "ServiceRow.on"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "Assets.library"
+platform = "android"
+reason = "The Rust bridge lends the asset library and images to the session itself; Kotlin asks it for thumbnails."
+
+[[difference]]
+item = "Assets.images"
+platform = "android"
+reason = "The Rust bridge lends the asset library and images to the session itself; Kotlin asks it for thumbnails."
+
+[[difference]]
+item = "Command.detail"
+platform = "android"
+reason = "The palette's rows carry it (PaletteRow.detail); a menu on a tablet has no use for the keys it names."
+
+[[difference]]
+item = "Command.group"
+platform = "android"
+reason = "The palette's rows carry it (PaletteRow.group); the menu shows commands of one group only."
+
+[[difference]]
+item = "ToolInfo.is_brush"
+platform = "android"
+reason = "The Rust bridge uses it (the vision preview keeps its place while brushing)."
