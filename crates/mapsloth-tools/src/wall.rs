@@ -77,7 +77,7 @@ impl WallTool {
         let message = match walls::add_styled_wall(cx.editor, cx.ids, &points, blocks, look) {
             Ok(id) => {
                 cx.selection.set_wall(Some(id));
-                "Wall added – keep clicking for the next one".to_string()
+                "Wall added – keep drawing for the next one".to_string()
             }
             Err(e) => format!("Could not add the wall: {e}"),
         };
