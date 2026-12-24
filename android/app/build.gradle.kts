@@ -55,7 +55,9 @@ android {
     // Test" (its name and icon are in src/debug, ADR-0114).
     buildTypes.getByName("debug") {
         applicationIdSuffix = ".debug"
-        versionNameSuffix = "-test"
+        // The commit CI builds, by which the app knows its own build (ADR-0115).
+        val commit = System.getenv("MAPSLOTH_COMMIT")?.take(7)?.let { "+$it" }.orEmpty()
+        versionNameSuffix = "-test$commit"
     }
 
     if (keystore != null) {

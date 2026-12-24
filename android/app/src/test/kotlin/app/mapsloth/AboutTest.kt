@@ -33,7 +33,7 @@ class AboutTest {
         compose.onNodeWithTag("about").performClick()
         val version = File("../../Cargo.toml").readLines()
             .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
-        compose.onNodeWithText("MapSloth Test $version-test").assertIsDisplayed()
+        compose.onNodeWithText("MapSloth Test $version-test", substring = true).assertIsDisplayed()
         compose.onNodeWithTag("licenses").assertIsDisplayed()
         compose.onNodeWithTag("close-about").performClick()
         compose.onNodeWithTag("licenses").assertDoesNotExist()

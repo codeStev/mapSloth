@@ -76,6 +76,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
       - name: Check, test and build the debug APK
         working-directory: android
+        env:
+          # In the version name, so the app knows its own build (ADR-0115).
+          MAPSLOTH_COMMIT: ${{ github.sha }}
         # The runner's NDK path is a shell variable, not in the `env` context;
         # Gradle finds the Java 25 toolchain through setup-java's variable.
         # Resolving the Gradle plugins sometimes fails on the runner's
@@ -92,6 +95,26 @@ jobs:
           name: mapsloth-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
+
+  test-build:
+    # Offers develop's APK in the Android app's *Versions* (ADR-0115), once
+    # everything else is green.
+    name: publish the test build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    needs: [check, android, pup, deny]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: test-build
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: mapsloth-debug-apk
+          path: dist
+      - run: packaging/publish-test-build.sh dist/app-debug.apk "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   pup:
     name: architecture (cargo-pup)
