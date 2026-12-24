@@ -7,6 +7,23 @@
 
 Maps don't contain the asset images, only references to them. To open a map on another computer, import the same packs there first. Assets that aren't in the library show as coloured placeholders and are left out of exports; the map keeps them, so they come back once their pack is imported.
 
+## On Android tablets
+For tablets with Android 11 or newer and a 64-bit ARM processor, held in landscape; a pen helps but isn't needed.
+
+1. **Install:** download `MapSloth-<version>-android-arm64.apk` from the [releases page](https://github.com/codeStev/mapSloth/releases) on the tablet and open it. Android asks once to allow installing apps from your browser or file manager. A newer version installs over the old one and keeps your settings. Test builds (`app-debug.apk`) are signed differently: uninstall them first.
+2. **Allow access to all files** when the app asks. It reads and writes only `Documents/MapSloth`:
+   - your maps, directly in it
+   - your asset packs: copy the `.dungeondraft_pack` files or image folders there, e.g. over USB, then import them with **Library › Import packs**
+   - `Exports`: exported maps and print PDFs
+   - `Themes`: your own themes
+3. **Start screen:** tap a map to open it, or **New map**. **About** shows the version and the licences.
+
+**Pen and fingers:** one finger uses the tool and two fingers move and zoom the map. Once you have drawn with a pen, only the pen uses the tool and a single finger moves the map, so a resting hand never draws. The pen's side button opens the tool wheel while the pen hovers, and does what Shift does on the desktop while you draw (e.g. erases terrain). Pressing harder paints more.
+
+**The screen:** the tools are at the left with the current tool's settings beside them, what is selected is changed at the right, and a card on the map says how the tool works, with **Done**, **Undo point** and **Cancel** where a keyboard has Enter, Backspace and Esc. Levels, library, view settings, saving and exporting are in the app bar; the rest is under **⋮**. With a keyboard attached, the desktop's keys work too.
+
+The tools work as described below. Where the tablet differs, the section says so.
+
 ## The window
 - **Menu bar:** **File** (new, open, save, save as, export, send to Foundry), **Edit** (undo, redo, cut, copy, paste, delete, select all), **View** (fit the map, light preview, levels below, vision preview, editor marks, legend, Wall check, snapping to objects, the theme and density) and **Map** (grid, darkness, export resolution); the map's name; in the middle **Find a tool, command or asset** (Ctrl+K, the command palette: type a few letters of a tool, a menu command, a view switch, a grid, a darkness, a level, a stamp or an asset, or a selection that has no button: **Select objects on this layer** (the layer new objects go on), **Select the same asset** (every object showing an asset that is selected, e.g. all copies of a barrel), **Invert the selection** and **Select nothing**; pick with the arrow keys and Enter or a click; Esc closes it); on the right Undo, Redo, **Ready for the VTT?** (see *Exporting*) and **Export…**. **Editor marks** (H) hides wall lines, doors, light markers, Wall check marks, portals and notes, so you see the map as it will look; what you select or draw still shows, and so do the elements of the current tool (walls and doors with the Wall and Door tools, lights with the Light tool, portals with the Portal tool, notes with the Note tool). Walls and doors are drawn in a colour per kind: walls white, terrain walls green, invisible walls blue, ethereal walls violet, other blockings orange; doors brown, secret doors pink, windows teal, portcullises steel grey, gates yellow; open or broken doors faded, locked or jammed ones tinted red. The **legend** at the map's bottom left lists what the current level has; click its header to fold it to a small button, **View › Legend** switches it off.
 - **Tools dock (left):** the tools with their icon, name and key, in groups: *view* (Select, Pan), *objects* (Place, Scatter, Stamp, Break), *ground* (Fill, Terrain, Liquid, Path), *structure* (Wall, Door, Portal) and *light and notes* (Light, Note). Their keys follow that order: 1–9 and 0, then W, D, T, L, N. Below them, the current tool's settings. **‹** in the dock's header folds it into a narrow column of the tools (**›** opens it again); drag the line at its right edge to make it wider or narrower.
