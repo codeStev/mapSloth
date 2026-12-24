@@ -63,14 +63,7 @@ class Core(
     files: File,
     /** Where maps and packs live (ADR-0097). */
     val folder: File,
-    /** Keeps the connections' API keys. */
-    vault: Vault,
-    /** Whose certificates count when talking to a relay. */
-    roots: Roots,
-    /** Hands PDFs to a printer. */
-    private val printer: Printer,
-    /** Hands exports to other apps. */
-    private val sharer: Sharer,
+    private val ports: Ports,
 ) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -273,7 +266,7 @@ class Core(
                 themes = File(folder, "Themes").path,
             ),
             listener,
-            SystemDevice(vault, roots),
+            SystemDevice(ports.vault, ports.roots),
         )
     }
 
@@ -319,6 +312,9 @@ class Core(
             folded = value
             session.setLayoutValue(LEGEND_FOLDED, value.toString())
         }
+
+    /** Other builds of the app, to install (ADR-0115). */
+    val builds = Builds(ports.builds)
 
     /** The app's theme. */
     val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
@@ -411,10 +407,10 @@ class Core(
     private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
 
     /** Hands [pdf] to a printer. */
-    fun print(pdf: File) = printer.print(pdf)
+    fun print(pdf: File) = ports.printer.print(pdf)
 
     /** Hands [files] to other apps. */
-    fun share(files: List<File>) = sharer.share(files)
+    fun share(files: List<File>) = ports.sharer.share(files)
 
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {

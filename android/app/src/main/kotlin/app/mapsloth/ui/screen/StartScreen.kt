@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import app.mapsloth.R
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AboutDialog
+import app.mapsloth.ui.BuildsDialog
 import app.mapsloth.ui.NewMapDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,7 +65,9 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
     var problem by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var versions by remember { mutableStateOf(false) }
     if (about) AboutDialog { about = false }
+    if (versions) BuildsDialog(core.builds) { versions = false }
     if (creating) NewMapDialog(core, onClose = { creating = false }, onCreate = onOpen)
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -79,7 +82,10 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
-                actions = { TextButton({ about = true }, Modifier.testTag("about")) { Text("About") } },
+                actions = {
+                    TextButton({ versions = true }, Modifier.testTag("versions")) { Text("Versions") }
+                    TextButton({ about = true }, Modifier.testTag("about")) { Text("About") }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),

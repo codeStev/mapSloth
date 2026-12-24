@@ -11,6 +11,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Ports
+import app.mapsloth.platform.GitHubBuildSource
 import app.mapsloth.platform.KeystoreVault
 import app.mapsloth.platform.SystemPrinter
 import app.mapsloth.platform.SystemRoots
@@ -56,10 +58,13 @@ class MainActivity : ComponentActivity() {
         Core(
             filesDir,
             sharedFolder(),
-            KeystoreVault(this),
-            SystemRoots(),
-            SystemPrinter(this),
-            SystemSharer(this),
+            Ports(
+                KeystoreVault(this),
+                SystemRoots(),
+                SystemPrinter(this),
+                SystemSharer(this),
+                GitHubBuildSource(this),
+            ),
         )
 
     override fun onResume() {
