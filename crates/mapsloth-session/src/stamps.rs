@@ -12,7 +12,8 @@ use mapsloth_domain::scene::{ContentHash, Scene};
 use crate::{PLACE_TOOL, Session};
 
 /// A saved stamp as the Stamps tab shows it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Stamp {
     /// What [`Intent::PickPrefab`](crate::Intent::PickPrefab) names it by.
     pub key: String,
@@ -20,15 +21,13 @@ pub struct Stamp {
     pub name: String,
     /// What it holds: `3 objects · 1 light`.
     pub contents: String,
-    /// The stamp itself (for its thumbnail).
-    pub scene: Scene,
 }
 
 /// The stamps in the store and the search over them.
 #[derive(Default)]
 pub(crate) struct Stamps {
     /// Every stamp, by name.
-    items: Vec<Stamp>,
+    items: Vec<(Stamp, Scene)>,
     /// The words searched for (lower case).
     words: Vec<String>,
     /// Indices into `items` of the stamps the search finds.
@@ -44,7 +43,7 @@ impl Stamps {
             .items
             .iter()
             .enumerate()
-            .filter(|(_, s)| {
+            .filter(|(_, (s, _))| {
                 let name = s.name.to_lowercase();
                 words.iter().all(|w| name.contains(w.as_str()))
             })
@@ -93,7 +92,13 @@ impl Session {
     /// The stamps the search finds, by name.
     pub fn stamps_shown(&self) -> Vec<&Stamp> {
         let stamps = &self.stamps;
-        stamps.shown.iter().map(|&i| &stamps.items[i]).collect()
+        stamps.shown.iter().map(|&i| &stamps.items[i].0).collect()
+    }
+
+    /// The stamp `key` itself (for its thumbnail).
+    pub fn stamp_scene(&self, key: &str) -> Option<&Scene> {
+        let mut items = self.stamps.items.iter();
+        items.find(|(s, _)| s.key == key).map(|(_, scene)| scene)
     }
 
     /// How many stamps there are.
@@ -132,12 +137,12 @@ impl Session {
             .into_iter()
             .filter_map(|info| {
                 let scene = self.ports.prefabs.load(&info.key).ok()?;
-                Some(Stamp {
+                let stamp = Stamp {
                     key: info.key,
                     name: scene.name.clone(),
                     contents: contents(&scene),
-                    scene,
-                })
+                };
+                Some((stamp, scene))
             })
             .collect();
         self.stamps.filter();

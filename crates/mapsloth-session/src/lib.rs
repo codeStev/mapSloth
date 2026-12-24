@@ -59,6 +59,7 @@ pub use mapsloth_plugin_api as plugin_api;
 /// session (ADR-0098); the UIs depend on the session alone.
 pub mod app {
     pub use mapsloth_application::{
+        bake::LibraryLookup,
         camera::Camera,
         images::{ImageCache, ImageState},
         marks::{Entry as LegendEntry, Section as LegendSection, Swatch},

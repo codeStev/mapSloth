@@ -339,6 +339,8 @@ fn the_stamps_tab_follows_the_store() {
             ("Barrels".to_string(), "3 objects".to_string())
         ]
     );
+    let key = f.session.stamps_shown()[1].key.clone();
+    assert_eq!(f.session.stamp_scene(&key), Some(&barrels));
     // Renamed and deleted elsewhere (the Stamp tool).
     let mut renamed = barrels;
     renamed.name = "Barrel stack".into();

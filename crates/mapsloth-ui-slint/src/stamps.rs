@@ -9,7 +9,7 @@ use std::{
 
 use mapsloth_session::domain::scene::Scene;
 use mapsloth_session::{
-    Intent, Stamp,
+    Intent, Session,
     app::{AssetImages, AssetLookup},
     stamp_thumbnail,
 };
@@ -49,40 +49,37 @@ impl StampShelf {
         }
     }
 
-    /// Shows the session's stamps `revision`; thumbnails are baked only
+    /// Shows the session's stamps, when they changed; thumbnails are baked only
     /// for stamps that are new or changed.
-    fn show(
-        &self,
-        revision: u64,
-        stamps: &[&Stamp],
-        assets: &dyn AssetLookup,
-        images: &dyn AssetImages,
-    ) {
+    fn show(&self, session: &Session, assets: &dyn AssetLookup, images: &dyn AssetImages) {
+        let revision = session.stamps_revision();
         if self.shown.replace(Some(revision)) == Some(revision) {
             return;
         }
         let mut thumbnails = self.thumbnails.borrow_mut();
-        *self.cells.borrow_mut() = stamps
-            .iter()
-            .map(|stamp| {
+        *self.cells.borrow_mut() = session
+            .stamps_shown()
+            .into_iter()
+            .filter_map(|stamp| {
+                let scene = session.stamp_scene(&stamp.key)?;
                 let fresh = thumbnails
                     .get(&stamp.key)
-                    .filter(|(scene, _)| *scene == stamp.scene)
+                    .filter(|(shown, _)| shown == scene)
                     .map(|(_, image)| image.clone());
                 let image = fresh.unwrap_or_else(|| {
-                    let image = stamp_thumbnail(&stamp.scene, assets, images, THUMBNAIL_SIDE)
+                    let image = stamp_thumbnail(scene, assets, images, THUMBNAIL_SIDE)
                         .map(|image| slint_image(&image))
                         .unwrap_or_default();
-                    thumbnails.insert(stamp.key.clone(), (stamp.scene.clone(), image.clone()));
+                    thumbnails.insert(stamp.key.clone(), (scene.clone(), image.clone()));
                     image
                 });
-                AssetCell {
+                Some(AssetCell {
                     valid: true,
                     hash: stamp.key.as_str().into(),
                     name: stamp.name.as_str().into(),
                     image,
                     size: stamp.contents.as_str().into(),
-                }
+                })
             })
             .collect();
         self.notify.reset();
@@ -125,12 +122,8 @@ pub fn refresh_if_shown(ui: &MainWindow, s: &mut State) {
 
 /// Shows the session's stamps and how many the search finds.
 pub fn show(ui: &MainWindow, s: &State) {
-    s.stamps.show(
-        s.session.stamps_revision(),
-        &s.session.stamps_shown(),
-        s.assets.as_ref(),
-        s.services.images.as_ref(),
-    );
+    s.stamps
+        .show(&s.session, s.assets.as_ref(), s.services.images.as_ref());
     let count = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
     ui.set_stamp_count(count(s.session.stamps_shown().len()));
     ui.set_stamp_total(count(s.session.stamp_total()));
