@@ -7,7 +7,8 @@ use std::{
     path::Path,
 };
 
-use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+use serde_json::Value;
+use zip::{CompressionMethod, ZipArchive, ZipWriter, result::ZipError, write::SimpleFileOptions};
 
 use crate::{FormatError, MapDocument, version};
 
@@ -25,18 +26,45 @@ pub fn read_map(reader: impl Read + Seek) -> Result<MapDocument, FormatError> {
 }
 
 fn read_map_up_to(reader: impl Read + Seek, limit: u64) -> Result<MapDocument, FormatError> {
+    let raw = read_manifest(reader, MANIFEST, limit)?;
+    Ok(serde_json::from_value(version::migrate(raw)?)?)
+}
+
+/// Reads the JSON file `name` of a zip container, up to `limit` bytes.
+pub(crate) fn read_manifest(
+    reader: impl Read + Seek,
+    name: &'static str,
+    limit: u64,
+) -> Result<Value, FormatError> {
     let mut archive = ZipArchive::new(reader)?;
     let mut json = Vec::new();
     // One byte more than allowed tells "at the limit" from "over it".
     archive
-        .by_name(MANIFEST)?
+        .by_name(name)
+        .map_err(|e| match e {
+            ZipError::FileNotFound => FormatError::MissingManifest(name),
+            other => other.into(),
+        })?
         .take(limit.saturating_add(1))
         .read_to_end(&mut json)?;
     if json.len() as u64 > limit {
         return Err(FormatError::TooLarge(limit));
     }
-    let raw: serde_json::Value = serde_json::from_slice(&json)?;
-    Ok(serde_json::from_value(version::migrate(raw)?)?)
+    Ok(serde_json::from_slice(&json)?)
+}
+
+/// Writes a zip container holding `json` as its file `name`.
+pub(crate) fn write_manifest(
+    writer: impl Write + Seek,
+    name: &str,
+    json: &[u8],
+) -> Result<(), FormatError> {
+    let mut zip = ZipWriter::new(writer);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    zip.start_file(name, options)?;
+    zip.write_all(json)?;
+    zip.finish()?;
+    Ok(())
 }
 
 /// Writes a `.slothmap` container holding `doc` as `map.json`. Refuses
@@ -48,12 +76,7 @@ pub fn write_map(writer: impl Write + Seek, doc: &MapDocument) -> Result<(), For
     if let Err(e) = serde_json::from_slice::<MapDocument>(&json) {
         return Err(FormatError::Unwritable(e.to_string()));
     }
-    let mut zip = ZipWriter::new(writer);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    zip.start_file(MANIFEST, options)?;
-    zip.write_all(&json)?;
-    zip.finish()?;
-    Ok(())
+    write_manifest(writer, MANIFEST, &json)
 }
 
 /// Reads a `.slothmap` file.
@@ -64,13 +87,21 @@ pub fn read_map_file(path: &Path) -> Result<MapDocument, FormatError> {
 /// Writes a `.slothmap` file atomically: a temporary file next to `path` is
 /// renamed over it only after it was written completely.
 pub fn write_map_file(path: &Path, doc: &MapDocument) -> Result<(), FormatError> {
+    write_file(path, |writer| write_map(writer, doc))
+}
+
+/// Writes `path` atomically with what `write` writes.
+pub(crate) fn write_file(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<(), FormatError>,
+) -> Result<(), FormatError> {
     let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
     tmp_name.push(".tmp");
     let tmp = path.with_file_name(tmp_name);
     let result = (|| {
         let file = File::create(&tmp)?;
         let mut writer = BufWriter::new(file);
-        write_map(&mut writer, doc)?;
+        write(&mut writer)?;
         writer
             .into_inner()
             .map_err(|e| e.into_error())?

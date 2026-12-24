@@ -79,7 +79,7 @@ fn rejects_container_without_manifest() {
     zip.finish().unwrap();
     assert!(matches!(
         read_map(Cursor::new(buf.into_inner())),
-        Err(FormatError::MissingManifest)
+        Err(FormatError::MissingManifest("map.json"))
     ));
 }
 

@@ -5,6 +5,7 @@
 //! read/write round trip loses nothing (ADR-0005, ADR-0020).
 
 pub mod base64;
+pub mod collection;
 pub mod container;
 pub mod error;
 pub mod map;
@@ -12,6 +13,10 @@ pub mod map;
 pub mod testing;
 pub mod version;
 
+pub use collection::{
+    CategoryDto, CollectionDocument, MapRefDto, read_collection, read_collection_file,
+    write_collection, write_collection_file,
+};
 pub use container::{read_map, read_map_file, write_map, write_map_file};
 pub use error::FormatError;
 pub use map::{
