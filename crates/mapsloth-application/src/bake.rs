@@ -1093,6 +1093,8 @@ fn draw_fill(
     };
     let tint = fill.tint.map_or([1.0; 4], unit);
     let tinted = is_tinted(tint);
+    let light = 1.0 - fill.shade.clamp(0.0, 1.0) as f32;
+    let (sin, cos) = fill.rotation.to_radians().sin_cos();
     let points: Vec<Point> = fill
         .polygon
         .iter()
@@ -1122,6 +1124,8 @@ fn draw_fill(
             for x in x0..x1 {
                 let (wx, wy) = ((x as f64 + 0.5) / ppc, cy / ppc);
                 let (tx, ty) = (wx + canvas.origin.x, wy + canvas.origin.y);
+                // Turned back into the texture's own directions.
+                let (tx, ty) = (tx * cos + ty * sin, ty * cos - tx * sin);
                 let mut c = sample(&texture, tx / tile.x, ty / tile.y, true);
                 if tinted {
                     c = shading(c);
@@ -1131,9 +1135,9 @@ fn draw_fill(
                     x,
                     y,
                     [
-                        c[0] * tint[0] * k,
-                        c[1] * tint[1] * k,
-                        c[2] * tint[2] * k,
+                        c[0] * tint[0] * light * k,
+                        c[1] * tint[1] * light * k,
+                        c[2] * tint[2] * light * k,
                         c[3] * k,
                     ],
                 );

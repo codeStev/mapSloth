@@ -477,6 +477,8 @@ fn layers_are_drawn_in_order_with_fills_on_any_layer() {
         ],
         texture: hash(1),
         scale: 1.0,
+        rotation: 0.0,
+        shade: 0.0,
         tint: None,
         opaque: Opaque::default(),
     });
@@ -691,6 +693,8 @@ fn paths_and_liquids_lie_on_their_layer() {
             polygon: square.clone(),
             texture: hash(2),
             scale: 1.0,
+            rotation: 0.0,
+            shade: 0.0,
             tint: None,
             opaque: Opaque::default(),
         });
@@ -815,6 +819,8 @@ fn tinted_red_mask_textures_take_the_tint() {
         ],
         texture: hash(1),
         scale: 1.0,
+        rotation: 0.0,
+        shade: 0.0,
         tint: Some(Color::rgb(0, 0, 255)),
         opaque: Opaque::default(),
     });
@@ -868,6 +874,8 @@ fn fills_tile_their_texture_inside_the_polygon() {
         ],
         texture: hash(1),
         scale: 1.0,
+        rotation: 0.0,
+        shade: 0.0,
         tint: None,
         opaque: Opaque::default(),
     });
@@ -884,6 +892,20 @@ fn fills_tile_their_texture_inside_the_polygon() {
     assert!(pixel(&b, 11, 5)[0] > 200, "second tile repeats");
     assert!(pixel(&b, 8, 5)[2] > 200, "right half blue");
     assert_eq!(pixel(&b, 25, 5), BACKGROUND, "outside the polygon");
+    // A quarter turn clockwise: the red left half is on top now; the shade
+    // darkens it and keeps its colour (ADR-0124).
+    s.fills[0].rotation = 90.0;
+    s.fills[0].shade = 0.5;
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let b = bake(&s, &f, &f, options).unwrap();
+    let (top, bottom) = (pixel(&b, 5, 2), pixel(&b, 5, 7));
+    assert!((110..=145).contains(&top[0]) && top[2] < 40, "{top:?}");
+    assert!(
+        (110..=145).contains(&bottom[2]) && bottom[0] < 40,
+        "{bottom:?}"
+    );
 }
 
 #[test]
@@ -1156,6 +1178,8 @@ fn an_area_bakes_tiled_floors_and_terrain_without_seams() {
         ],
         texture: hash(1),
         scale: 1.5,
+        rotation: 0.0,
+        shade: 0.0,
         tint: None,
         opaque: Opaque::default(),
     });

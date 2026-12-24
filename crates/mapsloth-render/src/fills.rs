@@ -19,8 +19,9 @@ use crate::instances::{Slot, placeholder_color};
 
 /// Floats per fill vertex: world position (2), texture UV min (2) and size
 /// (2) of the slot, tile size in grid units (2), texture layer (1, `-1` =
-/// not loaded yet), premultiplied RGBA multiplier (4).
-pub const FLOATS_PER_VERTEX: usize = 13;
+/// not loaded yet), premultiplied RGBA multiplier (4), the texture's turn
+/// (radians clockwise, 1) and brightness (1).
+pub const FLOATS_PER_VERTEX: usize = 15;
 
 /// Vertex data (triangles) for every fill on a visible layer, bottom to top.
 pub fn fill_vertices(
@@ -59,10 +60,12 @@ pub fn fill_vertices(
         };
         let a = rgb[3] * opacity;
         let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
+        let turn = fill.rotation.to_radians() as f32;
+        let light = 1.0 - fill.shade.clamp(0.0, 1.0) as f32;
         for p in triangulate(&fill.polygon) {
             out.extend_from_slice(&[
                 p.x as f32, p.y as f32, uv_min[0], uv_min[1], uv_size[0], uv_size[1], tile[0],
-                tile[1], layer, color[0], color[1], color[2], color[3],
+                tile[1], layer, color[0], color[1], color[2], color[3], turn, light,
             ]);
         }
     }
@@ -307,6 +310,8 @@ mod tests {
             polygon: l_shape(),
             texture: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
             scale: 2.0,
+            rotation: 0.0,
+            shade: 0.0,
             tint: None,
             opaque: Default::default(),
         });

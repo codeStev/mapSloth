@@ -566,6 +566,12 @@ pub struct FillDto {
     /// Texture scale; 1.0 repeats it at its native size (256 px per cell).
     #[serde(default = "one")]
     pub scale: f64,
+    /// How far the texture is turned, in degrees clockwise (ADR-0124).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotation: f64,
+    /// How much darker it is drawn, 0 to 1 (ADR-0124).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub shade: f64,
     /// Color multiplied onto the texture, `#rrggbb[aa]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tint: Option<String>,
@@ -576,6 +582,10 @@ pub struct FillDto {
 
 fn yes() -> bool {
     true
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 fn one() -> f64 {

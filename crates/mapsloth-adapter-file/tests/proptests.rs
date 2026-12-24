@@ -191,17 +191,25 @@ fn light() -> impl Strategy<Value = Light> {
 }
 
 fn fill() -> impl Strategy<Value = Fill> {
-    (vec(point(), 3..7), hash(), 0.1..8.0f64, option::of(color())).prop_map(
-        |(polygon, texture, scale, tint)| Fill {
+    (
+        vec(point(), 3..7),
+        hash(),
+        0.1..8.0f64,
+        0.0..360.0f64,
+        0.0..1.0f64,
+        option::of(color()),
+    )
+        .prop_map(|(polygon, texture, scale, rotation, shade, tint)| Fill {
             id: FillId(0),
             layer: FLOOR,
             polygon,
             texture,
             scale,
+            rotation,
+            shade,
             tint,
             opaque: Opaque::default(),
-        },
-    )
+        })
 }
 
 prop_compose! {

@@ -50,6 +50,8 @@ fn floor_fill(id: u128, layer: LayerId) -> Fill {
         ],
         texture: ContentHash::parse(&format!("sha256-{}", "b".repeat(64))).unwrap(),
         scale: 1.0,
+        rotation: 0.0,
+        shade: 0.0,
         tint: None,
         opaque: Default::default(),
     }
