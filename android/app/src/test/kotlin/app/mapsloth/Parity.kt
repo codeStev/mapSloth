@@ -11,7 +11,7 @@ import uniffi.mapsloth_session.Intent
 
 /** Where the app sends each intent. */
 fun intentHandledIn(intent: Intent): String = when (intent) {
-    is Intent.NewMap -> "StartScreen.kt"
+    is Intent.NewMap -> "NewMapDialog.kt"
     Intent.OpenMap -> "Core.kt"
     Intent.SaveMap -> "MapScreen.kt"
     Intent.SaveMapAs -> "MapScreen.kt"

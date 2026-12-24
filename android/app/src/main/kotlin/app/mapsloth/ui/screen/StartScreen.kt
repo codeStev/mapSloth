@@ -1,5 +1,7 @@
 package app.mapsloth.ui.screen
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,32 +30,36 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.ui.NewMapDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.mapsloth_android.FolderException
-import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
-import uniffi.mapsloth_session.Point
 import java.text.DateFormat
 import java.util.Date
 
-/** Size of a new map in cells (the desktop's default too). */
-internal val NEW_MAP = Point(30.0, 20.0)
+/** Maps are drawn one at a time: each may take many images. */
+private val DRAWING = Dispatchers.IO.limitedParallelism(1)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StartScreen(core: Core, onOpen: () -> Unit) {
     var cards by remember { mutableStateOf<List<MapCard>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) NewMapDialog(core, onClose = { creating = false }, onCreate = onOpen)
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             try {
@@ -73,10 +80,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = {
-                    core.send(Intent.NewMap(NEW_MAP))
-                    onOpen()
-                },
+                onClick = { creating = true },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("new-map"),
@@ -101,7 +105,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
                 items(cards, key = { it.path }) { card ->
-                    MapCardView(card) {
+                    MapCardView(core, card) {
                         core.open(card.path)
                         onOpen()
                     }
@@ -112,8 +116,11 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun MapCardView(card: MapCard, onClick: () -> Unit) {
+private fun MapCardView(core: Core, card: MapCard, onClick: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
+    val picture by produceState<Bitmap?>(null, card, core.thumbnails) {
+        value = withContext(DRAWING) { core.mapPicture(card) }
+    }
     Column(
         Modifier
             .clip(shape)
@@ -127,7 +134,16 @@ private fun MapCardView(card: MapCard, onClick: () -> Unit) {
                 .fillMaxWidth()
                 .height(120.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
+        ) {
+            picture?.let {
+                Image(
+                    it.asImageBitmap(),
+                    contentDescription = null,
+                    Modifier.fillMaxSize().testTag("map-picture"),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(card.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val date = DateFormat.getDateInstance(DateFormat.MEDIUM)

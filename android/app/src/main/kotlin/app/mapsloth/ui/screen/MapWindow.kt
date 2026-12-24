@@ -20,6 +20,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     var right by mutableStateOf<RightPanel?>(null)
     var settings by mutableStateOf(false)
     var export by mutableStateOf(false)
+    var creating by mutableStateOf(false)
     var commands by mutableStateOf(false)
 
     private fun library(stamps: Boolean) {
@@ -32,7 +33,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     }
 
     private val actions: Map<String, () -> Unit> = mapOf(
-        "new-map" to { send(Intent.NewMap(NEW_MAP)) },
+        "new-map" to { creating = true },
         "open" to onBack,
         "save" to { send(Intent.SaveMap) },
         "save-as" to { send(Intent.SaveMapAs) },

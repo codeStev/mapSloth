@@ -60,6 +60,7 @@ import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
 import app.mapsloth.ui.MoreMenu
+import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
 import app.mapsloth.ui.PortalLinks
@@ -89,6 +90,7 @@ private fun Dialogs(core: Core, window: MapWindow) {
             onClose = { window.export = false },
         )
     }
+    if (window.creating) NewMapDialog(core, onClose = { window.creating = false })
     if (window.library) LibrarySheet(core) { window.library = false }
     if (window.commands) CommandPalette(core) { window.commands = false }
     if (core.vtt.sending) SendDialog(core)

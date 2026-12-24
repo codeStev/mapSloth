@@ -1,6 +1,7 @@
 package app.mapsloth
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -19,6 +20,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Intent
@@ -65,7 +67,10 @@ class StartScreenTest {
         core.send(Intent.SaveMap)
         core.answer(Answer.Path(File(core.folder, "Hall.slothmap").path))
         press("back")
-        compose.waitUntil(WAIT) { compose.onAllNodesWithTag("map-picture").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(WAIT) {
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.onAllNodesWithTag("map-picture", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         val kept = File(files, "map-pictures").listFiles().orEmpty().single()
         assertTrue("kept for the next time", kept.length() > 0)
     }
