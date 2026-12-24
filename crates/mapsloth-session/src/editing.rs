@@ -160,11 +160,11 @@ impl Session {
         self.retain_existing();
     }
 
-    /// After undo or redo, the selected objects or element may be gone or
-    /// hidden.
-    fn retain_existing(&mut self) {
+    /// After undo, redo or a change to a layer, the selected objects or
+    /// element may be gone, hidden or locked.
+    pub(crate) fn retain_existing(&mut self) {
         let scene = self.document.scene();
-        self.selection.retain_visible(scene);
+        self.selection.retain_editable(scene);
         let exists = match self.selection.element() {
             None => true,
             Some(Element::Wall(id)) => scene.wall(id).is_some(),
@@ -172,7 +172,7 @@ impl Session {
             Some(Element::Light(id)) => scene.light(id).is_some(),
             Some(Element::Note(id)) => scene.note(id).is_some(),
             Some(Element::Path(id)) => scene.path(id).is_some(),
-            Some(Element::Fill(id)) => scene.fill(id).is_some(),
+            Some(Element::Fill(id)) => scene.editable_fills().any(|f| f.id == id),
             Some(Element::Portal(id)) => scene.portal(id).is_some(),
         };
         if !exists {
@@ -220,7 +220,7 @@ impl Session {
     }
 
     pub(crate) fn select_all(&mut self) {
-        let all = selection::all_visible(self.document.scene());
+        let all = selection::all_editable(self.document.scene());
         self.selection.set(all);
         self.set_status(self.selection_status());
     }

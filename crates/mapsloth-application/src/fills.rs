@@ -49,10 +49,11 @@ pub fn add_fill_on(
     Ok(id)
 }
 
-/// The topmost visible fill containing world position `p`.
+/// The topmost fill containing world position `p`, on layers that are
+/// neither hidden nor locked.
 pub fn fill_at(scene: &Scene, p: Point) -> Option<FillId> {
     scene
-        .visible_fills()
+        .editable_fills()
         .filter(|f| f.contains(p))
         .last()
         .map(|f| f.id)

@@ -39,6 +39,8 @@ pub struct LayerRow {
     pub count: String,
     /// Whether it shows.
     pub visible: bool,
+    /// Whether what is on it can't be picked or changed.
+    pub locked: bool,
     /// Whether new objects go on it.
     pub target: bool,
     /// How it goes to Foundry: "tiles", "hidden tiles" or "" (baked).
@@ -155,6 +157,7 @@ impl Session {
                     scene.fills.iter().filter(|f| f.layer == l.id).count(),
                 ),
                 visible: l.visible,
+                locked: l.locked,
                 target: Some(l.id) == target,
                 tiles: if tiles::hidden(l) {
                     "hidden tiles"
@@ -194,9 +197,15 @@ impl Session {
         })
     }
 
-    /// Whether a layer can be removed (the last one can't).
+    /// Whether the layer new objects go on can be removed (the last one and
+    /// a locked one can't).
     pub fn can_remove_layer(&self) -> bool {
-        self.document.scene().layers.len() > 1
+        let scene = self.document.scene();
+        let target = self.document.object_layer().ok();
+        let locked = target
+            .and_then(|id| scene.layer(id))
+            .is_some_and(|l| l.locked);
+        scene.layers.len() > 1 && !locked
     }
 
     /// The level list, top level first.
@@ -387,7 +396,21 @@ impl Session {
             Ok(()) => format!("{name} {}", if shown { "shown" } else { "hidden" }),
             Err(e) => format!("Could not change the layer: {e}"),
         });
-        self.selection.retain_visible(self.document.scene());
+        self.retain_existing();
+    }
+
+    pub(crate) fn toggle_layer_locked(&mut self, id: LayerId) {
+        let Some(layer) = self.document.scene().layer(id) else {
+            return;
+        };
+        let (name, locked) = (layer.name.clone(), !layer.locked);
+        let result = layers::edit_layer(self.document.editor_mut(), id, |l| l.locked = locked);
+        self.set_status(match result {
+            Ok(()) if locked => format!("{name} locked: what is on it stays as it is"),
+            Ok(()) => format!("{name} unlocked"),
+            Err(e) => format!("Could not change the layer: {e}"),
+        });
+        self.retain_existing();
     }
 
     pub(crate) fn add_layer(&mut self, ids: &mut dyn IdGenerator) {

@@ -74,6 +74,8 @@ pub enum CommandError {
     DuplicateLayer(LayerId),
     /// The layer still holds objects or fills, or is the last one.
     LayerInUse(LayerId),
+    /// The layer (by name) is locked: what is on it can't change (ADR-0122).
+    LayerLocked(String),
     /// The referenced object doesn't exist.
     UnknownObject(ObjectId),
     /// An object with this id already exists.
@@ -132,11 +134,21 @@ pub enum CommandError {
     InvalidMapShift,
 }
 
+/// Refuses a change to what is on `layer` while it is locked (ADR-0122).
+/// Undo and redo pass: they walk back through the locking itself first.
+fn check_unlocked(scene: &Scene, layer: LayerId) -> Result<(), CommandError> {
+    match scene.layer(layer) {
+        Some(l) if l.locked => Err(CommandError::LayerLocked(l.name.clone())),
+        _ => Ok(()),
+    }
+}
+
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownLayer(id) => write!(f, "layer {:032x} doesn't exist", id.0),
             Self::DuplicateLayer(id) => write!(f, "layer {:032x} already exists", id.0),
+            Self::LayerLocked(name) => write!(f, "the layer {name} is locked"),
             Self::LayerInUse(id) => {
                 write!(
                     f,

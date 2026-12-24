@@ -17,6 +17,7 @@ impl Command for AddFillCommand {
         scene
             .layer(self.fill.layer)
             .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
+        check_unlocked(scene, self.fill.layer)?;
         if scene.fill(self.fill.id).is_some() {
             return Err(CommandError::DuplicateFill(self.fill.id));
         }
@@ -47,6 +48,7 @@ impl Command for RemoveFillCommand {
             .iter()
             .position(|f| f.id == self.id)
             .ok_or(CommandError::UnknownFill(self.id))?;
+        check_unlocked(scene, scene.fills[index].layer)?;
         let fill = scene.fills.remove(index);
         Ok(Box::new(AddFillCommand {
             fill,
@@ -74,12 +76,14 @@ impl Command for SetFillCommand {
         scene
             .layer(self.fill.layer)
             .ok_or(CommandError::UnknownLayer(self.fill.layer))?;
-        let fill = scene
+        check_unlocked(scene, self.fill.layer)?;
+        let index = scene
             .fills
-            .iter_mut()
-            .find(|f| f.id == self.fill.id)
+            .iter()
+            .position(|f| f.id == self.fill.id)
             .ok_or(CommandError::UnknownFill(self.fill.id))?;
-        let previous = std::mem::replace(fill, self.fill.clone());
+        check_unlocked(scene, scene.fills[index].layer)?;
+        let previous = std::mem::replace(&mut scene.fills[index], self.fill.clone());
         Ok(Box::new(SetFillCommand { fill: previous }))
     }
 

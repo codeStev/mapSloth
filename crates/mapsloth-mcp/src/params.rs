@@ -536,6 +536,9 @@ pub struct EditLayer {
     pub kind: Option<String>,
     /// Show (true) or hide (false) it.
     pub visible: Option<bool>,
+    /// Lock (true) it: nothing on it can be changed until it is unlocked
+    /// (false). Unlock a layer the user locked only if they ask for it.
+    pub locked: Option<bool>,
     /// 0 to 1.
     pub opacity: Option<f64>,
     /// Its objects go to Foundry as tiles of their own (true) or into the

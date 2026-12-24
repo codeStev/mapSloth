@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Changes a layer's name, visibility or opacity (same id and kind).
+/// Changes a layer's name, visibility, opacity or lock (same id and kind).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetLayerCommand {
     /// The layer's new state.
@@ -64,6 +64,7 @@ impl Command for RemoveLayerCommand {
             .iter()
             .position(|l| l.id == self.id)
             .ok_or(CommandError::UnknownLayer(self.id))?;
+        check_unlocked(scene, self.id)?;
         let used = scene.objects.iter().any(|o| o.layer == self.id)
             || scene.fills.iter().any(|f| f.layer == self.id)
             || scene.paints_on(self.id).next().is_some();

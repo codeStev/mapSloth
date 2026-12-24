@@ -160,7 +160,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a layer: rename it, set its role, show or hide it, set its opacity, whether its objects go to Foundry as tiles, move it up or down, or remove it (its content moves to the layer below). One undo step."
+        description = "Change a layer: rename it, set its role, show or hide it, lock it (nothing on it can change), set its opacity, whether its objects go to Foundry as tiles, move it up or down, or remove it (its content moves to the layer below). One undo step."
     )]
     pub(super) async fn edit_layer(&self, Parameters(p): Parameters<EditLayer>) -> CallToolResult {
         check!(checked(p.opacity, |o| limits::within(
@@ -195,6 +195,9 @@ impl MapSlothMcp {
                 }
                 if let Some(visible) = p.visible {
                     l.visible = visible;
+                }
+                if let Some(locked) = p.locked {
+                    l.locked = locked;
                 }
                 if let Some(opacity) = p.opacity {
                     l.opacity = opacity;

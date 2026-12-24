@@ -991,6 +991,20 @@ fn tile_layers_are_written_only_where_they_differ_from_the_default() {
 }
 
 #[test]
+fn a_layer_s_lock_is_saved_and_written_only_when_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = fixture_file(dir.path());
+    let repo = FileSceneRepository;
+    let mut scene = repo.load(&path).unwrap();
+    scene.layers[1].locked = true;
+    repo.save(&scene, &path).unwrap();
+    let saved = file_json(&path);
+    assert!(saved["layers"][0].get("locked").is_none());
+    assert_eq!(saved["layers"][1]["locked"], true);
+    assert_eq!(repo.load(&path).unwrap(), scene);
+}
+
+#[test]
 fn a_folder_lists_its_map_files_only() {
     let dir = tempfile::tempdir().unwrap();
     let temple = fixture_file(dir.path());

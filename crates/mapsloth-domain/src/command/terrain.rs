@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// [`check_unlocked`] for the layer a paint sheet is on; the ground is on none.
+fn check_surface(scene: &Scene, surface: Surface) -> Result<(), CommandError> {
+    let Surface::Paint(id) = surface else {
+        return Ok(());
+    };
+    match scene.paints.iter().find(|p| p.id == id) {
+        Some(p) => check_unlocked(scene, p.layer),
+        None => Ok(()),
+    }
+}
+
 /// Replaces the whole terrain (create, remove, change slots) or a paint
 /// sheet's splat map (change slots; sheets come and go with
 /// [`SetPaintCommand`]).
@@ -15,6 +26,7 @@ pub struct SetTerrainCommand {
 
 impl Command for SetTerrainCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_surface(scene, self.surface)?;
         let previous = match (self.surface, &self.terrain) {
             (Surface::Ground, _) => std::mem::replace(&mut scene.terrain, self.terrain.clone()),
             (Surface::Paint(_), Some(terrain)) => {
@@ -50,6 +62,7 @@ pub struct SetPaintCommand {
 
 impl Command for SetPaintCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_surface(scene, Surface::Paint(self.id))?;
         if let Some(p) = &self.paint {
             if p.id != self.id {
                 return Err(CommandError::TerrainMismatch);
@@ -57,6 +70,7 @@ impl Command for SetPaintCommand {
             if scene.layer(p.layer).is_none() {
                 return Err(CommandError::UnknownLayer(p.layer));
             }
+            check_unlocked(scene, p.layer)?;
         }
         let index = scene.paints.iter().position(|p| p.id == self.id);
         let previous = index.map(|i| scene.paints.remove(i));
@@ -99,6 +113,7 @@ pub struct SetTerrainSlotCommand {
 
 impl Command for SetTerrainSlotCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_surface(scene, self.surface)?;
         let terrain = scene
             .surface_mut(self.surface)
             .filter(|t| self.slot < t.slot_count())
@@ -132,6 +147,7 @@ pub struct PaintTerrainCommand {
 
 impl Command for PaintTerrainCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        check_surface(scene, self.surface)?;
         let terrain = scene
             .surface_mut(self.surface)
             .filter(|t| self.patch.fits(t))

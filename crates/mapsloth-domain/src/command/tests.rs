@@ -398,6 +398,23 @@ fn paint_sheets_come_and_go_and_block_removing_their_layer() {
         RemoveLayerCommand { id: layer }.apply(&mut s).unwrap_err(),
         CommandError::LayerInUse(layer)
     );
+    // On a locked layer it can neither be painted nor removed.
+    s.layers[0].locked = true;
+    let name = s.layers[0].name.clone();
+    let locked = Err(CommandError::LayerLocked(name));
+    let patch = s.paint(id).unwrap().terrain.clone();
+    let set = SetTerrainCommand {
+        surface: paint,
+        terrain: Some(patch),
+    };
+    assert_eq!(set.apply(&mut s).map(|_| ()), locked);
+    let remove = SetPaintCommand {
+        id,
+        paint: None,
+        at: None,
+    };
+    assert_eq!(remove.apply(&mut s).map(|_| ()), locked);
+    s.layers[0].locked = false;
     // Growing the map keeps paint transparent where it is new.
     let size = Point::new(s.size.x + 2.0, s.size.y);
     let undo_resize = ResizeMapCommand::to(size).apply(&mut s).unwrap();
@@ -810,4 +827,74 @@ fn renaming_the_map_is_undone_to_the_old_name() {
     assert_eq!(s.name, "New");
     undo.apply(&mut s).unwrap();
     assert_eq!(s.name, old);
+}
+
+#[test]
+fn a_locked_layer_refuses_changes_to_what_is_on_it() {
+    let mut s = scene();
+    let (floor, objects) = (s.layers[0].id, s.layers[1].id);
+    let apply = |s: &mut Scene, c: &dyn Command| c.apply(s).map(|_| ());
+    let on = |id, layer| PlacedObject {
+        layer,
+        ..object(id)
+    };
+    apply(&mut s, &PlaceObjectCommand::on_top(on(1, objects))).unwrap();
+    let fill = floor_fill(2, objects);
+    let add = AddFillCommand {
+        fill: fill.clone(),
+        at: None,
+    };
+    apply(&mut s, &add).unwrap();
+    let free = floor_fill(3, floor);
+    let add = AddFillCommand {
+        fill: free.clone(),
+        at: None,
+    };
+    apply(&mut s, &add).unwrap();
+    s.layers[1].locked = true;
+    let before = s.clone();
+    let id = ObjectId(1);
+    let commands: Vec<Box<dyn Command>> = vec![
+        Box::new(PlaceObjectCommand::on_top(on(9, objects))),
+        Box::new(RemoveObjectCommand { id }),
+        Box::new(TransformObjectCommand {
+            id,
+            transform: Transform::at(Point::new(5.0, 5.0)),
+        }),
+        Box::new(SetAppearanceCommand {
+            id,
+            appearance: Default::default(),
+        }),
+        Box::new(AddFillCommand {
+            fill: floor_fill(9, objects),
+            at: None,
+        }),
+        Box::new(RemoveFillCommand { id: fill.id }),
+        // Off the locked layer, and onto it.
+        Box::new(SetFillCommand {
+            fill: Fill {
+                layer: floor,
+                ..fill
+            },
+        }),
+        Box::new(SetFillCommand {
+            fill: Fill {
+                layer: objects,
+                ..free
+            },
+        }),
+        Box::new(RemoveLayerCommand { id: objects }),
+    ];
+    let name = s.layers[1].name.clone();
+    for c in &commands {
+        assert_eq!(
+            c.apply(&mut s).unwrap_err(),
+            CommandError::LayerLocked(name.clone()),
+            "{c:?}"
+        );
+        assert_eq!(s, before);
+    }
+    assert_eq!(s.editable_objects().count(), 0);
+    assert_eq!(s.visible_objects().count(), 1);
+    assert_eq!(s.editable_fills().count(), 1);
 }

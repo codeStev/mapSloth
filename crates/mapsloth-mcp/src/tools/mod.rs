@@ -502,6 +502,7 @@ fn map_info(cx: &HostContext) -> Value {
             "name": l.name,
             "kind": format!("{:?}", l.kind),
             "visible": l.visible,
+            "locked": l.locked,
             "opacity": l.opacity,
             // Its objects go to Foundry as tiles (hidden on GM layers),
             // not into the image (ADR-0084).

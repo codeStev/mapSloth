@@ -165,50 +165,52 @@ impl Selection {
         }
     }
 
-    /// Drops ids that no longer exist or are on hidden layers (e.g. after undo).
-    pub fn retain_visible(&mut self, scene: &Scene) {
-        let visible: HashSet<ObjectId> = scene.visible_objects().map(|o| o.id).collect();
+    /// Drops ids that no longer exist or are on hidden or locked layers (e.g. after
+    /// undo).
+    pub fn retain_editable(&mut self, scene: &Scene) {
+        let editable: HashSet<ObjectId> = scene.editable_objects().map(|o| o.id).collect();
         let before = self.ids.len();
-        self.ids.retain(|id| visible.contains(id));
+        self.ids.retain(|id| editable.contains(id));
         if self.ids.len() != before {
             self.revision += 1;
         }
     }
 }
 
-/// The topmost visible object at world position `p`.
+/// The topmost object at world position `p`. Like everything here that
+/// finds objects, it passes over hidden and locked layers.
 pub fn hit_test(scene: &Scene, assets: &dyn AssetLookup, p: Point) -> Option<ObjectId> {
     scene
-        .visible_objects()
+        .editable_objects()
         .filter(|o| o.covers(assets.base_size(&o.asset), p))
         .last()
         .map(|o| o.id)
 }
 
-/// Visible objects whose center lies in `rect`, bottom to top.
+/// Objects whose center lies in `rect`, bottom to top.
 pub fn objects_in(scene: &Scene, rect: Rect) -> Vec<ObjectId> {
     scene
-        .visible_objects()
+        .editable_objects()
         .filter(|o| rect.contains(o.transform.position))
         .map(|o| o.id)
         .collect()
 }
 
-/// All visible objects, bottom to top.
-pub fn all_visible(scene: &Scene) -> Vec<ObjectId> {
-    scene.visible_objects().map(|o| o.id).collect()
+/// All objects, bottom to top.
+pub fn all_editable(scene: &Scene) -> Vec<ObjectId> {
+    scene.editable_objects().map(|o| o.id).collect()
 }
 
-/// Visible objects on layer `layer`, bottom to top.
+/// Objects on layer `layer`, bottom to top.
 pub fn on_layer(scene: &Scene, layer: LayerId) -> Vec<ObjectId> {
     scene
-        .visible_objects()
+        .editable_objects()
         .filter(|o| o.layer == layer)
         .map(|o| o.id)
         .collect()
 }
 
-/// Visible objects showing an asset one of the selected objects shows,
+/// Objects showing an asset one of the selected objects shows,
 /// bottom to top (the selected ones among them).
 pub fn same_assets(scene: &Scene, selection: &Selection) -> Vec<ObjectId> {
     let assets: HashSet<&ContentHash> = scene
@@ -218,16 +220,16 @@ pub fn same_assets(scene: &Scene, selection: &Selection) -> Vec<ObjectId> {
         .map(|o| &o.asset)
         .collect();
     scene
-        .visible_objects()
+        .editable_objects()
         .filter(|o| assets.contains(&o.asset))
         .map(|o| o.id)
         .collect()
 }
 
-/// Visible objects that aren't selected, bottom to top.
+/// Objects that aren't selected, bottom to top.
 pub fn inverted(scene: &Scene, selection: &Selection) -> Vec<ObjectId> {
     scene
-        .visible_objects()
+        .editable_objects()
         .filter(|o| !selection.contains(o.id))
         .map(|o| o.id)
         .collect()
@@ -801,7 +803,7 @@ mod tests {
         editor
             .execute(&RemoveObjectCommand { id: ObjectId(2) })
             .unwrap();
-        s.retain_visible(editor.scene());
+        s.retain_editable(editor.scene());
         assert!(s.is_empty());
         assert!(s.revision() > rev);
     }

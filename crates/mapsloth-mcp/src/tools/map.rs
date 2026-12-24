@@ -90,7 +90,7 @@ impl MapSlothMcp {
                     Err(e) => return fail(e.to_string()),
                 }
             }
-            cx.selection.retain_visible(cx.editor.scene());
+            cx.selection.retain_editable(cx.editor.scene());
             ok(json!({ "undone": undone }))
         })
         .await

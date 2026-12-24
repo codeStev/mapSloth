@@ -210,7 +210,7 @@ impl MapSlothMcp {
                     fail("the cut doesn't split the object (impacts or line must lie on it)")
                 }
                 Ok(pieces) => {
-                    cx.selection.retain_visible(cx.editor.scene());
+                    cx.selection.retain_editable(cx.editor.scene());
                     ok(json!({
                         "pieces": pieces.iter().map(|id| id_text(id.0)).collect::<Vec<_>>(),
                     }))
@@ -234,7 +234,7 @@ impl MapSlothMcp {
             let n = selection.ids().len();
             match selection::delete_selection(cx.editor, &mut selection) {
                 Ok(()) => {
-                    cx.selection.retain_visible(cx.editor.scene());
+                    cx.selection.retain_editable(cx.editor.scene());
                     ok(json!({ "deleted": n }))
                 }
                 Err(e) => fail(e.to_string()),
