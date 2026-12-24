@@ -189,7 +189,9 @@ pub fn show(event: Event) -> Option<Answer> {
                 .show();
             Some(Answer::RemoveTerrain(answer == MessageDialogResult::Ok))
         }
-        Event::PreviewSound(_)
+        // The user picked the file; the status line says it's written.
+        Event::Exported { .. }
+        | Event::PreviewSound(_)
         | Event::LibraryImported
         | Event::FillSendFields { .. }
         | Event::FillConnFields { .. }

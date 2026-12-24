@@ -453,7 +453,9 @@ export component MainWindow inherits Window {
     // for Overhead layers; GM layers' tiles are hidden.
     in-out property <bool> layer-tiles;
     in property <bool> layer-tiles-possible: true;
-    in property <bool> layer-tiles-hidden;
+    // What becomes of its objects in Foundry; the roles' names.
+    in property <string> layer-tiles-note;
+    in property <[string]> layer-kind-names;
     callback layer-tiles-toggled(bool);
     in property <bool> can-remove-layer;
     callback layer-added();
@@ -2321,7 +2323,7 @@ export component MainWindow inherits Window {
                             // One per row: side by side they were wider than a
                             // narrow dock.
                             ComboBox {
-                                model: ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+                                model: root.layer-kind-names;
                                 current-index <=> root.layer-kind-index;
                                 selected => { root.layer-kind-changed(self.current-index); keys.focus(); }
                             }
@@ -2344,10 +2346,7 @@ export component MainWindow inherits Window {
                                 toggled => { root.layer-tiles-toggled(self.checked); keys.focus(); }
                             }
                             Text {
-                                text: !root.layer-tiles-possible ? "Overhead layers stay in the image (above tokens)."
-                                    : !root.layer-tiles ? "Its objects are baked into the image."
-                                    : root.layer-tiles-hidden ? "Its objects become hidden tiles: reveal them in play."
-                                    : "Its objects become tiles of their own: move or hide them in play.";
+                                text: root.layer-tiles-note;
                                 color: Tokens.ink-muted;
                                 font-size: 11px;
                                 wrap: word-wrap;

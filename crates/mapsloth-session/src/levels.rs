@@ -20,8 +20,13 @@ pub const LAYER_KINDS: [LayerKind; 4] = [
     LayerKind::Gm,
 ];
 
+/// What the roles in [`LAYER_KINDS`] are called, in the same order.
+pub const LAYER_KIND_NAMES: [&str; LAYER_KINDS.len()] =
+    ["Floor", "Objects", "Overhead (above tokens)", "GM only"];
+
 /// A row of the layer list (top layer first).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LayerRow {
     /// The layer.
     pub id: LayerId,
@@ -42,6 +47,7 @@ pub struct LayerRow {
 
 /// A row of the level list (top level first).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LevelRow {
     /// Its index among the levels (bottom first).
     pub index: usize,
@@ -55,6 +61,7 @@ pub struct LevelRow {
 
 /// The layer new objects go on, as its settings show it.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TargetLayer {
     /// Its name.
     pub name: String,
@@ -66,12 +73,13 @@ pub struct TargetLayer {
     pub tiles: bool,
     /// Whether its objects can go as tiles (not for Overhead layers).
     pub tiles_possible: bool,
-    /// Whether its tiles are hidden from players (GM layers).
-    pub tiles_hidden: bool,
+    /// What becomes of its objects in Foundry, in a sentence.
+    pub tiles_note: String,
 }
 
 /// The current level's fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct LevelFields {
     /// Its name.
     pub name: String,
@@ -173,7 +181,16 @@ impl Session {
             opacity: layer.opacity,
             tiles: layer.tiles && layer.kind != LayerKind::Overhead,
             tiles_possible: layer.kind != LayerKind::Overhead,
-            tiles_hidden: layer.kind == LayerKind::Gm,
+            tiles_note: if layer.kind == LayerKind::Overhead {
+                "Overhead layers stay in the image (above tokens)."
+            } else if !layer.tiles {
+                "Its objects are baked into the image."
+            } else if tiles::hidden(layer) {
+                "Its objects become hidden tiles: reveal them in play."
+            } else {
+                "Its objects become tiles of their own: move or hide them in play."
+            }
+            .into(),
         })
     }
 

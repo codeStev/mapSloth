@@ -90,6 +90,10 @@ pub(crate) fn scripted_answer(event: &Event) -> Option<Option<Answer>> {
     SCRIPTED.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut()?;
+        // News, not a question.
+        if matches!(event, Event::Exported { .. }) {
+            return Some(None);
+        }
         let answer = s
             .replies
             .front()
@@ -203,6 +207,35 @@ impl TestWindow {
     pub fn arrange_selection(&self, how: i32) {
         self.app.ui.invoke_arrange_selection(how);
         settle();
+    }
+
+    /// Exports the map, as the export dialog's button does.
+    pub fn export(&self) {
+        self.app.ui.invoke_export_map();
+        settle();
+    }
+
+    /// Removes the current level, as its settings' button does.
+    pub fn remove_level(&self) {
+        self.app.ui.invoke_level_removed();
+        settle();
+    }
+
+    /// Adds a layer, as the tree's + menu does.
+    pub fn add_layer(&self) {
+        self.app.ui.invoke_layer_added();
+        settle();
+    }
+
+    /// Removes the layer new objects go on, as its settings' button does.
+    pub fn remove_layer(&self) {
+        self.app.ui.invoke_layer_removed();
+        settle();
+    }
+
+    /// The name of the level shown.
+    pub fn level(&self) -> String {
+        self.app.ui.get_level_name().into()
     }
 
     /// Imports packs, as the library's Import button does.

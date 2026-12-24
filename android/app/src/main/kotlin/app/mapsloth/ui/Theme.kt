@@ -1,8 +1,10 @@
 package app.mapsloth.ui
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -26,5 +28,9 @@ private val colors = darkColorScheme(
 
 @Composable
 fun MapSlothTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors) {
+        // Text and icons without a colour of their own: black by default,
+        // unreadable on the dark ground.
+        CompositionLocalProvider(LocalContentColor provides colors.onSurface, content = content)
+    }
 }

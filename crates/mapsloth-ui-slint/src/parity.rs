@@ -143,6 +143,7 @@ fn event(event: &Event) -> &'static str {
         Event::FillConnFields { .. } => "files.rs",
         Event::ConnKeyTaken => "files.rs",
         Event::AskReplaceFiles { .. } => "files.rs",
+        Event::Exported { .. } => "files.rs",
         Event::AskRemoveTerrain { .. } => "files.rs",
         Event::PreviewSound(..) => "files.rs",
         Event::Error { .. } => "files.rs",
@@ -216,9 +217,9 @@ fn target_layer(v: TargetLayer) {
         opacity,
         tiles,
         tiles_possible,
-        tiles_hidden,
+        tiles_note,
     } = v;
-    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_hidden);
+    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_note);
 }
 
 /// Every field of [`LevelFields`] the desktop shows.

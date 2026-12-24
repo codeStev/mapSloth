@@ -2,7 +2,7 @@
 //! session decides (ADR-0098); this shows its rows and sends intents.
 
 use mapsloth_session::domain::id::LayerId;
-use mapsloth_session::{Intent, LAYER_KINDS};
+use mapsloth_session::{Intent, LAYER_KIND_NAMES, LAYER_KINDS};
 use slint::{ModelRc, SharedString, VecModel};
 
 use crate::{
@@ -55,7 +55,7 @@ pub fn show(ui: &MainWindow, s: &State) {
         ui.set_layer_opacity(layer.opacity as f32);
         ui.set_layer_tiles(layer.tiles);
         ui.set_layer_tiles_possible(layer.tiles_possible);
-        ui.set_layer_tiles_hidden(layer.tiles_hidden);
+        ui.set_layer_tiles_note(layer.tiles_note.into());
     }
     ui.set_can_remove_layer(s.session.can_remove_layer());
     let level_rows = s.session.level_rows();
@@ -94,6 +94,8 @@ pub fn show(ui: &MainWindow, s: &State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    let kinds: Vec<SharedString> = LAYER_KIND_NAMES.iter().map(|n| (*n).into()).collect();
+    ui.set_layer_kind_names(ModelRc::new(VecModel::from(kinds)));
     connect_levels(ui, state);
     connect_layers(ui, state);
 }

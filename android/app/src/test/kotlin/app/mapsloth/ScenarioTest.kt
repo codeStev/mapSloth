@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -85,6 +86,9 @@ class ScenarioTest(private val name: String) {
         /** Elements inside the library sheet. */
         private val IN_LIBRARY = setOf("import-packs")
 
+        /** Elements in the levels panel. */
+        private val IN_LEVELS = setOf("add-level", "remove-level", "add-layer", "remove-layer")
+
         private val dir = File(System.getProperty("mapsloth.scenarios") ?: "../../scenarios")
 
         @JvmStatic
@@ -102,21 +106,61 @@ class ScenarioTest(private val name: String) {
         return config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
     }
 
+    /** Presses the element [id], opening the sheet or panel it is in. */
+    private fun press(id: String) {
+        if (id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
+        if (id in IN_LEVELS) {
+            if (compose.onAllNodesWithTag("levels-panel").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("levels").performClick()
+            }
+            compose.onNodeWithTag(id).performScrollTo()
+        }
+        compose.onNodeWithTag(id).performClick()
+        // The export dialog suggests the map's name.
+        if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
+    }
+
+    private fun expect(step: Step.Expect) {
+        val fits = { shown: String ->
+            when (step.how) {
+                "starts" -> shown.startsWith(step.text)
+                "contains" -> shown.contains(step.text)
+                else -> shown == step.text
+            }
+        }
+        // Background jobs (an import) finish in their time; the session's
+        // change signal posts the poll.
+        try {
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                fits(text(step.id))
+            }
+        } catch (_: ComposeTimeoutException) {
+            // The assertion below says what it shows instead.
+        }
+        val shown = text(step.id)
+        assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits(shown))
+    }
+
     @Test
     fun runs() {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0
+        // Exports write in the background; their dialog says when.
+        var exports = 0
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> {
-                    // Elements in the library sheet: open it first.
-                    if (step.id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
-                    compose.onNodeWithTag(step.id).performClick()
+                    press(step.id)
+                    if (step.id == "export") {
+                        saves--
+                        exports++
+                    }
                 }
                 is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
                 is Step.Tool -> {
@@ -139,27 +183,7 @@ class ScenarioTest(private val name: String) {
                     "packs" -> {}
                     else -> error("can't answer `${step.reply}`")
                 }
-                is Step.Expect -> {
-                    val fits = { shown: String ->
-                        when (step.how) {
-                            "starts" -> shown.startsWith(step.text)
-                            "contains" -> shown.contains(step.text)
-                            else -> shown == step.text
-                        }
-                    }
-                    // Background jobs (an import) finish in their time; the
-                    // session's change signal posts the poll.
-                    try {
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
-                            fits(text(step.id))
-                        }
-                    } catch (_: ComposeTimeoutException) {
-                        // The assertion below says what it shows instead.
-                    }
-                    val shown = text(step.id)
-                    assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits(shown))
-                }
+                is Step.Expect -> expect(step)
             }
             compose.waitForIdle()
             if (saves > 0 && step !is Step.Answer && core.questions.isNotEmpty()) {
@@ -167,6 +191,10 @@ class ScenarioTest(private val name: String) {
                 compose.waitForIdle()
                 saves--
             }
+        }
+        repeat(exports) {
+            compose.onNodeWithTag("export-done").performClick()
+            compose.waitForIdle()
         }
         assertTrue("$name: $saves answers left over", saves == 0)
         assertTrue("$name: nobody answers ${core.questions.toList()}", core.questions.isEmpty())

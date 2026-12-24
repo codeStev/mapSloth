@@ -12,6 +12,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Plugin API: pointer events say what the pointer is (`PointerEvent::kind`: mouse, finger, pen or a pen's eraser end) and how hard a pen presses (`pressure`, 0 to 1). The built-in brushes use them on tablets: Terrain paints with the pen's pressure (its Strength slider is the most), and the eraser end erases with Terrain and Liquid and removes with Scatter. Plugins that build `PointerEvent`s need the two new fields.
 - Plugin API: tools can word their texts for touch UIs (`ToolView::touch`, `ToolView::says`, `Tool::touch_hint`); the built-in tools do ("Tap", Done, Undo point, Cancel, the pen's button), so the Android app no longer asks for clicks, keys or the wheel. Plugins that build `ToolView`s or `ToolContext`s need the new `touch` field.
 - A Foundry VTT export puts a copy of the map (`<name>.slothmap`) into its folder, next to the scene's JSON and images, so each exported scene keeps the map it was made from.
+- Android: **exporting**. **Export…** in the app bar offers the desktop's formats and resolutions and says what gets written; each export gets a folder of its own in `Documents/MapSloth/Exports`, and **Share…** hands its files to other apps.
+- Android: **levels and layers**. The button with the level's name in the app bar opens them: switch, add, remove, rename and reorder them, set a level's floor and height, a layer's role, opacity and tiles, move the selection there, and remove a level's terrain.
 
 ### Changed
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
@@ -20,6 +22,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.
 - Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.
 

@@ -14,13 +14,18 @@ use std::{
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, PALETTE, Pixels, Session,
-    SessionPorts, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
+    Assets, Command, Context, Event, FrameInputs, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
+    LevelFields, LevelRow, MapCard, PALETTE, Pixels, RESOLUTIONS, Session, SessionPorts,
+    TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
     app::{
         AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SelectionColor,
         Settings, SettingsStore, SnapMode, SnapSettings, Viewport,
     },
-    domain::{color::Color, geometry::Point, scene::ContentHash},
+    domain::{
+        color::Color,
+        geometry::Point,
+        scene::{ContentHash, LayerKind},
+    },
     map_cards,
     plugin_api::{Handled, Shape},
 };
@@ -34,6 +39,7 @@ uniffi::use_remote_type!(mapsloth_session::SnapMode);
 uniffi::use_remote_type!(mapsloth_session::Shape);
 uniffi::use_remote_type!(mapsloth_session::SelectionColor);
 uniffi::use_remote_type!(mapsloth_session::Color);
+uniffi::use_remote_type!(mapsloth_session::LayerKind);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -127,6 +133,46 @@ pub struct LibraryView {
     pub picked: Option<String>,
     /// The browse filters in effect, in words (empty: none).
     pub filters: String,
+}
+
+/// The export dialog: what there is to choose, what the choice writes.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ExportView {
+    /// The formats, by name.
+    pub formats: Vec<String>,
+    /// The resolutions, in pixels per grid cell.
+    pub resolutions: Vec<u32>,
+    /// What gets written and what reaches the VTT, line by line.
+    pub summary: Vec<String>,
+    /// An export is running (another has to wait).
+    pub running: bool,
+}
+
+/// The levels and layers, as their panel shows them.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LevelsView {
+    /// Counts up when the lists or fields may show something else (also
+    /// when an edit was refused: typed values are shown anew).
+    pub revision: u64,
+    /// The levels, top level first.
+    pub levels: Vec<LevelRow>,
+    /// The current level's fields.
+    pub level: LevelFields,
+    /// The current level's layers, top layer first.
+    pub layers: Vec<LayerRow>,
+    /// The layer new objects go on.
+    pub layer: Option<TargetLayer>,
+    /// Whether a layer can be removed (the last one can't).
+    pub can_remove_layer: bool,
+}
+
+/// A role a layer can have.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LayerRole {
+    /// The role.
+    pub kind: LayerKind,
+    /// What it's called.
+    pub name: String,
 }
 
 /// Longest side of library thumbnails, in pixels (96 dp at 2×).
@@ -326,6 +372,64 @@ impl MapSloth {
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
             filters: s.filters().summary(),
         }
+    }
+
+    /// The export dialog for format `format` at `ppc` pixels per cell
+    /// (ADR-0027).
+    pub fn export_view(&self, format: u32, ppc: u32) -> ExportView {
+        let state = self.state();
+        let library = state.assets.library.borrow();
+        let summary = state
+            .session
+            .export_summary(format as usize, ppc, library.as_ref());
+        ExportView {
+            formats: state.session.export_formats(),
+            resolutions: RESOLUTIONS.to_vec(),
+            summary: summary.map(|(lines, _)| lines).unwrap_or_default(),
+            running: state.session.exporting(),
+        }
+    }
+
+    /// Whether an export is running.
+    pub fn exporting(&self) -> bool {
+        self.state().session.exporting()
+    }
+
+    /// The export resolution set last (an index into
+    /// [`ExportView::resolutions`]).
+    pub fn export_resolution(&self) -> u32 {
+        self.state().settings.export_resolution
+    }
+
+    /// The export resolution from now on (kept with the settings).
+    pub fn set_export_resolution(&self, index: u32) {
+        self.state().settings.export_resolution = index;
+    }
+
+    /// The levels and the current level's layers (ADR-0032, ADR-0043).
+    pub fn levels(&self) -> LevelsView {
+        let state = self.state();
+        let s = &state.session;
+        LevelsView {
+            revision: s.levels_revision(),
+            levels: s.level_rows(),
+            level: s.level_fields(),
+            layers: s.layer_rows(),
+            layer: s.target_layer(),
+            can_remove_layer: s.can_remove_layer(),
+        }
+    }
+
+    /// The roles a layer can have; [`TargetLayer::kind`] counts them.
+    pub fn layer_roles(&self) -> Vec<LayerRole> {
+        LAYER_KINDS
+            .iter()
+            .zip(LAYER_KIND_NAMES)
+            .map(|(&kind, name)| LayerRole {
+                kind,
+                name: name.into(),
+            })
+            .collect()
     }
 
     /// An asset's thumbnail, if decoded; else it is decoded in the

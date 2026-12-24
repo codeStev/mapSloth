@@ -8,7 +8,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.mapsloth_android.Dirs
+import uniffi.mapsloth_android.ExportView
 import uniffi.mapsloth_android.Frame
+import uniffi.mapsloth_android.LayerRole
+import uniffi.mapsloth_android.LevelsView
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapSloth
@@ -38,6 +41,8 @@ class Core(
     files: File,
     /** Where maps and packs live (ADR-0097). */
     val folder: File,
+    /** Hands exports to other apps. */
+    private val sharer: Sharer,
 ) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -101,6 +106,16 @@ class Core(
     var enabled by mutableStateOf<Set<String>>(emptySet())
         private set
 
+    /** Something is selected. */
+    val selected: Boolean get() = "delete" in enabled
+
+    /** The levels and the current level's layers. */
+    var levels by mutableStateOf<LevelsView?>(null)
+        private set
+
+    /** The roles a layer can have, in their menu's order. */
+    val layerRoles: List<LayerRole> by lazy { session.layerRoles() }
+
     /** Grid snapping (the map corner's switch: no Ctrl key on a tablet). */
     var snapMode by mutableStateOf(SnapMode.CELLS)
         private set
@@ -127,6 +142,16 @@ class Core(
 
     /** A map to open once the session asks which one. */
     private var opening: String? = null
+
+    /** What to call the export once the session asks where it goes. */
+    private var exportName: String? = null
+
+    /** Where exports go, each into a folder of its own. */
+    private val exports = File(folder, "Exports")
+
+    /** An export is running. */
+    var exporting by mutableStateOf(false)
+        private set
 
     private val listener = object : Listener {
         override fun changed() {
@@ -215,6 +240,28 @@ class Core(
         send(Intent.OpenMap)
     }
 
+    /** The export resolution set last (an index into the dialog's). */
+    fun exportResolution(): Int = session.exportResolution().toInt()
+
+    /** The export dialog for [format] at the [resolution]th resolution. */
+    fun exportView(format: Int, resolution: Int): ExportView = session.exportView(format.toUInt(), ppc(resolution))
+
+    /** Exports the map as [name] in [format] at the [resolution]th resolution. */
+    fun export(format: Int, resolution: Int, name: String) {
+        session.setExportResolution(resolution.toUInt())
+        exportName = name
+        send(Intent.Export(format.toULong(), ppc(resolution)))
+        exportName = null
+    }
+
+    /** The [resolution]th resolution in pixels per cell. */
+    private fun ppc(resolution: Int): UInt = resolutions.getOrElse(resolution) { resolutions.first() }
+
+    private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
+
+    /** Hands [files] to other apps. */
+    fun share(files: List<File>) = sharer.share(files)
+
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {
         val question = questions.removeFirstOrNull()
@@ -251,6 +298,11 @@ class Core(
                 opening = null
                 send(Intent.Answer(Answer.Path(path)))
             }
+            event is Event.AskPath && event.v1 is PathRequest.Export -> {
+                val extension = event.v1.filters.first().extensions.first()
+                val path = exportName?.let { File(exports, "$it.$extension").path }
+                send(Intent.Answer(Answer.Path(path)))
+            }
             // Packs live in the shared folder (ADR-0097): all of them are
             // offered; the index skips what it has already.
             event is Event.AskPacks -> {
@@ -273,6 +325,8 @@ class Core(
         overlay = session.overlay(false)
         if (light) return
         if (libraryOpen) library = session.library()
+        levels = session.levels()
+        exporting = session.exporting()
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()

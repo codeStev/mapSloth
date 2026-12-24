@@ -23,8 +23,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -152,27 +150,8 @@ private fun Labelled(label: String, value: String?, content: @Composable () -> U
 
 @Composable
 private fun Menu(id: String, label: String?, options: List<String>, selected: Int, send: (PanelEvent) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     Labelled(label.orEmpty(), null) {
-        Box {
-            OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth().testTag("panel:$id")) {
-                Text(
-                    options.getOrElse(selected) { "" },
-                    Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text("▾")
-            }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                options.forEachIndexed { i, option ->
-                    DropdownMenuItem(text = { Text(option) }, onClick = {
-                        open = false
-                        send(PanelEvent.Menu(id, i.toULong()))
-                    })
-                }
-            }
-        }
+        OptionMenu(options.getOrElse(selected) { "" }, options, "panel:$id") { send(PanelEvent.Menu(id, it.toULong())) }
     }
 }
 

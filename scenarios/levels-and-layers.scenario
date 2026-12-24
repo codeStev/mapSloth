@@ -1,0 +1,12 @@
+# A level and a layer are added, shown and taken away again.
+press new-map
+press add-level
+expect level "Level 2"
+press add-layer
+expect status starts "Added Layer"
+press remove-layer
+expect status starts "Removed Layer"
+press remove-level
+expect status "Removed Level 2"
+press undo
+expect level "Level 2"

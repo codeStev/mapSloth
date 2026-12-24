@@ -77,7 +77,9 @@ pub use drawing::{FrameInputs, stamp_thumbnail};
 pub use editing::{DARKNESS, PALETTE, darkness_index};
 pub use export::RESOLUTIONS;
 pub use jobs::Changed;
-pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
+pub use levels::{
+    LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label,
+};
 pub use library::{FilterRow, Filters};
 pub use maps::{MapCard, map_cards};
 use mapsloth_application::secrets::SecretStore;
@@ -562,6 +564,11 @@ pub enum Event {
         folder: PathBuf,
         /// Their names, relative to the folder.
         files: Vec<String>,
+    },
+    /// An export finished: what it wrote (the status line says where).
+    Exported {
+        /// The files, all in the export's own folder.
+        files: Vec<PathBuf>,
     },
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].

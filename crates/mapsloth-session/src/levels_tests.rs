@@ -249,7 +249,7 @@ fn the_objects_layer_stays_the_target_when_its_role_changes() {
     f.send(Intent::SetLayerKind(LayerKind::Gm));
     let target = f.session.target_layer().expect("still a target");
     assert_eq!(target.name, "Objects");
-    assert!(target.tiles_hidden, "a GM layer now");
+    assert_eq!(LAYER_KINDS[target.kind], LayerKind::Gm, "a GM layer now");
     place(&mut f);
     assert_eq!(
         f.session.layer_rows()[2].count,
