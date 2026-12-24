@@ -50,8 +50,9 @@ pub fn roof_copy(scene: &Scene, level: LevelId) -> Option<Scene> {
         }
     }
     roof.terrain = None;
-    roof.paths.clear();
-    roof.fluids.clear();
+    // Those on Overhead layers are the roof's.
+    roof.paths.retain(|p| p.layer.is_some());
+    roof.fluids.retain(|f| f.layer.is_some());
     roof.walls.clear();
     roof.doors.clear();
     roof.portals.clear();

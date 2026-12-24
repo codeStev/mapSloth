@@ -1,22 +1,22 @@
 //! Use case: managing a level's layers (ADR-0043): add, rename, change,
-//! reorder and remove them, and move objects and fills between them. Any
-//! layer holds objects and floor fills; the order is the draw order.
+//! reorder and remove them, and move art between them. Any layer holds
+//! objects, floor fills, paths and liquids; the order is the draw order.
 
 use mapsloth_domain::{
     command::{
         AddLayerCommand, Command, CommandError, CompositeCommand, MoveLayerCommand,
         PlaceObjectCommand, RemoveLayerCommand, RemoveObjectCommand, SetFillCommand,
-        SetLayerCommand, SetPaintCommand,
+        SetFluidsCommand, SetLayerCommand, SetPaintCommand, SetPathCommand,
     },
-    id::{FillId, LayerId, ObjectId},
+    id::{FillId, LayerId, ObjectId, PathId},
     scene::{Layer, LayerKind, Scene},
 };
 
 use crate::{editor::SceneEditor, ports::IdGenerator};
 
 /// How a level is drawn (ADR-0043), as positions in `Scene::layers`:
-/// terrain; layers `..ground` (the leading Floor layers); paths, liquids and
-/// the grid; layers `ground..`, with wall art just before layer
+/// terrain; layers `..ground` (the leading Floor layers); paths and liquids
+/// on no layer (ADR-0123) and the grid; layers `ground..`, with wall art just before layer
 /// `walls_before` (the first Overhead or GM layer; the length if none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DrawPlan {
@@ -113,12 +113,13 @@ pub fn move_layer(editor: &mut SceneEditor, id: LayerId, steps: i32) -> Result<b
     Ok(true)
 }
 
-/// Commands putting objects `ids` and fills `fills` on `layer`, keeping
+/// Commands putting objects `ids`, `fills` and `paths` on `layer`, keeping
 /// their draw order.
 fn move_commands(
     scene: &Scene,
     ids: &[ObjectId],
     fills: &[FillId],
+    paths: &[PathId],
     layer: LayerId,
 ) -> Vec<Box<dyn Command>> {
     let mut commands: Vec<Box<dyn Command>> = Vec::new();
@@ -142,22 +143,32 @@ fn move_commands(
         fill.layer = layer;
         commands.push(Box::new(SetFillCommand { fill }));
     }
+    for p in scene
+        .paths
+        .iter()
+        .filter(|p| paths.contains(&p.id) && p.layer != Some(layer))
+    {
+        let mut path = p.clone();
+        path.layer = Some(layer);
+        commands.push(Box::new(SetPathCommand { path }));
+    }
     commands
 }
 
-/// Puts objects `ids` and fills `fills` on `layer`. One undo step; returns
+/// Puts objects `ids`, `fills` and `paths` on `layer`. One undo step; returns
 /// how many moved.
 pub fn move_to_layer(
     editor: &mut SceneEditor,
     ids: &[ObjectId],
     fills: &[FillId],
+    paths: &[PathId],
     layer: LayerId,
 ) -> Result<usize, CommandError> {
     let scene = editor.scene();
     scene
         .layer(layer)
         .ok_or(CommandError::UnknownLayer(layer))?;
-    let commands = move_commands(scene, ids, fills, layer);
+    let commands = move_commands(scene, ids, fills, paths, layer);
     let moved = commands
         .iter()
         .filter(|c| c.label() != "remove object")
@@ -171,7 +182,7 @@ pub fn move_to_layer(
     Ok(moved)
 }
 
-/// Removes layer `id`; its objects and fills move to the layer below it
+/// Removes layer `id`; its objects, fills, paths and liquids move to the layer below it
 /// (above it for the bottom layer), its paint is removed with it. The last layer stays. One undo step;
 /// returns where the content went.
 pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, CommandError> {
@@ -201,7 +212,15 @@ pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, Co
         .filter(|f| f.layer == id)
         .map(|f| f.id)
         .collect();
-    let mut commands = move_commands(scene, &objects, &fills, to);
+    let paths: Vec<PathId> = scene.paths_on(Some(id)).map(|p| p.id).collect();
+    let mut commands = move_commands(scene, &objects, &fills, &paths, to);
+    if scene.fluids_on(Some(id)).next().is_some() {
+        let mut fluids = scene.fluids.clone();
+        for f in fluids.iter_mut().filter(|f| f.layer == Some(id)) {
+            f.layer = Some(to);
+        }
+        commands.push(Box::new(SetFluidsCommand { fluids }));
+    }
     // Its paint sheets can't move onto another layer: they go with it.
     for p in scene.paints_on(id) {
         commands.push(Box::new(SetPaintCommand {
@@ -222,6 +241,7 @@ pub fn remove_layer(editor: &mut SceneEditor, id: LayerId) -> Result<LayerId, Co
 mod tests {
     use mapsloth_domain::{
         color::{Appearance, Color},
+        fluid::FluidKind,
         geometry::{Point, Transform},
         scene::ContentHash,
     };
@@ -230,6 +250,8 @@ mod tests {
     use crate::{
         document::{Document, new_scene, place_object},
         fills::add_fill,
+        fluids::{self, FluidField, LiquidBrush},
+        paths,
         ports::SequentialIdGenerator,
         terrain::{set_slot_color, sheet},
     };
@@ -289,12 +311,26 @@ mod tests {
             Point::new(1.0, 1.0),
         ];
         let fill = add_fill(doc.editor_mut(), &mut ids, asset(), square, 1.0, None).unwrap();
-        move_to_layer(doc.editor_mut(), &[], &[fill], rugs).unwrap();
+        move_to_layer(doc.editor_mut(), &[], &[fill], &[], rugs).unwrap();
+        let points = vec![Point::new(0.0, 0.0), Point::new(3.0, 0.0)];
+        let path = paths::add_path(doc.editor_mut(), &mut ids, points, 1.0, asset(), None).unwrap();
+        move_to_layer(doc.editor_mut(), &[], &[], &[path], rugs).unwrap();
+        let brush = LiquidBrush {
+            center: Point::new(5.0, 5.0),
+            radius: 2.0,
+            kind: FluidKind::Water,
+            layer: Some(rugs),
+            erase: false,
+        };
+        let mut field = FluidField::of_kind(doc.scene(), &FluidKind::Water, Some(rugs));
+        fluids::paint(doc.editor_mut(), &mut ids, &mut field, &brush).unwrap();
         let below = remove_layer(doc.editor_mut(), rugs).unwrap();
         let scene = doc.scene();
         assert!(scene.layer(rugs).is_none());
         assert_eq!(scene.object(rug).unwrap().layer, below);
         assert_eq!(scene.fill(fill).unwrap().layer, below);
+        assert_eq!(scene.path(path).unwrap().layer, Some(below));
+        assert_eq!(scene.fluids[0].layer, Some(below));
         doc.editor_mut().undo().unwrap();
         assert_eq!(
             doc.scene().object(rug).unwrap().layer,
@@ -347,7 +383,7 @@ mod tests {
                 .unwrap()
             })
             .collect();
-        let moved = move_to_layer(doc.editor_mut(), &placed[..2], &[], overhead).unwrap();
+        let moved = move_to_layer(doc.editor_mut(), &placed[..2], &[], &[], overhead).unwrap();
         assert_eq!(moved, 2);
         let order: Vec<ObjectId> = doc.scene().objects.iter().map(|o| o.id).collect();
         assert_eq!(order, placed, "draw order kept");

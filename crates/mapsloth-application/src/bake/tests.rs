@@ -591,6 +591,7 @@ fn paths_follow_their_line_with_soft_edges() {
     let mut s = scene();
     s.paths.push(Path {
         id: PathId(1),
+        layer: None,
         points: vec![Point::new(0.0, 1.0), Point::new(4.0, 1.0)],
         width: 1.0,
         texture: hash(1),
@@ -624,6 +625,7 @@ fn liquids_are_baked_inside_their_outline() {
     let mut s = scene();
     s.fluids.push(Fluid {
         id: FluidId(1),
+        layer: None,
         kind: FluidKind::Water,
         polygon: vec![
             Point::new(0.0, 0.0),
@@ -649,6 +651,100 @@ fn liquids_are_baked_inside_their_outline() {
     let inside = pixel(&b, 10, 10);
     assert!(inside[2] > inside[0] + 40, "blue water: {inside:?}");
     assert_eq!(pixel(&b, 35, 10), BACKGROUND, "dry land untouched");
+}
+
+/// The pixel in the middle of a map with a path and water on `layers`, an
+/// object (green) on Objects and a floor there.
+fn middle_with(change: impl FnOnce(&mut Scene)) -> [u8; 4] {
+    let f = fake();
+    let mut s = scene();
+    s.paths.push(Path {
+        id: PathId(1),
+        layer: None,
+        points: vec![Point::new(0.0, 1.0), Point::new(4.0, 1.0)],
+        width: 2.0,
+        texture: hash(1),
+        closed: false,
+        smooth: false,
+        fade: 0.01,
+        opaque: Opaque::default(),
+    });
+    change(&mut s);
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    pixel(&bake(&s, &f, &f, options).unwrap(), 12, 10)
+}
+
+#[test]
+fn paths_and_liquids_lie_on_their_layer() {
+    let square = vec![
+        Point::new(0.0, 0.0),
+        Point::new(4.0, 0.0),
+        Point::new(4.0, 2.0),
+        Point::new(0.0, 2.0),
+    ];
+    let floor = |s: &mut Scene, layer| {
+        s.fills.push(Fill {
+            id: FillId(1),
+            layer: LayerId(layer),
+            polygon: square.clone(),
+            texture: hash(2),
+            scale: 1.0,
+            tint: None,
+            opaque: Opaque::default(),
+        });
+    };
+    let path = middle_with(|_| {});
+    let under = middle_with(|s| floor(s, 2));
+    assert_ne!(under, path, "a floor on Objects covers the ground's path");
+    let over = middle_with(|s| {
+        floor(s, 2);
+        s.paths[0].layer = Some(LayerId(2));
+    });
+    assert_eq!(over, path, "on Objects it lies above the floor there");
+    let below = middle_with(|s| {
+        floor(s, 1);
+        s.paths[0].layer = Some(LayerId(1));
+        s.layers.swap(0, 1);
+    });
+    assert_eq!(below, path, "the layer's order counts");
+    let hidden = middle_with(|s| {
+        s.paths[0].layer = Some(LayerId(2));
+        s.layers[1].visible = false;
+    });
+    assert_eq!(hidden, BACKGROUND, "hidden with its layer");
+    let faded = middle_with(|s| {
+        s.paths[0].layer = Some(LayerId(2));
+        s.layers[1].opacity = 0.5;
+    });
+    assert!(
+        faded[0] < path[0] && faded[0] > BACKGROUND[0],
+        "at the layer's opacity: {faded:?}"
+    );
+    let water = |layer| Fluid {
+        id: FluidId(1),
+        layer,
+        kind: FluidKind::Water,
+        polygon: square.clone(),
+        holes: Vec::new(),
+        depth: 1.0,
+        flow: None,
+        gameplay: Vec::new(),
+        opaque: Opaque::default(),
+    };
+    let flooded = middle_with(|s| s.fluids.push(water(None)));
+    assert!(flooded[2] > flooded[0], "water over the path: {flooded:?}");
+    let dry = middle_with(|s| {
+        s.fluids.push(water(None));
+        s.paths[0].layer = Some(LayerId(2));
+    });
+    assert_eq!(dry, path, "a path above the ground's water: a bridge");
+    let pool = middle_with(|s| {
+        floor(s, 2);
+        s.fluids.push(water(Some(LayerId(2))));
+    });
+    assert!(pool[2] > pool[0] + 40, "a pool on a floor: {pool:?}");
 }
 
 #[test]
@@ -1095,6 +1191,7 @@ fn an_area_bakes_liquids_and_paths_without_seams() {
     s.size = Point::new(8.0, 6.0);
     s.fluids.push(Fluid {
         id: FluidId(1),
+        layer: None,
         kind: FluidKind::Water,
         polygon: vec![
             Point::new(1.3, 0.7),
@@ -1110,6 +1207,7 @@ fn an_area_bakes_liquids_and_paths_without_seams() {
     });
     s.paths.push(Path {
         id: PathId(1),
+        layer: None,
         points: vec![
             Point::new(0.2, 5.1),
             Point::new(3.7, 2.4),

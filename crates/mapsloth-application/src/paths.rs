@@ -5,14 +5,14 @@
 use mapsloth_domain::{
     command::{AddPathCommand, CommandError, RemovePathCommand, SetPathCommand},
     geometry::Point,
-    id::PathId,
+    id::{LayerId, PathId},
     opaque::Opaque,
     path::Path,
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, Layer, Scene},
     wall::closest_on_segment,
 };
 
-use crate::{editor::SceneEditor, ports::IdGenerator};
+use crate::{editor::SceneEditor, layers, ports::IdGenerator};
 
 /// Curve points per segment of a smooth path: at least this many…
 const MIN_STEPS: usize = 4;
@@ -239,17 +239,20 @@ pub fn simplify(points: &[Point], tolerance: f64) -> Vec<Point> {
         .collect()
 }
 
-/// Adds a path through `points` (one undo step).
+/// Adds a path through `points` on `layer` (`None`: the ground; one undo
+/// step).
 pub fn add_path(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
     points: Vec<Point>,
     width: f64,
     texture: ContentHash,
+    layer: Option<LayerId>,
 ) -> Result<PathId, CommandError> {
     let id = PathId(ids.next_id());
     let path = Path {
         id,
+        layer,
         points,
         width,
         texture,
@@ -262,12 +265,23 @@ pub fn add_path(
     Ok(id)
 }
 
-/// The topmost path covering `p` (or within `reach` of its edge).
+/// The topmost path covering `p` (or within `reach` of its edge) that can
+/// be edited: not on a hidden or locked layer.
 pub fn path_at(scene: &Scene, p: Point, reach: f64) -> Option<PathId> {
-    scene
-        .paths
-        .iter()
+    // Bottom to top: the leading Floor layers, the ground, the other layers.
+    let ground = layers::draw_plan(scene).ground;
+    let (below, above) = scene.layers.split_at(ground);
+    let on = |l: &[Layer]| l.iter().map(|l| Some(l.id)).collect::<Vec<_>>();
+    let order: Vec<Option<LayerId>> = [on(below), vec![None], on(above)].concat();
+    order
+        .into_iter()
         .rev()
+        .filter(|layer| scene.is_editable(*layer))
+        .flat_map(|layer| {
+            let mut paths: Vec<_> = scene.paths_on(layer).collect();
+            paths.reverse();
+            paths
+        })
         .find(|path| {
             locate(&centerline(path), p).is_some_and(|(d, ..)| d <= path.width / 2.0 + reach)
         })
@@ -322,6 +336,7 @@ mod tests {
     fn road(points: Vec<Point>, smooth: bool) -> Path {
         Path {
             id: PathId(1),
+            layer: None,
             points,
             width: 2.0,
             texture: texture(),
@@ -498,7 +513,7 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         let pts = vec![Point::new(2.0, 2.0), Point::new(10.0, 2.0)];
-        let id = add_path(doc.editor_mut(), &mut ids, pts, 2.0, texture()).unwrap();
+        let id = add_path(doc.editor_mut(), &mut ids, pts, 2.0, texture(), None).unwrap();
         assert_eq!(path_at(doc.scene(), Point::new(6.0, 2.9), 0.0), Some(id));
         assert_eq!(path_at(doc.scene(), Point::new(6.0, 4.0), 0.0), None);
         assert_eq!(

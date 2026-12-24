@@ -949,6 +949,7 @@ fn water(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator) {
             .collect();
         scene.fluids.push(Fluid {
             id: FluidId(ids.next_id()),
+            layer: None,
             kind: FluidKind::Water,
             polygon,
             holes,
