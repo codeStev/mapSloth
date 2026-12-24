@@ -143,6 +143,16 @@ fn check_unlocked(scene: &Scene, layer: LayerId) -> Result<(), CommandError> {
     }
 }
 
+/// Refuses to put something on `layer` if there is no such layer or it is
+/// locked (`None`: the ground, always there).
+fn check_target(scene: &Scene, layer: Option<LayerId>) -> Result<(), CommandError> {
+    let Some(id) = layer else {
+        return Ok(());
+    };
+    scene.layer(id).ok_or(CommandError::UnknownLayer(id))?;
+    check_unlocked(scene, id)
+}
+
 impl fmt::Display for CommandError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

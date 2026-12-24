@@ -24,6 +24,7 @@ impl Command for AddPathCommand {
             return Err(CommandError::DuplicatePath(self.path.id));
         }
         check_path(&self.path)?;
+        check_target(scene, self.path.layer)?;
         let index = self.at.unwrap_or(scene.paths.len()).min(scene.paths.len());
         scene.paths.insert(index, self.path.clone());
         Ok(Box::new(RemovePathCommand { id: self.path.id }))
@@ -48,6 +49,7 @@ impl Command for RemovePathCommand {
             .iter()
             .position(|p| p.id == self.id)
             .ok_or(CommandError::UnknownPath(self.id))?;
+        check_target(scene, scene.paths[index].layer)?;
         let path = scene.paths.remove(index);
         Ok(Box::new(AddPathCommand {
             path,
@@ -70,12 +72,14 @@ pub struct SetPathCommand {
 impl Command for SetPathCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
         check_path(&self.path)?;
-        let path = scene
+        check_target(scene, self.path.layer)?;
+        let index = scene
             .paths
-            .iter_mut()
-            .find(|p| p.id == self.path.id)
+            .iter()
+            .position(|p| p.id == self.path.id)
             .ok_or(CommandError::UnknownPath(self.path.id))?;
-        let previous = std::mem::replace(path, self.path.clone());
+        check_target(scene, scene.paths[index].layer)?;
+        let previous = std::mem::replace(&mut scene.paths[index], self.path.clone());
         Ok(Box::new(SetPathCommand { path: previous }))
     }
 

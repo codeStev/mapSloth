@@ -4,8 +4,9 @@ use super::*;
 use crate::{
     color::Color,
     door::DoorState,
+    fluid::FluidKind,
     geometry::Point,
-    id::SceneId,
+    id::{FluidId, SceneId},
     scene::{ContentHash, Grid, GridKind, Layer, LayerKind},
     wall::Blocking,
 };
@@ -132,6 +133,7 @@ fn path_commands_check_and_invert() {
     let before = s.clone();
     let road = Path {
         id: PathId(1),
+        layer: None,
         points: vec![Point::new(0.0, 0.0), Point::new(5.0, 0.0)],
         width: 1.5,
         texture: ContentHash::parse(&format!("sha256-{}", "9".repeat(64))).unwrap(),
@@ -157,6 +159,32 @@ fn path_commands_check_and_invert() {
         SetPathCommand { path: dot }.apply(&mut s).unwrap_err(),
         CommandError::DegeneratePath(PathId(1))
     );
+    // Onto a layer that is there and not locked.
+    let on = |layer| SetPathCommand {
+        path: Path {
+            layer: Some(layer),
+            ..road.clone()
+        },
+    };
+    let missing = LayerId(99);
+    assert_eq!(
+        on(missing).apply(&mut s).unwrap_err(),
+        CommandError::UnknownLayer(missing)
+    );
+    let layer = s.layers[1].id;
+    let undo_move = on(layer).apply(&mut s).unwrap();
+    assert_eq!(
+        RemoveLayerCommand { id: layer }.apply(&mut s).unwrap_err(),
+        CommandError::LayerInUse(layer)
+    );
+    s.layers[1].locked = true;
+    let locked = CommandError::LayerLocked(s.layers[1].name.clone());
+    let remove = RemovePathCommand { id: PathId(1) };
+    assert_eq!(remove.apply(&mut s).unwrap_err(), locked);
+    let off = SetPathCommand { path: road.clone() };
+    assert_eq!(off.apply(&mut s).unwrap_err(), locked);
+    s.layers[1].locked = false;
+    undo_move.apply(&mut s).unwrap();
     let undo_remove = RemovePathCommand { id: PathId(1) }.apply(&mut s).unwrap();
     undo_remove.apply(&mut s).unwrap();
     undo_add.apply(&mut s).unwrap();
@@ -897,4 +925,44 @@ fn a_locked_layer_refuses_changes_to_what_is_on_it() {
     assert_eq!(s.editable_objects().count(), 0);
     assert_eq!(s.visible_objects().count(), 1);
     assert_eq!(s.editable_fills().count(), 1);
+}
+
+#[test]
+fn liquids_on_a_locked_layer_stay_while_others_change() {
+    let mut s = scene();
+    let layer = s.layers[1].id;
+    let pond = |id, layer| Fluid {
+        id: FluidId(id),
+        layer,
+        kind: FluidKind::Water,
+        polygon: vec![
+            Point::new(0.0, 0.0),
+            Point::new(2.0, 0.0),
+            Point::new(2.0, 2.0),
+        ],
+        holes: Vec::new(),
+        depth: 1.0,
+        flow: None,
+        gameplay: Vec::new(),
+        opaque: Default::default(),
+    };
+    let set = |fluids: Vec<Fluid>| SetFluidsCommand { fluids };
+    let (ground, on_layer) = (pond(1, None), pond(2, Some(layer)));
+    set(vec![ground.clone(), on_layer.clone()])
+        .apply(&mut s)
+        .unwrap();
+    s.layers[1].locked = true;
+    let locked = CommandError::LayerLocked(s.layers[1].name.clone());
+    assert_eq!(
+        set(vec![ground.clone()]).apply(&mut s).unwrap_err(),
+        locked,
+        "taken away"
+    );
+    set(vec![on_layer]).apply(&mut s).unwrap();
+    assert_eq!(s.fluids.len(), 1, "the ground's may go");
+    let lost = pond(3, Some(LayerId(99)));
+    assert_eq!(
+        set(vec![lost]).apply(&mut s).unwrap_err(),
+        CommandError::UnknownLayer(LayerId(99))
+    );
 }

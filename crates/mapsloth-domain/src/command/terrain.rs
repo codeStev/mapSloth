@@ -174,6 +174,17 @@ pub struct SetFluidsCommand {
 
 impl Command for SetFluidsCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
+        for f in &self.fluids {
+            if let Some(id) = f.layer.filter(|id| scene.layer(*id).is_none()) {
+                return Err(CommandError::UnknownLayer(id));
+            }
+        }
+        for l in scene.layers.iter().filter(|l| l.locked) {
+            let new = self.fluids.iter().filter(|f| f.layer == Some(l.id));
+            if !scene.fluids_on(Some(l.id)).eq(new) {
+                return Err(CommandError::LayerLocked(l.name.clone()));
+            }
+        }
         let previous = std::mem::replace(&mut scene.fluids, self.fluids.clone());
         Ok(Box::new(SetFluidsCommand { fluids: previous }))
     }

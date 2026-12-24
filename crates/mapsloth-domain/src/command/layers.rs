@@ -49,7 +49,7 @@ impl Command for AddLayerCommand {
     }
 }
 
-/// Removes an empty layer (move its objects and fills off it and remove
+/// Removes an empty layer (move its objects, fills, paths and liquids off it and remove
 /// its paint first); the last layer stays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveLayerCommand {
@@ -67,6 +67,8 @@ impl Command for RemoveLayerCommand {
         check_unlocked(scene, self.id)?;
         let used = scene.objects.iter().any(|o| o.layer == self.id)
             || scene.fills.iter().any(|f| f.layer == self.id)
+            || scene.paths_on(Some(self.id)).next().is_some()
+            || scene.fluids_on(Some(self.id)).next().is_some()
             || scene.paints_on(self.id).next().is_some();
         if used || scene.layers.len() < 2 {
             return Err(CommandError::LayerInUse(self.id));

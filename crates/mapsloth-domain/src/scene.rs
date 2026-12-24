@@ -352,6 +352,27 @@ impl Scene {
             .flat_map(move |l| self.fills.iter().filter(move |f| f.layer == l.id))
     }
 
+    /// Whether art on `layer` shows (`None`: the ground, which always does).
+    pub fn is_shown(&self, layer: Option<LayerId>) -> bool {
+        layer.is_none_or(|id| self.layer(id).is_some_and(|l| l.visible))
+    }
+
+    /// Whether art on `layer` can be picked and changed: it shows and the
+    /// layer isn't locked.
+    pub fn is_editable(&self, layer: Option<LayerId>) -> bool {
+        layer.is_none_or(|id| self.layer(id).is_some_and(|l| l.visible && !l.locked))
+    }
+
+    /// Paths on `layer` (`None`: the ground), bottom to top.
+    pub fn paths_on(&self, layer: Option<LayerId>) -> impl Iterator<Item = &Path> {
+        self.paths.iter().filter(move |p| p.layer == layer)
+    }
+
+    /// Liquids on `layer` (`None`: the ground).
+    pub fn fluids_on(&self, layer: Option<LayerId>) -> impl Iterator<Item = &Fluid> {
+        self.fluids.iter().filter(move |f| f.layer == layer)
+    }
+
     /// The wall with `id`, if any.
     pub fn wall(&self, id: WallId) -> Option<&Wall> {
         self.walls.iter().find(|w| w.id == id)
