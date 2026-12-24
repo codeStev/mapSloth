@@ -3,9 +3,10 @@
 //! and texts in millimetres for Slint to draw. Decides nothing: it draws
 //! what `application::print` laid out.
 
-use std::{collections::HashMap, fmt::Write};
+use std::{collections::HashMap, fmt::Write, sync::Arc};
 
 use mapsloth_domain::geometry::Point;
+use mapsloth_plugin_api::Picture;
 
 use mapsloth_application::{
     ports::DecodedImage,
@@ -26,17 +27,46 @@ pub(crate) struct LevelImage {
 
 /// A page drawn for the preview.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Composed {
     /// What the page is ("Sheet 2-C3").
     pub title: String,
     /// Its size.
     pub paper: Paper,
     /// The map parts on white paper.
-    pub image: DecodedImage,
-    /// Path commands per (width, grey), in millimetres.
-    pub strokes: Vec<(String, Mm, f32)>,
-    /// Texts on the page, in millimetres.
-    pub texts: Vec<Text>,
+    pub image: Picture,
+    /// The lines on the page.
+    pub strokes: Vec<PageStroke>,
+    /// The texts on the page.
+    pub texts: Vec<PageText>,
+}
+
+/// Lines of one width and grey on a previewed page.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PageStroke {
+    /// SVG path commands, in millimetres.
+    pub commands: String,
+    /// Their width in millimetres.
+    pub width: Mm,
+    /// 0 black to 1 white.
+    pub gray: f32,
+}
+
+/// A text on a previewed page.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PageText {
+    /// Its centre, in millimetres.
+    pub center: PointMm,
+    /// Its font size in millimetres.
+    pub size: Mm,
+    /// What it says.
+    pub text: String,
+    /// 0 black to 1 white.
+    pub gray: f32,
+    /// Bold.
+    pub bold: bool,
 }
 
 /// Lines grouped by width and grey, so few paths draw a page.
@@ -222,7 +252,13 @@ pub fn compose(
                         && t.center.y >= c.y
                         && t.center.y <= c.bottom()
                 }) {
-                    texts.push(t.clone());
+                    texts.push(PageText {
+                        center: t.center,
+                        size: t.size,
+                        text: t.text.clone(),
+                        gray: t.gray,
+                        bold: t.bold,
+                    });
                 }
             }
             Item::Line(Line {
@@ -273,12 +309,20 @@ pub fn compose(
     Composed {
         title,
         paper: page.paper,
-        image: DecodedImage {
+        image: Picture(Arc::new(DecodedImage {
             width: w,
             height: h,
             rgba,
-        },
-        strokes: strokes.0,
+        })),
+        strokes: strokes
+            .0
+            .into_iter()
+            .map(|(commands, width, gray)| PageStroke {
+                commands,
+                width,
+                gray,
+            })
+            .collect(),
         texts,
     }
 }
@@ -484,8 +528,8 @@ mod tests {
     }
 
     fn px(c: &Composed, x: u32, y: u32) -> [u8; 4] {
-        let i = ((y * c.image.width + x) * 4) as usize;
-        c.image.rgba[i..i + 4].try_into().unwrap()
+        let i = ((y * c.image.0.width + x) * 4) as usize;
+        c.image.0.rgba[i..i + 4].try_into().unwrap()
     }
 
     #[test]

@@ -10,6 +10,7 @@ use mapsloth_application::{
     arrange::Arrange,
     map_size::Side,
     ports::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, FacetCount, TagSet},
+    print::{model::PointMm, paper::Paper},
     selection::SelectionColor,
     snap::SnapMode,
 };
@@ -104,6 +105,18 @@ uniffi::custom_type!(LayerId, String, {
 pub struct Point {
     pub x: f64,
     pub y: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct PointMm {
+    pub x: f64,
+    pub y: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct Paper {
+    pub width: f64,
+    pub height: f64,
 }
 
 #[uniffi::remote(Record)]

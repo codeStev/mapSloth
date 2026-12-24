@@ -4,7 +4,7 @@
 //! shows the session's rows and preview, and keeps the panel's values in
 //! the settings.
 
-use std::{cell::Cell, collections::BTreeMap};
+use std::cell::Cell;
 
 use mapsloth_session::{Composed, Intent, PrintForm, print_pieces, print_result_sizes};
 use slint::{
@@ -55,17 +55,17 @@ fn form(ui: &MainWindow) -> PrintForm {
 
 fn slint_page(c: &Composed) -> PreviewPage {
     let image = Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-        &c.image.rgba,
-        c.image.width,
-        c.image.height,
+        &c.image.0.rgba,
+        c.image.0.width,
+        c.image.0.height,
     ));
     let strokes: Vec<PreviewStroke> = c
         .strokes
         .iter()
-        .map(|(commands, width, gray)| PreviewStroke {
-            commands: commands.as_str().into(),
-            width: *width as f32,
-            gray: *gray,
+        .map(|s| PreviewStroke {
+            commands: s.commands.as_str().into(),
+            width: s.width as f32,
+            gray: s.gray,
         })
         .collect();
     let texts: Vec<PreviewText> = c
@@ -197,129 +197,28 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 }
 
-// Settings (in the layout map the UI keeps for itself).
-const KEYS: [&str; 20] = [
-    "print.result",
-    "print.resultTurn",
-    "print.resultWidth",
-    "print.resultHeight",
-    "print.piece",
-    "print.pieceTurn",
-    "print.pieceWidth",
-    "print.pieceHeight",
-    "print.margin",
-    "print.overlap",
-    "print.colour",
-    "print.dpi",
-    "print.grid",
-    "print.walls",
-    "print.names",
-    "print.turnLevels",
-    "print.flip",
-    "print.offsetX",
-    "print.offsetY",
-    "print.grouping",
-];
-
-/// Print settings for `settings.json` (layout keys `print.*`).
-pub fn store_settings(ui: &MainWindow, layout: &mut BTreeMap<String, String>) {
+/// Puts the print settings the session keeps into the panel.
+pub fn restore_settings(ui: &MainWindow, form: &PrintForm) {
     let p = ui.global::<PrintState>();
-    let values = [
-        p.get_result().to_string(),
-        p.get_result_turn().to_string(),
-        p.get_result_width().to_string(),
-        p.get_result_height().to_string(),
-        p.get_piece().to_string(),
-        p.get_piece_turn().to_string(),
-        p.get_piece_width().to_string(),
-        p.get_piece_height().to_string(),
-        p.get_margin().to_string(),
-        p.get_overlap().to_string(),
-        p.get_colour().to_string(),
-        p.get_dpi().to_string(),
-        p.get_grid().to_string(),
-        p.get_walls().to_string(),
-        p.get_names().to_string(),
-        p.get_turn_levels().to_string(),
-        p.get_flip().to_string(),
-        p.get_offset_x().to_string(),
-        p.get_offset_y().to_string(),
-        p.get_grouping().to_string(),
-    ];
-    for (key, value) in KEYS.iter().zip(values) {
-        layout.insert((*key).to_string(), value);
-    }
-}
-
-/// Puts stored print settings back into the panel.
-pub fn restore_settings(ui: &MainWindow, layout: &BTreeMap<String, String>) {
-    let p = ui.global::<PrintState>();
-    let get = |key: &str| layout.get(key).map(String::as_str);
-    let int = |key: &str| {
-        get(key)
-            .and_then(|v| v.parse::<i32>().ok())
-            .map(|v| v.max(0))
-    };
-    let text = |key: &str| get(key).map(SharedString::from);
-    let flag = |key: &str| get(key).map(|v| v == "true");
-    if let Some(v) = int("print.result") {
-        p.set_result(v);
-    }
-    if let Some(v) = int("print.resultTurn") {
-        p.set_result_turn(v);
-    }
-    if let Some(v) = int("print.piece") {
-        p.set_piece(v);
-    }
-    if let Some(v) = int("print.pieceTurn") {
-        p.set_piece_turn(v);
-    }
-    if let Some(v) = int("print.colour") {
-        p.set_colour(v);
-    }
-    if let Some(v) = int("print.dpi") {
-        p.set_dpi(v);
-    }
-    if let Some(v) = int("print.flip") {
-        p.set_flip(v);
-    }
-    if let Some(v) = int("print.grouping") {
-        p.set_grouping(v);
-    }
-    if let Some(v) = text("print.resultWidth") {
-        p.set_result_width(v);
-    }
-    if let Some(v) = text("print.resultHeight") {
-        p.set_result_height(v);
-    }
-    if let Some(v) = text("print.pieceWidth") {
-        p.set_piece_width(v);
-    }
-    if let Some(v) = text("print.pieceHeight") {
-        p.set_piece_height(v);
-    }
-    if let Some(v) = text("print.margin") {
-        p.set_margin(v);
-    }
-    if let Some(v) = text("print.overlap") {
-        p.set_overlap(v);
-    }
-    if let Some(v) = text("print.offsetX") {
-        p.set_offset_x(v);
-    }
-    if let Some(v) = text("print.offsetY") {
-        p.set_offset_y(v);
-    }
-    if let Some(v) = flag("print.grid") {
-        p.set_grid(v);
-    }
-    if let Some(v) = flag("print.walls") {
-        p.set_walls(v);
-    }
-    if let Some(v) = flag("print.names") {
-        p.set_names(v);
-    }
-    if let Some(v) = flag("print.turnLevels") {
-        p.set_turn_levels(v);
-    }
+    let int = |i: usize| i32::try_from(i).unwrap_or(0);
+    p.set_result(int(form.result));
+    p.set_result_turn(int(form.result_turn));
+    p.set_result_width(form.result_width.as_str().into());
+    p.set_result_height(form.result_height.as_str().into());
+    p.set_piece(int(form.piece));
+    p.set_piece_turn(int(form.piece_turn));
+    p.set_piece_width(form.piece_width.as_str().into());
+    p.set_piece_height(form.piece_height.as_str().into());
+    p.set_margin(form.margin.as_str().into());
+    p.set_overlap(form.overlap.as_str().into());
+    p.set_colour(int(form.colour));
+    p.set_dpi(int(form.dpi));
+    p.set_grid(form.grid);
+    p.set_walls(form.walls);
+    p.set_names(form.names);
+    p.set_turn_levels(form.turn_levels);
+    p.set_flip(int(form.flip));
+    p.set_offset_x(form.offset_x.as_str().into());
+    p.set_offset_y(form.offset_y.as_str().into());
+    p.set_grouping(int(form.grouping));
 }

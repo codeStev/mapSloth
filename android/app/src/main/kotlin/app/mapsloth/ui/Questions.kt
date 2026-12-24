@@ -41,7 +41,8 @@ fun Questions(core: Core) {
         )
         is Event.AskPath -> when (val request = question.v1) {
             is PathRequest.Save -> SaveDialog(core, request)
-            // Image folders and printing: phase 4; no question stays open.
+            is PathRequest.Open -> PickMapDialog(core)
+            // Image folders: phase 4; no question stays open.
             else -> LaunchedEffect(question) { core.answer(Answer.Path(null)) }
         }
         is Event.Error -> AlertDialog(
@@ -163,6 +164,7 @@ fun Questions(core: Core) {
             val files = question.files.map(::File)
             ExportedDialog(
                 files,
+                onPrint = core::print,
                 onShare = { core.share(files) },
                 onClose = { core.questions.removeFirstOrNull() },
             )

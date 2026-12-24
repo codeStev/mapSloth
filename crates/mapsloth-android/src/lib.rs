@@ -18,8 +18,8 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs,
     GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard,
-    PALETTE, Pixels, RESOLUTIONS, Session, SessionPorts, TargetLayer, ToolInfo, ToolPanel,
-    ViewContext, ViewSwitches, VttView,
+    PALETTE, Pixels, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts,
+    TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetSummary, IdGenerator, ImageCache, ImageState, SceneRepository, SelectionColor,
         Settings, SettingsStore, SnapMode, SnapSettings, Swatch, Viewport,
@@ -32,6 +32,7 @@ use mapsloth_session::{
     },
     map_cards,
     plugin_api::{Handled, Shape},
+    print_pieces, print_result_sizes,
 };
 use mapsloth_wiring::{Roots, Wired, wire};
 
@@ -243,6 +244,25 @@ pub struct LegendRow {
     pub bar: bool,
     /// Drawn faded (open or broken).
     pub faded: bool,
+}
+
+/// Print mode, as it shows (ADR-0093).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PrintView {
+    /// Print mode is on.
+    pub active: bool,
+    /// The preview is being made.
+    pub busy: bool,
+    /// The PDF is being written.
+    pub saving: bool,
+    /// The levels to choose from.
+    pub rows: Vec<PrintRow>,
+    /// The other map whose levels may be printed too.
+    pub other_map: Option<String>,
+    /// The newest preview.
+    pub preview: Option<PrintPreview>,
+    /// Why there is no preview (empty: there is one, or none yet).
+    pub error: String,
 }
 
 /// Where the settings' layout keeps the legend's switch, as the desktop.
@@ -707,6 +727,51 @@ impl MapSloth {
     /// What *VTT connections* shows.
     pub fn conn_view(&self) -> ConnView {
         self.state().session.conn_view()
+    }
+
+    /// Counts up whenever what [`MapSloth::print_view`] says changes.
+    pub fn print_revision(&self) -> u64 {
+        self.state().session.print_revision()
+    }
+
+    /// What print mode shows.
+    pub fn print_view(&self) -> PrintView {
+        let state = self.state();
+        let session = &state.session;
+        let (preview, error) = match session.print_preview() {
+            Some(Ok(p)) => (Some(p.clone()), String::new()),
+            Some(Err(e)) => (None, e.clone()),
+            None => (None, String::new()),
+        };
+        PrintView {
+            active: session.print_active(),
+            busy: session.print_busy(),
+            saving: session.print_saving(),
+            rows: session.print_rows(),
+            other_map: session.print_other_map().map(Into::into),
+            preview,
+            error,
+        }
+    }
+
+    /// The print settings, as chosen last.
+    pub fn print_form(&self) -> PrintForm {
+        self.state().session.print_form().clone()
+    }
+
+    /// The poster sizes to choose from.
+    pub fn print_posters(&self) -> Vec<String> {
+        let mut sizes = vec!["Suggested".to_string()];
+        sizes.extend(print_result_sizes());
+        sizes.push("Custom".into());
+        sizes
+    }
+
+    /// The printer's paper sizes to choose from.
+    pub fn print_papers(&self) -> Vec<String> {
+        let mut sizes = print_pieces();
+        sizes.push("Custom".into());
+        sizes
     }
 
     /// The legend for the current level (empty: switched off, or nothing

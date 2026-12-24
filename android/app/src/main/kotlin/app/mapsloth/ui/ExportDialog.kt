@@ -2,6 +2,7 @@ package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -82,19 +83,28 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
 
 /** An export finished: what it wrote, to share with other apps. */
 @Composable
-fun ExportedDialog(files: List<File>, onShare: () -> Unit, onClose: () -> Unit) {
+fun ExportedDialog(files: List<File>, onPrint: (File) -> Unit, onShare: () -> Unit, onClose: () -> Unit) {
+    val pdf = files.singleOrNull()?.takeIf { it.extension == "pdf" }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Exported") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                files.firstOrNull()?.parentFile?.let { Text("In Documents/MapSloth/Exports/${it.name}:") }
+                files.firstOrNull()?.parentFile?.let {
+                    val place = if (it.name == "Exports") "Exports" else "Exports/${it.name}"
+                    Text("In Documents/MapSloth/$place:")
+                }
                 files.forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             Button(onClick = onShare, Modifier.testTag("export-share"), enabled = files.isNotEmpty()) { Text("Share…") }
         },
-        dismissButton = { TextButton(onClick = onClose, Modifier.testTag("export-done")) { Text("Done") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onClose, Modifier.testTag("export-done")) { Text("Done") }
+                pdf?.let { TextButton({ onPrint(it) }, Modifier.testTag("export-print")) { Text("Print…") } }
+            }
+        },
     )
 }

@@ -115,6 +115,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 MenuEntry("send", "Send to Foundry VTT…") { core.vtt.openSend() },
                 MenuEntry("send-update", "Update in Foundry VTT") { core.updateInVtt() },
                 MenuEntry("connections", "VTT connections…") { core.vtt.openConnections() },
+                MenuEntry("print", "Print…") { core.print.enter() },
                 MenuEntry("map-settings", "Map settings…") { settings = true },
                 MenuEntry("checklist", "Ready for the VTT?") { right = RightPanel.CHECKLIST },
             ),

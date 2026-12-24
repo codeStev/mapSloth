@@ -32,13 +32,16 @@ const val NOT_A_NAME = "A file can't have this name (not empty or very long, no 
 @Composable
 fun SaveDialog(core: Core, request: PathRequest.Save) {
     val extension = request.filter.extensions.first()
-    var name by remember(request) { mutableStateOf(freeName(core.folder, request.suggested, extension)) }
-    val file: File? = mapFile(core.folder, name, extension)
+    val folder = core.saveFolder(extension)
+    // A print goes with the exports, where Share and Print find it.
+    val map = folder == core.folder
+    var name by remember(request) { mutableStateOf(freeName(folder, request.suggested, extension)) }
+    val file: File? = mapFile(folder, name, extension)
     val taken = file?.exists() == true
     val save = { if (file != null) core.answer(Answer.Path(file.path)) }
     AlertDialog(
         onDismissRequest = { core.answer(Answer.Path(null)) },
-        title = { Text("Save the map") },
+        title = { Text(if (map) "Save the map" else "Save the print") },
         text = {
             OutlinedTextField(
                 value = name,
@@ -48,15 +51,16 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
                     Text(
                         when {
                             file == null -> NOT_A_NAME
-                            taken -> "There is a map with this name already: saving replaces it."
-                            else -> "Saved in Documents/MapSloth"
+                            taken -> "There is a file with this name already: saving replaces it."
+                            map -> "Saved in Documents/MapSloth"
+                            else -> "Saved in Documents/MapSloth/Exports"
                         },
                     )
                 },
                 isError = file == null || taken,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                // The keyboard's Done never replaces a map: that takes the button.
+                // The keyboard's Done never replaces a file: that takes the button.
                 keyboardActions = KeyboardActions(onDone = { if (!taken) save() }),
                 modifier = Modifier.testTag("save-name"),
             )

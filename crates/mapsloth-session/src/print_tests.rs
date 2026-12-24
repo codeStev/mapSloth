@@ -136,8 +136,9 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
     assert!(f.session.print_saving());
     let pdf = path.with_extension("pdf");
     assert_eq!(status(&mut f), format!("Printing to {}…", pdf.display()));
+    let mut news = Vec::new();
     for _ in 0..1000 {
-        f.send(Intent::Poll);
+        news.extend(f.send(Intent::Poll));
         if !f.session.print_saving() {
             break;
         }
@@ -148,6 +149,7 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
         format!("Saved the print to {}", pdf.display())
     );
     assert!(pdf.exists());
+    assert_eq!(news, [Event::Exported { files: vec![pdf] }]);
 }
 
 #[test]

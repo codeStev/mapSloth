@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
 import app.mapsloth.platform.KeystoreVault
+import app.mapsloth.platform.SystemPrinter
 import app.mapsloth.platform.SystemRoots
 import app.mapsloth.platform.SystemSharer
 import app.mapsloth.platform.askForFiles
@@ -40,7 +41,14 @@ class MainActivity : ComponentActivity() {
 
     /** Wires the session to this device. */
     private fun start(): Core =
-        Core(filesDir, sharedFolder(), KeystoreVault(this), SystemRoots(), SystemSharer(this)).also { core = it }
+        Core(
+            filesDir,
+            sharedFolder(),
+            KeystoreVault(this),
+            SystemRoots(),
+            SystemPrinter(this),
+            SystemSharer(this),
+        ).also { core = it }
 
     override fun onResume() {
         super.onResume()
