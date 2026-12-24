@@ -25,6 +25,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     is Intent.Pointer -> "Core.kt"
     is Intent.ToolKey -> "MapScreen.kt"
     is Intent.ToolWheel -> "MapView.kt"
+    is Intent.ToggleToolWheel -> "MapView.kt"
     Intent.Settle -> "MapView.kt"
     is Intent.PickColor -> "LibrarySheet.kt"
     is Intent.RecolorSelection -> "MapScreen.kt"

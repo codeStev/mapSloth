@@ -74,12 +74,15 @@ Snapping (status bar): grid snapping (off, cells, half cells, centers; a click o
 | O | Open/close the selected door, switch the selected light on/off |
 | [ / ] | Shrink / grow the brush (Terrain, Scatter, Liquid) or the selected light |
 | Shift / Alt + wheel | Turn what Place or Stamp puts down next (90° / freely) |
+| Mouse button 4 (Back) | Tool wheel: the six tools used last, undo and redo around the pointer |
 | V | Vision preview: darken what can't be seen from the cursor |
 | H | Editor marks: hide/show wall lines, doors, lights, portals and notes |
 | F | Fit the map into view |
 | G | Next grid snap mode |
 | Enter | Finish the polygon or wall being drawn |
 | Esc | Cancel what's being drawn or dragged; again: leave the current tool |
+
+**Tool wheel:** press the mouse's **Back** button over the map. The wheel opens around the pointer with the current tool in the middle; move towards an entry to highlight it and click to pick it. Clicking the middle, moving far away, Esc or the same button again closes it without a change. **View › Tool wheel button** chooses another button (*Forward*, or any further one). For a button of a graphics tablet's pen, map it to that mouse button in the tablet's driver. On Android tablets, the S Pen's side button opens the wheel while the pen hovers over the map; held while drawing, it is the tools' other mode (Shift).
 
 On Android tablets, **⋮ › Find a command…** opens the command palette. These shortcuts work there too with a keyboard attached (Esc leaves a text field first). A mouse draws with its left button; the other buttons move the view, the wheel zooms, and with Shift or Alt it turns what is put down.
 

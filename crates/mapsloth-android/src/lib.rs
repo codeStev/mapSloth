@@ -20,7 +20,7 @@ use mapsloth_session::{
     FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow,
     MapCard, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm, PrintPreview,
     PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel,
-    ViewContext, ViewSwitches, VttView,
+    ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetSummary, IdGenerator, ImageCache, ImageState, LibraryLookup,
         SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode, SnapSettings, Swatch,
@@ -663,6 +663,11 @@ impl MapSloth {
     /// The tools, in the order the rail shows them.
     pub fn tools(&self) -> Vec<ToolInfo> {
         self.state().session.tools()
+    }
+
+    /// The tool wheel, while it is open (ADR-0105).
+    pub fn tool_wheel(&self) -> Option<ToolWheel> {
+        self.state().session.tool_wheel()
     }
 
     /// Whether the active tool is drawing something (Done, Undo point and
