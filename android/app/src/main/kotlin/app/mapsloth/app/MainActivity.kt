@@ -17,6 +17,7 @@ import app.mapsloth.platform.KeystoreVault
 import app.mapsloth.platform.SystemPrinter
 import app.mapsloth.platform.SystemRoots
 import app.mapsloth.platform.SystemSharer
+import app.mapsloth.platform.SystemSoundPlayer
 import app.mapsloth.platform.askForFiles
 import app.mapsloth.platform.mayUseFiles
 import app.mapsloth.platform.sharedFolder
@@ -63,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 SystemRoots(),
                 SystemPrinter(this),
                 SystemSharer(this),
+                SystemSoundPlayer(),
                 GitHubBuildSource(this),
             ),
         )

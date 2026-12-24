@@ -277,6 +277,8 @@ class Core(
     /** Sending to a running VTT. */
     val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), ppc(exportResolution)) }
 
+    private val sounds = DoorSounds({ session.doorSound(it) }, ports.sounds, say = { main.post { status = it } })
+
     /** Print mode. */
     val print = Print(session.printForm(), session.printPosters(), session.printPapers()) { send(it) }
 
@@ -484,8 +486,7 @@ class Core(
                 thumbnails++
             }
             event is Event.WindowCommand -> window(event.v1)
-            // Door sounds aren't played here yet (ADR-0097): say so.
-            event is Event.PreviewSound -> status = "Door sounds can't be played on Android yet; the desktop app can."
+            event is Event.PreviewSound -> sounds.preview(event.v1)
             vtt.handle(event) -> {}
             else -> questions.add(event)
         }

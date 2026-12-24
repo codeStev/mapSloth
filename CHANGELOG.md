@@ -25,6 +25,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: test builds install as an app of their own, **MapSloth Test** with a red icon, beside the released one; both use the maps and packs in `Documents/MapSloth`.
 - Android: **Versions** on the start screen lists the releases and the newest test builds, downloads one and hands it to Android's installer.
+- Android: **▶ Play the sound** in the Door tool plays the door's sound, fetched from your Foundry as on the desktop.
 - Android: **themes**. **View** offers the desktop's themes (Moss Dark, Parchment Light, Islands Dark, High Contrast or the system's dark or light mode) and your own from `Documents/MapSloth/Themes`.
 - Android: the start screen shows a picture of each map, and **New map** asks for its size.
 - Android: **notes** show on the map with their keys.

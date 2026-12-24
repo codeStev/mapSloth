@@ -6,6 +6,7 @@ import app.mapsloth.bridge.Ports
 import app.mapsloth.bridge.Printer
 import app.mapsloth.bridge.Roots
 import app.mapsloth.bridge.Sharer
+import app.mapsloth.bridge.SoundPlayer
 import java.io.File
 
 /** A core with its files in [files] and maps in [folder], on a device that keeps nothing. */
@@ -15,4 +16,4 @@ fun testCore(
     printer: Printer = Printer {},
     sharer: Sharer = Sharer {},
     builds: BuildSource = NoBuilds,
-): Core = Core(files, folder, Ports(MemoryVault(), Roots { emptyList() }, printer, sharer, builds))
+): Core = Core(files, folder, Ports(MemoryVault(), Roots { emptyList() }, printer, sharer, SoundPlayer {}, builds))

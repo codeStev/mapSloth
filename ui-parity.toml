@@ -132,17 +132,6 @@ platform = "android"
 reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
 
 [[difference]]
-item = "Event::PreviewSound"
-platform = "android"
-partial = true
-reason = "Door sounds aren't played on Android yet: the desktop plays them with rodio, which the app doesn't have. The button says so in the status line."
-
-[[difference]]
-item = "Session::vtt_sound_source"
-platform = "android"
-reason = "Door sounds aren't played on Android yet: the desktop plays them with rodio, which the app doesn't have. The button says so in the status line."
-
-[[difference]]
 item = "Session::dragging_asset"
 platform = "android"
 reason = "Nothing is dragged out of the library on Android (Intent::DragAsset)."
