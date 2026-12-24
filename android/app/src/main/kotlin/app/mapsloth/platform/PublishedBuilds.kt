@@ -10,8 +10,11 @@ import java.io.IOException
 /** `MapSloth-0.3.0-android-arm64.apk`. */
 private val RELEASE = Regex("""MapSloth-(\d+\.\d+\.\d+)-android-arm64\.apk""")
 
-/** `MapSloth-Test-0.2.0-abc1234-android-arm64.apk` (`packaging/publish-test-build.sh`). */
-private val TEST = Regex("""MapSloth-Test-(\d+\.\d+\.\d+)-([0-9a-f]{7})-android-arm64\.apk""")
+/**
+ * `MapSloth-Test-0.2.0-abc1234-android-arm64.apk`, with `map-layers-` before
+ * the commit for the branch feature/map-layers (`packaging/publish-test-build.sh`).
+ */
+private val TEST = Regex("""MapSloth-Test-(\d+\.\d+\.\d+)-(?:([a-z0-9-]+)-)?([0-9a-f]{7})-android-arm64\.apk""")
 
 /** Where the repository's release files are. */
 private const val DOWNLOADS = "https://github.com/codeStev/mapSloth/releases/download/"
@@ -47,7 +50,8 @@ private fun build(asset: JSONObject): Build? {
         file = file,
         test = test != null,
         version = named.groupValues[1],
-        commit = test?.groupValues?.get(2),
+        branch = test?.groupValues?.get(2)?.ifEmpty { null },
+        commit = test?.groupValues?.last(),
         published = asset.getString("updated_at"),
         bytes = asset.getLong("size"),
         url = url,
