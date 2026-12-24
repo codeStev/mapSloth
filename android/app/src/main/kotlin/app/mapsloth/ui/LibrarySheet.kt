@@ -7,13 +7,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,16 +47,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import app.mapsloth.bridge.Core
-import uniffi.mapsloth_session.AssetSummary
+import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Pixels
 import java.nio.ByteBuffer
 
 /**
  * The library as a bottom sheet (the design's "Tablet · Library sheet"):
- * search, "For this tool", "Recent", the assets found with thumbnails, and
- * importing the packs in `Documents/MapSloth`. A tap picks an asset (the
- * session switches to the tool that uses it, ADR-0055) and closes the sheet.
+ * the Assets tab with search, filters, thumbnails and importing what is in
+ * `Documents/MapSloth`, and the Stamps tab. A tap picks an asset or a stamp
+ * (the session switches to the tool that uses it, ADR-0055) and closes the
+ * sheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,100 +65,158 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     LaunchedEffect(Unit) {
         core.libraryOpen = true
-        // A first search shows what the library holds.
-        core.send(Intent.SearchAssets(""))
     }
     val close = {
         core.libraryOpen = false
         onClose()
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = state, modifier = Modifier.testTag("library-sheet")) {
-        val library = core.library
-        var text by remember { mutableStateOf("") }
         Column(Modifier.fillMaxWidth().height(560.dp).padding(horizontal = 24.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Assets", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        core.send(Intent.SearchAssets(it))
-                    },
-                    placeholder = { Text("Search the library") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.weight(1f).testTag("library-search"),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Tab("Assets", !core.stampsTab, "library-assets") { core.stampsTab = false }
+                Tab("Stamps", core.stampsTab, "library-stamps") { core.stampsTab = true }
             }
-            Row(
-                Modifier.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val tool = core.activeTool?.assetCategory.orEmpty()
-                FilterChip(
-                    selected = library?.forTool == true,
-                    onClick = { core.send(Intent.LibraryForTool(library?.forTool != true)) },
-                    label = { Text(if (tool.isEmpty()) "For this tool" else "For this tool: $tool") },
-                    modifier = Modifier.testTag("library-for-tool"),
-                )
-                FilterChip(
-                    selected = library?.recent == true,
-                    onClick = { core.send(Intent.LibraryRecent(library?.recent != true)) },
-                    label = { Text("Recent") },
-                    modifier = Modifier.testTag("library-recent"),
-                )
-                OutlinedButton(onClick = { core.send(Intent.ImportPacks) }, Modifier.testTag("import-packs")) {
-                    Text("Import packs")
-                }
-                Spacer(Modifier.weight(1f))
-                val count = library?.assets?.size ?: 0
-                val filters = library?.filters.orEmpty()
-                Text(
-                    (if (count == 1) "1 asset" else "$count assets") + if (filters.isEmpty()) "" else " · $filters",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            // The palette, as in the desktop's library dock: colour for new
-            // colourable objects (or what the hint says).
-            PaletteRow(
-                core.palette,
-                current = core.color,
-                hint = core.paletteHint,
-                tag = "palette",
-                onPick = { core.send(Intent.PickColor(it)) },
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            val assets = library?.assets.orEmpty()
-            if (assets.isEmpty()) {
-                Text(
-                    "Nothing found. Copy asset packs into Documents/MapSloth and tap Import packs.",
-                    Modifier.padding(top = 24.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            LazyVerticalGrid(
-                GridCells.Adaptive(104.dp),
-                Modifier.fillMaxSize().testTag("library-grid"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(assets, key = { it.hash }) { asset ->
-                    AssetTile(core, asset, picked = asset.hash == library?.picked) {
-                        core.send(Intent.PickAsset(asset.hash))
-                        close()
-                    }
-                }
-            }
+            if (core.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
         }
     }
 }
 
 @Composable
-private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: () -> Unit) {
-    // Asked again when thumbnails arrive (decoded in the background).
-    val image: ImageBitmap? = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
+private fun Tab(name: String, shown: Boolean, tag: String, onShow: () -> Unit) {
+    FilterChip(selected = shown, onClick = onShow, label = { Text(name) }, modifier = Modifier.testTag(tag))
+}
+
+/** A search field over the library. */
+@Composable
+internal fun SearchField(hint: String, tag: String, onSearch: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    // A first search shows everything there is.
+    LaunchedEffect(Unit) { onSearch("") }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            text = it
+            onSearch(it)
+        },
+        placeholder = { Text(hint) },
+        singleLine = true,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
+}
+
+/** The palette, as in the desktop's library dock: colour for new colourable objects (or what the hint says). */
+@Composable
+internal fun LibraryPalette(core: Core) {
+    PaletteRow(
+        core.palette,
+        current = core.color,
+        hint = core.paletteHint,
+        tag = "palette",
+        onPick = { core.send(Intent.PickColor(it)) },
+        modifier = Modifier.padding(bottom = 12.dp),
+    )
+}
+
+/** The Assets tab: search, the filters, importing, and the assets found. */
+@Composable
+private fun AssetBrowser(core: Core, close: () -> Unit) {
+    val library = core.library
+    var browsing by remember { mutableStateOf(false) }
+    SearchField("Search the library", "library-search") { core.send(Intent.SearchAssets(it)) }
+    AssetFilters(core, library, browsing) { browsing = !browsing }
+    LibraryPalette(core)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (browsing) BrowseTree(core, library?.browse.orEmpty(), Modifier.width(280.dp).fillMaxHeight())
+        AssetGrid(core, library, close)
+    }
+}
+
+/** What narrows the library, and importing. */
+@Composable
+private fun AssetFilters(core: Core, library: LibraryView?, browsing: Boolean, onBrowse: () -> Unit) {
+    val filters = library?.filters.orEmpty()
+    FlowRow(
+        Modifier.padding(vertical = 8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val tool = core.activeTool?.assetCategory.orEmpty()
+        FilterChip(
+            selected = library?.forTool == true,
+            onClick = { core.send(Intent.LibraryForTool(library?.forTool != true)) },
+            label = { Text(if (tool.isEmpty()) "For this tool" else "For this tool: $tool") },
+            modifier = Modifier.testTag("library-for-tool"),
+        )
+        FilterChip(
+            selected = library?.recent == true,
+            onClick = { core.send(Intent.LibraryRecent(library?.recent != true)) },
+            label = { Text("Recent") },
+            modifier = Modifier.testTag("library-recent"),
+        )
+        FilterChip(
+            selected = browsing,
+            onClick = onBrowse,
+            label = { Text("Browse") },
+            modifier = Modifier.testTag("library-browse"),
+        )
+        if (filters.isNotEmpty()) {
+            TextButton({ core.send(Intent.ClearFilters) }, Modifier.testTag("library-clear")) {
+                Text("Clear: $filters", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        OutlinedButton(onClick = { core.send(Intent.ImportPacks) }, Modifier.testTag("import-packs")) {
+            Text("Import packs")
+        }
+        OutlinedButton(onClick = { core.send(Intent.ImportFolder) }, Modifier.testTag("import-folder")) {
+            Text("Import images…")
+        }
+        val count = library?.assets?.size ?: 0
+        Text(
+            if (count == 1) "1 asset" else "$count assets",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
+    val assets = library?.assets.orEmpty()
+    if (assets.isEmpty()) {
+        Text(
+            "Nothing found. Copy asset packs into Documents/MapSloth and tap Import packs.",
+            Modifier.padding(top = 24.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    LazyVerticalGrid(
+        GridCells.Adaptive(104.dp),
+        Modifier.fillMaxSize().testTag("library-grid"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(assets, key = { it.hash }) { asset ->
+            // Asked again when thumbnails arrive (decoded in the background).
+            val image = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
+            LibraryTile("asset:${asset.hash}", asset.name, image, picked = asset.hash == library?.picked) {
+                core.send(Intent.PickAsset(asset.hash))
+                close()
+            }
+        }
+    }
+}
+
+/** A thing in the library: its picture and name, and a line [about] it. */
+@Composable
+internal fun LibraryTile(
+    tag: String,
+    name: String,
+    image: ImageBitmap?,
+    picked: Boolean,
+    about: String = "",
+    onPick: () -> Unit,
+) {
     val accent = MaterialTheme.colorScheme.tertiary
     Column(
         Modifier.clip(RoundedCornerShape(12.dp))
@@ -165,7 +227,7 @@ private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: 
                 RoundedCornerShape(12.dp)
             )
             .clickable(onClick = onPick)
-            .testTag("asset:${asset.hash}")
+            .testTag(tag)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -173,13 +235,14 @@ private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: 
             if (image != null) {
                 Image(
                     image,
-                    contentDescription = asset.name,
+                    contentDescription = name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize()
                 )
             }
         }
-        Text(asset.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (about.isNotEmpty()) Text(about, style = MaterialTheme.typography.bodySmall, maxLines = 1)
     }
 }
 

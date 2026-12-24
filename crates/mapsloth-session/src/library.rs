@@ -85,6 +85,7 @@ impl Filters {
 
 /// A row of the browse tree (categories, packs, tag sets, tags).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FilterRow {
     /// How deep it is indented.
     pub depth: u32,

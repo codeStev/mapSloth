@@ -323,9 +323,8 @@ fn stamp(v: Stamp) {
         key,
         name,
         contents,
-        scene,
     } = v;
-    let _ = (key, name, contents, scene);
+    let _ = (key, name, contents);
 }
 
 /// Every field of [`ToolInfo`] the desktop shows.

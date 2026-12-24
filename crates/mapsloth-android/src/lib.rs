@@ -16,13 +16,15 @@ use device::DeviceSecretStore;
 pub use device::{Device, DeviceError};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs,
-    GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard,
-    PALETTE, Pixels, PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session,
-    SessionPorts, TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches, VttView,
+    Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FilterRow,
+    FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow,
+    MapCard, OpenLibrary, PALETTE, Pixels, PortalView, PrintForm, PrintPreview, PrintRow,
+    RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel, ViewContext,
+    ViewSwitches, VttView,
     app::{
-        AssetSummary, IdGenerator, ImageCache, ImageState, SceneRepository, SelectionColor,
-        Settings, SettingsStore, SnapMode, SnapSettings, Swatch, Viewport,
+        AssetImages, AssetSummary, IdGenerator, ImageCache, ImageState, LibraryLookup,
+        SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode, SnapSettings, Swatch,
+        Viewport,
     },
     darkness_index,
     domain::{
@@ -32,7 +34,7 @@ use mapsloth_session::{
     },
     map_cards,
     plugin_api::{Handled, Shape},
-    print_pieces, print_result_sizes,
+    print_pieces, print_result_sizes, stamp_thumbnail,
 };
 use mapsloth_wiring::{Roots, Wired, wire};
 
@@ -139,6 +141,17 @@ pub struct LibraryView {
     pub picked: Option<String>,
     /// The browse filters in effect, in words (empty: none).
     pub filters: String,
+    /// The browse tree's visible rows.
+    pub browse: Vec<FilterRow>,
+}
+
+/// The library's Stamps tab.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StampsView {
+    /// The stamps the search finds, by name.
+    pub shown: Vec<Stamp>,
+    /// How many there are.
+    pub total: u32,
 }
 
 /// The export dialog: what there is to choose, what the choice writes.
@@ -315,6 +328,9 @@ pub struct MapSloth {
     state: Mutex<State>,
     /// Reads map folders without waiting for the session.
     repository: Arc<dyn SceneRepository>,
+    /// The library and its images, for baking thumbnails without it.
+    open_library: OpenLibrary,
+    images: Arc<dyn AssetImages>,
 }
 
 impl MapSloth {
@@ -360,6 +376,7 @@ impl MapSloth {
         cache.set_wake(move || woken.images_ready());
         let changed = Arc::clone(&listener);
         let maps = Arc::clone(&repository);
+        let (stamp_library, stamp_images) = (Arc::clone(&open_library), Arc::clone(&images));
         let mut session = Session::with_new_map(
             SessionPorts {
                 repository,
@@ -414,6 +431,8 @@ impl MapSloth {
                 map_area: None,
             }),
             repository: maps,
+            open_library: stamp_library,
+            images: stamp_images,
         }))
     }
 
@@ -495,7 +514,32 @@ impl MapSloth {
             recent: s.library_recent(),
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
             filters: s.filters().summary(),
+            browse: s.filter_rows(),
         }
+    }
+
+    /// The saved stamps, as the Stamps tab shows them.
+    pub fn stamps(&self) -> StampsView {
+        let state = self.state();
+        StampsView {
+            shown: state.session.stamps_shown().into_iter().cloned().collect(),
+            total: state.session.stamp_total() as u32,
+        }
+    }
+
+    /// A stamp's thumbnail (any thread; bakes it, so not on the main
+    /// thread). The session stays free meanwhile.
+    pub fn stamp_thumbnail(&self, key: String) -> Option<Pixels> {
+        let scene = self.state().session.stamp_scene(&key).cloned()?;
+        let library = (self.open_library)().ok()?;
+        let lookup = LibraryLookup::new(library.as_ref());
+        let side = f64::from(THUMBNAIL_SIDE);
+        let image = stamp_thumbnail(&scene, &lookup, self.images.as_ref(), side)?;
+        Some(Pixels {
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba,
+        })
     }
 
     /// The export dialog for format `format` at `ppc` pixels per cell

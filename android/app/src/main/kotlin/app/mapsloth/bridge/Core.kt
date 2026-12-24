@@ -20,6 +20,7 @@ import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapInfo
 import uniffi.mapsloth_android.MapSloth
+import uniffi.mapsloth_android.StampsView
 import uniffi.mapsloth_android.WallFindings
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
@@ -181,6 +182,13 @@ class Core(
 
     /** The library as the session narrowed it, while the sheet is open. */
     var library by mutableStateOf<LibraryView?>(null)
+        private set
+
+    /** The library sheet shows its Stamps tab (kept for the next time). */
+    var stampsTab by mutableStateOf(false)
+
+    /** The stamps, while the sheet is open. */
+    var stamps by mutableStateOf<StampsView?>(null)
         private set
 
     /** Counts up when decoded thumbnails arrived: the sheet asks again. */
@@ -366,6 +374,12 @@ class Core(
     /** The asset's thumbnail, once decoded. */
     fun thumbnail(hash: String): Pixels? = session.thumbnail(hash)
 
+    /** The stamp's thumbnail (bakes it: not on the main thread). */
+    fun stampThumbnail(key: String): Pixels? = session.stampThumbnail(key)
+
+    /** The folders with images in the shared folder, the exports left out (reads files: not on the main thread). */
+    fun imageFolders(): List<File> = imageFolders(folder, exports)
+
     /** Where grid point ([x], [y]) is on the map view, in logical pixels. */
     fun screenPoint(x: Double, y: Double): Point = session.screenPoint(x, y)
 
@@ -405,6 +419,8 @@ class Core(
                 // would otherwise do nothing visible.
                 if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
             }
+            // Assets may have become known: ask for their thumbnails again.
+            event is Event.LibraryImported -> thumbnails++
             vtt.handle(event) -> {}
             else -> questions.add(event)
         }
@@ -416,7 +432,10 @@ class Core(
         overlay = session.overlay()
         portals = session.portals()
         if (light) return
-        if (libraryOpen) library = session.library()
+        if (libraryOpen) {
+            library = session.library()
+            stamps = session.stamps()
+        }
         levels = session.levels()
         exporting = session.exporting()
         switches = session.switches()
