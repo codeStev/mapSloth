@@ -31,6 +31,8 @@ data class Build(
     /** The app it is: a release or the test app (ADR-0114). */
     val test: Boolean,
     val version: String,
+    /** The feature branch a test build was made from (`null`: develop). */
+    val branch: String?,
     /** The commit a test build was made from, shortened. */
     val commit: String?,
     /** When it was published, in ISO 8601. */

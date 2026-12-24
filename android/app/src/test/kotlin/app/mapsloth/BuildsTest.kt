@@ -51,10 +51,11 @@ class BuildsTest {
 
     private fun releases(vararg assets: String) = """[{"assets": []}, {"assets": [${assets.joinToString()}]}]"""
 
-    private fun build(version: String, commit: String? = null, fit: Fit = Fit.READY) = Build(
+    private fun build(version: String, commit: String? = null, fit: Fit = Fit.READY, branch: String? = null) = Build(
         file = "$version-$commit.apk",
         test = commit != null,
         version = version,
+        branch = branch,
         commit = commit,
         published = "2026-12-01T10:00:00Z",
         bytes = 1,
@@ -76,6 +77,17 @@ class BuildsTest {
         assertEquals(listOf("0.3.0" to null, "0.2.0" to "abc1234"), found.map { it.version to it.commit })
         assertEquals(listOf(false, true), found.map { it.test })
         assertThrows(IOException::class.java) { publishedBuilds("<html>") { Fit.READY } }
+    }
+
+    @Test
+    fun aBranchsBuildSaysWhichBranch() {
+        val json = releases(
+            asset("MapSloth-Test-0.2.0-map-layers-2-def5678-android-arm64.apk", 2),
+            asset(TEST_BUILD, 1),
+        )
+        val found = publishedBuilds(json) { Fit.READY }
+        assertEquals(listOf("map-layers-2" to "def5678", null to "abc1234"), found.map { it.branch to it.commit })
+        assertTrue(found.all { it.test })
     }
 
     @Test
@@ -115,7 +127,7 @@ class BuildsTest {
         val source = object : BuildSource {
             override fun list() = listOf(
                 build("0.3.0"),
-                build("0.2.0", "abc1234", Fit.INSTALLED),
+                build("0.2.0", "abc1234", Fit.INSTALLED, branch = "map-layers"),
                 build("0.1.0", fit = Fit.OLDER),
             )
 
@@ -130,6 +142,7 @@ class BuildsTest {
         compose.onNodeWithTag("versions").performClick()
         compose.waitUntil { core.builds.found != null }
         compose.onNodeWithTag("install-0.2.0-abc1234.apk").assertIsNotEnabled()
+        compose.onNodeWithText("Test build abc1234: map-layers").assertExists()
         compose.onNodeWithTag("install-0.1.0-null.apk").assertIsNotEnabled()
         compose.onNodeWithText("Older than the installed version.", substring = true).assertExists()
         compose.onNodeWithTag("install-0.3.0-null.apk").assertIsEnabled().performClick()
