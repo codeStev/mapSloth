@@ -24,6 +24,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.ui.AboutDialog
 import app.mapsloth.ui.NewMapDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,6 +61,8 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
     var cards by remember { mutableStateOf<List<MapCard>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var about by remember { mutableStateOf(false) }
+    if (about) AboutDialog { about = false }
     if (creating) NewMapDialog(core, onClose = { creating = false }, onCreate = onOpen)
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
@@ -73,6 +77,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("MapSloth") },
+                actions = { TextButton({ about = true }, Modifier.testTag("about")) { Text("About") } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),

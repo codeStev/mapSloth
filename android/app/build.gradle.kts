@@ -23,6 +23,19 @@ val bindings = layout.buildDirectory.dir("generated/uniffi")
 val rustRelease = !project.hasProperty("rust.debug")
 val rustProfile = if (rustRelease) "release" else "debug"
 
+/** The workspace's version, the desktop app's too. */
+val appVersion: String = workspace.resolve("Cargo.toml").readLines()
+    .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
+
+/** Android only updates to a higher number: 0.2.0 is 200, 1.0.0 is 10000. */
+val appVersionCode = appVersion.split(".").fold(0) { code, part -> code * 100 + part.toInt() }
+
+/** The licence notices `packaging/android-licenses.sh` writes; About shows them. */
+val notices = layout.buildDirectory.dir("notices")
+
+/** The release's signing key (ADR-0102): a path and its password, both only in the environment. */
+val keystore: String? = System.getenv("MAPSLOTH_KEYSTORE")
+
 android {
     namespace = "app.mapsloth"
     compileSdk {
@@ -33,9 +46,19 @@ android {
         applicationId = "app.mapsloth"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = appVersionCode
+        versionName = appVersion
         ndk { abiFilters += "arm64-v8a" }
+    }
+
+    if (keystore != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("MAPSLOTH_KEYSTORE_PASSWORD")
+            keyAlias = "mapsloth"
+            keyPassword = storePassword
+        }
+        buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
 
     buildFeatures { compose = true }
@@ -44,6 +67,7 @@ android {
         getByName("main") {
             jniLibs.directories.add(rustLibs.get().asFile.path)
             kotlin.directories.add(bindings.get().asFile.path)
+            assets.directories.add(notices.get().asFile.path)
         }
     }
 
@@ -103,6 +127,14 @@ val uniffiBindgen = tasks.register<Exec>("uniffiBindgen") {
 }
 
 tasks.named("preBuild") { dependsOn(uniffiBindgen) }
+
+/** No release without the licence notices (ADR-0057). */
+val checkNotices = tasks.register("checkNotices") {
+    val file = notices.get().file("licenses.txt").asFile
+    doLast { check(file.exists()) { "Run packaging/android-licenses.sh first: $file is missing" } }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach { dependsOn(checkNotices) }
 
 /**
  * The Rust library for this computer, for the JVM tests (Robolectric):
