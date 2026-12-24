@@ -22,6 +22,10 @@ use crate::{
 pub struct CollectionDocument {
     /// Schema version ("1.0.0").
     pub schema_version: String,
+    /// The maps are inside this file (ADR-0120), under the names they are
+    /// listed by.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub packed: bool,
     /// The outermost category; its name is the collection's.
     #[serde(flatten)]
     pub root: CategoryDto,
@@ -56,7 +60,12 @@ pub struct MapRefDto {
     pub extra: Extra,
 }
 
-const MANIFEST: &str = "collection.json";
+#[expect(clippy::trivially_copy_pass_by_ref)] // serde passes a reference
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+pub(crate) const MANIFEST: &str = "collection.json";
 
 /// Largest `collection.json` that is read (unpacked): 64 MiB, far above
 /// any real collection.
