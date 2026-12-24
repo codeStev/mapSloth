@@ -70,6 +70,7 @@ impl AssetLibrary for OneAssetLibrary {
             ("FA1", "textures/terrain/Grass.png") => Some(hash(5)),
             ("FA1", "textures/walls/Stone.png") => Some(hash(6)),
             ("FA1", "textures/roofs/Slate/tiles.png") => Some(hash(7)),
+            ("FA1", "textures/roofs/Slate/ridge.png") => Some(hash(8)),
             _ => None,
         })
     }
@@ -313,15 +314,45 @@ fn roofs_become_shaded_fills_on_their_layer() {
     let upper = fills.iter().find(|f| ys(f).0 == 0.5).unwrap();
     let lower = fills.iter().find(|f| ys(f).0 == 1.0).unwrap();
     assert!(
-        upper.tint.is_some() && lower.tint.is_none(),
-        "{:?} {:?}",
-        upper.tint,
-        lower.tint
+        upper.shade > 0.3 && lower.shade == 0.0,
+        "{} {}",
+        upper.shade,
+        lower.shade
     );
+    // The tiles' top is at the ridge on both sides.
+    assert!((upper.rotation - 180.0).abs() < 1e-9, "{}", upper.rotation);
+    assert_eq!(lower.rotation, 0.0);
+    // The ridge gets its strip; this roof has no edge texture.
+    let [ridge] = scene.paths.as_slice() else {
+        panic!("one strip: {:?}", scene.paths);
+    };
+    assert_eq!((ridge.layer, &ridge.texture), (Some(roofs.id), &hash(8)));
+    assert_eq!(ridge.points, [Point::new(0.0, 1.0), Point::new(2.0, 1.0)]);
+    assert_eq!(ridge.width, 1.0, "as wide as the texture is high");
     // Roofs lie above every object layer, GM on top.
     let at = |name: &str| scene.layers.iter().position(|l| l.name == name);
     assert_eq!(scene.layers.last().unwrap().kind, LayerKind::Gm);
     assert!(at("Roofs") > at("Layer 100"));
+}
+
+#[test]
+fn a_bent_roof_turns_its_tiles_at_the_corner() {
+    let mut map = map();
+    let roof = &mut map["world"]["levels"]["0"]["roofs"]["roofs"][0];
+    roof["points"] = json!("PoolVector2Array( 0, 0, 1024, 0, 1024, 1024 )");
+    roof["type"] = json!(1);
+    let mut ids = SequentialIdGenerator::default();
+    let Imported { scene, warnings } = convert(&map, "Bent", &mut ids, &OneAssetLibrary).unwrap();
+    let mut turns: Vec<f64> = scene
+        .fills
+        .iter()
+        .filter(|f| f.texture == hash(7))
+        .map(|f| f.rotation.round())
+        .collect();
+    turns.sort_by(f64::total_cmp);
+    assert_eq!(turns, [0.0, 90.0, 180.0, 270.0], "each side of each part");
+    let text = warnings.join("\n");
+    assert!(text.contains("1 hip roof"), "{text}");
 }
 
 #[test]
