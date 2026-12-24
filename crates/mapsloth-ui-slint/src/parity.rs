@@ -216,9 +216,9 @@ fn target_layer(v: TargetLayer) {
         opacity,
         tiles,
         tiles_possible,
-        tiles_hidden,
+        tiles_note,
     } = v;
-    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_hidden);
+    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_note);
 }
 
 /// Every field of [`LevelFields`] the desktop shows.

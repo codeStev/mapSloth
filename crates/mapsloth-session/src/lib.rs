@@ -77,7 +77,9 @@ pub use drawing::{FrameInputs, stamp_thumbnail};
 pub use editing::{DARKNESS, PALETTE, darkness_index};
 pub use export::RESOLUTIONS;
 pub use jobs::Changed;
-pub use levels::{LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label};
+pub use levels::{
+    LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label,
+};
 pub use library::{FilterRow, Filters};
 pub use maps::{MapCard, map_cards};
 use mapsloth_application::secrets::SecretStore;

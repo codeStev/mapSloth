@@ -505,7 +505,7 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
             .expect("a new map has a GM layer");
         assert_eq!(gm.1, "hidden tiles", "GM layers by default");
         app.ui.invoke_layer_targeted(gm.2.into());
-        assert!(app.ui.get_layer_tiles() && app.ui.get_layer_tiles_hidden());
+        assert!(app.ui.get_layer_tiles() && app.ui.get_layer_tiles_note().contains("hidden tiles"));
         let objects = rows().into_iter().find(|r| r.0 == "Objects").unwrap();
         assert_eq!(objects.1, "");
         app.ui.invoke_layer_targeted(objects.2.into());
