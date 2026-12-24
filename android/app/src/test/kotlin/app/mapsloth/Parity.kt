@@ -14,7 +14,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
         is Intent.NewMap -> "Screens.kt"
         Intent.OpenMap -> "Core.kt"
         Intent.SaveMap -> "MapScreen.kt"
-        Intent.SaveMapAs -> "backlog"
+        Intent.SaveMapAs -> "MapScreen.kt"
         Intent.Close -> "backlog"
         Intent.OfferRecoveries -> "Core.kt"
         Intent.AutosaveTick -> "MainActivity.kt"

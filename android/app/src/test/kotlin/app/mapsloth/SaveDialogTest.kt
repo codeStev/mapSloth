@@ -63,6 +63,17 @@ class SaveDialogTest {
     }
 
     @Test
+    fun saveAsAsksAgain() {
+        press("save")
+        press("save-confirm")
+        press("save-as")
+        compose.onNodeWithTag("save-name").performTextReplacement("Crypt")
+        press("save-confirm")
+        assertTrue("Crypt.slothmap" in names())
+        compose.onNodeWithTag("title").assertTextEquals("Crypt")
+    }
+
+    @Test
     fun aNameNoFileCanHaveIsRefused() {
         press("save")
         compose.onNodeWithTag("save-name").performTextReplacement("a/b")

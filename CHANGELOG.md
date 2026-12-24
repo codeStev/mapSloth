@@ -20,7 +20,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
-- Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**.
+- Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.
 
 ## [0.2.0] - 2026-12-12

@@ -133,6 +133,7 @@ private fun MapBar(core: Core, onBack: () -> Unit, onLibrary: () -> Unit) {
         }
         OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
         TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
+        TextButton(onClick = { core.send(Intent.SaveMapAs) }, Modifier.testTag("save-as")) { Text("Save as…") }
     }
 }
 
