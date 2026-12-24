@@ -73,5 +73,7 @@ class VttDialogsTest {
         compose.onNodeWithTag("send-name").assertExists()
         compose.onNodeWithTag("send-confirm").assertIsNotEnabled()
         assertTrue(core.vtt.form.sceneName.isNotEmpty())
+        // What sending takes along, as the export dialog says it.
+        assertTrue(core.vtt.summary()!!.lines.isNotEmpty())
     }
 }

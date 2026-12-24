@@ -22,18 +22,16 @@ import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
 
-/** A new map's size in cells unless typed otherwise, and the largest side (the desktop's). */
-private const val WIDTH = "30"
-private const val HEIGHT = "20"
+/** The largest side of a map, in cells (the desktop's). */
 private const val LARGEST = 1000
 
 private fun cells(typed: String): Int? = typed.trim().toIntOrNull()?.takeIf { it in 1..LARGEST }
 
-/** Asks for a new map's size and starts it ([onCreate] follows). */
+/** Asks for a new map's size (the open map's, unless typed otherwise) and starts it ([onCreate] follows). */
 @Composable
 fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
-    var width by remember { mutableStateOf(WIDTH) }
-    var height by remember { mutableStateOf(HEIGHT) }
+    var width by remember { mutableStateOf(core.mapInfo?.width?.toString().orEmpty()) }
+    var height by remember { mutableStateOf(core.mapInfo?.height?.toString().orEmpty()) }
     val x = cells(width)
     val y = cells(height)
     AlertDialog(

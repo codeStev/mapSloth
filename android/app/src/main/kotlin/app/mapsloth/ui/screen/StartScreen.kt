@@ -102,6 +102,15 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            // Asked again after an import.
+            if (remember(core.thumbnails) { core.shelf.empty }) {
+                Text(
+                    "Your asset library is empty: copy asset packs into Documents/MapSloth, " +
+                        "then import them in a map's Library.",
+                    Modifier.padding(top = 8.dp).testTag("library-empty"),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Spacer(Modifier.height(16.dp))
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),

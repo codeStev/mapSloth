@@ -3,6 +3,7 @@ package app.mapsloth.bridge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uniffi.mapsloth_android.SendSummary
 import uniffi.mapsloth_session.ConnForm
 import uniffi.mapsloth_session.ConnView
 import uniffi.mapsloth_session.Event
@@ -13,9 +14,13 @@ import uniffi.mapsloth_session.VttView
 /**
  * *Send to Foundry VTT* and *VTT connections* (ADR-0073, ADR-0077): what
  * their dialogs show and hold. The session decides and runs the requests;
- * [send] gives it an intent.
+ * [send] gives it an intent, [summarize] says what sending to a target
+ * takes along.
  */
-class Vtt(private val send: (Intent) -> Unit) {
+class Vtt(
+    private val send: (Intent) -> Unit,
+    private val summarize: (Int) -> SendSummary?,
+) {
     /** The send dialog's lists and notes. */
     var view by mutableStateOf<VttView?>(null)
         internal set
@@ -54,6 +59,9 @@ class Vtt(private val send: (Intent) -> Unit) {
         send(Intent.VttOpened(wanted.toULong()))
         send(Intent.VttTargetChanged(wanted.toULong()))
     }
+
+    /** What sending takes along (`null`: nowhere to send to). */
+    fun summary(): SendSummary? = summarize(target)
 
     /** Sends to connection [wanted] instead. */
     fun aim(wanted: Int) {

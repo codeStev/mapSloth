@@ -3,7 +3,7 @@ package app.mapsloth.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +43,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Shelf
 import uniffi.mapsloth_android.LibraryView
+import uniffi.mapsloth_session.AssetSummary
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.PanelEvent
 import uniffi.mapsloth_session.Pixels
@@ -84,10 +88,10 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
                 AssetBrowser(core, close)
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tab("Assets", !core.stampsTab, "library-assets") { core.stampsTab = false }
-                    Tab("Stamps", core.stampsTab, "library-stamps") { core.stampsTab = true }
+                    Tab("Assets", !core.shelf.stampsTab, "library-assets") { core.shelf.stampsTab = false }
+                    Tab("Stamps", core.shelf.stampsTab, "library-stamps") { core.shelf.stampsTab = true }
                 }
-                if (core.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
+                if (core.shelf.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
             }
         }
     }
@@ -195,12 +199,22 @@ private fun AssetFilters(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodySmall,
         )
+        ValueSlider(
+            core.shelf.thumbnailSize.toDouble(),
+            Shelf.SIZES.start.toDouble(),
+            Shelf.SIZES.endInclusive.toDouble(),
+            { core.shelf.thumbnailSize = it.toFloat() },
+            Modifier.width(120.dp).testTag("thumbnail-size")
+                .semantics { contentDescription = "Thumbnail size" },
+        )
     }
 }
 
 @Composable
 private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
     val assets = library?.assets.orEmpty()
+    var located by remember { mutableStateOf<AssetSummary?>(null) }
+    located?.let { asset -> LocationDialog(asset.name, core.shelf.files(asset.hash)) { located = null } }
     if (assets.isEmpty()) {
         Text(
             "Nothing found. Copy asset packs into Documents/MapSloth and tap Import packs.",
@@ -209,7 +223,7 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
         )
     }
     LazyVerticalGrid(
-        GridCells.Adaptive(104.dp),
+        GridCells.Adaptive(core.shelf.thumbnailSize.dp),
         Modifier.fillMaxSize().testTag("library-grid"),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -217,7 +231,13 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
         items(assets, key = { it.hash }) { asset ->
             // Asked again when thumbnails arrive (decoded in the background).
             val image = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
-            LibraryTile("asset:${asset.hash}", asset.name, image, picked = asset.hash == library?.picked) {
+            LibraryTile(
+                "asset:${asset.hash}",
+                asset.name,
+                image,
+                picked = asset.hash == library?.picked,
+                onHold = { located = asset },
+            ) {
                 val slot = core.slot
                 core.send(
                     if (slot == null) {
@@ -232,7 +252,7 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
     }
 }
 
-/** A thing in the library: its picture and name, and a line [about] it. */
+/** A thing in the library: its picture and name, and a line [about] it; [onHold] runs when it is held. */
 @Composable
 internal fun LibraryTile(
     tag: String,
@@ -240,6 +260,7 @@ internal fun LibraryTile(
     image: ImageBitmap?,
     picked: Boolean,
     about: String = "",
+    onHold: (() -> Unit)? = null,
     onPick: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.tertiary
@@ -251,7 +272,7 @@ internal fun LibraryTile(
                 if (picked) accent else MaterialTheme.colorScheme.outlineVariant,
                 RoundedCornerShape(12.dp)
             )
-            .clickable(onClick = onPick)
+            .combinedClickable(onLongClick = onHold, onClick = onPick)
             .testTag(tag)
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),

@@ -27,6 +27,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: the start screen shows a picture of each map, and **New map** asks for its size.
 - Android: **notes** show on the map with their keys.
 - Android: lists in the tools' settings can be changed as on the desktop: **×** takes out a terrain texture, a Scatter asset, a part of a stamp or a portal's image, and **Replace…** (**Choose from the library…** while empty) puts another asset into the chosen entry.
+- Android, as on the desktop: hold an asset in the library to see where it is stored (the inspector's **File** row says it for the selection); **To front** and **To back** for selected objects; a slider for the size of the library's thumbnails; the send dialog says what gets sent and what needs a look first; the legend folds; Ctrl+V pastes where the mouse or pen is. A tap on the tool's hint or the status line shows all of a long one, and the start screen says how to fill an empty library.
 
 ### Changed
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
@@ -35,6 +36,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
 - Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.
 - Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -32,8 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
+import app.mapsloth.ui.AssetFiles
 import app.mapsloth.ui.ChecklistPanel
 import app.mapsloth.ui.CommandPalette
 import app.mapsloth.ui.ConnectionsDialog
@@ -119,15 +124,24 @@ private fun Dialogs(core: Core, window: MapWindow) {
         }
     }
     if (window.commands) CommandPalette(core) { window.commands = false }
-    if (core.vtt.sending) SendDialog(core)
+    if (core.vtt.sending) {
+        SendDialog(core) {
+            core.vtt.closeSend()
+            window.right = RightPanel.CHECKLIST
+        }
+    }
     if (core.vtt.connecting) ConnectionsDialog(core)
 }
 
-/** What a panel shows below the tool's widgets: the selection's colour, the selected portal's link. */
+/** What a panel shows below the tool's widgets: the selection's colour, the selected portal's link, the asset's file. */
 @Composable
 private fun Extras(core: Core) {
     SelectionColorRow(core)
     core.portals?.takeIf { it.selected }?.let { PortalLinks(core, it) }
+    core.file?.let {
+        Text(it.title, Modifier.testTag("file-row"), style = MaterialTheme.typography.labelLarge)
+        AssetFiles(it.files)
+    }
 }
 
 /**
@@ -193,12 +207,14 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 ) { Extras(core) }
             }
         }
+        // One line; a tap shows all of a longer one.
+        var whole by remember(core.status) { mutableStateOf(false) }
         Text(
             core.status,
-            Modifier.testTag("status").fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.testTag("status").clickable { whole = !whole }.fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 8.dp),
             style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
+            maxLines = if (whole) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -313,12 +329,14 @@ private fun HintPill(core: Core, modifier: Modifier) {
     ) {
         val hint = core.activeTool?.hint.orEmpty()
         if (hint.isNotEmpty()) {
+            // Two lines; a tap shows the rest.
+            var whole by remember(hint) { mutableStateOf(false) }
             Text(
                 hint,
-                Modifier.testTag("hint").width(360.dp),
+                Modifier.testTag("hint").width(360.dp).clickable { whole = !whole },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 2,
+                maxLines = if (whole) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -344,8 +362,10 @@ private data class Action(val tag: String, val label: String, val icon: String, 
 private val OBJECT_ACTIONS = listOf(
     Action(tag = "duplicate", "Duplicate", "M8 8h12v12H8zM4 16V4h12", listOf(Intent.Copy(false), Intent.Paste(null))),
     Action(tag = "turn", "Turn 90°", "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5", listOf(Intent.Rotate(90.0))),
+    Action(tag = "to-front", "To front", "M12 20V8M6 14l6-6 6 6M5 4h14", listOf(Intent.Arrange(Arrange.TO_FRONT))),
     Action(tag = "forward", "Forward", "M12 19V5M6 11l6-6 6 6", listOf(Intent.Arrange(Arrange.FORWARD))),
     Action(tag = "back", "Back", "M12 5v14M6 13l6 6 6-6", listOf(Intent.Arrange(Arrange.BACKWARD))),
+    Action(tag = "to-back", "To back", "M12 4v12M6 10l6 6 6-6M5 20h14", listOf(Intent.Arrange(Arrange.TO_BACK))),
 )
 
 private val DELETE = Action(
@@ -362,7 +382,8 @@ private val DELETE = Action(
 @Composable
 private fun SelectionBar(core: Core, modifier: Modifier) {
     val actions = (if ("copy" in core.enabled) OBJECT_ACTIONS else emptyList()) + DELETE
-    Row(
+    // Wraps where the map is narrow (panels on both sides).
+    FlowRow(
         modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
             .padding(6.dp),

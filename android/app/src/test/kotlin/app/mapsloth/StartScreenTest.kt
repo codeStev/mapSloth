@@ -3,6 +3,7 @@ package app.mapsloth
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -58,6 +59,16 @@ class StartScreenTest {
         compose.onNodeWithTag("new-map-height").performTextReplacement("8")
         press("create-map")
         assertEquals("New map, 12 × 8 cells", core.status)
+        // The next one starts from the open map's size.
+        press("back")
+        press("new-map")
+        compose.onNodeWithTag("new-map-width").assertTextContains("12")
+        compose.onNodeWithTag("new-map-height").assertTextContains("8")
+    }
+
+    @Test
+    fun anEmptyLibrarySaysHowToFillIt() {
+        compose.onNodeWithTag("library-empty").assertExists()
     }
 
     @Test

@@ -24,7 +24,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     var commands by mutableStateOf(false)
 
     private fun library(stamps: Boolean) {
-        core.stampsTab = stamps
+        core.shelf.stampsTab = stamps
         library = true
     }
 
@@ -47,7 +47,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
         "select-all" to { send(Intent.SelectAll) },
         "copy" to { send(Intent.Copy(false)) },
         "cut" to { send(Intent.Copy(true)) },
-        "paste" to { send(Intent.Paste(null)) },
+        "paste" to { send(Intent.Paste(core.hovered)) },
         "delete" to { send(Intent.Delete) },
         "fit" to { send(Intent.FitView) },
         "map-size" to { settings = true },
