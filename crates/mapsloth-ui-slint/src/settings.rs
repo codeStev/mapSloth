@@ -24,10 +24,10 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
-    print::restore_settings(ui, &settings.layout);
     stamps::refresh_if_shown(ui, s);
     // The session's share: tools, colour, recent assets, VTT connections.
     s.session.restore_settings(settings);
+    print::restore_settings(ui, s.session.print_form());
     send(ui, s, Intent::LibraryForTool(ui.get_library_for_tool()));
     send(ui, s, Intent::LibraryRecent(ui.get_library_recent()));
     s.autosave_seconds = settings.autosave_seconds;
@@ -55,11 +55,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         tools: Default::default(),
         services: services::settings(s),
         links: Default::default(),
-        layout: {
-            let mut layout = layout(ui);
-            print::store_settings(ui, &mut layout);
-            layout
-        },
+        layout: layout(ui),
     };
     // The session's share: tools, colour, recent assets, VTT connections.
     s.session.store_settings(&mut settings);

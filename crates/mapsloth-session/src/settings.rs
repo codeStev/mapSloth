@@ -1,12 +1,12 @@
 //! The session's share of the user's settings (ADR-0098): what it keeps
 //! itself — the tools' options, the palette colour, the assets picked
-//! lately, the VTT connections — restored and stored the same way by both
+//! lately, the VTT connections, the print settings — restored and stored the same way by both
 //! UIs. The UIs add their own (view switches, theme, layout).
 
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
-use crate::Session;
+use crate::{PrintForm, Session};
 
 /// Where the assets picked lately are kept in the settings' layout.
 pub const RECENT_ASSETS: &str = "libraryRecentAssets";
@@ -21,6 +21,7 @@ impl Session {
             self.restore_recent_assets(recent);
         }
         self.restore_vtt_settings(settings.links.clone());
+        self.restore_print_form(PrintForm::restored(&settings.layout));
     }
 
     /// Writes the session's share into `settings` (the rest stays).
@@ -36,6 +37,7 @@ impl Session {
             .layout
             .insert(RECENT_ASSETS.to_string(), recent.join(" "));
         settings.links = self.vtt_settings();
+        self.print_form().store(&mut settings.layout);
     }
 }
 

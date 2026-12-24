@@ -108,7 +108,9 @@ use mapsloth_plugin_api::{
 };
 pub use portals::{PortalMarker, PortalView};
 pub use print::{
-    PrintForm, PrintPreview, PrintRow, preview::Composed, print_pieces, print_result_sizes,
+    PrintForm, PrintPreview, PrintRow,
+    preview::{Composed, PageStroke, PageText},
+    print_pieces, print_result_sizes,
 };
 pub use services::ServiceRow;
 pub use settings::RECENT_ASSETS;

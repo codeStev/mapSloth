@@ -4,6 +4,7 @@
 //! job (only the newest counts), and the PDF written on a job with
 //! progress.
 
+mod options;
 pub mod preview;
 
 use std::{
@@ -116,6 +117,7 @@ pub struct PrintForm {
 
 /// A level listed in the print panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PrintRow {
     /// The level's name (with the other map's name for its levels).
     pub name: String,
@@ -131,6 +133,7 @@ pub struct PrintRow {
 
 /// The print preview.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PrintPreview {
     /// What gets printed: posters, sheets, pages.
     pub summary: Vec<String>,
@@ -526,6 +529,11 @@ impl Session {
         self.print.saving
     }
 
+    /// What the panel asked for last (kept with the settings).
+    pub fn print_form(&self) -> &PrintForm {
+        &self.print.form
+    }
+
     /// The newest preview, or why there is none.
     pub fn print_preview(&self) -> Option<&Result<PrintPreview, String>> {
         self.print.preview.as_ref()
@@ -568,11 +576,21 @@ impl Session {
         self.print.revision += 1;
     }
 
+    pub(crate) fn restore_print_form(&mut self, form: PrintForm) {
+        self.print.form = form;
+        self.print.revision += 1;
+    }
+
     pub(crate) fn enter_print(&mut self, form: PrintForm) {
         self.rebuild_print_rows();
         self.print.active = true;
         self.set_status(
-            "Print: choose the levels and sizes on the left; Esc goes back to the map.".into(),
+            if self.touch() {
+                "Print: choose the levels and sizes on the left; Back goes back to the map."
+            } else {
+                "Print: choose the levels and sizes on the left; Esc goes back to the map."
+            }
+            .into(),
         );
         self.print_changed(form);
     }
@@ -750,10 +768,14 @@ impl Session {
                 ),
                 Err(e) => format!("Printing failed: {e}"),
             };
+            let written = path.clone();
             let failed = result.err();
             report.send(move |session| {
-                if let Some(e) = failed {
-                    session.fail("Printing failed", e);
+                match failed {
+                    Some(e) => session.fail("Printing failed", e),
+                    None => session.events.push_back(Event::Exported {
+                        files: vec![written],
+                    }),
                 }
                 session.print.saving = false;
                 session.print.revision += 1;
