@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -187,10 +188,19 @@ private fun AssetFilters(
                 Text("Clear: $filters", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        OutlinedButton(onClick = { core.send(Intent.ImportPacks) }, Modifier.testTag("import-packs")) {
+        val importing = library?.importing == true
+        OutlinedButton(
+            onClick = { core.send(Intent.ImportPacks) },
+            Modifier.testTag("import-packs"),
+            enabled = !importing,
+        ) {
             Text("Import packs")
         }
-        OutlinedButton(onClick = { core.send(Intent.ImportFolder) }, Modifier.testTag("import-folder")) {
+        OutlinedButton(
+            onClick = { core.send(Intent.ImportFolder) },
+            Modifier.testTag("import-folder"),
+            enabled = !importing,
+        ) {
             Text("Import images…")
         }
         val count = library?.assets?.size ?: 0
@@ -222,9 +232,13 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    // A new search shows from the top, whatever was scrolled to before.
+    val grid = rememberLazyGridState()
+    LaunchedEffect(library?.top) { grid.scrollToItem(0) }
     LazyVerticalGrid(
         GridCells.Adaptive(core.shelf.thumbnailSize.dp),
         Modifier.fillMaxSize().testTag("library-grid"),
+        grid,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

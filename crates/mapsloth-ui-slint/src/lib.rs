@@ -427,11 +427,8 @@ fn refresh(ui: &MainWindow, state: &State) {
     ui.set_map_layer(
         state
             .session
-            .document()
-            .object_layer()
-            .ok()
-            .and_then(|id| scene.layers.iter().find(|l| l.id == id))
-            .map(|l| l.name.clone())
+            .target_layer()
+            .map(|l| l.name)
             .unwrap_or_default()
             .into(),
     );

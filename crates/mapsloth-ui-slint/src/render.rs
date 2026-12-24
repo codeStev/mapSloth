@@ -3,7 +3,6 @@
 
 use mapsloth_session::{
     FrameInputs,
-    app::Marks,
     domain::{color::Color as DomainColor, geometry::Point},
 };
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
@@ -78,10 +77,7 @@ fn draw(ui: &MainWindow, s: &mut State) {
         rect_px,
         view_size: s.map_size,
         light_preview: ui.get_light_preview(),
-        marks: Marks {
-            walls: ui.get_show_walls(),
-            lights: ui.get_show_lights(),
-        },
+        marks: s.session.marks(ui.get_editor_marks()),
         vision_from: s.vision_from.filter(|_| ui.get_vision_preview()),
         levels_below: ui.get_levels_below(),
         backdrop: DomainColor::rgb(ground.red(), ground.green(), ground.blue()),

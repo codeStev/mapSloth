@@ -135,6 +135,10 @@ pub struct LibraryView {
     pub assets: Vec<AssetSummary>,
     /// Counts up with each new result.
     pub revision: u64,
+    /// Counts up when the grid should show its top (a new search).
+    pub top: u64,
+    /// Packs or images are being imported (another import has to wait).
+    pub importing: bool,
     /// Only the active tool's kind of assets.
     pub for_tool: bool,
     /// Only the assets picked lately.
@@ -359,6 +363,8 @@ struct State {
     /// Where the pointer was last (grid units): the vision preview looks
     /// from there.
     pointed_at: Option<Point>,
+    /// How often the library's grid was to show its top.
+    library_top: u64,
     /// The settings as loaded (fields Android doesn't use stay as they are).
     settings: Settings,
     /// Where they are kept.
@@ -475,6 +481,7 @@ impl MapSloth {
                 snap_mode,
                 switches,
                 pointed_at: None,
+                library_top: 0,
                 look,
                 settings,
                 settings_store,
@@ -574,11 +581,16 @@ impl MapSloth {
     /// The library as the session narrowed it (ADR-0098): the assets
     /// found, the toggles, the picked asset.
     pub fn library(&self) -> LibraryView {
-        let state = self.state();
+        let mut state = self.state();
+        if state.session.take_scroll_to_top() {
+            state.library_top += 1;
+        }
         let s = &state.session;
         LibraryView {
             assets: s.assets_shown().to_vec(),
             revision: s.assets_revision(),
+            top: state.library_top,
+            importing: s.importing(),
             for_tool: s.library_for_tool(),
             recent: s.library_recent(),
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
@@ -1192,6 +1204,8 @@ mod tests {
     use std::{
         collections::BTreeMap,
         sync::atomic::{AtomicUsize, Ordering},
+        thread,
+        time::Duration,
     };
 
     use mapsloth_session::{
@@ -1291,6 +1305,24 @@ mod tests {
         assert_eq!(app.vtt_view().targets, ["File", "Home"]);
         app.send(Intent::ConnForgetKey);
         assert_eq!(app.conn_view().kept, "");
+    }
+
+    #[test]
+    fn a_new_search_shows_the_library_from_the_top() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.send(Intent::SearchAssets("crate".into()));
+        // Searching runs in the background.
+        for _ in 0..200 {
+            app.send(Intent::Poll);
+            if app.library().top > 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let top = app.library().top;
+        assert!(top > 0);
+        assert_eq!(app.library().top, top, "only once per search");
     }
 
     #[test]

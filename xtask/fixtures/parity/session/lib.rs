@@ -21,3 +21,22 @@ pub enum Event {
     /// The map was saved.
     Saved(String),
 }
+
+impl Session {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Asks for the marks itself.
+    pub fn everything(&self) -> Vec<Mark> {
+        self.marks()
+    }
+
+    pub fn marks(&self) -> Vec<Mark> {
+        Vec::new()
+    }
+
+    pub fn title(&self) -> String {
+        String::new()
+    }
+}
