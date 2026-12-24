@@ -89,6 +89,9 @@ class ScenarioTest(private val name: String) {
         /** Elements in the levels panel. */
         private val IN_LEVELS = setOf("add-level", "remove-level", "add-layer", "remove-layer")
 
+        /** Elements on Wall check's card. */
+        private val IN_WALL_CHECK = setOf("next-wall-issue", "fix-overlaps")
+
         private val dir = File(System.getProperty("mapsloth.scenarios") ?: "../../scenarios")
 
         @JvmStatic
@@ -99,6 +102,8 @@ class ScenarioTest(private val name: String) {
                 .sorted()
                 .map { arrayOf<Any>(it) }
     }
+
+    private lateinit var core: Core
 
     /** What the element tagged [id] shows. */
     private fun text(id: String): String {
@@ -115,6 +120,9 @@ class ScenarioTest(private val name: String) {
             }
             compose.onNodeWithTag(id).performScrollTo()
         }
+        // Wall check's card shows only while it's switched on.
+        if (id in IN_WALL_CHECK && !core.switches.wallCheck) core.show(core.switches.copy(wallCheck = true))
+        compose.waitForIdle()
         compose.onNodeWithTag(id).performClick()
         // The export dialog suggests the map's name.
         if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
@@ -147,7 +155,7 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
+        core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0

@@ -46,13 +46,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
+import app.mapsloth.ui.ChecklistPanel
 import app.mapsloth.ui.ExportDialog
 import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
+import app.mapsloth.ui.MapCards
 import app.mapsloth.ui.MapOverlay
+import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
+import app.mapsloth.ui.MenuEntry
+import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
+import app.mapsloth.ui.ViewMenu
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
 import uniffi.mapsloth_session.Arrange
@@ -61,6 +67,9 @@ import uniffi.mapsloth_session.SelectionColor
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolKey
+
+/** What the panel at the right shows instead of the inspector. */
+private enum class RightPanel { LEVELS, CHECKLIST }
 
 /**
  * The open map (the design's "Tablet · Map"): the bar with the title and
@@ -72,15 +81,31 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
     // Back cancels what is being drawn first, as Esc does on the desktop.
     BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
     var library by remember { mutableStateOf(false) }
-    var levels by remember { mutableStateOf(false) }
+    var right by remember { mutableStateOf<RightPanel?>(null) }
+    var settings by remember { mutableStateOf(false) }
+    if (settings) MapSettingsDialog(core) { settings = false }
     var export by remember { mutableStateOf(false) }
-    if (export) ExportDialog(core) { export = false }
+    if (export) {
+        ExportDialog(
+            core,
+            onCheck = {
+                export = false
+                right = RightPanel.CHECKLIST
+            },
+            onClose = { export = false },
+        )
+    }
     if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
         MapBar(
             core,
             onBack,
-            onLevels = { levels = !levels },
+            more = listOf(
+                MenuEntry("save-as", "Save as…") { core.send(Intent.SaveMapAs) },
+                MenuEntry("map-settings", "Map settings…") { settings = true },
+                MenuEntry("checklist", "Ready for the VTT?") { right = RightPanel.CHECKLIST },
+            ),
+            onLevels = { right = if (right == RightPanel.LEVELS) null else RightPanel.LEVELS },
             onLibrary = { library = true },
             onExport = { export = true }
         )
@@ -104,11 +129,21 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 } else if (core.selected) {
                     SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
                 }
-                HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                // Stacked, so the hint never covers the cards on a narrow map.
+                Column(
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MapCards(core)
+                    HintPill(core, Modifier.align(Alignment.End))
+                }
             }
             // One panel at the right, so the map keeps its room.
-            if (levels) {
-                LevelsPanel(core, { levels = false }, Modifier.width(360.dp).fillMaxHeight().testTag("levels-panel"))
+            val shown = Modifier.width(360.dp).fillMaxHeight()
+            if (right == RightPanel.LEVELS) {
+                LevelsPanel(core, { right = null }, shown.testTag("levels-panel"))
+            } else if (right == RightPanel.CHECKLIST) {
+                ChecklistPanel(core, { right = null }, shown.testTag("checklist-panel"))
             } else if (parts != null && parts.selected.isNotEmpty()) {
                 PanelColumn(
                     core,
@@ -134,6 +169,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
 private fun MapBar(
     core: Core,
     onBack: () -> Unit,
+    more: List<MenuEntry>,
     onLevels: () -> Unit,
     onLibrary: () -> Unit,
     onExport: () -> Unit,
@@ -164,9 +200,10 @@ private fun MapBar(
             Text(core.levels?.level?.name.orEmpty(), Modifier.testTag("level"), maxLines = 1)
         }
         OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
+        ViewMenu(core)
         TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
-        TextButton(onClick = { core.send(Intent.SaveMapAs) }, Modifier.testTag("save-as")) { Text("Save as…") }
         Button(onClick = onExport, Modifier.testTag("export")) { Text("Export…") }
+        MoreMenu(more)
     }
 }
 

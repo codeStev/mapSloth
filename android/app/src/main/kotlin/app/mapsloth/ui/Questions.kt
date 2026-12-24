@@ -86,6 +86,24 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
             },
         )
+        is Event.AskShrinkMap -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.ShrinkMap(false)) },
+            title = { Text("Remove cells?") },
+            text = {
+                Text(
+                    "This leaves ${question.lost} outside the map. They stay in the map file and come back when the " +
+                        "map grows again; terrain painted there is cut off (Undo brings it back).",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.ShrinkMap(true)) }, Modifier.testTag("shrink-map")) {
+                    Text("Remove the cells")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.ShrinkMap(false)) }) { Text("Cancel") }
+            },
+        )
         is Event.AskReplaceFiles -> AlertDialog(
             onDismissRequest = { core.answer(Answer.ReplaceFiles(false)) },
             title = { Text("Replace the export?") },

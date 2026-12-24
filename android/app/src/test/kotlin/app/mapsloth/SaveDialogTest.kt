@@ -72,6 +72,7 @@ class SaveDialogTest {
     fun saveAsAsksAgain() {
         press("save")
         press("save-confirm")
+        press("more")
         press("save-as")
         compose.onNodeWithTag("save-name").performTextReplacement("Crypt")
         press("save-confirm")

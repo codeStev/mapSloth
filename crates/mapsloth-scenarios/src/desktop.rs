@@ -99,6 +99,9 @@ fn press(w: &TestWindow, id: &str) {
         "turn" => w.rotate_selection(90.0),
         "forward" => w.arrange_selection(1),
         "back" => w.arrange_selection(0),
+        // The status bar's Wall check.
+        "next-wall-issue" => w.next_wall_issue(),
+        "fix-overlaps" => w.fix_overlaps(),
         // The command palette's entry, the tree's + menu and the buttons
         // in the level's and the layer's settings.
         "add-level" => w.command("add-level"),

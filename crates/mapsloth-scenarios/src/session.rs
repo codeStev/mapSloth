@@ -103,6 +103,8 @@ fn intents(id: &str) -> Vec<Intent> {
         "turn" => vec![Intent::Rotate(90.0)],
         "forward" => vec![Intent::Arrange(Arrange::Forward)],
         "back" => vec![Intent::Arrange(Arrange::Backward)],
+        "next-wall-issue" => vec![Intent::NextWallIssue],
+        "fix-overlaps" => vec![Intent::FixOverlaps],
         "add-level" => vec![Intent::AddLevel { below: false }],
         "remove-level" => vec![Intent::RemoveLevel],
         "add-layer" => vec![Intent::AddLayer],

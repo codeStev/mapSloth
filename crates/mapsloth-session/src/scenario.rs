@@ -136,6 +136,16 @@ pub const ELEMENTS: &[Element] = &[
         about: "Imports asset packs into the library (asks which ones).",
     },
     Element {
+        id: "next-wall-issue",
+        kind: Kind::Action,
+        about: "Shows Wall check's next finding (there only with findings).",
+    },
+    Element {
+        id: "fix-overlaps",
+        kind: Kind::Action,
+        about: "Removes the current level's overlapping wall pieces (there only with some).",
+    },
+    Element {
         id: "add-level",
         kind: Kind::Action,
         about: "Adds a level above the current one and shows it.",

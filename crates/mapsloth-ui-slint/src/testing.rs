@@ -215,6 +215,18 @@ impl TestWindow {
         settle();
     }
 
+    /// Goes to Wall check's next finding (its text in the status bar).
+    pub fn next_wall_issue(&self) {
+        self.app.ui.invoke_next_wall_issue();
+        settle();
+    }
+
+    /// Fixes the current level's overlapping walls (the status bar).
+    pub fn fix_overlaps(&self) {
+        self.app.ui.invoke_fix_overlaps();
+        settle();
+    }
+
     /// Removes the current level, as its settings' button does.
     pub fn remove_level(&self) {
         self.app.ui.invoke_level_removed();
