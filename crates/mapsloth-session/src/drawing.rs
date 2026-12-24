@@ -35,8 +35,8 @@ pub struct FrameInputs {
     pub light_preview: bool,
     /// Wall and light marks shown.
     pub marks: Marks,
-    /// Where the vision preview looks from (logical pixels of the map
-    /// area), if it is on.
+    /// Where the vision preview looks from (grid units: it stays there
+    /// when the view moves), if it is on.
     pub vision_from: Option<Point>,
     /// The levels below shown under the current one.
     pub levels_below: bool,
@@ -174,9 +174,7 @@ impl Session {
             size: inputs.view_size,
             light_preview: inputs.light_preview,
             marks: inputs.marks,
-            vision_from: inputs
-                .vision_from
-                .map(|p| camera.screen_to_world(p, inputs.view_size)),
+            vision_from: inputs.vision_from,
             rect_px: inputs.rect_px,
             underlay: below
                 .image

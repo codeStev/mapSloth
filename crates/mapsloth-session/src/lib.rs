@@ -1069,6 +1069,8 @@ impl Session {
 #[cfg(test)]
 mod commands_tests;
 #[cfg(test)]
+mod drawing_tests;
+#[cfg(test)]
 mod edit_tests;
 #[cfg(test)]
 mod hosting_tests;
