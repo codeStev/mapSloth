@@ -131,7 +131,7 @@
         )),
         Module((
             name: "external-libraries::assert_5",
-            matches: AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_assets(::|$)"))), NotMatch(Module("^mapsloth_export_uvtt(::|$)"))), NotMatch(Module("^mapsloth_export_foundry(::|$)"))), NotMatch(Module("^mapsloth_export_image(::|$)"))), NotMatch(Module("^mapsloth_export_pdf(::|$)"))), NotMatch(Module("^mapsloth_mcp(::|$)"))),
+            matches: AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_assets(::|$)"))), NotMatch(Module("^mapsloth_export_uvtt(::|$)"))), NotMatch(Module("^mapsloth_export_foundry(::|$)"))), NotMatch(Module("^mapsloth_export_image(::|$)"))), NotMatch(Module("^mapsloth_export_pdf(::|$)"))), NotMatch(Module("^mapsloth_image_encoding(::|$)"))), NotMatch(Module("^mapsloth_mcp(::|$)"))),
             rules: [
                 RestrictImports(
                     allowed_only: None,
@@ -602,6 +602,35 @@
         )),
         Module((
             name: "hexagonal::assert_5",
+            matches: Module("^mapsloth_image_encoding(::|$)"),
+            rules: [
+                RestrictImports(
+                    allowed_only: None,
+                    denied: Some([
+                        "^mapsloth_adapter_file(::|$)",
+                        "^mapsloth_adapter_assets(::|$)",
+                        "^mapsloth_render(::|$)",
+                        "^mapsloth_export_uvtt(::|$)",
+                        "^mapsloth_export_foundry(::|$)",
+                        "^mapsloth_export_image(::|$)",
+                        "^mapsloth_export_pdf(::|$)",
+                        "^mapsloth_import_dungeondraft(::|$)",
+                        "^mapsloth_ui_slint(::|$)",
+                        "^mapsloth_tools(::|$)",
+                        "^mapsloth_mcp(::|$)",
+                        "^mapsloth_app(::|$)",
+                        "^mapsloth_android(::|$)",
+                        "^mapsloth_wiring(::|$)",
+                        "^mapsloth_scenarios(::|$)",
+                        "^mapsloth_session(::|$)",
+                        "^sloth_format(::|$)",
+                    ]),
+                    severity: Error,
+                ),
+            ],
+        )),
+        Module((
+            name: "hexagonal::assert_6",
             matches: Module("^sloth_format(::|$)"),
             rules: [
                 RestrictImports(
@@ -631,7 +660,7 @@
             ],
         )),
         Module((
-            name: "hexagonal::assert_6",
+            name: "hexagonal::assert_7",
             matches: Module("^mapsloth_session(::|$)"),
             rules: [
                 RestrictImports(
@@ -659,7 +688,7 @@
             ],
         )),
         Module((
-            name: "hexagonal::assert_7",
+            name: "hexagonal::assert_8",
             matches: Module("^mapsloth_ui_slint(::|$)"),
             rules: [
                 RestrictImports(
@@ -674,7 +703,7 @@
             ],
         )),
         Module((
-            name: "hexagonal::assert_8",
+            name: "hexagonal::assert_9",
             matches: Module("^mapsloth_wiring(::|$)"),
             rules: [
                 RestrictImports(
@@ -689,7 +718,7 @@
             ],
         )),
         Module((
-            name: "hexagonal::assert_9",
+            name: "hexagonal::assert_10",
             matches: Module("^mapsloth_android(::|$)"),
             rules: [
                 RestrictImports(

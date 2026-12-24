@@ -16,7 +16,7 @@ use mapsloth_application::{
 };
 pub use mapsloth_export_foundry::Roots;
 use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
-use mapsloth_export_image::PngExporter;
+use mapsloth_export_image::ImageExporter;
 use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
@@ -107,9 +107,9 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
     let images: Arc<dyn AssetImages> =
         Arc::new(AssetImageDecoder::open_with(&assets, files.clone()).map_err(|e| e.to_string())?);
     let exporters: Vec<Arc<dyn Exporter>> = vec![
-        Arc::new(FoundryExporter),
-        Arc::new(UvttExporter),
-        Arc::new(PngExporter),
+        Arc::new(FoundryExporter::default()),
+        Arc::new(UvttExporter::default()),
+        Arc::new(ImageExporter::default()),
     ];
     let open_library: OpenLibrary = Arc::new(move || {
         SqliteAssetLibrary::open_with(&assets, files.clone())
@@ -159,7 +159,7 @@ mod tests {
         assert!((wired.open_library)().is_ok(), "opens again for jobs");
         assert_eq!(
             wired.exporters[0].name(),
-            FoundryExporter.name(),
+            FoundryExporter::default().name(),
             "the default"
         );
         assert!(!wired.tools.is_empty());

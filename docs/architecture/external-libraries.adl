@@ -1,5 +1,5 @@
 TYPE Structural
-DESCRIPTION Platform libraries stay in their adapters; the core is pure Rust (ADR-0002, ADR-0005, ADR-0098, ADR-0014, ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085, ADR-0092)
+DESCRIPTION Platform libraries stay in their adapters; the core is pure Rust (ADR-0002, ADR-0005, ADR-0098, ADR-0014, ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085, ADR-0092, ADR-0118)
 REQUIRES cargo-pup, rules in xtask/src/rules/external_libraries.rs (ADR-0017)
 PROMPT Based on this pseudo-code, write cargo-pup module lints with restricted imports in Rust
 DEFINE SYSTEM MapSloth AS mapsloth
@@ -8,6 +8,7 @@ DEFINE DOMAIN UiAdapter AS mapsloth_ui_slint
 DEFINE DOMAIN RenderAdapter AS mapsloth_render
 DEFINE DOMAIN AssetAdapter AS mapsloth_adapter_assets
 DEFINE DOMAIN ExportAdapters AS mapsloth_export_uvtt, mapsloth_export_foundry, mapsloth_export_image, mapsloth_export_pdf
+DEFINE DOMAIN ImageEncoding AS mapsloth_image_encoding
 DEFINE DOMAIN McpAdapter AS mapsloth_mcp
 DEFINE DOMAIN FoundryAdapter AS mapsloth_export_foundry
 DEFINE DOMAIN SecretsAdapter AS mapsloth_adapter_file
@@ -29,7 +30,7 @@ END
 ASSERT(only UiAdapter DEPENDS ON Slint)
 ASSERT(only RenderAdapter and UiAdapter DEPEND ON Glow)
 ASSERT(only AssetAdapter DEPENDS ON Rusqlite)
-ASSERT(only AssetAdapter, ExportAdapters and McpAdapter DEPEND ON Image)
+ASSERT(only AssetAdapter, ExportAdapters, ImageEncoding and McpAdapter DEPEND ON Image)
 ASSERT(only UiAdapter DEPENDS ON Rfd)
 ASSERT(only McpAdapter DEPENDS ON Mcp)
 ASSERT(only FoundryAdapter DEPENDS ON Http)

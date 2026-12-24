@@ -1,6 +1,6 @@
 [package]
 name = "mapsloth-export-image"
-description = "Driven adapter: exports the baked map as a PNG image."
+description = "Driven adapter: exports the baked map as an image."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,10 @@ repository.workspace = true
 mapsloth-domain.workspace = true
 mapsloth-application.workspace = true
 mapsloth-plugin-api.workspace = true
-image.workspace = true
+mapsloth-image-encoding.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 tempfile.workspace = true
 
 [lints]

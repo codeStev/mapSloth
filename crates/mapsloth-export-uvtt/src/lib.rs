@@ -3,17 +3,16 @@
 //! Walls that block sight become `line_of_sight` polylines, split where
 //! doors and windows are (secret doors stay wall: the format has none);
 //! doors become `portals`; lights that are on become `lights`;
-//! the baked map is embedded as a base64 PNG. Coordinates are grid units.
+//! the baked map is embedded in base64 (PNG, WebP or JPEG, ADR-0118). Coordinates are grid units.
 
 use std::{
     collections::HashSet,
-    io::Cursor,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
-use image::{ImageFormat, RgbaImage};
 use mapsloth_application::{
-    bake::{Baked, LevelBake, level_view},
+    bake::{LevelBake, level_view},
     doors,
 };
 use mapsloth_domain::{
@@ -22,12 +21,16 @@ use mapsloth_domain::{
     scene::Scene,
     wall::Block,
 };
-use mapsloth_plugin_api::{ExportError, Exporter, VttData, level_path, level_paths};
+use mapsloth_image_encoding::encode;
+use mapsloth_plugin_api::{ExportError, Exporter, ImageFormat, VttData, level_path, level_paths};
 use serde_json::{Value, json};
 
 /// Writes Universal VTT files (`.dd2vtt`).
 #[derive(Debug, Default, Clone, Copy)]
-pub struct UvttExporter;
+pub struct UvttExporter {
+    /// The embedded image's format.
+    pub images: ImageFormat,
+}
 
 impl Exporter for UvttExporter {
     fn name(&self) -> &str {
@@ -36,6 +39,10 @@ impl Exporter for UvttExporter {
 
     fn extension(&self) -> &str {
         "dd2vtt"
+    }
+
+    fn with_images(&self, images: ImageFormat) -> Option<Arc<dyn Exporter>> {
+        Some(Arc::new(Self { images }))
     }
 
     // The format has no portals between levels: one file per level.
@@ -57,8 +64,8 @@ impl Exporter for UvttExporter {
         for (i, level) in levels.iter().enumerate() {
             let view = level_view(scene, level.info.id)
                 .ok_or_else(|| ExportError::Encode(format!("level {} is gone", level.info.name)))?;
-            let png = encode_png(&level.baked)?;
-            let document = uvtt(&view, level.baked.pixels_per_cell, &base64(&png));
+            let image = encode(&level.baked.image, self.images)?;
+            let document = uvtt(&view, level.baked.pixels_per_cell, &base64(&image));
             let text =
                 serde_json::to_string(&document).map_err(|e| ExportError::Encode(e.to_string()))?;
             let file = level_path(path, levels, i);
@@ -73,25 +80,11 @@ impl Exporter for UvttExporter {
     }
 }
 
-fn encode_png(baked: &Baked) -> Result<Vec<u8>, ExportError> {
-    let image = RgbaImage::from_raw(
-        baked.image.width,
-        baked.image.height,
-        baked.image.rgba.clone(),
-    )
-    .ok_or_else(|| ExportError::Encode("image size doesn't match its pixels".into()))?;
-    let mut out = Cursor::new(Vec::new());
-    image
-        .write_to(&mut out, ImageFormat::Png)
-        .map_err(|e| ExportError::Encode(e.to_string()))?;
-    Ok(out.into_inner())
-}
-
 fn point(p: Point) -> Value {
     json!({ "x": p.x, "y": p.y })
 }
 
-/// The `.dd2vtt` document for `scene`, with `image` as base64 PNG.
+/// The `.dd2vtt` document for `scene`, with `image` in base64.
 pub fn uvtt(scene: &Scene, pixels_per_cell: u32, image: &str) -> Value {
     let mut lines: Vec<Vec<Point>> = Vec::new();
     for wall in scene
@@ -242,7 +235,7 @@ pub fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use mapsloth_application::{ports::DecodedImage, testing::assert_golden};
+    use mapsloth_application::{bake::Baked, ports::DecodedImage, testing::assert_golden};
     use mapsloth_domain::{
         door::Door,
         id::{DoorId, LightId, SceneId, WallId},
@@ -461,7 +454,9 @@ mod tests {
             baked,
             foreground: None,
         };
-        UvttExporter.export(&s, &[level], &path).unwrap();
+        UvttExporter::default()
+            .export(&s, std::slice::from_ref(&level), &path)
+            .unwrap();
         let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let image = doc["image"].as_str().unwrap();
         assert!(
@@ -469,5 +464,11 @@ mod tests {
             "base64 of the PNG signature"
         );
         assert_eq!(doc["format"], 0.3);
+        let webp = UvttExporter::default()
+            .with_images(ImageFormat::WebP)
+            .unwrap();
+        webp.export(&s, &[level], &path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(r#""image":"UklGR"#), "base64 of RIFF");
     }
 }

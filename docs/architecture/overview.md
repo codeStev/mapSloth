@@ -27,6 +27,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  mapsloth-android     Android's composition root: a cdylib exposing the session to the Compose UI through UniFFI (ADR-0101), drawing on the GLSurfaceView's GL thread (ADR-0106)
  mapsloth-scenarios   tests only: the scenario runners for the session and the desktop window, with the real tools and adapters (ADR-0108)
  mapsloth-wiring      the wiring both composition roots share: which adapter stands behind which port, from a platform's directories (ADR-0100)
+ mapsloth-image-encoding  encodes baked images as PNG, WebP or JPEG; shared by the exporters, no adapter itself (ADR-0118)
  sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
 ```

@@ -8,19 +8,16 @@ use std::{
     time::Duration,
 };
 
-use image::{
-    ExtendedColorType, ImageEncoder, RgbaImage,
-    codecs::{jpeg::JpegEncoder, webp::WebPEncoder},
-    imageops,
-};
+use image::{RgbaImage, imageops};
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     ports::DecodedImage,
 };
 use mapsloth_domain::{door::DoorSound, scene::Scene};
+use mapsloth_image_encoding::fitting;
 use mapsloth_plugin_api::{
-    Connection, Destination, DoorSoundFiles, Exporter, LinkError, SceneState, Sent, VttFolder,
-    VttLink, VttScene, VttStructure, World,
+    Connection, Destination, DoorSoundFiles, Exporter, ImageFormat, LinkError, SceneState, Sent,
+    VttFolder, VttLink, VttScene, VttStructure, World,
 };
 use rustls::crypto::ring;
 use serde_json::{Map, Value, json};
@@ -75,7 +72,9 @@ impl VttLink for FoundryVttLink {
     }
 
     fn exporter(&self) -> &dyn Exporter {
-        &FoundryExporter
+        &FoundryExporter {
+            images: ImageFormat::Png,
+        }
     }
 
     fn worlds(&self, connection: &Connection) -> Result<Vec<World>, LinkError> {
@@ -202,6 +201,7 @@ impl VttLink for FoundryVttLink {
             levels,
             art,
             &PathBuf::from(&folder).join(format!("{folder}.json")),
+            ImageFormat::default(),
         );
         let id = to.scene.to_string();
         progress("Checking the scene in Foundry…");
@@ -624,41 +624,24 @@ struct Encoded {
 }
 
 /// `image` as lossless WebP, or as JPEG if `smaller` and it is opaque
-/// (ADR-0079: about a fifth of the size; transparent ones keep their
-/// alpha in WebP).
+/// (ADR-0079).
 fn encode(image: &DecodedImage, smaller: bool) -> Result<Encoded, LinkError> {
-    let failed = |e: image::ImageError| LinkError::Encode(e.to_string());
-    let (pixels, _) = image.rgba.as_chunks::<4>();
-    let opaque = pixels.iter().all(|p| p[3] == u8::MAX);
-    let mut bytes = Vec::new();
-    if smaller && opaque {
-        let rgb: Vec<u8> = pixels.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
-        JpegEncoder::new_with_quality(&mut bytes, JPEG_QUALITY)
-            .write_image(&rgb, image.width, image.height, ExtendedColorType::Rgb8)
-            .map_err(failed)?;
-        return Ok(Encoded {
-            bytes,
-            extension: "jpg",
-            mime: "image/jpeg",
-        });
-    }
-    if image.rgba.len() != image.width as usize * image.height as usize * 4 {
-        return Err(LinkError::Encode(
-            "image size doesn't match its pixels".into(),
-        ));
-    }
-    WebPEncoder::new_lossless(&mut bytes)
-        .write_image(
-            &image.rgba,
-            image.width,
-            image.height,
-            ExtendedColorType::Rgba8,
-        )
-        .map_err(failed)?;
+    let wanted = if smaller {
+        ImageFormat::Jpeg
+    } else {
+        ImageFormat::WebP
+    };
+    let format = fitting(image, wanted);
+    let bytes = mapsloth_image_encoding::encode(image, format)
+        .map_err(|e| LinkError::Encode(e.to_string()))?;
     Ok(Encoded {
         bytes,
-        extension: "webp",
-        mime: "image/webp",
+        extension: format.extension(),
+        mime: if format == ImageFormat::Jpeg {
+            "image/jpeg"
+        } else {
+            "image/webp"
+        },
     })
 }
 
@@ -684,9 +667,6 @@ fn thumbnail(image: &DecodedImage) -> DecodedImage {
         rgba: small.into_raw(),
     }
 }
-
-/// JPEG quality of *Smaller images*: artefacts hardly show on a map.
-const JPEG_QUALITY: u8 = 88;
 
 /// Every string in `scene` (its image sources among them).
 fn sources(scene: &Value) -> HashSet<String> {

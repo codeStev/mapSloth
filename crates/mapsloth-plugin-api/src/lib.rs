@@ -18,6 +18,7 @@ pub use tool::*;
 use std::{
     fmt,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use mapsloth_application::{
@@ -80,6 +81,12 @@ pub trait Exporter: Send + Sync {
     /// Writes `scene` with its baked levels (bottom first) to `path`, and
     /// files next to it if the format needs them (e.g. one per level).
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError>;
+
+    /// The same exporter writing its images as `images` (ADR-0118);
+    /// `None` (the default): the format leaves no choice.
+    fn with_images(&self, _images: ImageFormat) -> Option<Arc<dyn Exporter>> {
+        None
+    }
 
     /// Every file [`export`](Self::export) would write for `scene` at
     /// `path`, known before baking, so none is replaced without asking.
@@ -145,6 +152,55 @@ pub trait Exporter: Send + Sync {
     ) -> Result<(), ExportError> {
         self.export(scene, levels, path)
     }
+}
+
+/// How an exporter writes its images (ADR-0118).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat {
+    /// Read everywhere, the largest.
+    #[default]
+    Png,
+    /// Lossless.
+    WebP,
+    /// A fifth of a PNG's size, with a little loss; see-through images
+    /// are WebP.
+    Jpeg,
+}
+
+impl ImageFormat {
+    /// Every format, in menu order.
+    pub const ALL: [Self; 3] = [Self::Png, Self::WebP, Self::Jpeg];
+
+    /// Its name in a menu.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Png => "PNG (read everywhere)",
+            Self::WebP => "WebP (smaller, no loss)",
+            Self::Jpeg => "JPEG (smallest, slight loss)",
+        }
+    }
+
+    /// Its files' extension, without the dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::WebP => "webp",
+            Self::Jpeg => "jpg",
+        }
+    }
+}
+
+/// Which of `exporters` writes files with `extension`: one as it is, else
+/// one with other images (a `.webp` named while PNG is set).
+pub fn exporter_for(exporters: &[Arc<dyn Exporter>], extension: &str) -> Option<Arc<dyn Exporter>> {
+    let as_they_are = exporters.iter().cloned();
+    let with_other_images = exporters
+        .iter()
+        .flat_map(|e| ImageFormat::ALL.map(|images| e.with_images(images)))
+        .flatten();
+    as_they_are
+        .chain(with_other_images)
+        .find(|e| e.extension() == extension)
 }
 
 /// Where an export to the chosen file `chosen` goes: into a folder of the
