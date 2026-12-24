@@ -67,7 +67,7 @@ pub mod app {
             AssetLocation, AssetLookup, AssetQuery, AssetSummary, DecodedImage, IdGenerator, Marks,
             NoAssets, PrefabStore, RecoveryStore, SceneRepository, Viewport,
         },
-        secrets::{MemorySecretStore, SecretStore},
+        secrets::{Kept, MemorySecretStore, Secret, SecretError, SecretStore},
         selection::{Selection, SelectionColor},
         settings::{Settings, SettingsStore},
         snap::{Guide, SnapMode, SnapSettings},

@@ -1,0 +1,10 @@
+package app.mapsloth
+
+import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Roots
+import app.mapsloth.bridge.Sharer
+import java.io.File
+
+/** A core with its files in [files] and maps in [folder], on a device that keeps nothing. */
+fun testCore(files: File, folder: File, sharer: Sharer = Sharer {}): Core =
+    Core(files, folder, MemoryVault(), Roots { emptyList() }, sharer)

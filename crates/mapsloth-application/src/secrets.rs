@@ -10,6 +10,8 @@ pub enum Kept {
     /// In the system's password store (KWallet, GNOME Keyring, Windows
     /// Credential Manager, …).
     PasswordStore,
+    /// Encrypted, with a key the system keeps (Android's Keystore).
+    Encrypted,
     /// In a file only the user can read (no password store available).
     File,
 }

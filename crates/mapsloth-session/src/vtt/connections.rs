@@ -29,6 +29,7 @@ pub struct ConnForm {
 /// What *VTT connections* shows (the fields come with
 /// [`Event::FillConnFields`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ConnView {
     /// The connections, by name.
     pub names: Vec<String>,
@@ -47,6 +48,7 @@ pub struct ConnView {
 fn kept_text(kept: Option<Kept>) -> String {
     match kept {
         Some(Kept::PasswordStore) => "In the password store",
+        Some(Kept::Encrypted) => "Encrypted on this device",
         Some(Kept::File) => "In a file (no password store)",
         None => "",
     }

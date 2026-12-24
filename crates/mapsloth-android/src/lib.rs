@@ -4,6 +4,7 @@
 //! thread; the map is drawn from the GL thread of its `GLSurfaceView`. The
 //! session sits behind one lock, so both may call at any time.
 
+mod device;
 mod gl;
 
 use std::{
@@ -11,13 +12,14 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use mapsloth_adapter_file::SystemSecretStore;
+use device::DeviceSecretStore;
+pub use device::{Device, DeviceError};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, CheckRow, Command, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs, GRIDS,
-    Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard, PALETTE,
-    Pixels, RESOLUTIONS, Session, SessionPorts, TargetLayer, ToolInfo, ToolPanel, ViewContext,
-    ViewSwitches,
+    Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs,
+    GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard,
+    PALETTE, Pixels, RESOLUTIONS, Session, SessionPorts, TargetLayer, ToolInfo, ToolPanel,
+    ViewContext, ViewSwitches, VttView,
     app::{
         AssetSummary, IdGenerator, ImageCache, ImageState, SceneRepository, SelectionColor,
         Settings, SettingsStore, SnapMode, SnapSettings, Swatch, Viewport,
@@ -31,7 +33,7 @@ use mapsloth_session::{
     map_cards,
     plugin_api::{Handled, Shape},
 };
-use mapsloth_wiring::{Wired, wire};
+use mapsloth_wiring::{Roots, Wired, wire};
 
 uniffi::setup_scaffolding!("mapsloth_android");
 // The session's mirror of the domain's point (ADR-0101).
@@ -56,7 +58,7 @@ const BACKDROP: Color = Color::rgb(0x1c, 0x1d, 0x21);
 pub struct Dirs {
     /// Stamps and autosave copies.
     pub data: String,
-    /// Settings and connection keys.
+    /// Settings.
     pub config: String,
     /// The asset library's index.
     pub assets: String,
@@ -304,14 +306,20 @@ impl MapSloth {
 #[uniffi::export]
 impl MapSloth {
     /// Wires MapSloth with its files in `dirs`; `listener` hears about news
-    /// from background work.
+    /// from background work; `device` keeps secrets and says whom to trust.
     #[uniffi::constructor]
-    pub fn new(dirs: Dirs, listener: Arc<dyn Listener>) -> Result<Arc<Self>, StartError> {
+    pub fn new(
+        dirs: Dirs,
+        listener: Arc<dyn Listener>,
+        device: Arc<dyn Device>,
+    ) -> Result<Arc<Self>, StartError> {
         let dirs = mapsloth_wiring::Dirs {
             data: dirs.data.into(),
             config: dirs.config.into(),
             assets: dirs.assets.into(),
         };
+        let trusted = Arc::clone(&device);
+        let roots: Roots = Arc::new(move || trusted.trusted_roots());
         let Wired {
             repository,
             mut ids,
@@ -326,7 +334,7 @@ impl MapSloth {
             prefabs,
             links,
             printer,
-        } = wire(&dirs, None).map_err(|reason| StartError::Files { reason })?;
+        } = wire(&dirs, Some(roots)).map_err(|reason| StartError::Files { reason })?;
         let cache = ImageCache::new(Arc::clone(&images), 2, IMAGE_CACHE_BYTES);
         let woken = Arc::clone(&listener);
         cache.set_wake(move || woken.images_ready());
@@ -344,7 +352,7 @@ impl MapSloth {
                 images,
                 printer,
                 links,
-                secrets: Arc::new(SystemSecretStore::new(dirs.config.clone())),
+                secrets: Arc::new(DeviceSecretStore(device)),
                 services: Vec::new(),
                 changed: Arc::new(move || changed.changed()),
             },
@@ -685,6 +693,22 @@ impl MapSloth {
         })
     }
 
+    /// Counts up whenever what [`MapSloth::vtt_view`] or
+    /// [`MapSloth::conn_view`] say changes.
+    pub fn vtt_revision(&self) -> u64 {
+        self.state().session.vtt_revision()
+    }
+
+    /// What sending to a VTT shows.
+    pub fn vtt_view(&self) -> VttView {
+        self.state().session.vtt_view()
+    }
+
+    /// What *VTT connections* shows.
+    pub fn conn_view(&self) -> ConnView {
+        self.state().session.conn_view()
+    }
+
     /// The legend for the current level (empty: switched off, or nothing
     /// marked).
     pub fn legend(&self) -> Vec<LegendRow> {
@@ -851,10 +875,13 @@ impl MapSloth {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::{
+        collections::BTreeMap,
+        sync::atomic::{AtomicUsize, Ordering},
+    };
 
     use mapsloth_session::{
-        Answer, PathRequest, PointerInput,
+        Answer, ConnForm, PathRequest, PointerInput,
         plugin_api::{PointerKind, PointerPhase, Style, Widget},
     };
 
@@ -872,6 +899,27 @@ mod tests {
         fn images_ready(&self) {}
     }
 
+    /// A device that keeps secrets in memory.
+    #[derive(Default)]
+    struct Safe(Mutex<BTreeMap<String, String>>);
+
+    impl Device for Safe {
+        fn secret(&self, name: String) -> Result<Option<String>, DeviceError> {
+            Ok(self.0.lock().unwrap().get(&name).cloned())
+        }
+        fn keep_secret(&self, name: String, value: String) -> Result<(), DeviceError> {
+            self.0.lock().unwrap().insert(name, value);
+            Ok(())
+        }
+        fn forget_secret(&self, name: String) -> Result<(), DeviceError> {
+            self.0.lock().unwrap().remove(&name);
+            Ok(())
+        }
+        fn trusted_roots(&self) -> Vec<Vec<u8>> {
+            Vec::new()
+        }
+    }
+
     fn start(root: &std::path::Path) -> Arc<MapSloth> {
         let dir = |name: &str| root.join(name).to_string_lossy().into_owned();
         let dirs = Dirs {
@@ -879,7 +927,7 @@ mod tests {
             config: dir("config"),
             assets: dir("data/assets"),
         };
-        MapSloth::new(dirs, Arc::new(Count::default())).unwrap()
+        MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default())).unwrap()
     }
 
     #[test]
@@ -908,6 +956,26 @@ mod tests {
         );
         assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
         assert_eq!(app.take_status(), None);
+    }
+
+    #[test]
+    fn a_connection_s_key_is_kept_by_the_device() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.send(Intent::ConnOpened);
+        app.send(Intent::ConnAdd(ConnForm::default()));
+        let form = ConnForm {
+            name: "Home".into(),
+            url: "http://localhost:3010".into(),
+            key: "typed".into(),
+            smaller: false,
+        };
+        let events = app.send(Intent::ConnApply(form)).events;
+        assert!(events.contains(&Event::ConnKeyTaken), "{events:?}");
+        assert_eq!(app.conn_view().kept, "Encrypted on this device");
+        assert_eq!(app.vtt_view().targets, ["File", "Home"]);
+        app.send(Intent::ConnForgetKey);
+        assert_eq!(app.conn_view().kept, "");
     }
 
     #[test]
@@ -1052,7 +1120,8 @@ mod tests {
             config: root.path().to_string_lossy().into_owned(),
             assets: file.join("assets").to_string_lossy().into_owned(),
         };
-        let Err(StartError::Files { reason }) = MapSloth::new(dirs, Arc::new(Count::default()))
+        let Err(StartError::Files { reason }) =
+            MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default()))
         else {
             panic!("starts without a library");
         };

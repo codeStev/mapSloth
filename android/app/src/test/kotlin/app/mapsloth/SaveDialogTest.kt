@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
-import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.mapFile
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
@@ -38,7 +37,7 @@ class SaveDialogTest {
     fun open() {
         folder = tmp.newFolder("maps")
         File(folder, "Untitled map.slothmap").writeText("another map")
-        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
+        val core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
     }
