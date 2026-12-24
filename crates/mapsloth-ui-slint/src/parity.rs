@@ -65,6 +65,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::MoveSelectionToLevel(..) => "layers.rs",
         Intent::RemoveTerrain => "layers.rs",
         Intent::ToggleLayerVisible(..) => "layers.rs",
+        Intent::ToggleLayerLocked(..) => "layers.rs",
         Intent::AddLayer => "layers.rs",
         Intent::RemoveLayer => "layers.rs",
         Intent::MoveLayer(..) => "layers.rs",
@@ -210,10 +211,11 @@ fn layer_row(v: LayerRow) {
         role,
         count,
         visible,
+        locked,
         target,
         tiles,
     } = v;
-    let _ = (id, name, role, count, visible, target, tiles);
+    let _ = (id, name, role, count, visible, locked, target, tiles);
 }
 
 /// Every field of [`CollectionView`] the desktop shows.

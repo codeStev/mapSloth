@@ -38,6 +38,8 @@ object AppIcons {
     const val SHOWN = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z"
     const val HIDDEN =
         "M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 5.4-1.6"
+    const val LOCKED = "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"
+    const val UNLOCKED = "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"
     const val MORE = "M12 5v.01M12 12v.01M12 19v.01"
     const val FIT = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
 }

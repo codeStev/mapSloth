@@ -141,6 +141,16 @@ private fun LayerItem(layer: LayerRow, send: (Intent) -> Unit) {
                 contentDescription = if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}",
             )
         }
+        IconButton(
+            onClick = { send(Intent.ToggleLayerLocked(layer.id)) },
+            Modifier.testTag("layer-lock:${layer.name}"),
+        ) {
+            Icon(
+                pathIcon(if (layer.locked) AppIcons.LOCKED else AppIcons.UNLOCKED),
+                contentDescription = if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}",
+                tint = if (layer.locked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(layer.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // What it is for, what it holds, how it goes to Foundry.

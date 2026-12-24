@@ -115,6 +115,8 @@ export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> glyph;
     in property <string> label;
+    // Shown in the accent: what it switches is on.
+    in property <bool> active;
     callback clicked();
     width: Tokens.dense(24px);
     height: Tokens.dense(24px);
@@ -126,7 +128,7 @@ export component IconButton inherits Rectangle {
     if root.icon != "": Icon {
         icon: root.icon;
         size: 16px;
-        color: ta.has-hover ? Tokens.ink : Tokens.ink-muted;
+        color: root.active ? Tokens.moss : ta.has-hover ? Tokens.ink : Tokens.ink-muted;
     }
     if root.icon == "": Text {
         text: root.glyph;
