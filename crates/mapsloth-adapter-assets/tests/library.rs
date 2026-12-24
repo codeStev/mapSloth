@@ -2,12 +2,17 @@
 //! (never purchased packs).
 
 use std::{
+    collections::HashMap,
     io::Cursor,
     path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use image::{ImageFormat, Rgba, RgbaImage};
-use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
+use mapsloth_adapter_assets::{AssetImageDecoder, Files, RemoteFiles, SqliteAssetLibrary};
 use mapsloth_application::{
     ports::{AssetError, AssetImages, AssetLibrary, AssetQuery, FacetCount},
     testing::asset_library_contract,
@@ -166,6 +171,84 @@ fn imports_a_dungeondraft_pack() {
         "quotes in the input are escaped"
     );
     assert_eq!(lib.count(&query("lantern")).unwrap(), 0);
+}
+
+/// Pack files by address, as a platform serves them; `gone` like after the
+/// permission was taken back.
+#[derive(Default)]
+struct Addresses {
+    files: Mutex<HashMap<String, Vec<u8>>>,
+    reads: AtomicUsize,
+}
+
+impl RemoteFiles for Addresses {
+    fn size(&self, address: &str) -> std::io::Result<u64> {
+        let files = self.files.lock().unwrap();
+        let file = files
+            .get(address)
+            .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        Ok(file.len() as u64)
+    }
+
+    fn read(&self, address: &str, offset: u64, length: u32) -> std::io::Result<Vec<u8>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        let start = offset as usize;
+        Ok(self.files.lock().unwrap()[address][start..start + length as usize].to_vec())
+    }
+}
+
+#[test]
+fn a_pack_known_only_by_an_address_is_read_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let crate_png = png(8, 6, 40);
+    let pack = dd_pack(
+        dir.path(),
+        "a.dungeondraft_pack",
+        "AAAA1111",
+        "1",
+        &[("textures/objects/Crate.png", crate_png.clone())],
+    );
+    let address = "content://picked/1#/a.dungeondraft_pack";
+    let remote = Arc::new(Addresses::default());
+    let bytes = std::fs::read(&pack).unwrap();
+    remote.files.lock().unwrap().insert(address.into(), bytes);
+    std::fs::remove_file(&pack).unwrap();
+
+    let store = dir.path().join("store");
+    let files = Files::with_remote(Arc::clone(&remote) as Arc<dyn RemoteFiles>);
+    let mut lib = SqliteAssetLibrary::open_with(&store, files.clone()).unwrap();
+    let source = Path::new(address);
+    assert_eq!(lib.denies_third_party(source).unwrap(), None);
+    let before = remote.reads.load(Ordering::SeqCst);
+    let report = lib.import(source, &mut no_progress()).unwrap();
+    assert_eq!(
+        (report.pack.name.as_str(), report.new_assets),
+        ("Test AAAA1111", 1)
+    );
+    let reads = remote.reads.load(Ordering::SeqCst) - before;
+    assert!(reads <= 4, "the file table in one block: {reads} reads");
+    assert!(
+        lib.import(source, &mut no_progress())
+            .unwrap()
+            .already_imported
+    );
+
+    let hash = hash_of(&crate_png);
+    assert_eq!(lib.read(&hash).unwrap(), crate_png);
+    assert_eq!(lib.locations(&hash).unwrap()[0].file, source);
+    let decoder = AssetImageDecoder::open_with(&store, files).unwrap();
+    assert_eq!(decoder.decode(&hash, 64).unwrap().width, 8);
+
+    remote.files.lock().unwrap().clear();
+    assert!(matches!(
+        lib.read(&hash),
+        Err(AssetError::SourceMissing { .. })
+    ));
+    let elsewhere = SqliteAssetLibrary::open(&store).unwrap();
+    assert!(matches!(
+        elsewhere.read(&hash),
+        Err(AssetError::SourceMissing { .. })
+    ));
 }
 
 #[test]

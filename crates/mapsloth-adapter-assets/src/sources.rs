@@ -3,8 +3,6 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs::File,
-    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -12,7 +10,10 @@ use mapsloth_application::ports::AssetError;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::pck;
+use crate::{
+    files::{self, Files},
+    pck,
+};
 
 /// Image formats the library accepts (ADR-0025).
 const IMAGE_EXTENSIONS: &[&str] = &["png", "webp", "jpg", "jpeg"];
@@ -30,23 +31,8 @@ pub struct Location {
 
 impl Location {
     /// Reads the bytes. A missing file is reported as `NotFound`.
-    pub fn read(&self) -> std::io::Result<Vec<u8>> {
-        let mut file = File::open(&self.file)?;
-        // Offset and size come from the pack's file table (or an old
-        // index): check them before reserving `size` bytes.
-        let end = self.offset.unwrap_or(0).checked_add(self.size);
-        if end.is_none_or(|end| end > file.metadata().map_or(0, |m| m.len())) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "the asset lies outside its file",
-            ));
-        }
-        if let Some(offset) = self.offset {
-            file.seek(SeekFrom::Start(offset))?;
-        }
-        let mut bytes = vec![0; self.size as usize];
-        file.read_exact(&mut bytes)?;
-        Ok(bytes)
+    pub fn read(&self, files: &Files) -> std::io::Result<Vec<u8>> {
+        files.read(&self.file, self.offset.unwrap_or(0), self.size)
     }
 }
 
@@ -80,11 +66,11 @@ pub struct ScannedPack {
 }
 
 /// Scans a `.dungeondraft_pack` file or a folder of images.
-pub fn scan(source: &Path) -> Result<ScannedPack, AssetError> {
+pub fn scan(files: &Files, source: &Path) -> Result<ScannedPack, AssetError> {
     if source.is_dir() {
         scan_folder(source)
-    } else if source.is_file() {
-        scan_dungeondraft(source)
+    } else if source.is_file() || files::address(source).is_some() {
+        scan_dungeondraft(files, source)
     } else {
         Err(AssetError::Io(format!(
             "{} doesn't exist",
@@ -173,18 +159,19 @@ pub fn strip_trailing_commas(text: &str) -> String {
     out
 }
 
-fn read_entry(pack: &Path, entry: &pck::Entry) -> Result<Vec<u8>, AssetError> {
+fn read_entry(files: &Files, pack: &Path, entry: &pck::Entry) -> Result<Vec<u8>, AssetError> {
     Location {
         file: pack.to_path_buf(),
         offset: Some(entry.offset),
         size: entry.size,
     }
-    .read()
+    .read(files)
     .map_err(|e| AssetError::Io(format!("{}: {e}", pack.display())))
 }
 
 /// The pack's tag files: path (without extension) → tag names, and tag sets.
 fn read_tags(
+    files: &Files,
     pack: &Path,
     entries: &[pck::Entry],
     prefix: &str,
@@ -195,7 +182,7 @@ fn read_tags(
         .iter()
         .filter(|e| e.path.starts_with(prefix) && e.path.ends_with(".dungeondraft_tags"))
     {
-        let text = String::from_utf8_lossy(&read_entry(pack, entry)?).into_owned();
+        let text = String::from_utf8_lossy(&read_entry(files, pack, entry)?).into_owned();
         let tags: DungeondraftTags =
             serde_json::from_str(&strip_trailing_commas(&text)).unwrap_or_default();
         for (tag, paths) in tags.tags {
@@ -218,21 +205,25 @@ fn read_tags(
 
 /// The name of the `.dungeondraft_pack` at `pack` if its `pack.json`
 /// explicitly asks other mapping software not to read it (ADR-0031).
-pub fn dungeondraft_denies_third_party(pack: &Path) -> Result<Option<String>, AssetError> {
-    let entries = pck::read_entries(pack)?;
-    let (meta, _) = dungeondraft_meta(pack, &entries)?;
+pub fn dungeondraft_denies_third_party(
+    files: &Files,
+    pack: &Path,
+) -> Result<Option<String>, AssetError> {
+    let entries = pck::read_entries(files, pack)?;
+    let (meta, _) = dungeondraft_meta(files, pack, &entries)?;
     Ok((meta.allow_3rd_party_mapping_software_to_read == Some(false)).then_some(meta.name))
 }
 
 /// Only the tag sets of a `.dungeondraft_pack` (to fill in indexes made
 /// before tag sets were stored).
-pub fn dungeondraft_tag_sets(pack: &Path) -> Result<TagSets, AssetError> {
-    let entries = pck::read_entries(pack)?;
-    let (_, prefix) = dungeondraft_meta(pack, &entries)?;
-    Ok(read_tags(pack, &entries, &prefix)?.1)
+pub fn dungeondraft_tag_sets(files: &Files, pack: &Path) -> Result<TagSets, AssetError> {
+    let entries = pck::read_entries(files, pack)?;
+    let (_, prefix) = dungeondraft_meta(files, pack, &entries)?;
+    Ok(read_tags(files, pack, &entries, &prefix)?.1)
 }
 
 fn dungeondraft_meta(
+    files: &Files,
     pack: &Path,
     entries: &[pck::Entry],
 ) -> Result<(DungeondraftMeta, String), AssetError> {
@@ -241,17 +232,17 @@ fn dungeondraft_meta(
         .find(|e| e.path.starts_with("res://packs/") && e.path.ends_with("/pack.json"))
         .ok_or_else(|| AssetError::Invalid(format!("{} has no pack.json", pack.display())))?;
     let meta: DungeondraftMeta = serde_json::from_str(&strip_trailing_commas(
-        &String::from_utf8_lossy(&read_entry(pack, meta_entry)?),
+        &String::from_utf8_lossy(&read_entry(files, pack, meta_entry)?),
     ))
     .map_err(|e| AssetError::Invalid(format!("pack.json: {e}")))?;
     let prefix = format!("res://packs/{}/", meta.id);
     Ok((meta, prefix))
 }
 
-fn scan_dungeondraft(pack: &Path) -> Result<ScannedPack, AssetError> {
-    let entries = pck::read_entries(pack)?;
-    let (meta, prefix) = dungeondraft_meta(pack, &entries)?;
-    let (tags_by_path, tag_sets) = read_tags(pack, &entries, &prefix)?;
+fn scan_dungeondraft(files: &Files, pack: &Path) -> Result<ScannedPack, AssetError> {
+    let entries = pck::read_entries(files, pack)?;
+    let (meta, prefix) = dungeondraft_meta(files, pack, &entries)?;
+    let (tags_by_path, tag_sets) = read_tags(files, pack, &entries, &prefix)?;
 
     let assets = entries
         .iter()
@@ -368,7 +359,7 @@ mod tests {
                 offset,
                 size,
             }
-            .read()
+            .read(&Files::default())
         };
         assert_eq!(read(Some(2), 3).unwrap(), b"234");
         assert_eq!(read(None, 10).unwrap(), b"0123456789");

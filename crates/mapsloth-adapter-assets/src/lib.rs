@@ -4,6 +4,7 @@
 //! hash, size, names, tags and where its bytes are; nothing is copied
 //! (ADR-0009, ADR-0023).
 
+mod files;
 mod index;
 mod pck;
 mod sources;
@@ -14,6 +15,7 @@ use std::{
     sync::{Mutex, PoisonError, mpsc},
 };
 
+pub use files::{Files, RemoteFiles};
 use mapsloth_application::ports::{
     AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
     DecodedImage, ImportReport, PackInfo,
@@ -25,27 +27,35 @@ use sha2::{Digest, Sha256};
 /// The asset library stored in a directory (`index.sqlite`).
 pub struct SqliteAssetLibrary {
     conn: Connection,
+    files: Files,
 }
 
 impl SqliteAssetLibrary {
     /// Opens the library in `dir`, creating it if needed.
     pub fn open(dir: &Path) -> Result<Self, AssetError> {
+        Self::open_with(dir, Files::default())
+    }
+
+    /// Opens the library in `dir`, whose packs are read from `files`.
+    pub fn open_with(dir: &Path, files: Files) -> Result<Self, AssetError> {
         std::fs::create_dir_all(dir)
             .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
         let mut conn = index::open(&dir.join("index.sqlite"))?;
         // Indexes made before tag sets were stored: read them from the packs
         // once (a pack that is gone stays without sets until re-imported).
         for (id, source) in index::packs_missing_tag_sets(&conn)? {
-            let sets = sources::dungeondraft_tag_sets(Path::new(&source)).unwrap_or_default();
+            let sets =
+                sources::dungeondraft_tag_sets(&files, Path::new(&source)).unwrap_or_default();
             index::store_tag_sets(&mut conn, &id, &sets)?;
         }
-        Ok(Self { conn })
+        Ok(Self { conn, files })
     }
 }
 
 /// Hashes and measures every asset in parallel. Assets that aren't decodable
 /// images are skipped. `progress(done, total)` runs on the calling thread.
 fn hash_assets(
+    files: &Files,
     assets: Vec<sources::SourceAsset>,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<index::Row>, AssetError> {
@@ -63,7 +73,7 @@ fn hash_assets(
                 for asset in part {
                     let row = asset
                         .location
-                        .read()
+                        .read(files)
                         .map_err(|e| {
                             AssetError::Io(format!("{}: {e}", asset.location.file.display()))
                         })
@@ -125,7 +135,7 @@ impl AssetLibrary for SqliteAssetLibrary {
         source: &Path,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<ImportReport, AssetError> {
-        let scanned = sources::scan(source)?;
+        let scanned = sources::scan(&self.files, source)?;
         let source_path = source
             .canonicalize()
             .unwrap_or_else(|_| source.to_path_buf());
@@ -147,7 +157,7 @@ impl AssetLibrary for SqliteAssetLibrary {
                 already_imported: true,
             });
         }
-        let rows = hash_assets(scanned.assets, progress)?;
+        let rows = hash_assets(&self.files, scanned.assets, progress)?;
         pack.assets = rows.len();
         let new_assets = index::store_pack(
             &mut self.conn,
@@ -172,8 +182,8 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 
     fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError> {
-        if source.is_file() {
-            sources::dungeondraft_denies_third_party(source)
+        if source.is_file() || files::address(source).is_some() {
+            sources::dungeondraft_denies_third_party(&self.files, source)
         } else {
             Ok(None)
         }
@@ -196,7 +206,7 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
-        read_asset(&index::locations(&self.conn, hash)?, hash)
+        read_asset(&self.files, &index::locations(&self.conn, hash)?, hash)
     }
 
     fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
@@ -206,12 +216,13 @@ impl AssetLibrary for SqliteAssetLibrary {
 
 /// Reads `hash` from the first of its locations that still exists.
 fn read_asset(
+    files: &Files,
     locations: &[(String, sources::Location)],
     hash: &ContentHash,
 ) -> Result<Vec<u8>, AssetError> {
     let mut missing = None;
     for (pack, location) in locations {
-        match location.read() {
+        match location.read(files) {
             Ok(bytes) => return Ok(bytes),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 missing.get_or_insert(AssetError::SourceMissing {
@@ -245,12 +256,19 @@ fn decode(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
 /// Holds its own index connection, used only to look up locations.
 pub struct AssetImageDecoder {
     conn: Mutex<Connection>,
+    files: Files,
 }
 
 impl AssetImageDecoder {
     /// Opens the library in `dir` for decoding.
     pub fn open(dir: &Path) -> Result<Self, AssetError> {
+        Self::open_with(dir, Files::default())
+    }
+
+    /// Opens the library in `dir`, whose packs are read from `files`.
+    pub fn open_with(dir: &Path, files: Files) -> Result<Self, AssetError> {
         Ok(Self {
+            files,
             conn: Mutex::new(index::open(&dir.join("index.sqlite"))?),
         })
     }
@@ -263,7 +281,7 @@ impl AssetImages for AssetImageDecoder {
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
         let locations = index::locations(&conn, hash)?;
         drop(conn);
-        let bytes = read_asset(&locations, hash)?;
+        let bytes = read_asset(&self.files, &locations, hash)?;
         let mut image =
             decode(&bytes).map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
         if image.width().max(image.height()) > max_side {

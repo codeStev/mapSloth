@@ -127,3 +127,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0113](0113-parity-covers-panels-queries-and-the-bridge.md) | Parity covers panels, queries and the bridge | Proposed |
 | [0114](0114-android-test-builds-are-an-app-of-their-own.md) | Android test builds are an app of their own | Proposed |
 | [0115](0115-installing-builds-from-within-the-android-app.md) | Installing builds from within the Android app | Proposed |
+| [0116](0116-packs-read-through-an-address.md) | Packs read through an address | Proposed |

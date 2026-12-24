@@ -2,6 +2,7 @@ package app.mapsloth
 
 import app.mapsloth.bridge.BuildSource
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Outputs
 import app.mapsloth.bridge.Ports
 import app.mapsloth.bridge.Printer
 import app.mapsloth.bridge.Roots
@@ -16,4 +17,7 @@ fun testCore(
     printer: Printer = Printer {},
     sharer: Sharer = Sharer {},
     builds: BuildSource = NoBuilds,
-): Core = Core(files, folder, Ports(MemoryVault(), Roots { emptyList() }, printer, sharer, SoundPlayer {}, builds))
+): Core {
+    val outputs = Outputs(printer, sharer, SoundPlayer {})
+    return Core(files, folder, Ports(MemoryVault(), Roots { emptyList() }, NoPackFiles, outputs, builds))
+}

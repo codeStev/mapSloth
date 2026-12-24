@@ -15,7 +15,7 @@ use mapsloth_ui_slint::{
     Services,
     testing::{TestWindow, on_ui_thread},
 };
-use mapsloth_wiring::{Wired, wire};
+use mapsloth_wiring::{Files, Wired, wire};
 
 /// The window draws nothing here (no OpenGL).
 struct NoViewport;
@@ -50,7 +50,7 @@ fn services(root: &std::path::Path) -> Services {
         prefabs,
         links,
         printer,
-    } = wire(&crate::dirs(root), None).expect("the adapters start");
+    } = wire(&crate::dirs(root), None, Files::default()).expect("the adapters start");
     Services {
         repository,
         ids,

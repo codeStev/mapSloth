@@ -266,7 +266,7 @@ class Core(
                 themes = File(folder, "Themes").path,
             ),
             listener,
-            SystemDevice(ports.vault, ports.roots),
+            SystemDevice(ports.vault, ports.roots, ports.files),
         )
     }
 
@@ -277,7 +277,11 @@ class Core(
     /** Sending to a running VTT. */
     val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), ppc(exportResolution)) }
 
-    private val sounds = DoorSounds({ session.doorSound(it) }, ports.sounds, say = { main.post { status = it } })
+    /** Which packs an import takes. */
+    val packs = PackPicker(folder, ports.files) { send(Intent.ImportPacks) }
+
+    private val sounds =
+        DoorSounds({ session.doorSound(it) }, ports.outputs.sounds, say = { main.post { status = it } })
 
     /** Print mode. */
     val print = Print(session.printForm(), session.printPosters(), session.printPapers()) { send(it) }
@@ -409,10 +413,10 @@ class Core(
     private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
 
     /** Hands [pdf] to a printer. */
-    fun print(pdf: File) = ports.printer.print(pdf)
+    fun print(pdf: File) = ports.outputs.printer.print(pdf)
 
     /** Hands [files] to other apps. */
-    fun share(files: List<File>) = ports.sharer.share(files)
+    fun share(files: List<File>) = ports.outputs.sharer.share(files)
 
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {
@@ -468,17 +472,11 @@ class Core(
                 val path = exportName?.let { File(exports, "$it.$extension").path }
                 send(Intent.Answer(Answer.Path(path)))
             }
-            // Packs live in the shared folder (ADR-0097): all of them are
-            // offered; the index skips what it has already.
             event is Event.AskPacks -> {
-                val files = folder.walkTopDown()
-                    .filter { f -> f.isFile && event.filter.extensions.any { f.name.endsWith(".$it") } }
-                    .map { it.path }
-                    .toList()
-                send(Intent.Answer(Answer.Paths(files)))
-                // The desktop asks with a file dialog; here an empty folder
-                // would otherwise do nothing visible.
-                if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
+                send(Intent.Answer(Answer.Paths(packs.answer(event.filter.extensions))))
+                // The desktop asks with a file dialog; here nothing to
+                // import would otherwise do nothing visible.
+                packs.note?.let { status = it }
             }
             // Assets may have become known: ask for their thumbnails again.
             event is Event.LibraryImported -> {

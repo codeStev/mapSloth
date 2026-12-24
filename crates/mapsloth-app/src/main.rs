@@ -14,7 +14,7 @@ use mapsloth_application::settings::SettingsStore;
 use mapsloth_mcp::{McpService, Ports, SERVICE_ID, configured_url, run_stdio_bridge};
 use mapsloth_render::GlViewport;
 use mapsloth_ui_slint::{Services, run, startup_error};
-use mapsloth_wiring::{Dirs, Wired, settings_store, wire};
+use mapsloth_wiring::{Dirs, Files, Wired, settings_store, wire};
 
 fn env(key: &str) -> Option<PathBuf> {
     std::env::var_os(key)
@@ -89,7 +89,7 @@ fn services(dirs: &Dirs) -> Result<Services, String> {
         prefabs,
         links,
         printer,
-    } = wire(dirs, None)?;
+    } = wire(dirs, None, Files::default())?;
     let mcp = McpService::new(Ports {
         images: Arc::clone(&images),
         prefabs: Box::new(FilePrefabStore::new(dirs.prefabs())),

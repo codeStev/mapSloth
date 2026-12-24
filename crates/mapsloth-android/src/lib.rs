@@ -13,8 +13,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-use device::DeviceSecretStore;
-pub use device::{Device, DeviceError};
+pub use device::{Device, DeviceError, FileError};
+use device::{DeviceFiles, DeviceSecretStore};
 use look::Look;
 pub use look::{ThemeColors, ThemeRow};
 use mapsloth_render::GlViewport;
@@ -40,7 +40,7 @@ use mapsloth_session::{
     plugin_api::{DoorSoundFiles, Handled, Shape},
     print_pieces, print_result_sizes, stamp_thumbnail,
 };
-use mapsloth_wiring::{Roots, Wired, wire};
+use mapsloth_wiring::{Files, Roots, Wired, wire};
 
 uniffi::setup_scaffolding!("mapsloth_android");
 // The session's mirror of the domain's point (ADR-0101).
@@ -444,6 +444,7 @@ impl MapSloth {
         };
         let trusted = Arc::clone(&device);
         let roots: Roots = Arc::new(move || trusted.trusted_roots());
+        let files = Files::with_remote(Arc::new(DeviceFiles(Arc::clone(&device))));
         let Wired {
             repository,
             mut ids,
@@ -458,7 +459,7 @@ impl MapSloth {
             prefabs,
             links,
             printer,
-        } = wire(&dirs, Some(roots)).map_err(|reason| StartError::Files { reason })?;
+        } = wire(&dirs, Some(roots), files).map_err(|reason| StartError::Files { reason })?;
         let cache = ImageCache::new(Arc::clone(&images), 2, IMAGE_CACHE_BYTES);
         let woken = Arc::clone(&listener);
         cache.set_wake(move || woken.images_ready());
@@ -1293,6 +1294,12 @@ mod tests {
         }
         fn trusted_roots(&self) -> Vec<Vec<u8>> {
             Vec::new()
+        }
+        fn file_size(&self, _: String) -> Result<u64, FileError> {
+            Err(FileError::Missing)
+        }
+        fn read_file(&self, _: String, _: u64, _: u32) -> Result<Vec<u8>, FileError> {
+            Err(FileError::Missing)
         }
     }
 

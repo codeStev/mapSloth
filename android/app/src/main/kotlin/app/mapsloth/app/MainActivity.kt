@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Outputs
 import app.mapsloth.bridge.Ports
+import app.mapsloth.platform.ContentPackFiles
 import app.mapsloth.platform.GitHubBuildSource
 import app.mapsloth.platform.KeystoreVault
 import app.mapsloth.platform.SystemPrinter
@@ -62,9 +64,8 @@ class MainActivity : ComponentActivity() {
             Ports(
                 KeystoreVault(this),
                 SystemRoots(),
-                SystemPrinter(this),
-                SystemSharer(this),
-                SystemSoundPlayer(),
+                ContentPackFiles(this),
+                Outputs(SystemPrinter(this), SystemSharer(this), SystemSoundPlayer()),
                 GitHubBuildSource(this),
             ),
         )
