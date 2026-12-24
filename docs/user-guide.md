@@ -81,6 +81,8 @@ Snapping (status bar): grid snapping (off, cells, half cells, centers; a click o
 | Enter | Finish the polygon or wall being drawn |
 | Esc | Cancel what's being drawn or dragged; again: leave the current tool |
 
+On Android tablets, **⋮ › Find a command…** opens the command palette. These shortcuts work there too with a keyboard attached (Esc leaves a text field first). A mouse draws with its left button; the other buttons move the view, the wheel zooms, and with Shift or Alt it turns what is put down.
+
 ## Map size
 **File › New map** (Ctrl+N) asks for the map's width and height in grid cells. To change it later, add or remove cells where you need them: in **Map › Map size…** pick a side (**Left**, **Right**, **Top**, **Bottom**), the number of cells, and press **Add** or **Remove** (one undo step). At the left and top, everything on the map moves along, so nothing changes its place on the map: objects, floors, paths, liquids, terrain and paint sheets on every level, walls with their doors, lights, notes and portals; the view moves with it. Removing cells never deletes anything: if objects, walls or other elements would end up outside the map, MapSloth lists them and asks first; they stay in the map file and come back when the map grows again. Terrain and paint sheets are cut off at the removed cells (Undo brings them back); new cells get the first terrain slot (paint sheets stay unpainted). On hex grids, rows (hex rows) or columns (hex columns) are added or removed at the top or left two at a time, so the hexes stay aligned.
 

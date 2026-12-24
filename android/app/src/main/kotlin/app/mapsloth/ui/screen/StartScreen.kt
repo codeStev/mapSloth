@@ -46,7 +46,7 @@ import java.text.DateFormat
 import java.util.Date
 
 /** Size of a new map in cells (the desktop's default too). */
-private val NEW_MAP = Point(30.0, 20.0)
+internal val NEW_MAP = Point(30.0, 20.0)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
