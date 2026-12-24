@@ -21,6 +21,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: **portals** show on the map with their names and links; with one selected, **Go to** follows it and **Link map…** links it to a portal in another map.
 - Android: the library's **Stamps** tab (search, pictures, a tap picks one for the Stamp tool), **Browse** (categories, packs, tag sets, tags) and **Import images…** for a folder of images in `Documents/MapSloth`.
 - Android: **⋮ › Find a command…** is the desktop's command palette (tools, commands, stamps and assets by name). With a **keyboard** attached the desktop's shortcuts work, with a **mouse** the wheel zooms (Shift or Alt with it turns what is put down) and the other buttons move the view.
+- **Locked layers**: the lock beside a layer's eye keeps what is on it from being picked or changed; clicks go through to what lies below. Saved with the map, on the desktop and Android; the assistant can lock layers too (MCP `edit_layer`).
 - **Tool wheel**: the mouse's Back button (**View › Tool wheel button** picks another), or the S Pen's side button while hovering on Android, opens a wheel around the pointer with the six tools used last, undo and redo.
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: test builds install as an app of their own, **MapSloth Test** with a red icon, beside the released one; both use the maps and packs in `Documents/MapSloth`.

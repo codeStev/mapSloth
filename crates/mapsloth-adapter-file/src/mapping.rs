@@ -415,6 +415,7 @@ fn layer(l: &LayerDto) -> Result<Layer> {
         opacity: l.opacity,
         // Absent: the kind's default (ADR-0084).
         tiles: l.tiles.unwrap_or(Layer::tiles_by_default(kind)),
+        locked: l.locked,
         opaque: opaque(l.extra.clone()),
     })
 }
@@ -774,6 +775,7 @@ fn layer_dto<'a>(l: &Layer, paints: impl Iterator<Item = &'a Paint>) -> Result<L
         opacity: l.opacity,
         // Written only where it isn't the kind's default.
         tiles: (l.tiles != Layer::tiles_by_default(l.kind)).then_some(l.tiles),
+        locked: l.locked,
         paints: paints
             .map(|p| {
                 Ok(PaintDto {

@@ -98,6 +98,9 @@ pub struct Layer {
     /// of into the image (ADR-0084): hidden ones on GM layers, revealed in
     /// play. Overhead layers stay in the image.
     pub tiles: bool,
+    /// Its objects, fills and paint can't be picked or changed (ADR-0122);
+    /// it shows and exports as ever.
+    pub locked: bool,
     /// File content not modeled by the domain.
     pub opaque: Opaque,
 }
@@ -112,6 +115,7 @@ impl Layer {
             visible: true,
             opacity: 1.0,
             tiles: Self::tiles_by_default(kind),
+            locked: false,
             opaque: Opaque::default(),
         }
     }
@@ -315,7 +319,7 @@ impl Scene {
     }
 
     /// Objects on visible layers, bottom to top: layers in order, objects
-    /// in draw order within their layer. This is what's drawn and hit.
+    /// in draw order within their layer. This is what's drawn.
     pub fn visible_objects(&self) -> impl Iterator<Item = &PlacedObject> {
         self.layers
             .iter()
@@ -328,6 +332,23 @@ impl Scene {
         self.layers
             .iter()
             .filter(|l| l.visible)
+            .flat_map(move |l| self.fills.iter().filter(move |f| f.layer == l.id))
+    }
+
+    /// [`Scene::visible_objects`] on layers that aren't locked: what can be
+    /// picked and changed (ADR-0122).
+    pub fn editable_objects(&self) -> impl Iterator<Item = &PlacedObject> {
+        self.layers
+            .iter()
+            .filter(|l| l.visible && !l.locked)
+            .flat_map(move |l| self.objects.iter().filter(move |o| o.layer == l.id))
+    }
+
+    /// [`Scene::visible_fills`] on layers that aren't locked.
+    pub fn editable_fills(&self) -> impl Iterator<Item = &Fill> {
+        self.layers
+            .iter()
+            .filter(|l| l.visible && !l.locked)
             .flat_map(move |l| self.fills.iter().filter(move |f| f.layer == l.id))
     }
 

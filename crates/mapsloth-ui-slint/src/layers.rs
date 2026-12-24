@@ -43,6 +43,7 @@ pub fn show(ui: &MainWindow, s: &State) {
             name: l.name.into(),
             kind: l.role.into(),
             visible: l.visible,
+            locked: l.locked,
             target: l.target,
             holds_objects: true,
             tiles: l.tiles.into(),
@@ -152,6 +153,11 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
     ui.on_layer_visible_toggled(with_state(ui, state, |ui, s, id: SharedString| {
         if let Some(id) = parse_id(&id) {
             send(ui, s, Intent::ToggleLayerVisible(id));
+        }
+    }));
+    ui.on_layer_locked_toggled(with_state(ui, state, |ui, s, id: SharedString| {
+        if let Some(id) = parse_id(&id) {
+            send(ui, s, Intent::ToggleLayerLocked(id));
         }
     }));
     ui.on_layer_added(action(ui, state, |ui, s| {

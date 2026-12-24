@@ -24,6 +24,7 @@ impl Command for PlaceObjectCommand {
         scene
             .layer(self.object.layer)
             .ok_or(CommandError::UnknownLayer(self.object.layer))?;
+        check_unlocked(scene, self.object.layer)?;
         if scene.object(self.object.id).is_some() {
             return Err(CommandError::DuplicateObject(self.object.id));
         }
@@ -52,6 +53,7 @@ impl Command for RemoveObjectCommand {
         let index = scene
             .object_index(self.id)
             .ok_or(CommandError::UnknownObject(self.id))?;
+        check_unlocked(scene, scene.objects[index].layer)?;
         let object = scene.objects.remove(index);
         Ok(Box::new(PlaceObjectCommand {
             object,
@@ -75,11 +77,11 @@ pub struct SetAppearanceCommand {
 
 impl Command for SetAppearanceCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
-        let object = scene
-            .objects
-            .iter_mut()
-            .find(|o| o.id == self.id)
+        let index = scene
+            .object_index(self.id)
             .ok_or(CommandError::UnknownObject(self.id))?;
+        check_unlocked(scene, scene.objects[index].layer)?;
+        let object = &mut scene.objects[index];
         let previous = std::mem::replace(&mut object.appearance, self.appearance);
         Ok(Box::new(SetAppearanceCommand {
             id: self.id,
@@ -103,11 +105,11 @@ pub struct TransformObjectCommand {
 
 impl Command for TransformObjectCommand {
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError> {
-        let object = scene
-            .objects
-            .iter_mut()
-            .find(|o| o.id == self.id)
+        let index = scene
+            .object_index(self.id)
             .ok_or(CommandError::UnknownObject(self.id))?;
+        check_unlocked(scene, scene.objects[index].layer)?;
+        let object = &mut scene.objects[index];
         let previous = std::mem::replace(&mut object.transform, self.transform);
         Ok(Box::new(TransformObjectCommand {
             id: self.id,

@@ -277,6 +277,9 @@ pub enum Intent {
     RemoveTerrain,
     /// Show or hide a layer.
     ToggleLayerVisible(LayerId),
+    /// Lock or unlock a layer: what is on a locked one can't be picked or
+    /// changed.
+    ToggleLayerLocked(LayerId),
     /// Add a layer above the target layer; new objects go on it.
     AddLayer,
     /// Remove the target layer (its content goes to the next one).
@@ -1002,6 +1005,7 @@ impl Session {
             Intent::MoveSelectionToLevel(index) => self.move_selection_to_level(index, cx.ids),
             Intent::RemoveTerrain => self.remove_terrain(),
             Intent::ToggleLayerVisible(id) => self.toggle_layer_visible(id),
+            Intent::ToggleLayerLocked(id) => self.toggle_layer_locked(id),
             Intent::AddLayer => self.add_layer(cx.ids),
             Intent::RemoveLayer => self.remove_layer(),
             Intent::MoveLayer(steps) => self.move_layer(steps),

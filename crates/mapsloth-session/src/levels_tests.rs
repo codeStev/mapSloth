@@ -94,6 +94,42 @@ fn hiding_a_layer_drops_its_objects_from_the_selection() {
 }
 
 #[test]
+fn what_is_on_a_locked_layer_can_t_be_picked_or_changed() {
+    let mut f = Fixture::new();
+    let id = place(&mut f);
+    f.session.selection_mut().set([id]);
+    let objects = f.session.layer_rows()[2].id;
+    f.send(Intent::ToggleLayerLocked(objects));
+    assert_eq!(
+        status(&mut f),
+        "Objects locked: what is on it stays as it is"
+    );
+    let row = &f.session.layer_rows()[2];
+    assert!(row.locked && row.visible);
+    assert!(f.session.selection().is_empty());
+    f.send(Intent::SelectAll);
+    assert!(f.session.selection().is_empty());
+    assert!(!f.session.can_remove_layer(), "it is the target layer");
+    f.send(Intent::RemoveLayer);
+    assert_eq!(
+        status(&mut f),
+        "Could not remove the layer: the layer Objects is locked"
+    );
+    // Undo goes back through the locking, then the placing.
+    f.send(Intent::Undo);
+    assert!(!f.session.layer_rows()[2].locked);
+    f.send(Intent::Undo);
+    assert!(f.session.document().scene().object(id).is_none());
+    f.send(Intent::Redo);
+    f.send(Intent::Redo);
+    assert!(f.session.layer_rows()[2].locked);
+    f.send(Intent::ToggleLayerLocked(objects));
+    assert_eq!(status(&mut f), "Objects unlocked");
+    f.send(Intent::SelectAll);
+    assert_eq!(f.session.selection().ids(), [id]);
+}
+
+#[test]
 fn the_target_layer_s_role_tiles_and_opacity_change() {
     let mut f = Fixture::new();
     f.send(Intent::SetLayerTiles(true));

@@ -528,6 +528,16 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
             "",
             "undone"
         );
+        // The lock beside the eye.
+        let locked = || {
+            use slint::Model;
+            let mut rows = app.ui.get_layer_rows().iter().collect::<Vec<_>>();
+            rows.retain(|r| r.name == "Objects");
+            rows.remove(0)
+        };
+        assert!(!locked().locked);
+        app.ui.invoke_layer_locked_toggled(locked().id);
+        assert!(locked().locked);
         let overhead = rows().into_iter().find(|r| r.0 == "Overhead").unwrap();
         app.ui.invoke_layer_targeted(overhead.2.into());
         assert!(

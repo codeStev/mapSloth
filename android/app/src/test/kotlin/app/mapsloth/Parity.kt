@@ -64,6 +64,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     is Intent.MoveSelectionToLevel -> "LevelsPanel.kt"
     Intent.RemoveTerrain -> "LevelsPanel.kt"
     is Intent.ToggleLayerVisible -> "LevelsPanel.kt"
+    is Intent.ToggleLayerLocked -> "LevelsPanel.kt"
     Intent.AddLayer -> "LevelsPanel.kt"
     Intent.RemoveLayer -> "LevelsPanel.kt"
     is Intent.MoveLayer -> "LevelsPanel.kt"

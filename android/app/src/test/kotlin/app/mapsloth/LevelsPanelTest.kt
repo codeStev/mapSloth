@@ -18,6 +18,7 @@ import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -87,6 +88,9 @@ class LevelsPanelTest {
         compose.onNodeWithContentDescription("Hide ${layer.name}").performClick()
         compose.onNodeWithContentDescription("Show ${layer.name}").assertExists()
         assertFalse(core.levels!!.layers.single { it.id == layer.id }.target)
+        compose.onNodeWithTag("layer-lock:${layer.name}").performClick()
+        compose.onNodeWithContentDescription("Unlock ${layer.name}").assertExists()
+        assertTrue(core.levels!!.layers.single { it.id == layer.id }.locked)
     }
 
     @Test

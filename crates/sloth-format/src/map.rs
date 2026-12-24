@@ -118,6 +118,9 @@ pub struct LayerDto {
     /// the image; absent: only on `gm` layers (ADR-0084).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tiles: Option<bool>,
+    /// What is on it can't be picked or changed in the editor (ADR-0122).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// Other fields (e.g. `elevation`, `blend`).
     #[serde(flatten)]
     pub extra: Extra,
