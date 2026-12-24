@@ -16,7 +16,7 @@ use mapsloth_domain::{
     fill::Fill,
     fluid::FluidKind,
     geometry::{Point, polygon_contains, rotate},
-    id::LevelId,
+    id::{LayerId, LevelId},
     level::{Level, LevelInfo, on_level},
     path::Path,
     scene::{ContentHash, Layer, PLACEHOLDER_SIZE, PlacedObject, Scene},
@@ -530,6 +530,8 @@ fn has_overhead_art(scene: &Scene) -> bool {
         .any(|l| {
             scene.objects.iter().any(|o| o.layer == l.id)
                 || scene.fills.iter().any(|f| f.layer == l.id)
+                || scene.paths_on(Some(l.id)).next().is_some()
+                || scene.fluids_on(Some(l.id)).next().is_some()
         })
 }
 
@@ -731,15 +733,23 @@ fn draw_scene(
     if let Some(terrain) = terrain::drawn(scene).filter(|_| below) {
         draw_terrain(canvas, terrain, assets, images, ppc, Splat::Ground);
     }
-    // Layer by layer (ADR-0043): each its fills, its paint (ADR-0056),
-    // then its objects.
+    // Layer by layer (ADR-0043): each its fills, its paths and liquids
+    // (ADR-0123), then its objects with its paint (ADR-0056).
     let plan = layers::draw_plan(scene);
     let walls = walls::level_art(scene, assets);
     // Door and portal images go with the wall art (ADR-0066).
     let art = art::placed(scene, assets, true, None);
     let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
         for piece in &walls {
-            draw_strip(canvas, &piece.path, &piece.strip(), assets, images, ppc);
+            draw_strip(
+                canvas,
+                &piece.path,
+                &piece.strip(),
+                assets,
+                images,
+                ppc,
+                1.0,
+            );
         }
         for object in &art {
             draw_object(canvas, object, assets, images, ppc, 1.0);
@@ -753,6 +763,7 @@ fn draw_scene(
         for fill in scene.fills.iter().filter(|f| f.layer == layer.id) {
             draw_fill(canvas, fill, assets, images, ppc, opacity);
         }
+        draw_ground_art(canvas, scene, Some(layer.id), assets, images, ppc, opacity);
         // Paint sheets in the object order: each right after the objects below it.
         let sheets = terrain::sheets(scene, layer.id);
         let mut sheets = sheets.iter().peekable();
@@ -771,10 +782,7 @@ fn draw_scene(
         for layer in &scene.layers[..plan.ground] {
             draw_layer(canvas, images, layer);
         }
-        for path in &scene.paths {
-            draw_path(canvas, path, assets, images, ppc);
-        }
-        draw_fluids(canvas, scene, ppc);
+        draw_ground_art(canvas, scene, None, assets, images, ppc, 1.0);
     }
     for (i, layer) in scene.layers.iter().enumerate().skip(plan.ground) {
         if i == plan.walls_before && below {
@@ -904,8 +912,33 @@ fn draw_path(
     assets: &dyn AssetLookup,
     images: &mut Images,
     ppc: f64,
+    opacity: f32,
 ) {
-    draw_strip(canvas, path, &paths::strip(path), assets, images, ppc);
+    draw_strip(
+        canvas,
+        path,
+        &paths::strip(path),
+        assets,
+        images,
+        ppc,
+        opacity,
+    );
+}
+
+/// The paths, then the liquids, on `layer` (`None`: the ground).
+fn draw_ground_art(
+    canvas: &mut Canvas,
+    scene: &Scene,
+    layer: Option<LayerId>,
+    assets: &dyn AssetLookup,
+    images: &mut Images,
+    ppc: f64,
+    opacity: f32,
+) {
+    for path in scene.paths_on(layer) {
+        draw_path(canvas, path, assets, images, ppc, opacity);
+    }
+    draw_fluids(canvas, scene, layer, ppc, opacity);
 }
 
 /// Draws `strip` (triangles) with `path`'s texture, width and fade.
@@ -916,6 +949,7 @@ fn draw_strip(
     assets: &dyn AssetLookup,
     images: &mut Images,
     ppc: f64,
+    opacity: f32,
 ) {
     if strip.is_empty() {
         return;
@@ -957,7 +991,8 @@ fn draw_strip(
                 let along = wa * t[0].along + wb * t[1].along + wc * t[2].along;
                 let across =
                     (wa * t[0].across + wb * t[1].across + wc * t[2].across).clamp(0.0, 1.0);
-                let alpha = smoothstep(0.0, fade, (across.min(1.0 - across) * 2.0) as f32);
+                let alpha =
+                    opacity * smoothstep(0.0, fade, (across.min(1.0 - across) * 2.0) as f32);
                 let u = (along / tile).rem_euclid(1.0);
                 let col = sample(&texture, u, across, true);
                 canvas.blend(
@@ -982,8 +1017,8 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 
 /// Liquids, shaded like the editor's still frame: shallow to deep color,
 /// foam along the shore. Channels: water (and custom), lava, swamp, acid.
-fn draw_fluids(canvas: &mut Canvas, scene: &Scene, ppc: f64) {
-    if scene.fluids.is_empty() {
+fn draw_fluids(canvas: &mut Canvas, scene: &Scene, layer: Option<LayerId>, ppc: f64, opacity: f32) {
+    if scene.fluids_on(layer).next().is_none() {
         return;
     }
     const SHALLOW: [[f32; 3]; 4] = [
@@ -1007,8 +1042,7 @@ fn draw_fluids(canvas: &mut Canvas, scene: &Scene, ppc: f64) {
     let fields: Vec<Option<FluidField>> = (0..4)
         .map(|c| {
             let of: Vec<_> = scene
-                .fluids
-                .iter()
+                .fluids_on(layer)
                 .filter(|f| channel(&f.kind) == c)
                 .collect();
             (!of.is_empty()).then(|| FluidField::of(scene.size, of))
@@ -1032,7 +1066,7 @@ fn draw_fluids(canvas: &mut Canvas, scene: &Scene, ppc: f64) {
                     let base = SHALLOW[i][k] + (DEEP[i][k] - SHALLOW[i][k]) * deep;
                     c[k] = base + (0.93 - base) * foam;
                 }
-                let a = cover * if i == 1 { 1.0 } else { 0.88 };
+                let a = cover * opacity * if i == 1 { 1.0 } else { 0.88 };
                 canvas.blend(x, y, [c[0] * a, c[1] * a, c[2] * a, a]);
             }
         }

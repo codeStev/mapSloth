@@ -5,13 +5,23 @@
 //! path's texture and width can be changed below the settings for new paths.
 
 use mapsloth_application::{limits, paths, selection::Element, snap};
-use mapsloth_domain::{command::CommandError, geometry::Point, id::PathId, scene::ContentHash};
+use mapsloth_domain::{
+    command::CommandError,
+    geometry::Point,
+    id::{LayerId, PathId},
+    path::Path,
+    scene::ContentHash,
+};
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
     PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::{brush, unit};
+use crate::{
+    brush,
+    layer_menu::{self, ChosenLayer},
+    unit,
+};
 
 /// Widths of the former width menu, in grid cells (older settings).
 const OLD_WIDTHS: [f64; 6] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0];
@@ -43,6 +53,24 @@ enum Join {
     Own,
 }
 
+/// What paths must share to become one.
+#[derive(Debug, Clone, PartialEq)]
+struct Look {
+    texture: ContentHash,
+    width: f64,
+    layer: Option<LayerId>,
+}
+
+impl Look {
+    fn of(path: &Path) -> Self {
+        Self {
+            texture: path.texture.clone(),
+            width: path.width,
+            layer: path.layer,
+        }
+    }
+}
+
 /// Draws paths.
 #[derive(Debug)]
 pub struct PathTool {
@@ -54,6 +82,8 @@ pub struct PathTool {
     texture: Option<ContentHash>,
     /// Width of new paths in grid cells.
     width: f64,
+    /// The layer new paths go on.
+    layer: ChosenLayer,
     /// The width slider is moving the selected path (an open transaction).
     widening: bool,
     click: Option<Click>,
@@ -69,6 +99,7 @@ impl Default for PathTool {
             continued: None,
             texture: None,
             width: 1.5,
+            layer: ChosenLayer::default(),
             widening: false,
             click: None,
             stroke: Vec::new(),
@@ -82,10 +113,15 @@ fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
 
-/// The ends of the level's open paths.
+/// The ends of the level's open paths that can be edited.
 fn ends(view: &ToolView) -> Vec<End> {
     let mut out = Vec::new();
-    for p in view.scene.paths.iter().filter(|p| !p.closed) {
+    let open = view
+        .scene
+        .paths
+        .iter()
+        .filter(|p| !p.closed && view.scene.is_editable(p.layer));
+    for p in open {
         if let (Some(&first), Some(&last)) = (p.points.first(), p.points.last())
             && p.points.len() >= 2
         {
@@ -162,18 +198,22 @@ impl PathTool {
 
     /// The look of the line being drawn: the continued path's, else the
     /// one for new paths.
-    fn look_of(&self, cx: &ToolContext, continued: Option<End>) -> Option<(ContentHash, f64)> {
+    fn look_of(&self, cx: &ToolContext, continued: Option<End>) -> Option<Look> {
         match continued {
-            Some(end) => cx
-                .editor
-                .scene()
-                .path(end.path)
-                .map(|p| (p.texture.clone(), p.width)),
+            Some(end) => cx.editor.scene().path(end.path).map(|p| Look {
+                texture: p.texture.clone(),
+                width: p.width,
+                layer: p.layer,
+            }),
             None => self
                 .texture
                 .clone()
                 .or_else(|| cx.picked_asset.cloned())
-                .map(|t| (t, self.width)),
+                .map(|texture| Look {
+                    texture,
+                    width: self.width,
+                    layer: self.layer.of(cx.editor.scene()),
+                }),
         }
     }
 
@@ -184,7 +224,7 @@ impl PathTool {
     fn finish_at(&mut self, cx: &mut ToolContext, join: Option<Join>) {
         let draft = std::mem::take(&mut self.draft);
         let continued = self.continued.take();
-        let Some((texture, width)) = self.look_of(cx, continued) else {
+        let Some(look) = self.look_of(cx, continued) else {
             cx.say(if continued.is_some() {
                 "The path being continued is gone"
             } else {
@@ -217,8 +257,7 @@ impl PathTool {
             }
             Some(Join::End(end)) => {
                 if let Some(p) = scene.path(end.path)
-                    && p.texture == texture
-                    && p.width == width
+                    && look == Look::of(p)
                 {
                     // Then the other path from that end on.
                     let mut rest = ending_at(&p.points, end.at_start);
@@ -253,7 +292,14 @@ impl PathTool {
                     c.path
                 }
                 None => {
-                    let id = paths::add_path(cx.editor, cx.ids, points, width, texture)?;
+                    let id = paths::add_path(
+                        cx.editor,
+                        cx.ids,
+                        points,
+                        look.width,
+                        look.texture,
+                        look.layer,
+                    )?;
                     if closed {
                         paths::edit_path(cx.editor, id, |p| p.closed = true)?;
                     }
@@ -273,7 +319,7 @@ impl PathTool {
                     (true, ..) => "Path closed into a loop",
                     (_, Some(_), ..) => "Paths joined into one",
                     (_, None, Some(Join::End(_)), _) => {
-                        "Path ends at the other path (a different texture or width: they stay two paths)"
+                        "Path ends at the other path (a different texture, width or layer: they stay two paths)"
                     }
                     (.., Some(_)) => "Path continued",
                     _ => "Path added",
@@ -478,10 +524,10 @@ impl Tool for PathTool {
     }
 
     fn hint(&self) -> &str {
-        "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). Path ends are dots: click or drag from one to continue that path, end on one to connect (same texture and width: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
+        "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). Path ends are dots: click or drag from one to continue that path, end on one to connect (same texture, width and layer: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
     }
     fn touch_hint(&self) -> &str {
-        "Tap points of a road with the texture in the slot, or drag to draw it freehand; tap the last point again or Done to finish, Undo point takes a point back, Cancel stops. Path ends are dots: tap or drag from one to continue that path, end on one to connect (same texture and width: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
+        "Tap points of a road with the texture in the slot, or drag to draw it freehand; tap the last point again or Done to finish, Undo point takes a point back, Cancel stops. Path ends are dots: tap or drag from one to continue that path, end on one to connect (same texture, width and layer: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
@@ -629,6 +675,8 @@ impl Tool for PathTool {
                 enabled: view.picked_asset.is_some(),
             },
             width_widget(view, "width", self.width),
+            Widget::Hint("Layer:".into()),
+            layer_menu::menu("layer", view.scene, self.layer.of(view.scene)),
         ];
         let mut panel = Panel::new(widgets);
         if let Some(path) = view.selection.path().and_then(|id| view.scene.path(id)) {
@@ -641,6 +689,8 @@ impl Tool for PathTool {
                     enabled: view.picked_asset.is_some(),
                 },
                 width_widget(view, "sel-width", path.width),
+                Widget::Hint("Its layer:".into()),
+                layer_menu::menu("sel-layer", view.scene, path.layer),
             ]);
         }
         panel
@@ -666,6 +716,22 @@ impl Tool for PathTool {
             }
             PanelEvent::Slider { id, value } if id == "sel-width" => {
                 self.set_selected_width(cx, *value);
+            }
+            PanelEvent::Menu { id, index } if id == "layer" => {
+                let layer = layer_menu::picked(cx.scene(), *index);
+                self.layer.choose(cx.scene(), layer);
+                cx.say("New paths go there");
+            }
+            PanelEvent::Menu { id, index } if id == "sel-layer" => {
+                let layer = layer_menu::picked(cx.scene(), *index);
+                let Some(path) = cx.selection.path() else {
+                    return;
+                };
+                let result = paths::edit_path(cx.editor, path, |p| p.layer = layer);
+                cx.say(match result {
+                    Ok(()) => "Moved the path there".to_string(),
+                    Err(e) => format!("Could not move the path: {e}"),
+                });
             }
             PanelEvent::SliderDone { id } if id == "sel-width" => self.finish_width(cx),
             _ => {}
@@ -695,6 +761,8 @@ impl Tool for PathTool {
 
 #[cfg(test)]
 mod tests {
+    use mapsloth_domain::command::SetLayerCommand;
+
     use super::*;
     use crate::testing::Harness;
 
@@ -869,6 +937,41 @@ mod tests {
         assert_eq!(
             h.scene().path(new).unwrap().points,
             pts(&[(6.0, 8.0), (6.0, 2.0)])
+        );
+    }
+
+    #[test]
+    fn paths_go_on_the_chosen_layer_and_join_only_there() {
+        let mut h = Harness::new();
+        let mut tool = PathTool::default();
+        let ground = short_road(&mut h, &mut tool);
+        assert_eq!(h.scene().path(ground).unwrap().layer, None);
+        h.selection.set_path(None);
+        // The menu: the ground, then the layers, top (Objects) first.
+        let menu = |id: &str, index| PanelEvent::Menu {
+            id: id.into(),
+            index,
+        };
+        h.panel_event(&mut tool, menu("layer", 1));
+        for (x, y) in [(6.0, 8.0), (6.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        assert_eq!(h.scene().paths.len(), 2, "another layer: not joined");
+        let upper = h.selection.path().unwrap();
+        assert_eq!(h.scene().path(upper).unwrap().layer, Some(LayerId(1)));
+        h.panel_event(&mut tool, menu("sel-layer", 0));
+        assert_eq!(h.scene().path(upper).unwrap().layer, None, "moved down");
+        assert!(h.editor.undo().unwrap());
+        // On a locked layer its ends can't be continued.
+        assert_eq!(ends(&h.cx().view()).len(), 4);
+        let mut layer = h.scene().layer(LayerId(1)).unwrap().clone();
+        layer.locked = true;
+        h.editor.execute(&SetLayerCommand { layer }).unwrap();
+        assert_eq!(ends(&h.cx().view()).len(), 2);
+        assert_eq!(
+            paths::path_at(h.scene(), Point::new(6.0, 6.0), 0.0),
+            None,
+            "nor picked"
         );
     }
 

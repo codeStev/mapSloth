@@ -25,7 +25,12 @@ pub fn fluids(scene: &Scene, levels: &[LevelBake], px: Pixels) -> Vec<Value> {
         .collect();
     views
         .iter()
-        .flat_map(|(level, view)| view.fluids.iter().map(move |f| (level, f)))
+        .flat_map(|(level, view)| {
+            view.fluids
+                .iter()
+                .filter(|f| view.is_shown(f.layer))
+                .map(move |f| (level, f))
+        })
         .map(|(level, f)| {
             let ring = |r: &[Point], hole: bool| {
                 let points: Vec<f64> = r

@@ -101,6 +101,7 @@ impl MapSlothMcp {
                             "texture": path.texture.as_str(),
                             "points": path.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
                             "width": path.width,
+                            "layer": path.layer.and_then(|id| scene.layer(id)).map_or("ground", |l| &l.name),
                         })
                     })
                     .collect(),

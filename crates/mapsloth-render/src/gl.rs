@@ -169,7 +169,7 @@ void main() {
     sum += through * base * u_through;
     sum *= u_opacity;
     if (sum.a <= 0.001) discard;
-    o = sum;
+    o = sum * u_opacity;
 }
 "#;
 
@@ -181,11 +181,13 @@ layout(location = 2) in vec2 uv_min;
 layout(location = 3) in vec2 uv_size;
 layout(location = 4) in float layer;
 layout(location = 5) in float fade;
+layout(location = 6) in float opacity;
 out vec2 v_coord;
 flat out vec2 v_uv_min;
 flat out vec2 v_uv_size;
 flat out float v_layer;
 flat out float v_fade;
+flat out float v_opacity;
 void main() {
     gl_Position = to_clip(world);
     v_coord = coord;
@@ -193,6 +195,7 @@ void main() {
     v_uv_size = uv_size;
     v_layer = layer;
     v_fade = fade;
+    v_opacity = opacity;
 }
 "#;
 const PATH_FS: &str = r#"
@@ -202,10 +205,11 @@ flat in vec2 v_uv_min;
 flat in vec2 v_uv_size;
 flat in float v_layer;
 flat in float v_fade;
+flat in float v_opacity;
 out vec4 o;
 void main() {
     float edge = min(v_coord.y, 1.0 - v_coord.y) * 2.0;
-    float a = smoothstep(0.0, v_fade, edge);
+    float a = v_opacity * smoothstep(0.0, v_fade, edge);
     if (v_layer < 0.0) {
         o = vec4(0.45, 0.36, 0.25, 1.0) * 0.7 * a;
         return;
@@ -227,6 +231,7 @@ uniform sampler2D u_fluids;
 uniform vec2 u_fluid_size;
 uniform vec2 u_map_size;
 uniform float u_time;
+uniform float u_opacity;
 in vec2 v_world;
 out vec4 o;
 const vec3 SHALLOW[4] = vec3[4](vec3(0.22, 0.48, 0.62), vec3(1.0, 0.55, 0.12),
@@ -610,9 +615,9 @@ pub struct Gpu {
     wall_vbo: glow::Buffer,
     wall_count: i32,
     fluid: Program,
-    fluid_mask: glow::Texture,
-    fluid_uniforms: [Option<glow::UniformLocation>; 4],
-    fluid_size: Option<(u32, u32)>,
+    fluid_uniforms: [Option<glow::UniformLocation>; 5],
+    /// The ground's liquids, then each layer's (made as needed).
+    fluids: Vec<FluidMap>,
     /// The levels below (see [`UNDERLAY_FS`]); drawn while `underlay_on`.
     underlay: Program,
     underlay_texture: glow::Texture,
@@ -637,11 +642,11 @@ pub struct Gpu {
     light_vbo: glow::Buffer,
     light_count: i32,
     fill_pages: Option<glow::UniformLocation>,
-    /// Fills and objects per layer, in draw order (ADR-0043).
+    /// Fills, paths and objects per layer, in draw order (ADR-0043).
     layers: Vec<LayerBuffers>,
     /// How many of `layers` hold data this frame.
     layer_count: usize,
-    /// Layers drawn below paths, liquids and the grid.
+    /// Layers drawn below the ground's paths and liquids and the grid.
     ground_layers: usize,
     /// The layer wall art is drawn below.
     walls_before: usize,
@@ -691,6 +696,29 @@ unsafe fn weight_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
         }
         gl.bind_texture(glow::TEXTURE_2D_ARRAY, None);
         Ok(weights)
+    }
+}
+
+/// A texture for a liquid mask (linear, clamped).
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn mask_texture(gl: &glow::Context) -> Result<glow::Texture, String> {
+    // SAFETY: the GL context is current (this function's contract); only sets parameters
+    // of the texture it just made.
+    unsafe {
+        let mask = gl.create_texture()?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(mask));
+        for (name, value) in [
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+            (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+        }
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        Ok(mask)
     }
 }
 
@@ -864,15 +892,69 @@ unsafe fn compile(
     }
 }
 
-/// One layer's fill vertices and object instances.
+/// One layer's data to upload: fill and path vertices, object instances.
+#[derive(Debug, Clone, Default)]
+pub struct LayerData {
+    pub fills: Vec<f32>,
+    pub paths: Vec<f32>,
+    pub objects: Vec<f32>,
+}
+
+/// The liquids of the ground or a layer: the mask's texture and its size
+/// (`None`: no liquids there).
+struct FluidMap {
+    mask: glow::Texture,
+    size: Option<(u32, u32)>,
+}
+
+/// One layer's fill and path vertices and object instances.
 struct LayerBuffers {
     fill_vao: glow::VertexArray,
     fill_vbo: glow::Buffer,
     fill_count: i32,
+    path_vao: glow::VertexArray,
+    path_vbo: glow::Buffer,
+    path_count: i32,
     object_vao: glow::VertexArray,
     object_vbo: glow::Buffer,
     object_count: i32,
 }
+
+/// Empty buffers for a layer.
+///
+/// # Safety
+/// The GL context must be current.
+unsafe fn layer_buffers(gl: &glow::Context) -> Result<LayerBuffers, String> {
+    // SAFETY: the context is current (this function's contract).
+    let (fill_vao, fill_vbo) = unsafe { vertex_buffer(gl)? };
+    // SAFETY: the context is current (this function's contract).
+    let (path_vao, path_vbo) =
+        unsafe { attribute_buffer(gl, FLOATS_PER_PATH_VERTEX, &PATH_ATTRIBUTES)? };
+    // SAFETY: the context is current (this function's contract).
+    let (object_vao, object_vbo) = unsafe { instance_buffer(gl)? };
+    Ok(LayerBuffers {
+        fill_vao,
+        fill_vbo,
+        fill_count: 0,
+        path_vao,
+        path_vbo,
+        path_count: 0,
+        object_vao,
+        object_vbo,
+        object_count: 0,
+    })
+}
+
+/// The path vertex attributes: location, floats, byte offset.
+const PATH_ATTRIBUTES: [(u32, i32, i32); 7] = [
+    (0, 2, 0),
+    (1, 2, 8),
+    (2, 2, 16),
+    (3, 2, 24),
+    (4, 1, 32),
+    (5, 1, 36),
+    (6, 1, 40),
+];
 
 unsafe fn upload(gl: &glow::Context, vbo: glow::Buffer, data: &[f32]) {
     let bytes: Vec<u8> = data.iter().flat_map(|f| f.to_ne_bytes()).collect();
@@ -1072,30 +1154,19 @@ impl Gpu {
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
             let path_pages = gl.get_uniform_location(paths.id, "u_pages");
-            let path_layout = [
-                (0, 2, 0),
-                (1, 2, 8),
-                (2, 2, 16),
-                (3, 2, 24),
-                (4, 1, 32),
-                (5, 1, 36),
-            ];
-            let (path_vao, path_vbo) = attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &path_layout)?;
-            let (wall_vao, wall_vbo) = attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &path_layout)?;
+            let (path_vao, path_vbo) =
+                attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &PATH_ATTRIBUTES)?;
+            let (wall_vao, wall_vbo) =
+                attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &PATH_ATTRIBUTES)?;
             let fluid = compile(&gl, header, GROUND_VS, FLUID_FS)?;
-            let fluid_uniforms = ["u_fluids", "u_fluid_size", "u_map_size", "u_time"]
-                .map(|n| gl.get_uniform_location(fluid.id, n));
-            let fluid_mask = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(fluid_mask));
-            for (name, value) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
-            }
-            gl.bind_texture(glow::TEXTURE_2D, None);
+            let fluid_uniforms = [
+                "u_fluids",
+                "u_fluid_size",
+                "u_map_size",
+                "u_time",
+                "u_opacity",
+            ]
+            .map(|n| gl.get_uniform_location(fluid.id, n));
             let underlay = compile(&gl, header, GROUND_VS, UNDERLAY_FS)?;
             let underlay_uniforms =
                 ["u_underlay", "u_map_size"].map(|n| gl.get_uniform_location(underlay.id, n));
@@ -1173,9 +1244,8 @@ impl Gpu {
                 wall_vbo,
                 wall_count: 0,
                 fluid,
-                fluid_mask,
                 fluid_uniforms,
-                fluid_size: None,
+                fluids: Vec::new(),
                 underlay,
                 underlay_texture,
                 underlay_uniforms,
@@ -1224,14 +1294,14 @@ impl Gpu {
         }
     }
 
-    /// Each layer's fill vertices and object instances, bottom first, and
+    /// Each layer's fill and path vertices and object instances, bottom first, and
     /// where the ground ends and wall art goes (`layers::draw_plan`).
     ///
     /// # Safety
     /// The GL context must be current.
     pub unsafe fn upload_layers(
         &mut self,
-        layers: &[(Vec<f32>, Vec<f32>)],
+        layers: &[LayerData],
         clips: &[f32],
         ground: usize,
         walls_before: usize,
@@ -1240,27 +1310,19 @@ impl Gpu {
         unsafe { upload_clips(&self.gl, self.scene_clips, clips) };
         while self.layers.len() < layers.len() {
             // SAFETY: the context is current (caller's contract).
-            let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
-            // SAFETY: the context is current (caller's contract).
-            let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
-            self.layers.push(LayerBuffers {
-                fill_vao,
-                fill_vbo,
-                fill_count: 0,
-                object_vao,
-                object_vbo,
-                object_count: 0,
-            });
+            self.layers.push(unsafe { layer_buffers(&self.gl)? });
         }
-        for (buffers, (fills, objects)) in self.layers.iter_mut().zip(layers) {
+        for (buffers, data) in self.layers.iter_mut().zip(layers) {
             // SAFETY: the GL context is current (this function's contract); `upload` copies
             // exactly the slices given.
             unsafe {
-                upload(&self.gl, buffers.fill_vbo, fills);
-                upload(&self.gl, buffers.object_vbo, objects);
+                upload(&self.gl, buffers.fill_vbo, &data.fills);
+                upload(&self.gl, buffers.path_vbo, &data.paths);
+                upload(&self.gl, buffers.object_vbo, &data.objects);
             }
-            buffers.fill_count = (fills.len() / FLOATS_PER_VERTEX) as i32;
-            buffers.object_count = (objects.len() / FLOATS_PER_OBJECT) as i32;
+            buffers.fill_count = (data.fills.len() / FLOATS_PER_VERTEX) as i32;
+            buffers.path_count = (data.paths.len() / FLOATS_PER_PATH_VERTEX) as i32;
+            buffers.object_count = (data.objects.len() / FLOATS_PER_OBJECT) as i32;
         }
         self.layer_count = layers.len();
         self.ground_layers = ground.min(layers.len());
@@ -1296,6 +1358,9 @@ impl Gpu {
                     gl.bind_vertex_array(Some(b.fill_vao));
                     gl.draw_arrays(glow::TRIANGLES, 0, b.fill_count);
                 }
+                self.draw_strips(frame, b.path_vao, b.path_count);
+                let opacity = frame.scene.layers.get(i).map_or(1.0, |l| l.opacity);
+                self.draw_fluids(frame, i + 1, opacity as f32);
                 // Objects with the paint sheets between them (ADR-0056).
                 let mut drawn = 0;
                 for paint in self.paints.get(i).into_iter().flatten() {
@@ -1310,18 +1375,52 @@ impl Gpu {
         }
     }
 
+    /// `count` vertices of `vao` in the path layout (paths, wall art).
+    fn draw_strips(&self, frame: &ViewportFrame, vao: glow::VertexArray, count: i32) {
+        if count == 0 {
+            return;
+        }
+        let gl = &self.gl;
+        // SAFETY: only called from `draw`, with the context current.
+        unsafe {
+            self.set_camera(&self.paths, frame);
+            gl.uniform_1_i32(self.path_pages.as_ref(), 0);
+            gl.bind_vertex_array(Some(vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, count);
+        }
+    }
+
+    /// The liquids of `fluids[index]` (0: the ground's), if any.
+    fn draw_fluids(&self, frame: &ViewportFrame, index: usize, opacity: f32) {
+        let Some((map, (width, height))) = self.fluids.get(index).and_then(|f| Some((f, f.size?)))
+        else {
+            return;
+        };
+        let gl = &self.gl;
+        let size = frame.scene.size;
+        let [mask, mask_size, map_size, time, alpha] = &self.fluid_uniforms;
+        // SAFETY: only called from `draw`, with the context current.
+        unsafe {
+            self.set_camera(&self.fluid, frame);
+            gl.active_texture(glow::TEXTURE2);
+            gl.bind_texture(glow::TEXTURE_2D, Some(map.mask));
+            gl.active_texture(glow::TEXTURE0);
+            gl.uniform_1_i32(mask.as_ref(), 2);
+            gl.uniform_2_f32(mask_size.as_ref(), width as f32, height as f32);
+            gl.uniform_2_f32(map_size.as_ref(), size.x as f32, size.y as f32);
+            gl.uniform_1_f32(time.as_ref(), self.time);
+            gl.uniform_1_f32(alpha.as_ref(), opacity);
+            gl.bind_vertex_array(Some(self.empty_vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 6);
+            gl.active_texture(glow::TEXTURE2);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.active_texture(glow::TEXTURE0);
+        }
+    }
+
     /// Wall art (ADR-0042), then door and portal images (ADR-0066).
     fn draw_walls(&self, frame: &ViewportFrame) {
-        if self.wall_count > 0 {
-            let gl = &self.gl;
-            // SAFETY: only called from `draw`, with the context current.
-            unsafe {
-                self.set_camera(&self.paths, frame);
-                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
-                gl.bind_vertex_array(Some(self.wall_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, self.wall_count);
-            }
-        }
+        self.draw_strips(frame, self.wall_vao, self.wall_count);
         if let Some(art) = &self.art {
             let gl = &self.gl;
             // SAFETY: only called from `draw`, with the context current.
@@ -1350,17 +1449,7 @@ impl Gpu {
         unsafe { upload_clips(&self.gl, self.art_clips, clips) };
         if self.art.is_none() {
             // SAFETY: the context is current (caller's contract).
-            let (fill_vao, fill_vbo) = unsafe { vertex_buffer(&self.gl)? };
-            // SAFETY: the context is current (caller's contract).
-            let (object_vao, object_vbo) = unsafe { instance_buffer(&self.gl)? };
-            self.art = Some(LayerBuffers {
-                fill_vao,
-                fill_vbo,
-                fill_count: 0,
-                object_vao,
-                object_vbo,
-                object_count: 0,
-            });
+            self.art = Some(unsafe { layer_buffers(&self.gl)? });
         }
         if let Some(art) = &mut self.art {
             // SAFETY: the GL context is current (this function's contract); `upload` copies
@@ -1504,40 +1593,55 @@ impl Gpu {
         self.wall_count = (data.len() / FLOATS_PER_PATH_VERTEX) as i32;
     }
 
-    /// Replaces the liquid mask (RGBA: water, lava, swamp, acid); `None` = no liquids.
+    /// Replaces the liquid masks (size and RGBA: water, lava, swamp, acid):
+    /// the ground's, then each layer's; `None` = no liquids there.
     ///
     /// # Safety
     /// The GL context must be current.
-    pub unsafe fn upload_fluids(&mut self, mask: Option<(u32, u32, &[u8])>) {
-        let Some((width, height, rgba)) = mask else {
-            self.fluid_size = None;
-            return;
-        };
-        if !holds(rgba, width, height, 1, 4) {
-            debug_assert!(false, "liquid mask doesn't match {width} × {height}");
-            self.fluid_size = None;
-            return;
-        }
+    pub unsafe fn upload_fluids(
+        &mut self,
+        masks: &[Option<(u32, u32, Vec<u8>)>],
+    ) -> Result<(), String> {
         let gl = &self.gl;
-        // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
-        // hold the `width × height` RGBA texels GL reads.
-        unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.fluid_mask));
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                glow::RGBA8 as i32,
-                width as i32,
-                height as i32,
-                0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(rgba)),
-            );
-            gl.bind_texture(glow::TEXTURE_2D, None);
+        for f in &mut self.fluids {
+            f.size = None;
         }
-        self.fluid_size = Some((width, height));
+        // Textures only up to the last one in use.
+        let used = masks.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+        while self.fluids.len() < used {
+            // SAFETY: the context is current (this function's contract).
+            let mask = unsafe { mask_texture(gl)? };
+            self.fluids.push(FluidMap { mask, size: None });
+        }
+        for (map, mask) in self.fluids.iter_mut().zip(masks) {
+            let Some((width, height, rgba)) = mask else {
+                continue;
+            };
+            if !holds(rgba, *width, *height, 1, 4) {
+                debug_assert!(false, "liquid mask doesn't match {width} × {height}");
+                continue;
+            }
+            // SAFETY: the GL context is current (this function's contract); `rgba` was checked to
+            // hold the `width × height` RGBA texels GL reads.
+            unsafe {
+                gl.bind_texture(glow::TEXTURE_2D, Some(map.mask));
+                gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    *width as i32,
+                    *height as i32,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(rgba)),
+                );
+                gl.bind_texture(glow::TEXTURE_2D, None);
+            }
+            map.size = Some((*width, *height));
+        }
+        Ok(())
     }
 
     /// Replaces the image of the levels below (RGBA, straight alpha, over
@@ -1755,28 +1859,8 @@ impl Gpu {
             gl.uniform_1_i32(self.clips_uniform.as_ref(), 3);
             // Floor layers, then paths, liquids and the grid (ADR-0043).
             self.draw_layers(frame, 0..self.ground_layers);
-            if self.path_count > 0 {
-                self.set_camera(&self.paths, frame);
-                gl.uniform_1_i32(self.path_pages.as_ref(), 0);
-                gl.bind_vertex_array(Some(self.path_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, self.path_count);
-            }
-            if let Some((fw, fh)) = self.fluid_size {
-                let [mask, mask_size, map_size, time] = &self.fluid_uniforms;
-                self.set_camera(&self.fluid, frame);
-                gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.fluid_mask));
-                gl.active_texture(glow::TEXTURE0);
-                gl.uniform_1_i32(mask.as_ref(), 2);
-                gl.uniform_2_f32(mask_size.as_ref(), fw as f32, fh as f32);
-                gl.uniform_2_f32(map_size.as_ref(), size.x as f32, size.y as f32);
-                gl.uniform_1_f32(time.as_ref(), self.time);
-                gl.bind_vertex_array(Some(self.empty_vao));
-                gl.draw_arrays(glow::TRIANGLES, 0, 6);
-                gl.active_texture(glow::TEXTURE2);
-                gl.bind_texture(glow::TEXTURE_2D, None);
-                gl.active_texture(glow::TEXTURE0);
-            }
+            self.draw_strips(frame, self.path_vao, self.path_count);
+            self.draw_fluids(frame, 0, 1.0);
             self.set_camera(&self.ground, frame);
             gl.uniform_1_f32(self.overlay.as_ref(), 1.0);
             gl.bind_vertex_array(Some(self.empty_vao));
@@ -1880,7 +1964,9 @@ impl Gpu {
             gl.delete_vertex_array(self.wall_vao);
             gl.delete_buffer(self.wall_vbo);
             gl.delete_program(self.fluid.id);
-            gl.delete_texture(self.fluid_mask);
+            for f in &self.fluids {
+                gl.delete_texture(f.mask);
+            }
             gl.delete_texture(self.scene_clips);
             gl.delete_texture(self.selection_clips);
             gl.delete_texture(self.art_clips);
@@ -1898,6 +1984,8 @@ impl Gpu {
             for b in self.layers.iter().chain(&self.art) {
                 gl.delete_vertex_array(b.fill_vao);
                 gl.delete_buffer(b.fill_vbo);
+                gl.delete_vertex_array(b.path_vao);
+                gl.delete_buffer(b.path_vbo);
                 gl.delete_vertex_array(b.object_vao);
                 gl.delete_buffer(b.object_vbo);
             }

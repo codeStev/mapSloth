@@ -1,13 +1,21 @@
 //! Paths: textured strips along a smoothed line (roads, trails, rivers'
 //! banks, cracks). The texture runs along the path and repeats.
 
-use crate::{geometry::Point, id::PathId, opaque::Opaque, scene::ContentHash};
+use crate::{
+    geometry::Point,
+    id::{LayerId, PathId},
+    opaque::Opaque,
+    scene::ContentHash,
+};
 
 /// A path.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Path {
     /// Stable id.
     pub id: PathId,
+    /// The layer it is on (ADR-0123); `None`: the ground, above the
+    /// leading Floor layers.
+    pub layer: Option<LayerId>,
     /// Control points in grid units (at least two).
     pub points: Vec<Point>,
     /// Width in grid units.

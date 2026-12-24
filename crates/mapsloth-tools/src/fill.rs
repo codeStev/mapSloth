@@ -395,7 +395,7 @@ impl Tool for FillTool {
                 else {
                     return;
                 };
-                let result = layers::move_to_layer(cx.editor, &[], &[fill], layer);
+                let result = layers::move_to_layer(cx.editor, &[], &[fill], &[], layer);
                 cx.say(match result {
                     Ok(_) => "Moved the fill to that layer".to_string(),
                     Err(e) => format!("Could not move the fill: {e}"),

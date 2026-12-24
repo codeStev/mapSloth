@@ -346,7 +346,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Move objects and/or floor fills onto a layer, keeping their order. One undo step."
+        description = "Move objects, floor fills and paths onto a layer, keeping their order. One undo step."
     )]
     pub(super) async fn move_to_layer(
         &self,
@@ -367,7 +367,14 @@ impl MapSlothMcp {
                     Err(e) => return fail(e),
                 }
             }
-            match layers::move_to_layer(cx.editor, &objects, &fills, layer) {
+            let mut paths = Vec::new();
+            for text in p.paths.iter().flatten() {
+                match parse_id(text) {
+                    Ok(id) => paths.push(PathId(id)),
+                    Err(e) => return fail(e),
+                }
+            }
+            match layers::move_to_layer(cx.editor, &objects, &fills, &paths, layer) {
                 Ok(n) => ok(json!({ "moved": n })),
                 Err(e) => fail(e.to_string()),
             }

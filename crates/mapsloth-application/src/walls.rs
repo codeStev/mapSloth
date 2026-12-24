@@ -586,6 +586,7 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
             Some(WallArt {
                 path: Path {
                     id: PathId(wall.id.0),
+                    layer: None,
                     points,
                     width: thickness,
                     texture: texture.clone(),

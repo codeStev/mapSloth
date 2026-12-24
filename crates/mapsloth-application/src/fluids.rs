@@ -13,7 +13,7 @@ use mapsloth_domain::{
     command::{CommandError, CompositeCommand, SetFluidsCommand},
     fluid::{Fluid, FluidKind, ring_contains},
     geometry::Point,
-    id::FluidId,
+    id::{FluidId, LayerId},
     opaque::Opaque,
     scene::Scene,
     wall::closest_on_segment,
@@ -91,9 +91,12 @@ impl FluidField {
         field
     }
 
-    /// The field of all fluids of `kind` in `scene`.
-    pub fn of_kind(scene: &Scene, kind: &FluidKind) -> Self {
-        Self::of(scene.size, scene.fluids.iter().filter(|f| f.kind == *kind))
+    /// The field of all fluids of `kind` on `layer` in `scene`.
+    pub fn of_kind(scene: &Scene, kind: &FluidKind, layer: Option<LayerId>) -> Self {
+        Self::of(
+            scene.size,
+            scene.fluids_on(layer).filter(|f| f.kind == *kind),
+        )
     }
 
     /// The value at world position `p`, bilinearly interpolated.
@@ -303,12 +306,14 @@ pub struct LiquidBrush {
     pub radius: f64,
     /// Kind painted.
     pub kind: FluidKind,
+    /// The layer painted on (`None`: the ground).
+    pub layer: Option<LayerId>,
     /// Remove instead of add.
     pub erase: bool,
 }
 
-/// Applies `brush` to `field` (the field of `brush.kind`, kept for the
-/// whole stroke) and replaces that kind's areas with the new contours.
+/// Applies `brush` to `field` (the field of `brush.kind` on `brush.layer`,
+/// kept for the whole stroke) and replaces those areas with the new contours.
 /// Areas that continue an old one keep its id, depth, flow, tags and
 /// unknown fields. One step (within a transaction: part of the stroke).
 pub fn paint(
@@ -322,12 +327,12 @@ pub fn paint(
     let mut old: Vec<&Fluid> = scene
         .fluids
         .iter()
-        .filter(|f| f.kind == brush.kind)
+        .filter(|f| f.kind == brush.kind && f.layer == brush.layer)
         .collect();
     let mut fluids: Vec<Fluid> = scene
         .fluids
         .iter()
-        .filter(|f| f.kind != brush.kind)
+        .filter(|f| f.kind != brush.kind || f.layer != brush.layer)
         .cloned()
         .collect();
     for (polygon, holes) in shapes(field.contours()) {
@@ -343,6 +348,7 @@ pub fn paint(
             },
             None => Fluid {
                 id: FluidId(ids.next_id()),
+                layer: brush.layer,
                 kind: brush.kind.clone(),
                 polygon,
                 holes,
@@ -357,18 +363,19 @@ pub fn paint(
     editor.execute(&SetFluidsCommand { fluids })
 }
 
-/// An eraser for every liquid on the map: the field of each kind there
+/// An eraser for every liquid on a layer: the field of each kind there
 /// is, kept for a whole stroke.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LiquidEraser {
+    layer: Option<LayerId>,
     fields: Vec<(FluidKind, FluidField)>,
 }
 
 impl LiquidEraser {
-    /// An eraser for the liquids in `scene`.
-    pub fn of(scene: &Scene) -> Self {
+    /// An eraser for the liquids on `layer` in `scene`.
+    pub fn of(scene: &Scene, layer: Option<LayerId>) -> Self {
         let mut kinds: Vec<FluidKind> = Vec::new();
-        for f in &scene.fluids {
+        for f in scene.fluids_on(layer) {
             if !kinds.contains(&f.kind) {
                 kinds.push(f.kind.clone());
             }
@@ -376,15 +383,15 @@ impl LiquidEraser {
         let fields = kinds
             .into_iter()
             .map(|k| {
-                let field = FluidField::of_kind(scene, &k);
+                let field = FluidField::of_kind(scene, &k, layer);
                 (k, field)
             })
             .collect();
-        Self { fields }
+        Self { layer, fields }
     }
 }
 
-/// Erases every liquid within `radius` of `center` (a soft circle, like
+/// Erases every liquid of the eraser's layer within `radius` of `center` (a soft circle, like
 /// painting). One step per kind (within a transaction: part of the stroke).
 pub fn erase(
     editor: &mut SceneEditor,
@@ -398,6 +405,7 @@ pub fn erase(
             center,
             radius,
             kind: kind.clone(),
+            layer: eraser.layer,
             erase: true,
         };
         paint(editor, ids, field, &brush)?;
@@ -483,6 +491,7 @@ mod tests {
         let (polygon, holes) = shapes(field.contours()).remove(0);
         let fluid = Fluid {
             id: FluidId(1),
+            layer: None,
             kind: FluidKind::Water,
             polygon,
             holes,
@@ -504,11 +513,12 @@ mod tests {
     fn strokes_keep_ids_and_properties_and_undo_in_one_step() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        let mut field = FluidField::of_kind(doc.scene(), &FluidKind::Lava);
+        let mut field = FluidField::of_kind(doc.scene(), &FluidKind::Lava, None);
         let brush = |x: f64, erase| LiquidBrush {
             center: Point::new(x, 10.0),
             radius: 2.0,
             kind: FluidKind::Lava,
+            layer: None,
             erase,
         };
         doc.editor_mut().begin_transaction("paint liquid");
@@ -533,8 +543,9 @@ mod tests {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
         for (kind, x) in [(FluidKind::Water, 6.0), (FluidKind::Lava, 9.0)] {
-            let mut field = FluidField::of_kind(doc.scene(), &kind);
+            let mut field = FluidField::of_kind(doc.scene(), &kind, None);
             let brush = LiquidBrush {
+                layer: None,
                 center: Point::new(x, 10.0),
                 radius: 2.0,
                 kind,
@@ -545,7 +556,7 @@ mod tests {
         assert_eq!(doc.scene().fluids.len(), 2);
         let painted = doc.scene().clone();
 
-        let mut eraser = LiquidEraser::of(doc.scene());
+        let mut eraser = LiquidEraser::of(doc.scene(), None);
         doc.editor_mut().begin_transaction("erase liquid");
         for x in [5.0, 6.0, 7.0, 8.0, 9.0, 10.0] {
             erase(

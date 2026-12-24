@@ -799,6 +799,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
     assert_eq!(fills[0]["polygon"].as_array().unwrap().len(), 4);
     json_of(
         &t.draw_path(Parameters(DrawPath {
+            layer: None,
             texture: texture.clone(),
             points: vec![[0.0, 5.0], [10.0, 5.0]],
             width: None,
@@ -806,6 +807,24 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
         .await,
     );
     assert_eq!(listed(&t, "paths").await[0]["width"], 1.5);
+    let path = listed(&t, "paths").await[0].clone();
+    assert_eq!(path["layer"], "ground");
+    let onto = |layer: &str| EditPath {
+        id: path["id"].as_str().unwrap().into(),
+        layer: Some(layer.into()),
+        points: None,
+        width: None,
+        texture: None,
+        smooth: None,
+        fade: None,
+        closed: None,
+    };
+    json_of(&t.edit_path(Parameters(onto("objects"))).await);
+    assert_eq!(listed(&t, "paths").await[0]["layer"], "Objects");
+    let missing = t.edit_path(Parameters(onto("Attic"))).await;
+    assert_eq!(missing.is_error, Some(true));
+    json_of(&t.edit_path(Parameters(onto("Ground"))).await);
+    assert_eq!(listed(&t, "paths").await[0]["layer"], "ground");
     json_of(
         &t.set_terrain_slot(Parameters(SetTerrainSlot {
             slot: 2,
@@ -832,6 +851,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
     );
     json_of(
         &t.paint_liquid(Parameters(PaintLiquid {
+            layer: None,
             kind: Some("lava".into()),
             points: vec![[10.0, 10.0], [14.0, 10.0]],
             radius: Some(2.0),
@@ -845,6 +865,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
     // Erasing without a kind takes the lava; remove_liquids clears it.
     json_of(
         &t.paint_liquid(Parameters(PaintLiquid {
+            layer: None,
             kind: None,
             points: vec![[9.0, 10.0], [15.0, 10.0]],
             radius: Some(3.0),
@@ -1470,6 +1491,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
 
     let path = json_of(
         &t.draw_path(Parameters(DrawPath {
+            layer: None,
             texture: texture.clone(),
             points: vec![[0.0, 5.0], [8.0, 5.0]],
             width: None,
@@ -1478,6 +1500,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
     );
     json_of(
         &t.edit_path(Parameters(EditPath {
+            layer: None,
             id: path["id"].as_str().unwrap().into(),
             points: None,
             width: Some(3.0),
@@ -1785,6 +1808,7 @@ async fn layers_are_added_edited_filled_and_removed() {
     );
     let moved = json_of(
         &t.move_to_layer(Parameters(MoveToLayer {
+            paths: None,
             layer: "Thatch".into(),
             objects: Some(vec![placed["id"].as_str().unwrap().into()]),
             fills: None,

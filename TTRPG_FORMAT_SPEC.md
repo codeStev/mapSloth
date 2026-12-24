@@ -54,7 +54,8 @@ cache/render-<ppi>.webp       # optional baked previews (may be regenerated)
 ```
 Ordered list = draw order. `overhead` = rendered above tokens, `gm` = GM-only.
 Optional `"tiles": true | false`: the layer's objects go to VTTs that have tiles (Foundry) as tiles of their own instead of into the baked image (ADR-0084); `gm` layers' tiles are hidden until revealed. Absent: `true` for `gm` layers, else `false`; `overhead` layers stay in the image either way. Formats without tiles bake them.
-Optional `"locked": true` (ADR-0122): the editor doesn't pick or change the layer's objects, fills and paint; it is drawn and exported as ever. Absent: `false`.
+A `paths` or `fluids` entry may name its `"layer"` (a layer id; ADR-0123): it is then drawn on that layer, above the layer's fills and below its objects (paths, then fluids), with its visibility and opacity. Absent: on the ground, above the leading `raster` layers and below the grid.
+Optional `"locked": true` (ADR-0122): the editor doesn't pick or change what is on the layer; it is drawn and exported as ever. Absent: `false`.
 
 ### Objects (placed assets)
 ```json

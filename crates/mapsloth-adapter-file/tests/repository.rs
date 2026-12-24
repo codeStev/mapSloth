@@ -736,7 +736,17 @@ fn paths_round_trip() {
     assert_eq!(scene.paths[0].fade, 0.3, "default");
     repo.save(&scene, &path).unwrap();
     assert_eq!(file_json(&path)["paths"][0]["edgeStyle"], "rough");
+    assert!(file_json(&path)["paths"][0].get("layer").is_none());
     assert_eq!(repo.load(&path).unwrap(), scene);
+    // On a layer (ADR-0123); one that isn't there leaves it on the ground.
+    let mut scene = scene;
+    let layer = scene.layers[1].id;
+    scene.paths[0].layer = Some(layer);
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(repo.load(&path).unwrap(), scene);
+    doc.paths[0].layer = Some("0d8e2a10-0000-4000-8000-00000000dead".into());
+    write_map_file(&path, &doc).unwrap();
+    assert_eq!(repo.load(&path).unwrap().paths[0].layer, None);
 }
 
 #[test]

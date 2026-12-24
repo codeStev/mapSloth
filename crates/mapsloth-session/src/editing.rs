@@ -171,8 +171,10 @@ impl Session {
             Some(Element::Door(id)) => scene.door(id).is_some(),
             Some(Element::Light(id)) => scene.light(id).is_some(),
             Some(Element::Note(id)) => scene.note(id).is_some(),
-            Some(Element::Path(id)) => scene.path(id).is_some(),
-            Some(Element::Fill(id)) => scene.editable_fills().any(|f| f.id == id),
+            Some(Element::Path(id)) => scene.path(id).is_some_and(|p| scene.is_editable(p.layer)),
+            Some(Element::Fill(id)) => scene
+                .fill(id)
+                .is_some_and(|f| scene.is_editable(Some(f.layer))),
             Some(Element::Portal(id)) => scene.portal(id).is_some(),
         };
         if !exists {

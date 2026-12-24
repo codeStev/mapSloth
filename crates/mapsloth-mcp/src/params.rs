@@ -49,6 +49,9 @@ pub struct DrawPath {
     pub points: Vec<[f64; 2]>,
     /// Width in cells; default 1.5.
     pub width: Option<f64>,
+    /// The layer (by name) to put it on: above its floors, under its
+    /// objects; default "ground", above the Floor layers at the bottom.
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -123,6 +126,9 @@ pub struct PaintLiquid {
     pub radius: Option<f64>,
     /// Remove liquid instead (every kind unless `kind` is given).
     pub erase: Option<bool>,
+    /// The layer (by name) to paint or erase on: above its floors, under
+    /// its objects; default "ground", above the Floor layers at the bottom.
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -377,6 +383,8 @@ pub struct EditPath {
     pub fade: Option<f64>,
     /// Joined into a loop.
     pub closed: Option<bool>,
+    /// Move it onto this layer (by name), or to the "ground".
+    pub layer: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -576,6 +584,9 @@ pub struct MoveToLayer {
     pub objects: Option<Vec<String>>,
     /// Floor fills to move (their ids).
     pub fills: Option<Vec<String>>,
+    /// Paths to move (their ids); edit_path with layer "ground" takes one
+    /// off the layers.
+    pub paths: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

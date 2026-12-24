@@ -1,7 +1,11 @@
 //! Fluids: areas of water, lava, swamp, acid or custom liquids, as
 //! polygons with holes plus their gameplay meaning (spec `fluids`).
 
-use crate::{geometry::Point, id::FluidId, opaque::Opaque};
+use crate::{
+    geometry::Point,
+    id::{FluidId, LayerId},
+    opaque::Opaque,
+};
 
 /// What kind of liquid.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -49,6 +53,9 @@ pub struct Flow {
 pub struct Fluid {
     /// Stable id.
     pub id: FluidId,
+    /// The layer it is on (ADR-0123); `None`: the ground, above the
+    /// leading Floor layers.
+    pub layer: Option<LayerId>,
     /// Kind of liquid.
     pub kind: FluidKind,
     /// Outline in grid units, closed implicitly.
@@ -102,6 +109,7 @@ mod tests {
     fn holes_are_not_covered() {
         let pond = Fluid {
             id: FluidId(1),
+            layer: None,
             kind: FluidKind::Water,
             polygon: square(0.0, 0.0, 10.0),
             holes: vec![square(4.0, 4.0, 2.0)],

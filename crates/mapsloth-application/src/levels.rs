@@ -472,11 +472,12 @@ pub fn move_to_level(
         arrive.push(Box::new(AddFillCommand { fill, at: None }));
     }
     for p in scene.paths.iter().filter(|p| what.paths.contains(&p.id)) {
+        let mut path = p.clone();
+        if let Some(layer) = p.layer {
+            path.layer = Some(target_layer(scene, layer, &target.layers, &mut added, ids)?);
+        }
         leave.push(Box::new(RemovePathCommand { id: p.id }));
-        arrive.push(Box::new(AddPathCommand {
-            path: p.clone(),
-            at: None,
-        }));
+        arrive.push(Box::new(AddPathCommand { path, at: None }));
     }
     let mut shared: Vec<Box<dyn Command>> = Vec::new();
     for w in scene
@@ -528,7 +529,7 @@ mod tests {
     use super::*;
     use crate::{
         document::{Document, new_scene, place_object},
-        layers, portals,
+        layers, paths, portals,
         ports::SequentialIdGenerator,
         terrain,
         walls::{self, WallSnap},
@@ -649,16 +650,23 @@ mod tests {
         let stays = place(&mut doc, objects, 3.0);
         wall(&mut doc, &mut ids, 1.0);
         let wall_id = doc.scene().walls[0].id;
+        let runner = |x| vec![Point::new(x, 4.0), Point::new(x, 8.0)];
+        let editor = doc.editor_mut();
+        let runner = [
+            paths::add_path(editor, &mut ids, runner(1.0), 1.0, asset(), Some(rugs)).unwrap(),
+            paths::add_path(editor, &mut ids, runner(3.0), 1.0, asset(), None).unwrap(),
+        ];
         let before = doc.scene().clone();
 
         let what = Moving {
             objects: vec![chair, rug],
+            paths: runner.to_vec(),
             walls: vec![wall_id],
             ..Moving::default()
         };
         assert_eq!(
             move_to_level(doc.editor_mut(), &mut ids, &what, upper).unwrap(),
-            3
+            5
         );
         let scene = doc.scene();
         assert_eq!(scene.level.id, ground, "the current level stays");
@@ -678,6 +686,9 @@ mod tests {
         assert_eq!(layer_of(chair), "Objects", "the same-named layer up there");
         assert_eq!(layer_of(rug), "Rugs", "a missing layer is added");
         assert_eq!(scene.level_walls().count(), 1);
+        let up_there = scene.path(runner[0]).unwrap().layer.unwrap();
+        assert_eq!(scene.layer(up_there).unwrap().name, "Rugs");
+        assert_eq!(scene.path(runner[1]).unwrap().layer, None);
 
         switch_level(doc.editor_mut(), ground).unwrap();
         doc.editor_mut().undo().unwrap();

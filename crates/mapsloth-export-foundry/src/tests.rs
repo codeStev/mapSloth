@@ -108,6 +108,7 @@ fn the_scene_document_matches_the_golden_file() {
     let mut s = scene();
     s.fluids.push(Fluid {
         id: FluidId(1),
+        layer: None,
         kind: FluidKind::Water,
         polygon: vec![
             Point::new(6.0, 4.0),
@@ -443,6 +444,7 @@ fn fluids_become_regions_with_holes_and_tags() {
     };
     s.fluids.push(Fluid {
         id: FluidId(1),
+        layer: None,
         kind: FluidKind::Swamp,
         polygon: square(0.0, 0.0, 4.0),
         holes: vec![square(1.0, 1.0, 1.0)],
