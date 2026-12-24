@@ -134,3 +134,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0120](0120-packed-collections.md) | Packed collections | Proposed |
 | [0121](0121-test-builds-of-feature-branches.md) | Test builds of feature branches | Proposed |
 | [0122](0122-locked-layers.md) | Locked layers | Proposed |
+| [0123](0123-paths-and-liquids-on-layers.md) | Paths and liquids on layers | Proposed |
