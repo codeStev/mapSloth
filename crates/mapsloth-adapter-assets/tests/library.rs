@@ -239,7 +239,10 @@ fn a_pack_known_only_by_an_address_is_read_in_place() {
     let decoder = AssetImageDecoder::open_with(&store, files).unwrap();
     assert_eq!(decoder.decode(&hash, 64).unwrap().width, 8);
 
+    // Read once, an image is kept; without it, the pack is missing.
     remote.files.lock().unwrap().clear();
+    assert_eq!(lib.read(&hash).unwrap(), crate_png);
+    std::fs::remove_dir_all(store.join("cache")).unwrap();
     assert!(matches!(
         lib.read(&hash),
         Err(AssetError::SourceMissing { .. })
