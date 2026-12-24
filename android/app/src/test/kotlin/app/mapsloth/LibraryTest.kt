@@ -58,6 +58,7 @@ class LibraryTest {
         core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, shared)
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
+        press("create-map")
         compose.onNodeWithText("Library").performClick()
         compose.waitForIdle()
     }

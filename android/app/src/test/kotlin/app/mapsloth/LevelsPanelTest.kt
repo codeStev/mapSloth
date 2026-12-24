@@ -41,6 +41,7 @@ class LevelsPanelTest {
         core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, tmp.newFolder("maps"))
         compose.setContent { MapSlothTheme { App(core) } }
         compose.onNodeWithTag("new-map").performClick()
+        compose.onNodeWithTag("create-map").performClick()
         compose.onNodeWithTag("levels").performClick()
         compose.waitForIdle()
     }

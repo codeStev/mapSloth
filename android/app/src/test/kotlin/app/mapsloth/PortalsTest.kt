@@ -42,6 +42,7 @@ class PortalsTest {
         core = testCore(files, tmp.newFolder("maps"))
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
+        press("create-map")
     }
 
     private fun press(tag: String) {

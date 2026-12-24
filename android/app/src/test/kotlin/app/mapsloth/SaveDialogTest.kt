@@ -40,6 +40,7 @@ class SaveDialogTest {
         val core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
+        press("create-map")
     }
 
     private fun press(tag: String) {

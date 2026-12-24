@@ -1,5 +1,6 @@
 package app.mapsloth.bridge
 
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -387,6 +388,11 @@ class Core(
     /** The maps in the shared folder (reads files: not on the main thread). */
     fun mapCards(): List<MapCard> = session.mapCards(folder.path)
 
+    private val pictures = MapPictures(File(files, "map-pictures")) { session.mapPicture(it) }
+
+    /** The picture of [card]'s map (may draw it: not on the main thread). */
+    fun mapPicture(card: MapCard): Bitmap? = pictures.of(card)
+
     /** The asset's thumbnail, once decoded. */
     fun thumbnail(hash: String): Pixels? = session.thumbnail(hash)
 
@@ -436,7 +442,10 @@ class Core(
                 if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
             }
             // Assets may have become known: ask for their thumbnails again.
-            event is Event.LibraryImported -> thumbnails++
+            event is Event.LibraryImported -> {
+                pictures.clear()
+                thumbnails++
+            }
             event is Event.WindowCommand -> window(event.v1)
             // Door sounds aren't played here yet (ADR-0097): say so.
             event is Event.PreviewSound -> status = "Door sounds can't be played on Android yet; the desktop app can."

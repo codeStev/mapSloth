@@ -32,7 +32,7 @@ use mapsloth_session::{
         geometry::{Point, Rect},
         scene::{ContentHash, GridKind, LayerKind},
     },
-    map_cards,
+    map_cards, map_picture,
     plugin_api::{Handled, Shape},
     print_pieces, print_result_sizes, stamp_thumbnail,
 };
@@ -283,6 +283,8 @@ const LEGEND: &str = "mapLegend";
 
 /// Longest side of library thumbnails, in pixels (96 dp at 2×).
 const THUMBNAIL_SIDE: u32 = 192;
+/// The longer side of a map's picture on the start screen, in pixels.
+const PICTURE_SIDE: u32 = 480;
 
 /// One frame of the map, in the GL surface's pixels.
 #[derive(Debug, Clone, Copy, uniffi::Record)]
@@ -489,6 +491,25 @@ impl MapSloth {
     pub fn map_cards(&self, dir: String) -> Result<Vec<MapCard>, FolderError> {
         map_cards(self.repository.as_ref(), Path::new(&dir))
             .map_err(|reason| FolderError::Unreadable { reason })
+    }
+
+    /// A picture of the map in file `path` (any thread; bakes it, so not
+    /// on the main thread). The session stays free meanwhile.
+    pub fn map_picture(&self, path: String) -> Option<Pixels> {
+        let library = (self.open_library)().ok()?;
+        let lookup = LibraryLookup::new(library.as_ref());
+        let image = map_picture(
+            self.repository.as_ref(),
+            Path::new(&path),
+            &lookup,
+            self.images.as_ref(),
+            PICTURE_SIDE,
+        )?;
+        Some(Pixels {
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba,
+        })
     }
 
     /// The status line, if the session has a new one.

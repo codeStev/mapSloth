@@ -124,7 +124,8 @@ class ScenarioTest(private val name: String) {
         if (id in IN_WALL_CHECK && !core.switches.wallCheck) core.show(core.switches.copy(wallCheck = true))
         compose.waitForIdle()
         compose.onNodeWithTag(id).performClick()
-        // The export dialog suggests the map's name.
+        // The new map's dialog suggests a size, the export dialog the map's name.
+        if (id == "new-map") compose.onNodeWithTag("create-map").performClick()
         if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
     }
 

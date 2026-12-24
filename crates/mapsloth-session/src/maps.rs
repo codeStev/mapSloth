@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use mapsloth_application::ports::SceneRepository;
+use mapsloth_application::{
+    bake::{BakeOptions, bake},
+    ports::{AssetImages, AssetLookup, DecodedImage, SceneRepository},
+};
 
 /// A map as the start screen shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,17 +58,35 @@ pub fn map_cards(repository: &dyn SceneRepository, dir: &Path) -> Result<Vec<Map
     Ok(cards)
 }
 
+/// A picture of the map in `path`, about `side` pixels on its longer side:
+/// the level it opens on. `None` if it can't be read or drawn.
+pub fn map_picture(
+    repository: &dyn SceneRepository,
+    path: &Path,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    side: u32,
+) -> Option<DecodedImage> {
+    let scene = repository.load(path).ok()?;
+    let longer = scene.size.x.max(scene.size.y).max(1.0);
+    let options = BakeOptions {
+        pixels_per_cell: (f64::from(side) / longer).floor().max(1.0) as u32,
+    };
+    bake(&scene, assets, images, options).ok().map(|b| b.image)
+}
+
 #[cfg(test)]
 mod tests {
     use mapsloth_application::{
         document::{Document, new_scene},
         levels,
-        ports::{RepositoryError, SequentialIdGenerator, StoredMap},
+        ports::{NoAssets, RepositoryError, SequentialIdGenerator, StoredMap},
         testing::MemorySceneRepository,
     };
     use mapsloth_domain::scene::Scene;
 
     use super::*;
+    use crate::tests::Grey;
 
     /// Two maps, one damaged, written at different times.
     struct Folder(MemorySceneRepository);
@@ -93,6 +114,25 @@ mod tests {
         fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
             self.0.save(scene, path)
         }
+    }
+
+    #[test]
+    fn a_map_s_picture_is_about_as_large_as_asked() {
+        let mut ids = SequentialIdGenerator::default();
+        let repository = MemorySceneRepository::default();
+        let hall = Path::new("/maps/hall.slothmap");
+        repository.save(&new_scene(&mut ids), hall).unwrap();
+        let repository = Folder(repository);
+        let picture = |path: &Path, side| {
+            map_picture(&repository, path, &NoAssets, &Grey, side).map(|p| (p.width, p.height))
+        };
+        assert_eq!(picture(hall, 100), Some((80, 60)), "40 × 30 cells");
+        assert_eq!(
+            picture(hall, 7),
+            Some((40, 30)),
+            "a pixel per cell at least"
+        );
+        assert_eq!(picture(Path::new("/maps/broken.slothmap"), 100), None);
     }
 
     #[test]
