@@ -75,6 +75,15 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    // The same key for every debug build, from CI or any computer, so each
+    // installs over the others. Public on purpose; releases have their own.
+    signingConfigs.getByName("debug") {
+        storeFile = rootProject.file("debug.keystore")
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
+
     lint {
         // Clean code (ADR-0104): warnings fail, as Clippy's do.
         warningsAsErrors = true
@@ -152,6 +161,12 @@ tasks.withType<Test>().configureEach {
     // Robolectric's Android 16 (SDK 36) needs Java 21 or newer.
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     dependsOn(cargoHostBuild)
+    // Robolectric fetches its Android itself: from the mirror too (settings.gradle.kts).
+    systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2",
+    )
     systemProperty("jna.library.path", workspace.resolve("target/debug").path)
     systemProperty("mapsloth.scenarios", workspace.resolve("scenarios").path)
     // The ArchUnit rules must fire on the violating fixture (ADR-0104).
