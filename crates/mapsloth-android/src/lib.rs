@@ -14,17 +14,19 @@ use std::{
 use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, Command, Context, Event, FrameInputs, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
-    LevelFields, LevelRow, MapCard, PALETTE, Pixels, RESOLUTIONS, Session, SessionPorts,
-    TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
+    Assets, CheckRow, Command, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs, GRIDS,
+    Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard, PALETTE,
+    Pixels, RESOLUTIONS, Session, SessionPorts, TargetLayer, ToolInfo, ToolPanel, ViewContext,
+    ViewSwitches,
     app::{
-        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SelectionColor,
-        Settings, SettingsStore, SnapMode, SnapSettings, Viewport,
+        AssetSummary, IdGenerator, ImageCache, ImageState, SceneRepository, SelectionColor,
+        Settings, SettingsStore, SnapMode, SnapSettings, Swatch, Viewport,
     },
+    darkness_index,
     domain::{
         color::Color,
         geometry::Point,
-        scene::{ContentHash, LayerKind},
+        scene::{ContentHash, GridKind, LayerKind},
     },
     map_cards,
     plugin_api::{Handled, Shape},
@@ -40,6 +42,7 @@ uniffi::use_remote_type!(mapsloth_session::Shape);
 uniffi::use_remote_type!(mapsloth_session::SelectionColor);
 uniffi::use_remote_type!(mapsloth_session::Color);
 uniffi::use_remote_type!(mapsloth_session::LayerKind);
+uniffi::use_remote_type!(mapsloth_session::GridKind);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -175,6 +178,74 @@ pub struct LayerRole {
     pub name: String,
 }
 
+/// The map's settings.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MapInfo {
+    /// Its width in cells.
+    pub width: u32,
+    /// Its height in cells.
+    pub height: u32,
+    /// Its grid.
+    pub grid: GridKind,
+    /// Its darkness: an index into [`MapSloth::darkness_choices`].
+    pub darkness: u32,
+}
+
+/// A grid a map can have.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct GridChoice {
+    /// Its kind.
+    pub kind: GridKind,
+    /// What it's called.
+    pub name: String,
+}
+
+/// A darkness a map can have.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DarknessChoice {
+    /// 0 daylight … 1 pitch dark.
+    pub darkness: f64,
+    /// What it's called.
+    pub name: String,
+}
+
+/// "Ready for the VTT?" (ADR-0059).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChecklistView {
+    /// What was checked, line by line.
+    pub rows: Vec<CheckRow>,
+    /// How many things need a look before exporting.
+    pub issues: u32,
+}
+
+/// Wall check's findings on the current level (their marks come with
+/// [`MapSloth::overlay`]).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct WallFindings {
+    /// What there is, in words (empty: nothing).
+    pub summary: String,
+    /// Whether there are overlapping walls to fix.
+    pub overlaps: bool,
+}
+
+/// A line of the legend (ADR-0072).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LegendRow {
+    /// A section's heading (no swatch).
+    pub heading: bool,
+    /// What it says.
+    pub label: String,
+    /// The mark's colour.
+    pub color: Color,
+    /// A thick bar (a door or window) rather than a line (a wall).
+    pub bar: bool,
+    /// Drawn faded (open or broken).
+    pub faded: bool,
+}
+
+/// Where the settings' layout keeps the legend's switch, as the desktop.
+const LEGEND: &str = "mapLegend";
+
 /// Longest side of library thumbnails, in pixels (96 dp at 2×).
 const THUMBNAIL_SIDE: u32 = 192;
 
@@ -201,8 +272,13 @@ struct State {
     view_size: Point,
     /// A problem of the bridge itself, for the status line.
     trouble: Option<String>,
-    /// Grid snapping and snapping to objects, as the app sets them.
-    snap: (SnapMode, bool),
+    /// Grid snapping, as the app sets it.
+    snap_mode: SnapMode,
+    /// What the map shows, and snapping to objects.
+    switches: ViewSwitches,
+    /// Where the pointer was last (grid units): the vision preview looks
+    /// from there.
+    pointed_at: Option<Point>,
     /// The settings as loaded (fields Android doesn't use stay as they are).
     settings: Settings,
     /// Where they are kept.
@@ -280,13 +356,19 @@ impl MapSloth {
         session.restore_settings(&settings);
         // A touch UI: tools and the session word their texts for it.
         session.set_touch(true);
-        let snap = (
-            SnapMode::ALL
-                .get(settings.snap_mode as usize)
-                .copied()
-                .unwrap_or_default(),
-            settings.snap_objects,
-        );
+        let snap_mode = SnapMode::ALL
+            .get(settings.snap_mode as usize)
+            .copied()
+            .unwrap_or_default();
+        let switches = ViewSwitches {
+            light_preview: settings.light_preview,
+            levels_below: settings.levels_below,
+            vision_preview: false,
+            editor_marks: true,
+            legend: settings.layout.get(LEGEND).is_none_or(|v| v == "true"),
+            wall_check: settings.wall_check,
+            snap_objects: settings.snap_objects,
+        };
         Ok(Arc::new(Self {
             state: Mutex::new(State {
                 session,
@@ -296,7 +378,9 @@ impl MapSloth {
                 gl_ready: false,
                 view_size: Point::new(1.0, 1.0),
                 trouble: None,
-                snap,
+                snap_mode,
+                switches,
+                pointed_at: None,
                 settings,
                 settings_store,
                 map_area: None,
@@ -313,10 +397,22 @@ impl MapSloth {
             ids,
             assets,
             view_size,
-            snap,
+            snap_mode,
+            switches,
+            pointed_at,
             ..
         } = &mut *guard;
         let zoom = session.camera().unwrap_or_default().zoom;
+        // While brushing, the pointer is a brush, not a token.
+        if let Intent::Pointer(input) = &intent
+            && !session.active_tool().is_some_and(|t| t.is_brush)
+        {
+            *pointed_at = Some(
+                session
+                    .fitted_camera(*view_size)
+                    .screen_to_world(input.screen, *view_size),
+            );
+        }
         let library = assets.library.borrow();
         let mut cx = Context {
             ids: ids.as_mut(),
@@ -324,8 +420,8 @@ impl MapSloth {
             assets: &*assets,
             view_size: *view_size,
             snap: SnapSettings {
-                mode: snap.0,
-                objects: snap.1,
+                mode: *snap_mode,
+                objects: switches.snap_objects,
                 threshold: SNAP_REACH / zoom,
             },
         };
@@ -495,14 +591,16 @@ impl MapSloth {
 
     /// The active tool's overlay on the map, in the map area's logical
     /// pixels (the placement preview, drafts, brush rings, handles).
-    pub fn overlay(&self, wall_check: bool) -> Vec<Shape> {
+    pub fn overlay(&self) -> Vec<Shape> {
+        let wall_check = self.state().switches.wall_check;
         self.look(|session, view| session.screen_overlay(view, wall_check))
     }
 
     /// The command registry (the app bar's undo and redo, the menu): what
-    /// can run now. Android keeps no view switches of its own yet.
+    /// can run now.
     pub fn commands(&self) -> Vec<Command> {
-        self.state().session.commands(&ViewSwitches::default())
+        let state = self.state();
+        state.session.commands(&state.switches)
     }
 
     /// Where grid point (`x`, `y`) is on the map view, in logical pixels.
@@ -514,15 +612,109 @@ impl MapSloth {
             .world_to_screen(Point::new(x, y), state.view_size)
     }
 
-    /// Snapping from now on: the grid `mode` and whether other objects
-    /// attract (ADR-0097: the map corner's switch, no Ctrl on a tablet).
-    pub fn set_snap(&self, mode: SnapMode, objects: bool) {
-        self.state().snap = (mode, objects);
+    /// Grid snapping from now on (ADR-0097: the map corner's switch, no
+    /// Ctrl on a tablet).
+    pub fn set_snap_mode(&self, mode: SnapMode) {
+        self.state().snap_mode = mode;
+    }
+
+    /// What the map shows, and snapping to objects.
+    pub fn switches(&self) -> ViewSwitches {
+        self.state().switches
+    }
+
+    /// Shows this from now on (kept with the settings).
+    pub fn set_switches(&self, switches: ViewSwitches) {
+        self.state().switches = switches;
+    }
+
+    /// The map's size, grid and darkness.
+    pub fn map_info(&self) -> MapInfo {
+        let state = self.state();
+        let scene = state.session.document().scene();
+        MapInfo {
+            width: scene.size.x.round() as u32,
+            height: scene.size.y.round() as u32,
+            grid: scene.grid.kind,
+            darkness: darkness_index(scene.darkness) as u32,
+        }
+    }
+
+    /// The grids a map can have, in menu order.
+    pub fn grid_choices(&self) -> Vec<GridChoice> {
+        GRIDS
+            .iter()
+            .map(|&(kind, name)| GridChoice {
+                kind,
+                name: name.into(),
+            })
+            .collect()
+    }
+
+    /// The darknesses a map can have, in menu order.
+    pub fn darkness_choices(&self) -> Vec<DarknessChoice> {
+        DARKNESS
+            .iter()
+            .zip(DARKNESS_NAMES)
+            .map(|(&darkness, name)| DarknessChoice {
+                darkness,
+                name: name.into(),
+            })
+            .collect()
+    }
+
+    /// The checklist, as `Intent.Check` left it.
+    pub fn checklist(&self) -> ChecklistView {
+        let state = self.state();
+        ChecklistView {
+            rows: state.session.checklist().to_vec(),
+            issues: u32::try_from(state.session.checklist_issues()).unwrap_or(u32::MAX),
+        }
+    }
+
+    /// Wall check's findings, while it's switched on and found something.
+    pub fn wall_findings(&self) -> Option<WallFindings> {
+        let state = self.state();
+        if !state.switches.wall_check {
+            return None;
+        }
+        let found = state.session.wall_issues();
+        (!found.summary.is_empty()).then_some(WallFindings {
+            summary: found.summary,
+            overlaps: !found.overlaps.is_empty(),
+        })
+    }
+
+    /// The legend for the current level (empty: switched off, or nothing
+    /// marked).
+    pub fn legend(&self) -> Vec<LegendRow> {
+        let state = self.state();
+        if !state.switches.legend || !state.session.marks(state.switches.editor_marks).walls {
+            return Vec::new();
+        }
+        let mut rows = Vec::new();
+        for section in state.session.legend() {
+            rows.push(LegendRow {
+                heading: true,
+                label: section.heading.into(),
+                color: Color::rgb(0, 0, 0),
+                bar: false,
+                faded: false,
+            });
+            rows.extend(section.entries.into_iter().map(|e| LegendRow {
+                heading: false,
+                label: e.label,
+                color: e.color,
+                bar: e.swatch == Swatch::Bar,
+                faded: e.faded,
+            }));
+        }
+        rows
     }
 
     /// Grid snapping as the settings left it.
     pub fn snap_mode(&self) -> SnapMode {
-        self.state().snap.0
+        self.state().snap_mode
     }
 
     /// How often unsaved changes go to recovery copies (ADR-0029).
@@ -539,9 +731,16 @@ impl MapSloth {
         let mut settings = state.settings.clone();
         settings.snap_mode = SnapMode::ALL
             .iter()
-            .position(|m| *m == state.snap.0)
+            .position(|m| *m == state.snap_mode)
             .unwrap_or(1) as u32;
-        settings.snap_objects = state.snap.1;
+        let shown = state.switches;
+        settings.snap_objects = shown.snap_objects;
+        settings.light_preview = shown.light_preview;
+        settings.levels_below = shown.levels_below;
+        settings.wall_check = shown.wall_check;
+        settings
+            .layout
+            .insert(LEGEND.into(), shown.legend.to_string());
         state.session.store_settings(&mut settings);
         let settings = settings.sanitized();
         if let Err(e) = state.settings_store.save(&settings) {
@@ -599,16 +798,14 @@ impl MapSloth {
             f64::from(frame.height_px.max(1)) / density,
         );
         state.view_size = view_size;
+        let shown = state.switches;
         let inputs = FrameInputs {
             rect_px: [0, 0, frame.width_px, frame.height_px],
             view_size,
-            light_preview: false,
-            marks: Marks {
-                walls: true,
-                lights: true,
-            },
-            vision_from: None,
-            levels_below: true,
+            light_preview: shown.light_preview,
+            marks: state.session.marks(shown.editor_marks),
+            vision_from: state.pointed_at.filter(|_| shown.vision_preview),
+            levels_below: shown.levels_below,
             backdrop: BACKDROP,
         };
         state
@@ -643,8 +840,8 @@ impl MapSloth {
             assets: &guard.assets,
             view_size: guard.view_size,
             snap: SnapSettings {
-                mode: guard.snap.0,
-                objects: guard.snap.1,
+                mode: guard.snap_mode,
+                objects: guard.switches.snap_objects,
                 threshold: SNAP_REACH / zoom,
             },
         };
@@ -714,12 +911,35 @@ mod tests {
     }
 
     #[test]
+    fn view_switches_are_kept_with_the_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        let before = app.switches();
+        let flipped = ViewSwitches {
+            light_preview: !before.light_preview,
+            legend: !before.legend,
+            wall_check: !before.wall_check,
+            snap_objects: !before.snap_objects,
+            ..before
+        };
+        app.set_switches(flipped);
+        app.save_settings();
+        drop(app);
+        let again = start(root.path()).switches();
+        assert_eq!(
+            (again.light_preview, again.legend, again.wall_check),
+            (flipped.light_preview, flipped.legend, flipped.wall_check)
+        );
+        assert_eq!(again.snap_objects, flipped.snap_objects);
+    }
+
+    #[test]
     fn a_wall_in_the_making_is_in_the_overlay_on_the_screen() {
         let root = tempfile::tempdir().unwrap();
         let app = start(root.path());
         app.resize(800.0, 600.0);
         app.send(Intent::SelectTool("mapsloth.wall".into()));
-        assert!(app.overlay(false).is_empty(), "nothing drawn yet");
+        assert!(app.overlay().is_empty(), "nothing drawn yet");
         let (a, b) = (app.screen_point(2.0, 2.0), app.screen_point(8.0, 2.0));
         for screen in [a, b] {
             for phase in [PointerPhase::Press, PointerPhase::Release] {
@@ -733,7 +953,7 @@ mod tests {
                 }));
             }
         }
-        let overlay = app.overlay(false);
+        let overlay = app.overlay();
         let dots: Vec<Point> = overlay
             .iter()
             .filter_map(|s| match s {
@@ -770,7 +990,7 @@ mod tests {
         tap(b);
         app.send(Intent::SelectTool("mapsloth.select".into()));
         tap(app.screen_point(5.0, 2.0));
-        let overlay = app.overlay(false);
+        let overlay = app.overlay();
         let highlighted = overlay.iter().any(|s| {
             matches!(s, Shape::Line { style: Style::Highlight, points, .. }
                 if points.iter().any(|p| near(p, a)))

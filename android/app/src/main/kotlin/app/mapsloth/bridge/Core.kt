@@ -7,14 +7,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import uniffi.mapsloth_android.ChecklistView
+import uniffi.mapsloth_android.DarknessChoice
 import uniffi.mapsloth_android.Dirs
 import uniffi.mapsloth_android.ExportView
 import uniffi.mapsloth_android.Frame
+import uniffi.mapsloth_android.GridChoice
 import uniffi.mapsloth_android.LayerRole
+import uniffi.mapsloth_android.LegendRow
 import uniffi.mapsloth_android.LevelsView
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
+import uniffi.mapsloth_android.MapInfo
 import uniffi.mapsloth_android.MapSloth
+import uniffi.mapsloth_android.WallFindings
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
@@ -28,6 +34,7 @@ import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
+import uniffi.mapsloth_session.ViewSwitches
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -123,8 +130,37 @@ class Core(
     /** Switches grid snapping to the next mode (off, cells, half, centers). */
     fun nextSnap() {
         snapMode = SnapMode.entries[(snapMode.ordinal + 1) % SnapMode.entries.size]
-        session.setSnap(snapMode, false)
+        session.setSnapMode(snapMode)
     }
+
+    /** What the map shows, and snapping to objects. */
+    var switches by mutableStateOf(ViewSwitches(false, false, false, false, false, false, false))
+        private set
+
+    /** Shows [switches] from now on. */
+    fun show(switches: ViewSwitches) {
+        session.setSwitches(switches)
+        refresh()
+        redraw()
+    }
+
+    /** The map's size, grid and darkness, and what can be chosen. */
+    var mapInfo by mutableStateOf<MapInfo?>(null)
+        private set
+    val grids: List<GridChoice> by lazy { session.gridChoices() }
+    val darknesses: List<DarknessChoice> by lazy { session.darknessChoices() }
+
+    /** "Ready for the VTT?", as `Intent.Check` left it. */
+    var checklist by mutableStateOf<ChecklistView?>(null)
+        private set
+
+    /** Wall check's findings (`null`: none, or switched off). */
+    var walls by mutableStateOf<WallFindings?>(null)
+        private set
+
+    /** The legend's lines (none: switched off, or nothing marked). */
+    var legend by mutableStateOf<List<LegendRow>>(emptyList())
+        private set
 
     /** The library sheet is open (its state is fetched only then). */
     var libraryOpen by mutableStateOf(false)
@@ -224,7 +260,7 @@ class Core(
         if (area == mapArea) return
         mapArea = area
         session.place(left, width, height)
-        overlay = session.overlay(false)
+        overlay = session.overlay()
         redraw()
     }
 
@@ -322,11 +358,16 @@ class Core(
     private fun refresh(light: Boolean = false) {
         title = session.title()
         session.takeStatus()?.let { status = it }
-        overlay = session.overlay(false)
+        overlay = session.overlay()
         if (light) return
         if (libraryOpen) library = session.library()
         levels = session.levels()
         exporting = session.exporting()
+        switches = session.switches()
+        mapInfo = session.mapInfo()
+        checklist = session.checklist()
+        walls = session.wallFindings()
+        legend = session.legend()
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()

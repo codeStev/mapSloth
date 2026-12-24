@@ -158,6 +158,17 @@ pub(crate) struct Palette {
     revision: u64,
 }
 
+/// The grid kinds in menu order, with their names.
+pub const GRIDS: [(GridKind, &str); 4] = [
+    (GridKind::Square, "Square"),
+    (GridKind::HexRow, "Hex rows (pointy tops)"),
+    (GridKind::HexColumn, "Hex columns (flat tops)"),
+    (GridKind::None, "None"),
+];
+
+/// What the entries of [`DARKNESS`] are called.
+pub const DARKNESS_NAMES: [&str; DARKNESS.len()] = ["Daylight", "Dusk", "Night", "Pitch dark"];
+
 /// Commands the window does itself (dialogs, view switches): label, key
 /// and name.
 const WINDOW: [(&str, &str, &str); 20] = [
@@ -256,15 +267,12 @@ impl Session {
             "every level",
         ));
         let scene = self.document.scene();
-        let grids = [
-            "Square",
-            "Hex rows (pointy tops)",
-            "Hex columns (flat tops)",
-            "None",
-        ];
-        let grid = grid_index(scene.grid.kind);
-        for (i, g) in grids.iter().enumerate() {
-            let current = if i == grid { "current" } else { "" };
+        for (i, (kind, g)) in GRIDS.iter().enumerate() {
+            let current = if *kind == scene.grid.kind {
+                "current"
+            } else {
+                ""
+            };
             out.push(Command::new(
                 format!("grid:{i}"),
                 format!("Grid: {g}"),
@@ -272,10 +280,7 @@ impl Session {
             ));
         }
         let darkness = darkness_index(scene.darkness);
-        for (i, d) in ["Daylight", "Dusk", "Night", "Pitch dark"]
-            .iter()
-            .enumerate()
-        {
+        for (i, d) in DARKNESS_NAMES.iter().enumerate() {
             let current = if i == darkness { "current" } else { "" };
             out.push(Command::new(
                 format!("darkness:{i}"),
@@ -408,7 +413,7 @@ impl Session {
                 }
             }
             "grid" => {
-                if let Some(kind) = index().and_then(grid_kind) {
+                if let Some(&(kind, _)) = index().and_then(|i| GRIDS.get(i)) {
                     self.set_grid_kind(kind);
                 }
             }
@@ -460,22 +465,6 @@ impl Session {
         self.selection.set(ids);
         self.set_status(self.selection_status());
     }
-}
-
-/// The grid kinds in menu order.
-fn grid_kind(i: usize) -> Option<GridKind> {
-    [
-        GridKind::Square,
-        GridKind::HexRow,
-        GridKind::HexColumn,
-        GridKind::None,
-    ]
-    .get(i)
-    .copied()
-}
-
-fn grid_index(kind: GridKind) -> usize {
-    (0..4).find(|&i| grid_kind(i) == Some(kind)).unwrap_or(0)
 }
 
 #[cfg(test)]

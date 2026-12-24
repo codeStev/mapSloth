@@ -19,14 +19,46 @@ item = "MapCard.modified"
 platform = "desktop"
 reason = "Map cards are Android's start screen (a grid of the maps in Documents/MapSloth); the desktop opens maps through its file dialog and the OS's recent files."
 
+[[difference]]
+item = "WallIssues.overlaps"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "WallIssues.narrow"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "WallIssues.summary"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "NarrowDoor.from"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "NarrowDoor.to"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "NarrowDoor.mid"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
+[[difference]]
+item = "NarrowDoor.label"
+platform = "android"
+reason = "The Android app draws Wall check's marks as the overlay shapes the session makes of them (Session::map_marks); its card shows the bridge's WallFindings."
+
 [android-backlog]
 reason = "The Android app is being built up (ADR-0097 phases 2-4); new features still land in both UIs."
 items = [
     "Assets.images",
     "Assets.library",
-    "CheckRow.action",
-    "CheckRow.detail",
-    "CheckRow.state",
     "Command.detail",
     "Command.enabled",
     "Command.group",
@@ -43,7 +75,6 @@ items = [
     "ConnView.names",
     "ConnView.note",
     "Event::AskReplaceScene",
-    "Event::AskShrinkMap",
     "Event::AskUpdateScene",
     "Event::CloseSendDialog",
     "Event::ConnKeyTaken",
@@ -63,8 +94,6 @@ items = [
     "FilterRow.key",
     "FilterRow.label",
     "FilterRow.selected",
-    "Intent::Check",
-    "Intent::CheckAction",
     "Intent::ClearFilters",
     "Intent::Close",
     "Intent::ConnAdd",
@@ -78,10 +107,8 @@ items = [
     "Intent::DropAsset",
     "Intent::DropPrintMap",
     "Intent::EnterPrint",
-    "Intent::FixOverlaps",
     "Intent::ImportFolder",
     "Intent::LeavePrint",
-    "Intent::NextWallIssue",
     "Intent::Nudge",
     "Intent::OpenPrefabTool",
     "Intent::PaletteOpened",
@@ -95,15 +122,12 @@ items = [
     "Intent::PrintChanged",
     "Intent::RefreshStamps",
     "Intent::ResizeLight",
-    "Intent::ResizeMap",
     "Intent::RunCommand",
     "Intent::RunPaletteRow",
     "Intent::SavePrint",
     "Intent::Scale",
     "Intent::SearchStamps",
     "Intent::SelectAll",
-    "Intent::SetDarkness",
-    "Intent::SetGridKind",
     "Intent::SetPrintRole",
     "Intent::SetPrintRoof",
     "Intent::Settle",
@@ -120,10 +144,6 @@ items = [
     "Intent::VttSend",
     "Intent::VttTargetChanged",
     "Intent::VttWorldPicked",
-    "NarrowDoor.from",
-    "NarrowDoor.label",
-    "NarrowDoor.mid",
-    "NarrowDoor.to",
     "PaletteRow.detail",
     "PaletteRow.group",
     "PaletteRow.head",
@@ -166,7 +186,4 @@ items = [
     "VttView.targets",
     "VttView.world",
     "VttView.worlds",
-    "WallIssues.narrow",
-    "WallIssues.overlaps",
-    "WallIssues.summary",
 ]

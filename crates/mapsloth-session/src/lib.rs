@@ -48,7 +48,7 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use assets::{Assets, TEXTURE_SIDE};
 pub use checklist::{CheckRow, CheckState};
-pub use commands::{Command, CommandGroup, PaletteRow, ViewSwitches, score};
+pub use commands::{Command, CommandGroup, DARKNESS_NAMES, GRIDS, PaletteRow, ViewSwitches, score};
 /// The domain model, for the types the UIs name.
 pub use mapsloth_domain as domain;
 /// The plugin API: tool panels and the ports plugins implement.
@@ -1068,6 +1068,8 @@ impl Session {
 
 #[cfg(test)]
 mod commands_tests;
+#[cfg(test)]
+mod drawing_tests;
 #[cfg(test)]
 mod edit_tests;
 #[cfg(test)]

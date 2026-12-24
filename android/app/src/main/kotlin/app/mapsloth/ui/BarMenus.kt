@@ -1,0 +1,83 @@
+package app.mapsloth.ui
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import app.mapsloth.bridge.Core
+import uniffi.mapsloth_session.ViewSwitches
+
+/** A switch of the View menu: its tag and label, its state, itself flipped. */
+private class ViewSwitch(
+    val tag: String,
+    val label: String,
+    val on: (ViewSwitches) -> Boolean,
+    val flip: (ViewSwitches) -> ViewSwitches,
+)
+
+/** The desktop's View menu. */
+private val VIEW = listOf(
+    ViewSwitch("light-preview", "Light preview", { it.lightPreview }) { it.copy(lightPreview = !it.lightPreview) },
+    ViewSwitch("levels-below", "Levels below", { it.levelsBelow }) { it.copy(levelsBelow = !it.levelsBelow) },
+    ViewSwitch("vision-preview", "Vision preview", { it.visionPreview }) { it.copy(visionPreview = !it.visionPreview) },
+    ViewSwitch("editor-marks", "Editor marks", { it.editorMarks }) { it.copy(editorMarks = !it.editorMarks) },
+    ViewSwitch("legend", "Legend", { it.legend }) { it.copy(legend = !it.legend) },
+    ViewSwitch("wall-check", "Wall check", { it.wallCheck }) { it.copy(wallCheck = !it.wallCheck) },
+    ViewSwitch("snap-objects", "Snap to objects", { it.snapObjects }) { it.copy(snapObjects = !it.snapObjects) },
+)
+
+/** What the map shows; stays open while switches are flipped. */
+@Composable
+fun ViewMenu(core: Core) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, Modifier.testTag("view")) { Text("View") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (switch in VIEW) {
+                DropdownMenuItem(
+                    text = { Text(switch.label) },
+                    onClick = { core.show(switch.flip(core.switches)) },
+                    modifier = Modifier.testTag(switch.tag),
+                    trailingIcon = { Switch(checked = switch.on(core.switches), onCheckedChange = null) },
+                )
+            }
+        }
+    }
+}
+
+/** An entry of [MoreMenu]. */
+class MenuEntry(val tag: String, val label: String, val onClick: () -> Unit)
+
+/** What the bar has no room for, behind the three dots. */
+@Composable
+fun MoreMenu(entries: List<MenuEntry>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, Modifier.testTag("more")) {
+            Icon(pathIcon(AppIcons.MORE), contentDescription = "More")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (entry in entries) {
+                DropdownMenuItem(
+                    text = { Text(entry.label) },
+                    onClick = {
+                        open = false
+                        entry.onClick()
+                    },
+                    modifier = Modifier.testTag(entry.tag),
+                )
+            }
+        }
+    }
+}

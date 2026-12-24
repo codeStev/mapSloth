@@ -11,6 +11,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.isFileName
+import uniffi.mapsloth_session.Intent
 import java.io.File
 
 /**
@@ -29,7 +31,8 @@ import java.io.File
  * `Exports`; replacing one asks first.
  */
 @Composable
-fun ExportDialog(core: Core, onClose: () -> Unit) {
+fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
+    LaunchedEffect(core) { core.send(Intent.Check(force = true)) }
     var format by remember { mutableIntStateOf(0) }
     var resolution by remember { mutableIntStateOf(core.exportResolution()) }
     var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
@@ -55,6 +58,11 @@ fun ExportDialog(core: Core, onClose: () -> Unit) {
                     modifier = Modifier.testTag("export-name"),
                 )
                 view.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                val issues = core.checklist?.issues?.toInt() ?: 0
+                if (issues > 0) {
+                    val what = if (issues == 1) "1 thing needs a look first" else "$issues things need a look first"
+                    TextButton(onClick = onCheck, Modifier.testTag("export-check")) { Text(what) }
+                }
                 if (view.running) Text("An export is still running.", color = MaterialTheme.colorScheme.primary)
             }
         },

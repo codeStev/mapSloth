@@ -15,6 +15,7 @@ use crate::{Context, Session};
 
 /// How a checklist row stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum CheckState {
     /// Fine.
     Ok,
@@ -26,6 +27,7 @@ pub enum CheckState {
 
 /// A row of the checklist.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct CheckRow {
     /// How it stands.
     pub state: CheckState,
