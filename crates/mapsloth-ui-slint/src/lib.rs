@@ -5,7 +5,6 @@
 
 mod assets;
 mod autosave;
-mod below;
 mod browse;
 mod checklist;
 mod color_wheel;
@@ -19,12 +18,14 @@ mod hints;
 mod hosted;
 mod import;
 mod input;
+mod intents;
 mod layers;
 mod legend;
 mod light;
 mod location;
 mod note;
-mod path;
+#[cfg(all(test, not(parity_warn)))]
+mod parity;
 mod portal;
 mod print;
 mod render;
@@ -32,6 +33,8 @@ mod services;
 mod settings;
 mod sound;
 mod stamps;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 mod theme;
 mod vsync;
 mod vtt;
@@ -47,30 +50,18 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
 };
 
-use mapsloth_application::{
-    autosave::Autosave as AutosaveState,
-    camera::Camera,
-    document::{Document, new_scene},
-    images::ImageCache,
-    ports::{
-        AssetError, AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore,
-        SceneRepository, Viewport,
-    },
-    secrets::SecretStore,
-    selection::Selection,
-    settings::SettingsStore,
-    wall_check::Overlap,
+use mapsloth_session::app::Camera;
+use mapsloth_session::app::{
+    AssetImages, AssetLibrary, IdGenerator, ImageCache, MemorySecretStore, PrefabStore,
+    RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
 };
-use mapsloth_domain::{
-    color::Color,
-    geometry::Point,
-    id::{DoorId, LayerId, LevelId},
-    scene::{ContentHash, GridKind, Scene},
+use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
+use mapsloth_session::plugin_api::{
+    Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink,
 };
-use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink};
+use mapsloth_session::{Session, SessionPorts};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
 
 /// Code generated from `ui/main.slint`.
@@ -87,13 +78,12 @@ const DEFAULT_COLOR: &str = "#8a6a4b";
 
 /// Opens another handle to the asset library, e.g. for importing on a
 /// background thread.
-pub type OpenLibrary =
-    Arc<dyn Fn() -> Result<Box<dyn AssetLibrary + Send>, AssetError> + Send + Sync>;
+pub use mapsloth_session::OpenLibrary;
 
 /// The driven ports the UI works with, provided by the composition root.
 pub struct Services {
     /// Where maps are loaded from and saved to.
-    pub repository: Box<dyn SceneRepository>,
+    pub repository: Arc<dyn SceneRepository>,
     /// Source of new ids.
     pub ids: Box<dyn IdGenerator>,
     /// Draws the map.
@@ -131,28 +121,24 @@ pub struct Services {
 
 /// The driven ports the UI keeps after startup (assets live in [`assets::Assets`]).
 struct Ports {
-    repository: Box<dyn SceneRepository>,
     ids: Box<dyn IdGenerator>,
     viewport: Box<dyn Viewport>,
     open_library: OpenLibrary,
     images: Arc<dyn AssetImages>,
     exporters: Vec<Arc<dyn Exporter>>,
-    recovery: Box<dyn RecoveryStore>,
     settings: Box<dyn SettingsStore>,
-    importers: Vec<Arc<dyn Importer>>,
     printer: Arc<dyn PrintWriter>,
 }
 
-/// Overlapping walls and the (generation, revision, level) they were found for.
-type OverlapCache = (Option<(u64, u64, LevelId)>, Vec<Overlap>);
+/// The (generation, revision, target layer, session levels revision) the
+/// layer rows were built for.
+type LayersShown = (u64, u64, Option<LayerId>, u64);
 
 /// Everything the UI callbacks share.
 struct State {
     services: Ports,
-    document: Document,
-    selection: Selection,
-    /// `None` until the first frame knows the viewport size (then fitted).
-    camera: Option<Camera>,
+    /// The open map and what happens to it (ADR-0098).
+    session: Session,
     /// Map area size in logical pixels.
     map_size: Point,
     /// Left edge of the map area (window coordinates) at the last frame.
@@ -160,43 +146,19 @@ struct State {
     gesture: input::Gesture,
     /// The tools on the plugin API.
     hosted: hosted::Hosted,
-    /// Service plugins and whether they run.
-    service_list: Vec<services::Hosted>,
-    /// Asset placed by the Place tool.
-    selected_asset: Option<ContentHash>,
-    /// The asset the inspector's File row was last built for and whether
-    /// it was the Place tool's picked one (`None`: never built), so the
+    /// The inspector's File row last built (`None`: never built), so the
     /// library is asked only when it changes.
-    located: RefCell<Option<(Option<ContentHash>, bool)>>,
-    /// Another map loaded to pick a link target from.
-    link_choice: Option<portal::LinkChoice>,
+    located: RefCell<Option<Option<mapsloth_session::FileRow>>>,
     /// Scene state and target layer the layer rows were last built from.
-    shown_layers: Cell<Option<(u64, u64, Option<LayerId>)>>,
+    shown_layers: Cell<Option<LayersShown>>,
     /// Map size last pushed to the Map size row (so typing isn't overwritten).
     shown_size: Cell<Option<(u64, Point)>>,
     /// The cursor over the map (screen point, Ctrl held), for draft feedback.
     hover: Option<(Point, bool)>,
-    /// Copied objects (around the origin) and where their center was.
-    clipboard: Option<(Scene, Point)>,
-    /// The Wall check issue "Next" centered on last.
-    wall_issue: Option<Point>,
-    /// Overlapping walls of the current level and the document state they are for.
-    overlaps: RefCell<OverlapCache>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
-    /// The door whose opening is being previewed, since when (ADR-0069).
-    door_preview: Option<(DoorId, Instant)>,
-    /// Mask color for new colorable objects; `None` keeps the original.
-    color: Option<Color>,
-    importing: bool,
-    /// What was autosaved last.
-    autosave: AutosaveState,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
-    /// An export is running on a background thread.
-    exporting: bool,
-    /// The levels below the current one, shown under it.
-    below: below::Below,
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
@@ -220,10 +182,9 @@ struct State {
 type Shared = Rc<RefCell<State>>;
 
 impl State {
+    /// The view, fitted to the map area if there is none yet.
     fn camera(&mut self) -> &mut Camera {
-        let (scene_size, view) = (self.document.scene().size, self.map_size);
-        self.camera
-            .get_or_insert_with(|| Camera::fit(scene_size, view))
+        self.session.fitted_camera(self.map_size)
     }
 
     fn screen_to_world(&mut self, screen: Point) -> Point {
@@ -232,27 +193,21 @@ impl State {
     }
 
     /// Replaces the document (new/open) and resets view and selection.
-    fn set_document(&mut self, document: Document) {
-        self.document = document;
-        self.selection.clear();
-        self.selection.set_fill(None);
-        self.selection.set_wall(None);
-        self.selection.set_door(None);
-        self.selection.set_light(None);
-        self.selection.set_note(None);
-        self.selection.set_path(None);
-        self.selection.set_portal(None);
-        self.link_choice = None;
-        self.camera = None;
-        self.gesture = input::Gesture::None;
+    /// Shows the session's status line, and starts afresh in the window if
+    /// the session opened another map since `generation`.
+    fn after_session(&mut self, generation: u64) {
+        if let Some(status) = self.session.take_status() {
+            self.status = status;
+        }
+        if self.session.document().generation() != generation {
+            self.document_replaced();
+        }
     }
 
-    fn selection_status(&self) -> String {
-        match self.selection.ids().len() {
-            0 => "Nothing selected".into(),
-            1 => "1 object selected".into(),
-            n => format!("{n} objects selected"),
-        }
+    /// Another map is open: what was shown belongs to the old one (the
+    /// session forgets its selection and view itself).
+    fn document_replaced(&mut self) {
+        self.gesture = input::Gesture::None;
     }
 }
 
@@ -321,80 +276,75 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         .count(&Default::default())
         .unwrap_or(0)
         == 0;
-    let worker = assets::SearchWorker::start(open_library.clone(), &ui);
-    let grid = Rc::new(assets::AssetGrid::new(assets.clone(), worker));
+    let grid = Rc::new(assets::AssetGrid::new(assets.clone()));
     ui.set_asset_rows(ModelRc::from(grid.clone()));
-    let browse = Rc::new(browse::FilterTree::new(grid.clone()));
+    let browse = Rc::new(browse::FilterTree::default());
     ui.set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
-        repository,
         ids,
         viewport,
         open_library,
         images,
         exporters,
-        recovery,
         settings,
-        importers,
         printer,
     };
-    let mut status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
-    let document = match open {
-        Some(path) => match Document::open(services.repository.as_ref(), &path) {
-            Ok(doc) => {
-                status = format!("Opened {}", path.display());
-                doc
-            }
-            Err(e) => {
-                files::error_dialog("Could not open map", &format!("{}: {e}", path.display()));
-                Document::new(new_scene(services.ids.as_mut()))
-            }
+    let status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
+    let mut session = Session::with_new_map(
+        SessionPorts {
+            repository,
+            recovery,
+            importers,
+            tools,
+            prefabs,
+            exporters: services.exporters.clone(),
+            open_library: services.open_library.clone(),
+            images: Arc::clone(&services.images),
+            printer: Arc::clone(&services.printer),
+            links,
+            secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
+            services: service_plugins,
+            changed: session_changed(&ui),
         },
-        None => Document::new(new_scene(services.ids.as_mut())),
-    };
+        services.ids.as_mut(),
+    );
+    session.restore_color(Color::from_hex(DEFAULT_COLOR));
     let state: Shared = Rc::new(RefCell::new(State {
         services,
-        document,
-        selection: Selection::default(),
-        camera: None,
+        session,
         map_size: Point::new(1.0, 1.0),
         map_left: None,
         gesture: input::Gesture::None,
-        hosted: hosted::Hosted::new(tools),
-        service_list: services::hosted(service_plugins),
-        selected_asset: None,
+        hosted: hosted::Hosted::default(),
         located: RefCell::new(None),
         vision_from: None,
-        door_preview: None,
-        link_choice: None,
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
-        clipboard: None,
-        wall_issue: None,
-        overlaps: RefCell::new((None, Vec::new())),
-        color: Color::from_hex(DEFAULT_COLOR),
-        importing: false,
-        exporting: false,
-        below: below::Below::default(),
-        autosave: AutosaveState::default(),
         autosave_seconds: 30,
         status,
         assets,
         grid,
         browse,
-        stamps: Rc::new(stamps::StampShelf::new(prefabs)),
+        stamps: Rc::new(stamps::StampShelf::default()),
         checklist: checklist::Checklist::default(),
         palette: commands::Palette::default(),
         themes: theme::Themes::default(),
-        vtt: vtt::Vtt::new(links, secrets),
+        vtt: vtt::Vtt::default(),
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
     }));
 
+    if let Some(path) = open {
+        let mut s = state.borrow_mut();
+        if let Err(e) = files::open_file(&ui, &mut s, &path) {
+            files::error_dialog("Could not open map", &e.to_string());
+        }
+    }
     if library_is_empty {
         state.borrow_mut().status = "Your asset library is empty: use “Import packs…” (Dungeondraft packs) or “Folder…” (images).".into();
     }
+    intents::connect(&ui, &state);
     files::connect(&ui, &state);
     import::connect(&ui, &state);
     edit::connect(&ui, &state);
@@ -423,9 +373,15 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             Ok(loaded) => settings::apply(&ui, &mut s, &loaded),
             Err(e) => s.status = e.to_string(),
         }
+        hosted::start(&ui, &mut s);
+        intents::send(
+            &ui,
+            &mut s,
+            mapsloth_session::Intent::SearchAssets(String::new()),
+        );
     }
     // Before the window shows: restoring may replace the document.
-    autosave::offer_restore(&mut state.borrow_mut());
+    autosave::offer_restore(&ui, &mut state.borrow_mut());
     refresh(&ui, &state.borrow());
     let autosave = autosave::start(&ui, &state);
     let checklist = checklist::connect(&ui, &state);
@@ -439,8 +395,8 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
 
 /// Pushes document state into the UI and requests a redraw.
 fn refresh(ui: &MainWindow, state: &State) {
-    let editor = state.document.editor();
-    ui.set_document_title(state.document.title().into());
+    let editor = state.session.document().editor();
+    ui.set_document_title(state.session.document().title().into());
     ui.set_can_undo(editor.undo_label().is_some());
     ui.set_can_redo(editor.redo_label().is_some());
     if ui.get_status().as_str() != state.status {
@@ -462,11 +418,12 @@ fn refresh(ui: &MainWindow, state: &State) {
         ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
     }
     ui.set_status(state.status.clone().into());
-    let scene = state.document.scene();
+    let scene = state.session.document().scene();
     ui.set_map_level(scene.level.name.clone().into());
     ui.set_map_layer(
         state
-            .document
+            .session
+            .document()
             .object_layer()
             .ok()
             .and_then(|id| scene.layers.iter().find(|l| l.id == id))
@@ -474,23 +431,36 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    ui.set_importing(state.importing);
-    ui.set_current_color(state.color.map(Color::to_hex).unwrap_or_default().into());
-    color_wheel::show_current(ui, state.color);
+    ui.set_importing(state.session.importing());
+    ui.set_current_color(
+        state
+            .session
+            .color()
+            .map(Color::to_hex)
+            .unwrap_or_default()
+            .into(),
+    );
+    color_wheel::show_current(ui, state.session.color());
     ui.set_palette_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
+    stamps::show(ui, state);
+    print::show(ui, state);
+    vtt::show(ui, state);
+    checklist::show(ui, state);
+    commands::show(ui, state);
     ui.set_selected_asset(
         state
-            .selected_asset
-            .as_ref()
+            .session
+            .picked_asset()
             .map(|h| h.as_str().to_string())
             .unwrap_or_default()
             .into(),
     );
+    input::show_guides(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    ui.set_grid_kind(match state.document.scene().grid.kind {
+    ui.set_grid_kind(match state.session.document().scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,
         GridKind::HexColumn => 2,
@@ -502,11 +472,27 @@ fn refresh(ui: &MainWindow, state: &State) {
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
-    ui.set_darkness_index(edit::darkness_index(state.document.scene().darkness));
-    ui.set_filter_summary(state.grid.filters().summary().into());
+    ui.set_darkness_index(edit::shown_darkness(state));
+    ui.set_filter_summary(state.session.filters().summary().into());
     let count = state.grid.count();
     ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();
+}
+
+/// The session's change signal (ADR-0098): posts one `session-changed`
+/// to the UI thread per batch of news.
+fn session_changed(ui: &MainWindow) -> mapsloth_session::Changed {
+    let weak = ui.as_weak();
+    let posted = Arc::new(AtomicBool::new(false));
+    Arc::new(move || {
+        if !posted.swap(true, Ordering::AcqRel) {
+            let posted = posted.clone();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                posted.store(false, Ordering::Release);
+                ui.invoke_session_changed();
+            });
+        }
+    })
 }
 
 /// Decodes finish on worker threads; post one `images-ready` to the UI

@@ -18,8 +18,20 @@ use mapsloth_domain::{
 
 use crate::{art::DoorPreview, camera::Camera};
 
+/// A stored map, as a folder lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMap {
+    /// Where it is.
+    pub path: PathBuf,
+    /// When it was last written, in seconds since the Unix epoch.
+    pub modified: u64,
+}
+
 /// Loads and saves scenes (implemented by `mapsloth-adapter-file`).
-pub trait SceneRepository {
+pub trait SceneRepository: Send + Sync {
+    /// The maps stored directly in `dir` (an empty list if it doesn't exist).
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError>;
+
     /// Reads the scene stored at `path`.
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError>;
 
@@ -43,7 +55,7 @@ pub struct Recovery {
 
 /// Keeps recovery copies of unsaved documents (implemented by
 /// `mapsloth-adapter-file`, ADR-0029).
-pub trait RecoveryStore {
+pub trait RecoveryStore: Send {
     /// Stores (or replaces) the copy for `key`.
     fn store(
         &self,
@@ -74,7 +86,7 @@ pub struct PrefabInfo {
 /// Keeps prefabs: small scenes of objects (and their lights) around the
 /// origin, stamped into maps (implemented by `mapsloth-adapter-file`,
 /// ADR-0034).
-pub trait PrefabStore {
+pub trait PrefabStore: Send + Sync {
     /// Stores `prefab` (replacing one with the same scene id) and returns its key.
     fn save(&self, prefab: &Scene) -> Result<String, RepositoryError>;
 
@@ -137,7 +149,7 @@ impl fmt::Display for RepositoryError {
 impl std::error::Error for RepositoryError {}
 
 /// Creates new, unique ids (random UUIDs in production, a counter in tests).
-pub trait IdGenerator {
+pub trait IdGenerator: Send {
     /// A new id that has never been returned before.
     fn next_id(&mut self) -> u128;
 }
@@ -424,7 +436,7 @@ impl std::error::Error for AssetError {}
 
 /// The user's asset library: imported packs and the assets in them
 /// (implemented by `mapsloth-adapter-assets`, ADR-0009, ADR-0023).
-pub trait AssetLibrary {
+pub trait AssetLibrary: Send {
     /// Imports a `.dungeondraft_pack` file or a folder of images.
     /// `progress(done, total)` is called while assets are hashed.
     fn import(

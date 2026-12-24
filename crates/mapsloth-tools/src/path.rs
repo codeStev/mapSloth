@@ -112,7 +112,7 @@ fn end_near(view: &ToolView, screen: Point, skip: Option<End>) -> Option<End> {
         .into_iter()
         .filter(|e| skip.is_none_or(|s| (s.path, s.at_start) != (e.path, e.at_start)))
         .map(|e| (e, view.to_screen(e.point).distance(screen)))
-        .filter(|&(_, d)| d <= REACH)
+        .filter(|&(_, d)| d <= view.pixels(REACH))
         .min_by(|a, b| {
             let rank = |(e, d): &(End, f64)| (Some(e.path) != selected, (d * 1e3).round() as i64);
             rank(a).cmp(&rank(b))
@@ -148,7 +148,10 @@ impl PathTool {
     fn join_at(&self, view: &ToolView, screen: Point) -> Option<Join> {
         let first = *self.draft.first()?;
         let own = match self.continued {
-            None => self.draft.len() >= 3 && view.to_screen(first).distance(screen) <= REACH,
+            None => {
+                self.draft.len() >= 3
+                    && view.to_screen(first).distance(screen) <= view.pixels(REACH)
+            }
             Some(_) => false,
         };
         if own {
@@ -185,7 +188,10 @@ impl PathTool {
             cx.say(if continued.is_some() {
                 "The path being continued is gone"
             } else {
-                "Put a texture into the Path tool's slot first (click or drop an asset)"
+                cx.view().says(
+                    "Put a texture into the Path tool's slot first (click or drop an asset)",
+                    "Put a texture into the Path tool's slot first (tap an asset in the Library)",
+                )
             });
             return;
         };
@@ -293,14 +299,14 @@ impl PathTool {
     /// the line's own first point it closes a loop.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         if self.start_continuing(cx, event.screen).is_some() {
-            cx.say("Continuing the path – click points or draw on; click the last point again or press Enter to finish, or end on a path's end to connect; Esc cancels");
+            cx.say(cx.view().says("Continuing the path – click points or draw on; click the last point again or press Enter to finish, or end on a path's end to connect; Esc cancels", "Continuing the path – tap points or draw on; tap the last point again or Done to finish, or end on a path's end to connect; Cancel stops"));
             return;
         }
         if let Some(&last) = self.draft.last()
             && (self.draft.len() >= 2 || self.continued.is_some())
         {
-            let q = cx.view().to_screen(last);
-            if q.distance(event.screen) <= REACH {
+            let view = cx.view();
+            if view.to_screen(last).distance(event.screen) <= view.pixels(REACH) {
                 self.finish(cx);
                 return;
             }
@@ -315,9 +321,11 @@ impl PathTool {
         self.draft
             .push(point(&cx.view(), event.world, event.modifiers));
         let n = self.draft.len();
-        cx.say(format!(
-            "{n} points – click the last point again or press Enter to finish, or end on a path's end to connect; Backspace takes a point back, Esc cancels"
-        ));
+        cx.say(if cx.touch {
+            format!("{n} points – tap the last point again or Done to finish, or end on a path's end to connect; Undo point takes a point back, Cancel stops")
+        } else {
+            format!("{n} points – click the last point again or press Enter to finish, or end on a path's end to connect; Backspace takes a point back, Esc cancels")
+        });
     }
 
     /// A freehand stroke ended: its shape in a few points becomes the path
@@ -355,15 +363,20 @@ impl PathTool {
             self.finish(cx);
             return;
         }
-        cx.say(format!(
-            "{} points – go on clicking or drawing; click the last point again or press Enter to finish",
-            self.draft.len()
-        ));
+        let n = self.draft.len();
+        cx.say(if cx.touch {
+            format!("{n} points – go on tapping or drawing; tap the last point again or Done to finish")
+        } else {
+            format!("{n} points – go on clicking or drawing; click the last point again or press Enter to finish")
+        });
     }
 
     fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
         self.texture = Some(asset);
-        cx.say("New paths use this texture – click points or draw on the map");
+        cx.say(cx.view().says(
+            "New paths use this texture – click points or draw on the map",
+            "New paths use this texture – tap points or draw on the map",
+        ));
     }
 
     fn set_selected_texture(cx: &mut ToolContext, asset: ContentHash) {
@@ -414,13 +427,17 @@ fn width_widget(view: &ToolView, id: &str, width: f64) -> Widget {
 }
 
 /// The texture slot widget showing `texture`.
-fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
+fn texture_slot(id: &str, texture: Option<ContentHash>, touch: bool) -> Widget {
     Widget::Assets {
         id: id.into(),
         items: vec![AssetItem {
             asset: texture,
             caption: "Texture".into(),
-            empty: "Empty – drop or click a texture".into(),
+            empty: if touch {
+                "Empty – tap a texture in the Library".into()
+            } else {
+                "Empty – drop or click a texture".into()
+            },
             selected: false,
             color: None,
             adds: false,
@@ -432,6 +449,10 @@ fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
 }
 
 impl Tool for PathTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.path"
     }
@@ -458,6 +479,9 @@ impl Tool for PathTool {
 
     fn hint(&self) -> &str {
         "Click points of a road with the texture in the slot, or drag to draw it freehand; click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels (Ctrl: snapping on/off for clicked points). Path ends are dots: click or drag from one to continue that path, end on one to connect (same texture and width: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
+    }
+    fn touch_hint(&self) -> &str {
+        "Tap points of a road with the texture in the slot, or drag to draw it freehand; tap the last point again or Done to finish, Undo point takes a point back, Cancel stops. Path ends are dots: tap or drag from one to continue that path, end on one to connect (same texture and width: one path), end on the line's own start for a loop. In the Select tool, drag a selected path's points."
     }
 
     fn cursor(&self) -> Cursor {
@@ -591,8 +615,14 @@ impl Tool for PathTool {
     fn panel(&self, view: &ToolView) -> Panel {
         let widgets = vec![
             Widget::Caption("New paths".into()),
-            texture_slot("texture", self.texture.clone()),
-            Widget::Hint("Click an asset while the Path tool is on, or drop one here.".into()),
+            texture_slot("texture", self.texture.clone(), view.touch),
+            Widget::Hint(
+                view.says(
+                    "Click an asset while the Path tool is on, or drop one here.",
+                    "Tap an asset in the Library while the Path tool is on.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "use".into(),
                 label: "Use picked asset".into(),
@@ -604,7 +634,7 @@ impl Tool for PathTool {
         if let Some(path) = view.selection.path().and_then(|id| view.scene.path(id)) {
             panel.select([
                 Widget::Caption("Selected path".into()),
-                texture_slot("sel-texture", Some(path.texture.clone())),
+                texture_slot("sel-texture", Some(path.texture.clone()), view.touch),
                 Widget::Button {
                     id: "sel-use".into(),
                     label: "Use picked asset".into(),

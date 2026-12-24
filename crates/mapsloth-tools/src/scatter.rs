@@ -149,6 +149,9 @@ impl Tool for ScatterTool {
     fn hint(&self) -> &str {
         "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; Shift-drag removes copies of them. Click an asset to add it to the list. [ and ] change the brush size."
     }
+    fn touch_hint(&self) -> &str {
+        "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; hold the pen's button to remove copies of them. Tap an asset in the Library to add it to the list. The Size slider changes the brush."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -181,8 +184,9 @@ impl Tool for ScatterTool {
         self.size.cursor = Some(event.world);
         match event.phase {
             PointerPhase::Press => {
-                // Shift removes instead, for this drag.
-                let remove = event.modifiers.shift;
+                // Shift removes instead, for this drag; so does a pen's
+                // eraser end (ADR-0103).
+                let remove = event.modifiers.shift || event.is_eraser();
                 cx.editor.begin_transaction(if remove {
                     "remove scattered objects"
                 } else {
@@ -281,8 +285,11 @@ impl Tool for ScatterTool {
                 drops: Drops::Widget,
             },
             Widget::Hint(
-                "Each asset keeps its colour: click one, then a palette colour to change it."
-                    .into(),
+                view.says(
+                    "Each asset keeps its colour: click one, then a palette colour to change it.",
+                    "Each asset keeps its colour: tap one, then a palette colour to change it.",
+                )
+                .into(),
             ),
             Widget::Caption("Density".into()),
             Widget::Menu {
@@ -291,7 +298,13 @@ impl Tool for ScatterTool {
                 selected: self.density,
             },
             self.size.slider(view),
-            Widget::Hint("Shift-drag removes copies of the listed assets.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift-drag removes copies of the listed assets.",
+                    "Holding the pen's button removes copies of the listed assets.",
+                )
+                .into(),
+            ),
         ])
     }
 
@@ -340,6 +353,8 @@ impl Tool for ScatterTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn asset(c: char) -> ContentHash {
@@ -473,5 +488,17 @@ mod tests {
         assert!(h.scene().objects.len() < scattered / 2, "most are gone");
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().objects.len(), scattered, "one undo step");
+    }
+
+    #[test]
+    fn a_pen_s_eraser_end_removes_like_shift() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        tool.asset_picked(&mut h.cx(), &asset('a'));
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        let scattered = h.scene().objects.len();
+        h.kind = PointerKind::Eraser;
+        h.drag_from(&mut tool, (5.0, 5.0), (12.0, 5.0));
+        assert!(h.scene().objects.len() < scattered / 2, "most are gone");
     }
 }

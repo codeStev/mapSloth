@@ -1,0 +1,26 @@
+[package]
+name = "mapsloth-session"
+description = "The app's behaviour shared by its UIs: intents in, view state and events out (ADR-0098)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+uniffi = { workspace = true, optional = true }
+
+[features]
+# The contract for Kotlin (ADR-0101): on in mapsloth-android only.
+uniffi = ["dep:uniffi"]
+
+[dev-dependencies]
+mapsloth-application = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

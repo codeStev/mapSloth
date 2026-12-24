@@ -50,6 +50,8 @@ pub struct TerrainTool {
     /// Shift is held (the next stroke does the other mode): the cursor
     /// shows it.
     shift: bool,
+    /// The last pointer was a pen's eraser end (the brush shows erasing).
+    eraser: bool,
     /// A plain colour as a picture, for the cursor's swatch.
     plain: RefCell<Option<(Color, Picture)>>,
     /// What is painted and the map it was chosen in (`None`, another map
@@ -79,6 +81,7 @@ impl Default for TerrainTool {
             erase_only: None,
             stroke: None,
             shift: false,
+            eraser: false,
             plain: RefCell::default(),
             target: None,
         }
@@ -222,7 +225,7 @@ impl TerrainTool {
             });
         }
         let mark = Point::new(center.x + core * 0.707, center.y - core * 0.707);
-        if self.erase != self.shift {
+        if self.erase != self.shift || self.eraser {
             const DASHES: usize = 24;
             let at = |a: f64| Point::new(center.x + core * a.cos(), center.y + core * a.sin());
             let step = std::f64::consts::TAU / (DASHES * 2) as f64;
@@ -393,6 +396,9 @@ impl Tool for TerrainTool {
     fn hint(&self) -> &str {
         "Drag to paint the chosen texture, Shift-drag to erase (or the other way round in Erase). A library click adds a texture. [ and ] change the brush size."
     }
+    fn touch_hint(&self) -> &str {
+        "Drag to paint the chosen texture; hold the pen's button (or its eraser end) to erase, or the other way round in Erase. Tapping a texture in the Library adds it. The Size slider changes the brush."
+    }
 
     fn cursor(&self) -> Cursor {
         Cursor::Crosshair
@@ -429,10 +435,12 @@ impl Tool for TerrainTool {
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.size.cursor = Some(event.world);
         self.shift = event.modifiers.shift;
+        self.eraser = event.is_eraser();
         match event.phase {
             PointerPhase::Press => {
-                // Shift does the other mode for this drag.
-                let erase = self.erase != event.modifiers.shift;
+                // Shift does the other mode for this drag; a pen's eraser
+                // end always erases (ADR-0103).
+                let erase = self.erase != event.modifiers.shift || event.is_eraser();
                 cx.editor.begin_transaction(if erase {
                     "erase terrain"
                 } else {
@@ -454,15 +462,21 @@ impl Tool for TerrainTool {
                 }
                 if !erase && self.slot >= slot_count(cx.scene(), Some(surface)) {
                     let _ = cx.editor.rollback_transaction();
-                    cx.say("Click a texture in the library first, or pick one to paint with");
+                    cx.say(cx.view().says(
+                        "Click a texture in the library first, or pick one to paint with",
+                        "Tap a texture in the Library first, or pick one to paint with",
+                    ));
                     return;
                 }
                 let mut stroke = self.stroke(surface, erase);
+                // The slider is the most; a pen paints with its pressure.
+                stroke.set_strength(self.strength * event.strength());
                 Self::dab(cx, &mut stroke, event.world);
                 self.stroke = Some((event.world, stroke));
             }
             PointerPhase::Drag => {
                 if let Some((last, mut stroke)) = self.stroke.take() {
+                    stroke.set_strength(self.strength * event.strength());
                     // Dabs close together: within a stroke they don't add up.
                     let spacing = (self.size.radius * 0.1).max(0.02);
                     for p in brush::along(last, event.world, spacing) {
@@ -478,7 +492,10 @@ impl Tool for TerrainTool {
                     cx.say(if erase {
                         "Erased terrain"
                     } else {
-                        "Painted terrain – Shift-drag erases"
+                        cx.view().says(
+                            "Painted terrain – Shift-drag erases",
+                            "Painted terrain – hold the pen's button to erase",
+                        )
                     });
                 }
             }
@@ -603,7 +620,13 @@ impl Tool for TerrainTool {
                 options: vec!["Paint".into(), "Erase".into()],
                 selected: usize::from(erasing),
             },
-            Widget::Hint("Hold Shift to do the other for one stroke".into()),
+            Widget::Hint(
+                view.says(
+                    "Hold Shift to do the other for one stroke",
+                    "Hold the pen's button to do the other for one stroke",
+                )
+                .into(),
+            ),
             self.size.slider(view),
             Widget::Row(vec![
                 Widget::Slider {
@@ -648,10 +671,18 @@ impl Tool for TerrainTool {
             drops: if erasing { Drops::None } else { Drops::Items },
         });
         let hint = match self.erase_only {
-            _ if !erasing => {
-                "A library click adds a texture · drop one on a texture to replace it".to_string()
-            }
-            None => "Every texture: transparent under the brush · click one to leave it".into(),
+            _ if !erasing => view
+                .says(
+                    "A library click adds a texture · drop one on a texture to replace it",
+                    "Tapping a texture in the Library adds it",
+                )
+                .to_string(),
+            None => view
+                .says(
+                    "Every texture: transparent under the brush · click one to leave it",
+                    "Every texture: transparent under the brush · tap one to leave it",
+                )
+                .into(),
             Some(0) => "Choose at least one texture to erase".into(),
             Some(mask) => {
                 let n = mask.count_ones();
@@ -726,7 +757,8 @@ impl Tool for TerrainTool {
             PanelEvent::Menu { id, index } if id == "erase-what" => {
                 self.erase_only = (*index == 1).then_some(0);
                 cx.say(if *index == 1 {
-                    "Click the textures to erase"
+                    cx.view()
+                        .says("Click the textures to erase", "Tap the textures to erase")
                 } else {
                     "Erases every texture"
                 });
@@ -870,6 +902,8 @@ mod tests {
     use mapsloth_domain::geometry::Transform;
 
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn texture(c: char) -> ContentHash {
@@ -928,6 +962,40 @@ mod tests {
             steps,
             "one undo step"
         );
+    }
+
+    #[test]
+    fn a_pen_paints_with_its_pressure_and_its_eraser_end_erases() {
+        let painted = |pressure: Option<f32>| {
+            let mut h = Harness::new();
+            let mut tool = TerrainTool::default();
+            h.panel_event(
+                &mut tool,
+                PanelEvent::Drop {
+                    id: "slots".into(),
+                    index: Some(0),
+                    asset: texture('b'),
+                },
+            );
+            h.kind = PointerKind::Pen;
+            h.pressure = pressure;
+            h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
+            let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0))[1];
+            (h, tool, w)
+        };
+        let (_, _, full) = painted(None);
+        let (_, _, light) = painted(Some(0.3));
+        assert!(
+            light > 0.0 && light < full * 0.6,
+            "light {light}, full {full}"
+        );
+        let (mut h, mut tool, _) = painted(Some(1.0));
+        h.kind = PointerKind::Eraser;
+        for _ in 0..4 {
+            h.drag_from(&mut tool, (4.0, 5.0), (9.0, 5.0));
+        }
+        let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0))[1];
+        assert!(w < 0.05, "the eraser end erased: {w}");
     }
 
     #[test]

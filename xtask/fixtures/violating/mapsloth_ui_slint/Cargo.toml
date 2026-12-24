@@ -6,3 +6,6 @@ publish = false
 
 [dependencies]
 mapsloth_app = { path = "../mapsloth_app" }
+mapsloth_domain = { path = "../mapsloth_domain" }
+mapsloth_application = { path = "../mapsloth_application" }
+mapsloth_plugin_api = { path = "../mapsloth_plugin_api" }

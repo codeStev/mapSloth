@@ -36,6 +36,10 @@ impl Tool for PanTool {
         "Drag to move the view. Right or middle drag pans in every tool, scrolling zooms, F fits the map."
     }
 
+    fn touch_hint(&self) -> &str {
+        "Drag to move the view. Two fingers pan and pinch-zoom in every tool, Fit shows the whole map."
+    }
+
     fn cursor(&self) -> Cursor {
         Cursor::Grab
     }

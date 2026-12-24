@@ -135,7 +135,7 @@ impl WallTool {
         let view = cx.view();
         let near = |p: Point| {
             let q = view.to_screen(p);
-            q.distance(event.screen) <= WALL_REACH
+            q.distance(event.screen) <= view.pixels(WALL_REACH)
         };
         let long = self.draft.len() >= 2;
         if long && self.draft.last().is_some_and(|w| near(w.point())) {
@@ -153,9 +153,11 @@ impl WallTool {
         self.draft
             .push(wall_point(&view, event.world, event.modifiers));
         let n = self.draft.len();
-        cx.say(format!(
-            "{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels"
-        ));
+        cx.say(if cx.touch {
+            format!("{n} points – tap the last point again or Done to finish, Undo point takes a point back, Cancel stops")
+        } else {
+            format!("{n} points – click the last point again or press Enter to finish, Backspace takes a point back, Esc cancels")
+        });
     }
 }
 
@@ -294,6 +296,10 @@ impl WallTool {
 }
 
 impl Tool for WallTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.wall"
     }
@@ -320,6 +326,9 @@ impl Tool for WallTool {
 
     fn hint(&self) -> &str {
         "Click wall points; click the last point again or press Enter to finish, the first point to close a room; Backspace takes a point back, Esc cancels. Points snap to the grid and to other walls (Ctrl: grid snapping off, walls still attract); walls join the walls they touch. Click a wall texture to draw new walls with it."
+    }
+    fn touch_hint(&self) -> &str {
+        "Tap wall points; tap the last point again or Done to finish, the first point to close a room; Undo point takes a point back, Cancel stops. Points snap to the grid and to other walls; walls join the walls they touch. Tap a wall texture in the Library to draw new walls with it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -415,7 +424,7 @@ impl Tool for WallTool {
             },
             texture_slot("texture", self.texture.clone()),
             Widget::Hint(
-                "Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high."
+                view.says("Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high.", "Tap a wall texture in the Library (category \"walls\"); walls are drawn with it, as thick as it is high.")
                     .into(),
             ),
             Widget::Button {
@@ -588,6 +597,8 @@ mod tests {
     use mapsloth_domain::{command::SetWallCommand, opaque::Opaque};
 
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn stone() -> ContentHash {
@@ -603,6 +614,44 @@ mod tests {
             },
         );
         h.panel_event(tool, PanelEvent::SliderDone { id: id.into() });
+    }
+
+    #[test]
+    fn a_touch_ui_says_tap_and_done_instead_of_click_and_enter() {
+        let said = |touch: bool| {
+            let mut h = Harness::new();
+            h.touch = touch;
+            let mut tool = WallTool::default();
+            h.click(&mut tool, 2.0, 2.0);
+            h.click(&mut tool, 6.0, 2.0);
+            h.status.clone()
+        };
+        assert!(said(false).contains("press Enter"), "{}", said(false));
+        let touch = said(true);
+        assert!(touch.contains("Done") && touch.contains("tap"), "{touch}");
+        assert!(
+            !touch.contains("Enter") && !touch.contains("Esc"),
+            "{touch}"
+        );
+    }
+
+    #[test]
+    fn a_finger_finishes_a_wall_near_its_last_point() {
+        let finish = |kind: PointerKind| {
+            let mut h = Harness::new();
+            h.kind = kind;
+            let mut tool = WallTool::default();
+            h.click(&mut tool, 2.0, 2.0);
+            h.click(&mut tool, 6.0, 2.0);
+            // 16 px (half a cell at the harness's zoom) beside the last point.
+            h.click(&mut tool, 6.5, 2.0);
+            tool.drafting()
+        };
+        assert!(
+            !finish(PointerKind::Touch),
+            "a fingertip's reach finishes it"
+        );
+        assert!(finish(PointerKind::Mouse), "a mouse adds a point there");
     }
 
     #[test]

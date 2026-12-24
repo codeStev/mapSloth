@@ -104,7 +104,7 @@ impl fmt::Display for SettingsError {
 impl std::error::Error for SettingsError {}
 
 /// Where settings live (implemented by `mapsloth-adapter-file`).
-pub trait SettingsStore {
+pub trait SettingsStore: Send {
     /// The stored settings; defaults if there are none yet.
     fn load(&self) -> Result<Settings, SettingsError>;
 

@@ -1,0 +1,278 @@
+package app.mapsloth
+
+import android.content.Context
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.File
+import uniffi.mapsloth_android.Dirs
+import uniffi.mapsloth_android.LibraryView
+import uniffi.mapsloth_android.Listener
+import uniffi.mapsloth_android.MapSloth
+import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.Event
+import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.PathRequest
+import uniffi.mapsloth_session.Point
+import uniffi.mapsloth_session.PointerInput
+import uniffi.mapsloth_session.PointerKind
+import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.Shape
+import uniffi.mapsloth_session.SnapMode
+import uniffi.mapsloth_session.ToolInfo
+import uniffi.mapsloth_session.ToolPanel
+
+/** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
+fun documents(): File = File(
+    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+    "MapSloth",
+).apply { mkdirs() }
+
+/**
+ * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
+ * go in on the main thread; questions come back as events and wait in
+ * [questions] until answered.
+ */
+class Core(
+    context: Context,
+    /** Where maps and packs live: [documents] (tests give their own). */
+    val folder: File = documents(),
+) {
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Asks the map view to draw again (set by it). */
+    var redraw: () -> Unit = {}
+
+    var title by mutableStateOf("")
+        private set
+    var status by mutableStateOf("")
+        private set
+
+    /** The tools, in the rail's order. */
+    var tools by mutableStateOf<List<ToolInfo>>(emptyList())
+        private set
+
+    /** The active tool is drawing something: Done, Undo point, Cancel show. */
+    var drafting by mutableStateOf(false)
+        private set
+
+    /** The tool in use. */
+    var activeTool by mutableStateOf<ToolInfo?>(null)
+        private set
+
+    /**
+     * What the map shows over the art: the selection's outline, guides
+     * and the active tool's overlay (screen pixels; hover too). Wall
+     * check's marks come with its switch.
+     */
+    var overlay by mutableStateOf<List<Shape>>(emptyList())
+        private set
+
+    /** The palette's swatches (the session's, the desktop's too). */
+    val palette: List<String> by lazy { session.palette() }
+
+    /** The palette colour new colourable objects get (`null`: assets' own). */
+    var color by mutableStateOf<uniffi.mapsloth_session.Color?>(null)
+        private set
+
+    /** What picking a colour does now. */
+    var paletteHint by mutableStateOf("")
+        private set
+
+    /** The selected objects' colour (the inspector's Colour row). */
+    var selectionColor by mutableStateOf<uniffi.mapsloth_session.SelectionColor>(
+        uniffi.mapsloth_session.SelectionColor.Nothing,
+    )
+        private set
+
+    /** The panel shown: the active tool's settings, or the inspector. */
+    var panel by mutableStateOf<ToolPanel?>(null)
+        private set
+
+    /** Whether Undo and Redo can run (the command registry's say). */
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+
+    /** The ids of the commands that can run now (the registry's). */
+    var enabled by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Grid snapping (the map corner's switch: no Ctrl key on a tablet). */
+    var snapMode by mutableStateOf(SnapMode.CELLS)
+        private set
+
+    /** Switches grid snapping to the next mode (off, cells, half, centers). */
+    fun nextSnap() {
+        snapMode = SnapMode.entries[(snapMode.ordinal + 1) % SnapMode.entries.size]
+        session.setSnap(snapMode, false)
+    }
+
+    /** The library sheet is open (its state is fetched only then). */
+    var libraryOpen by mutableStateOf(false)
+
+    /** The library as the session narrowed it, while the sheet is open. */
+    var library by mutableStateOf<LibraryView?>(null)
+        private set
+
+    /** Counts up when decoded thumbnails arrived: the sheet asks again. */
+    var thumbnails by mutableStateOf(0)
+        private set
+
+    /** Questions the session asked, oldest first. */
+    val questions = mutableStateListOf<Event>()
+
+    /** A map to open once the session asks which one. */
+    private var opening: String? = null
+
+    private val listener = object : Listener {
+        override fun changed() {
+            main.post { send(Intent.Poll) }
+        }
+
+        override fun imagesReady() {
+            redraw()
+            main.post { thumbnails++ }
+        }
+    }
+
+    val session: MapSloth = run {
+        val files = context.filesDir
+        MapSloth(
+            Dirs(
+                data = files.path,
+                config = File(files, "config").path,
+                assets = File(files, "assets").path,
+            ),
+            listener,
+        )
+    }
+
+    /** Counts up when a map was opened by answering a question (a restore). */
+    var opened by mutableStateOf(0)
+        private set
+
+    /** Autosave (ADR-0029): unsaved changes go to recovery copies regularly. */
+    private val autosave: Runnable = object : Runnable {
+        override fun run() {
+            send(Intent.AutosaveTick)
+            main.postDelayed(this, session.autosaveSeconds().toLong() * 1000)
+        }
+    }
+
+    init {
+        tools = session.tools()
+        snapMode = session.snapMode()
+        refresh()
+        main.postDelayed(autosave, session.autosaveSeconds().toLong() * 1000)
+        // Copies an earlier run left behind (it ended without saving).
+        send(Intent.OfferRecoveries)
+    }
+
+    /**
+     * Gives [intent] to the session and shows what follows. A [light]
+     * update (a pen moving) skips the panel and the commands, which only
+     * change once it's lifted.
+     */
+    fun send(intent: Intent, light: Boolean = false): Boolean {
+        val done = session.send(intent)
+        for (event in done.events) handle(event)
+        refresh(light)
+        redraw()
+        return done.handled
+    }
+
+    /** Where the map area was last placed (left, width, height). */
+    private var mapArea: Triple<Double, Double, Double>? = null
+
+    /**
+     * The map area is [width] × [height] logical pixels now, [left] from
+     * the window's edge (a panel or the inspector came or went): the map
+     * stays where it is on screen, and the overlay follows at once.
+     */
+    fun placed(left: Double, width: Double, height: Double) {
+        val area = Triple(left, width, height)
+        if (area == mapArea) return
+        mapArea = area
+        session.place(left, width, height)
+        overlay = session.overlay(false)
+        redraw()
+    }
+
+    /**
+     * A pointer on the map for the active tool, at ([x], [y]) logical
+     * pixels in the map area; a pen's [pressure] and what the pointer is
+     * (ADR-0103); [shift]: the S Pen's side button is held (the other
+     * mode, as Shift on the desktop).
+     */
+    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind, shift: Boolean = false) {
+        val moving = phase == PointerPhase.DRAG || phase == PointerPhase.HOVER
+        // No Ctrl: snapping is the map corner's switch.
+        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, false, pressure, kind)), light = moving)
+    }
+
+    /** Opens the map at [path] (asking about unsaved changes first). */
+    fun open(path: String) {
+        opening = path
+        send(Intent.OpenMap)
+    }
+
+    /** Answers the oldest question with [answer]. */
+    fun answer(answer: Answer) {
+        val question = questions.removeFirstOrNull()
+        send(Intent.Answer(answer))
+        // A restored copy is the open map now: show it.
+        if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
+    }
+
+    private fun handle(event: Event) {
+        when {
+            event is Event.AskPath && event.v1 is PathRequest.Open && opening != null -> {
+                val path = opening
+                opening = null
+                send(Intent.Answer(Answer.Path(path)))
+            }
+            // Packs live in the shared folder (ADR-0097): all of them are
+            // offered; the index skips what it has already.
+            event is Event.AskPacks -> {
+                val files = folder.walkTopDown()
+                    .filter { f -> f.isFile && event.filter.extensions.any { f.name.endsWith(".$it") } }
+                    .map { it.path }
+                    .toList()
+                send(Intent.Answer(Answer.Paths(files)))
+                // The desktop asks with a file dialog; here an empty folder
+                // would otherwise do nothing visible.
+                if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
+            }
+            event is Event.AskPath && event.v1 is PathRequest.Save -> {
+                val suggested = event.v1.suggested
+                send(Intent.Answer(Answer.Path(File(folder, suggested).path)))
+            }
+            else -> questions.add(event)
+        }
+    }
+
+    private fun refresh(light: Boolean = false) {
+        title = session.title()
+        session.takeStatus()?.let { status = it }
+        overlay = session.overlay(false)
+        if (light) return
+        if (libraryOpen) library = session.library()
+        activeTool = session.activeTool()
+        drafting = session.drafting()
+        panel = session.panel()
+        color = session.color()
+        paletteHint = session.paletteHint()
+        selectionColor = session.selectionColor()
+        val commands = session.commands()
+        enabled = commands.filter { it.enabled }.map { it.id }.toSet()
+        canUndo = "undo" in enabled
+        canRedo = "redo" in enabled
+    }
+}

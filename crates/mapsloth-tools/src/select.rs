@@ -131,7 +131,7 @@ fn handle_at(cx: &mut ToolContext, p: Point, world: Point) -> Option<Gesture> {
     let view = cx.view();
     let bounds = snap::bounds(view.scene, view.assets, view.selection.ids())?;
     let (min, max) = (view.to_screen(bounds.min), view.to_screen(bounds.max));
-    let near = |q: Point| q.distance(p) <= HANDLE_REACH;
+    let near = |q: Point| q.distance(p) <= view.pixels(HANDLE_REACH);
     let originals = selection::transforms_of(view.scene, view.selection);
     let rotate = Point::new((min.x + max.x) / 2.0, min.y - ROTATE_HANDLE_OFFSET);
     if near(rotate) {
@@ -263,27 +263,42 @@ impl SelectTool {
         }
         if let Some(id) = notes::note_at(scene, world, view.reach(NOTE_REACH)) {
             select_only(cx, |s| s.set_note(Some(id)));
-            cx.say("Note selected – edit it on the left, drag it, Delete removes");
+            cx.say(cx.view().says(
+                "Note selected – edit it on the left, drag it, Delete removes",
+                "Note selected – edit it in the panel, drag it, Delete removes it",
+            ));
             return Gesture::Note { id, click };
         }
         if let Some(id) = portals::portal_at(scene, world) {
             select_only(cx, |s| s.set_portal(Some(id)));
-            cx.say("Portal selected – edit and link it in the panel, Delete removes");
+            cx.say(cx.view().says(
+                "Portal selected – edit and link it in the panel, Delete removes",
+                "Portal selected – edit and link it in the panel, Delete removes it",
+            ));
             return Gesture::Idle;
         }
         if let Some(id) = lights::light_at(scene, world, view.reach(LIGHT_REACH)) {
             select_only(cx, |s| s.set_light(Some(id)));
-            cx.say("Light selected – drag it, [ ] resize, O switches, Delete removes");
+            cx.say(cx.view().says(
+                "Light selected – drag it, [ ] resize, O switches, Delete removes",
+                "Light selected – drag it; its panel resizes and switches it, Delete removes it",
+            ));
             return Gesture::Light { id, click };
         }
         if let Some(id) = doors::door_at(scene, world, reach) {
             select_only(cx, |s| s.set_door(Some(id)));
-            cx.say("Door selected – O opens/closes, Delete removes");
+            cx.say(cx.view().says(
+                "Door selected – O opens/closes, Delete removes",
+                "Door selected – its panel opens or closes it, Delete removes it",
+            ));
             return Gesture::Idle;
         }
         if let Some(id) = walls::wall_at(scene, world, reach) {
             select_only(cx, |s| s.set_wall(Some(id)));
-            cx.say("Wall selected – drag its points, Delete removes it");
+            cx.say(cx.view().says(
+                "Wall selected – drag its points, Delete removes it",
+                "Wall selected – drag its points, Delete removes it",
+            ));
             return Gesture::Idle;
         }
         // The topmost object here, unless one further down is selected:
@@ -556,10 +571,12 @@ impl SelectTool {
                 match below {
                     Some(next) => {
                         cx.selection.set([next]);
-                        cx.say(format!(
-                            "Object below selected ({} here) – click again for the next one; PageDown/PageUp move it back/forward",
-                            stack.len()
-                        ));
+                        let n = stack.len();
+                        cx.say(if cx.touch {
+                            format!("Object below selected ({n} here) – tap again for the next one; Forward and Back arrange it")
+                        } else {
+                            format!("Object below selected ({n} here) – click again for the next one; PageDown/PageUp move it back/forward")
+                        });
                     }
                     None => {
                         cx.selection.set([id]);
@@ -696,6 +713,9 @@ impl Tool for SelectTool {
 
     fn hint(&self) -> &str {
         "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). Click a selected object again to select the one under it. O opens or closes a selected door and switches a selected light. R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), PageDown/PageUp one step back/forward (Shift: to the back/front), Ctrl+C/X/V copy, cut, paste, Delete removes, Ctrl+A selects everything."
+    }
+    fn touch_hint(&self) -> &str {
+        "Tap objects, walls, doors, lights, notes, paths or floors to select them; drag to move. Drag on empty space for a box. Corner handles scale, the round handle rotates; drag wall or path points to reshape. Tap a selected object again to select the one under it. The bar over the map duplicates, turns, arranges and deletes the selection."
     }
 
     fn keeps_objects(&self) -> bool {
@@ -1054,5 +1074,23 @@ mod tests {
         assert_eq!(h.selection.ids(), &[a, b], "the selection stays");
         // Without a store (e.g. a plugin host without one) it isn't offered.
         assert!(!has_save(&SelectTool::default(), &h));
+    }
+}
+
+#[cfg(test)]
+mod android_tests {
+    /// Android draws the rotate handle where this tool looks for it.
+    #[test]
+    fn android_draws_the_rotate_handle_at_the_same_offset() {
+        let overlay = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../android/app/src/main/kotlin/app/mapsloth/MapOverlay.kt"
+        );
+        let kotlin = std::fs::read_to_string(overlay).expect("the Android overlay");
+        let line = format!(
+            "const val ROTATE_HANDLE_OFFSET = {}f",
+            super::ROTATE_HANDLE_OFFSET
+        );
+        assert!(kotlin.contains(&line), "MapOverlay.kt should have `{line}`");
     }
 }

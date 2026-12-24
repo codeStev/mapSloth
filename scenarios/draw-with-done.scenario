@@ -1,0 +1,13 @@
+# Drawing a wall with the on-screen controls (Enter, Backspace and Esc on
+# the desktop): Undo point takes the last point back, Done finishes,
+# Cancel drops a wall in the making.
+press new-map
+tool mapsloth.wall
+tap 14,2 20,2 20,6
+press undo-point
+expect status starts "Took a point back"
+press done
+expect status starts "Wall added"
+tap 14,4 20,4
+press cancel
+expect status starts "Wall cancelled"

@@ -94,7 +94,7 @@ impl PortalTool {
         match self.entrance.take() {
             None => {
                 self.entrance = Some((rect, cx.scene().level.id));
-                cx.say("Now drag the target area (switch the level first for stairs), or press Enter to place it unlinked (link it to another map in the panel)");
+                cx.say(cx.view().says("Now drag the target area (switch the level first for stairs), or press Enter to place it unlinked (link it to another map in the panel)", "Now drag the target area (switch the level first for stairs), or Done to place it unlinked (link it to another map in the panel)"));
             }
             Some((entrance, from)) => self.create(cx, entrance, from, Some(rect)),
         }
@@ -102,6 +102,10 @@ impl PortalTool {
 }
 
 impl Tool for PortalTool {
+    fn drafting(&self) -> bool {
+        self.entrance.is_some() || self.rect.is_some()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.portal"
     }
@@ -124,6 +128,9 @@ impl Tool for PortalTool {
 
     fn hint(&self) -> &str {
         "Drag the entrance, then drag the target area (switch the level first for stairs), or press Enter to leave it unlinked; Backspace or Esc drops the entrance. Link it to another map on the right. Ctrl: snapping on/off."
+    }
+    fn touch_hint(&self) -> &str {
+        "Drag the entrance, then drag the target area (switch the level first for stairs), or Done to leave it unlinked; Undo point or Cancel drops the entrance. Link it to another map in the panel."
     }
 
     fn cursor(&self) -> Cursor {
@@ -254,7 +261,7 @@ impl Tool for PortalTool {
             }
             panel.widgets.extend([
                 Widget::Hint(
-                    "Pick an end, then click an image in the library (stairs, a ladder, a trapdoor) or drop one on it; it fills the area, turned with it."
+                    view.says("Pick an end, then click an image in the library (stairs, a ladder, a trapdoor) or drop one on it; it fills the area, turned with it.", "Pick an end, then tap an image in the Library (stairs, a ladder, a trapdoor); it fills the area, turned with it.")
                         .into(),
                 ),
                 Widget::Button {
@@ -327,7 +334,10 @@ impl Tool for PortalTool {
     // An image for the selected portal's chosen end (ADR-0066).
     fn asset_picked(&mut self, cx: &mut ToolContext, asset: &ContentHash) -> Handled {
         let Some(id) = cx.selection.portal() else {
-            cx.say("Select a portal first, then click its image");
+            cx.say(cx.view().says(
+                "Select a portal first, then click its image",
+                "Select a portal first, then tap its image",
+            ));
             return Handled::Yes;
         };
         let result = set_art(cx, id, self.target_end, Some(asset.clone()));

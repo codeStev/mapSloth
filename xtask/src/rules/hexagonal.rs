@@ -1,5 +1,6 @@
-// ADL: docs/architecture/hexagonal.adl sha256=ff79e21c30844b76db8d58b3d048d6703436da2a2a2a706a29793083f5e09743
-//! Hexagonal dependency rule (ADR-0002).
+// ADL: docs/architecture/hexagonal.adl sha256=17b6628b98ee6c58c3728d6f99e1da48a995b7bee78000d7d43d4e11bc2f2901
+//! Hexagonal dependency rule (ADR-0002, ADR-0098), one composition root
+//! per platform (ADR-0100).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -19,6 +20,14 @@ const ADAPTERS: &[&str] = &[
     "mapsloth_mcp",
 ];
 
+/// The composition roots and their shared wiring (ADL `App`).
+const APP: &[&str] = &[
+    "mapsloth_app",
+    "mapsloth_android",
+    "mapsloth_wiring",
+    "mapsloth_scenarios",
+];
+
 /// Denies imports of the given crates from all modules of `from`.
 fn deny(b: &mut LintBuilder, sev: Severity, name: String, from: &str, denied: Vec<String>) {
     let from = krate(from);
@@ -34,43 +43,44 @@ pub fn rules(r: &mut Rules) {
     let sev = r.severity();
     let with = |extra: &[&str]| {
         let mut v = ADAPTERS.to_vec();
+        v.extend_from_slice(APP);
         v.extend_from_slice(extra);
         krates(&v)
     };
 
     r.assert(
-        "ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Adapters, App, SlothFormat})",
+        "ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Session, Adapters, App, SlothFormat})",
         |b, name| {
             let denied = with(&[
                 "mapsloth_application",
                 "mapsloth_plugin_api",
-                "mapsloth_app",
+                "mapsloth_session",
                 "sloth_format",
             ]);
             deny(b, sev, name, "mapsloth_domain", denied)
         },
     );
     r.assert(
-        "ASSERT(Application has NO DEPENDENCY on {PluginApi, Adapters, App, SlothFormat})",
+        "ASSERT(Application has NO DEPENDENCY on {PluginApi, Session, Adapters, App, SlothFormat})",
         |b, name| {
             deny(
                 b,
                 sev,
                 name,
                 "mapsloth_application",
-                with(&["mapsloth_plugin_api", "mapsloth_app", "sloth_format"]),
+                with(&["mapsloth_plugin_api", "mapsloth_session", "sloth_format"]),
             )
         },
     );
     r.assert(
-        "ASSERT(PluginApi has NO DEPENDENCY on {Adapters, App, SlothFormat})",
+        "ASSERT(PluginApi has NO DEPENDENCY on {Session, Adapters, App, SlothFormat})",
         |b, name| {
             deny(
                 b,
                 sev,
                 name,
                 "mapsloth_plugin_api",
-                with(&["mapsloth_app", "sloth_format"]),
+                with(&["mapsloth_session", "sloth_format"]),
             )
         },
     );
@@ -82,7 +92,7 @@ pub fn rules(r: &mut Rules) {
                 .iter()
                 .copied()
                 .filter(|a| *a != adapter)
-                .chain(["mapsloth_app"])
+                .chain(APP.iter().copied())
                 .collect();
             deny(b, sev, name, adapter, krates(&others))
         },
@@ -94,9 +104,52 @@ pub fn rules(r: &mut Rules) {
                 "mapsloth_domain",
                 "mapsloth_application",
                 "mapsloth_plugin_api",
-                "mapsloth_app",
             ]);
             deny(b, sev, name, "sloth_format", denied)
+        },
+    );
+    r.assert(
+        "ASSERT(Session has NO DEPENDENCY on {Adapters, App, SlothFormat})",
+        |b, name| deny(b, sev, name, "mapsloth_session", with(&["sloth_format"])),
+    );
+    r.assert(
+        "ASSERT(UiAdapter has NO DEPENDENCY on {Domain, Application, PluginApi})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_ui_slint",
+                krates(&[
+                    "mapsloth_domain",
+                    "mapsloth_application",
+                    "mapsloth_plugin_api",
+                ]),
+            )
+        },
+    );
+    r.assert(
+        "ASSERT(Wiring has NO DEPENDENCY on {DesktopRoot, AndroidRoot, UiAdapter})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_wiring",
+                krates(&["mapsloth_app", "mapsloth_android", "mapsloth_ui_slint"]),
+            )
+        },
+    );
+    r.assert(
+        "ASSERT(AndroidRoot has NO DEPENDENCY on {DesktopRoot, UiAdapter})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_android",
+                krates(&["mapsloth_app", "mapsloth_ui_slint"]),
+            )
         },
     );
 }

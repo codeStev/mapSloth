@@ -143,7 +143,6 @@ export component MainWindow inherits Window {
     callback filter-toggled(string);
     callback clear-filters();
     // Browse counts for the newest search arrived (background thread).
-    callback facets-ready();
     // Mask color of colorable assets: for new ones, and the selection.
     in property <string> current-color;
     callback pick-color(string);
@@ -189,8 +188,6 @@ export component MainWindow inherits Window {
     out property <bool> system-dark: Palette.color-scheme != ColorScheme.light;
     changed system-dark => { root.system-scheme-changed(); }
     callback system-scheme-changed();
-    // Assets found for the palette's text (looked up in the background).
-    callback command-assets-ready();
     function open-palette() {
         // The popup's contents are made anew on each show: the field
         // starts empty and takes the focus itself.
@@ -261,10 +258,10 @@ export component MainWindow inherits Window {
     callback picker-hex-entered(string);
     // Decoded images arrived (posted from worker threads).
     callback images-ready();
+    // The session has news from a background job (ADR-0098).
+    callback session-changed();
     // The background search has a result.
-    callback search-ready();
     // A background import finished: message for the status bar.
-    callback import-finished(string);
 
     // Selection box (Select tool), in map-area coordinates.
     in property <bool> box-visible;
@@ -488,7 +485,6 @@ export component MainWindow inherits Window {
         if root.export-target > 0 { root.vtt-target-changed(); }
         export-popup.show();
     }
-    callback export-finished(string);
     // Send to (ADR-0073): File, or a running VTT through its relay: the
     // relay's address, a key to keep (the kept one is never shown), the
     // world to send to, and a line of what is going on.
@@ -555,7 +551,6 @@ export component MainWindow inherits Window {
     callback vtt-world-picked();
     callback vtt-create-folder();
     callback vtt-opened();
-    callback vtt-answered();
     callback vtt-progress(string);
     callback close-export();
     close-export => { export-popup.close(); }

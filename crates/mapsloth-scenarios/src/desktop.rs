@@ -1,0 +1,182 @@
+//! The desktop runner: the real window on Slint's testing backend
+//! (ADR-0087), each step done as a user of the desktop does it, questions
+//! answered from the scenario's replies instead of native dialogs.
+//! `xtask parity` checks that every element has an arm here.
+
+use std::sync::Arc;
+
+use mapsloth_application::{
+    ports::{Viewport, ViewportError, ViewportFrame},
+    secrets::MemorySecretStore,
+};
+use mapsloth_session::domain::geometry::Point;
+use mapsloth_session::scenario::{self, Scenario, Step};
+use mapsloth_ui_slint::{
+    Services,
+    testing::{TestWindow, on_ui_thread},
+};
+use mapsloth_wiring::{Wired, wire};
+
+/// The window draws nothing here (no OpenGL).
+struct NoViewport;
+
+impl Viewport for NoViewport {
+    fn init(
+        &mut self,
+        _: &dyn Fn(&std::ffi::CStr) -> *const std::ffi::c_void,
+    ) -> Result<(), ViewportError> {
+        Ok(())
+    }
+    fn render(&mut self, _: &ViewportFrame) -> bool {
+        false
+    }
+    fn release(&mut self) {}
+}
+
+/// The desktop's services as `mapsloth-app` wires them, without GL, MCP
+/// or the system's password store.
+fn services(root: &std::path::Path) -> Services {
+    let Wired {
+        repository,
+        ids,
+        library,
+        images,
+        open_library,
+        exporters,
+        recovery,
+        settings,
+        importers,
+        tools,
+        prefabs,
+        links,
+        printer,
+    } = wire(&crate::dirs(root)).expect("the adapters start");
+    Services {
+        repository,
+        ids,
+        viewport: Box::new(NoViewport),
+        library,
+        images,
+        open_library,
+        recovery,
+        tools,
+        prefabs,
+        services: Vec::new(),
+        themes_dir: None,
+        importers,
+        settings,
+        exporters,
+        links,
+        secrets: Some(Arc::new(MemorySecretStore::default())),
+        printer,
+    }
+}
+
+/// Presses the element `id` as a user of the desktop does.
+fn press(w: &TestWindow, id: &str) {
+    match id {
+        // File → New map… opens the size popup; Create makes the map.
+        "new-map" => {
+            w.command("new-map");
+            w.click("Create");
+        }
+        "save" => w.command("save"),
+        "undo" => w.command("undo"),
+        "redo" => w.command("redo"),
+        // Enter, Backspace and Esc.
+        "done" => w.confirm(),
+        "undo-point" => w.delete_selection(),
+        "cancel" => w.cancel(),
+        // The library's Import button.
+        "import-packs" => w.import_packs(),
+        // The Edit menu's and the inspector's actions.
+        "delete" => w.delete_selection(),
+        "duplicate" => {
+            w.command("copy");
+            w.paste();
+        }
+        "turn" => w.rotate_selection(90.0),
+        "forward" => w.arrange_selection(1),
+        "back" => w.arrange_selection(0),
+        other => panic!("the desktop driver can't press `{other}`"),
+    }
+}
+
+/// Taps `element` at grid `points`.
+fn tap(w: &TestWindow, element: &str, points: &[Point]) {
+    match element {
+        "map" => {
+            for p in points {
+                w.click_map(w.screen_of(*p));
+            }
+        }
+        other => panic!("the desktop driver can't tap `{other}`"),
+    }
+}
+
+/// What the text element `id` shows.
+fn text(w: &TestWindow, id: &str) -> String {
+    match id {
+        "title" => w.title(),
+        "status" => w.status(),
+        other => panic!("the desktop driver can't read `{other}`"),
+    }
+}
+
+fn run(s: Scenario) {
+    on_ui_thread(move || {
+        let root = tempfile::tempdir().expect("a temporary folder");
+        let w = TestWindow::new(services(root.path())).expect("the window builds");
+        let folder = root.path().join("maps");
+        crate::prepare(&folder);
+        w.script_answers(folder);
+        for step in &s.steps {
+            match step {
+                Step::Answer(reply) => w.reply(*reply),
+                Step::Press(id) => press(&w, id),
+                Step::Tool(id) => w.select_tool(id),
+                Step::Tap(points) => tap(&w, "map", points),
+                Step::PanelButton(id) => w.panel_button(id),
+                Step::Expect {
+                    id,
+                    how,
+                    text: expected,
+                } => {
+                    // Background jobs (an import) finish in their time.
+                    let start = std::time::Instant::now();
+                    loop {
+                        let shown = text(&w, id);
+                        if how.fits(&shown, expected) {
+                            break;
+                        }
+                        assert!(
+                            start.elapsed() < scenario::WAIT,
+                            "{}: {id} shows {shown:?}, expected {how:?} {expected:?}",
+                            s.name
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                        w.settle();
+                    }
+                }
+            }
+        }
+        let (unanswered, left) = w.end_script();
+        assert!(
+            unanswered.is_empty(),
+            "{}: nobody answers {unanswered:?}",
+            s.name
+        );
+        assert!(
+            left.is_empty(),
+            "{}: answers nobody asked for: {left:?}",
+            s.name
+        );
+    });
+}
+
+#[test]
+fn every_scenario_runs_on_the_desktop() {
+    for s in crate::all() {
+        run(s);
+    }
+}

@@ -15,12 +15,12 @@ use std::{
 };
 
 use lewton::inside_ogg::OggStreamReader;
-use mapsloth_domain::door::DoorSound;
-use mapsloth_plugin_api::DoorSoundFiles;
+use mapsloth_session::domain::door::DoorSound;
+use mapsloth_session::plugin_api::DoorSoundFiles;
 use rodio::{DeviceSinkBuilder, Float, Player, buffer::SamplesBuffer};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, State, vtt};
+use crate::{MainWindow, State};
 
 /// Sounds fetched so far, and whether one is playing.
 #[derive(Default)]
@@ -40,7 +40,7 @@ pub fn preview(ui: &MainWindow, s: &mut State, sound: DoorSound) {
         .lock()
         .ok()
         .and_then(|c| c.get(&sound).cloned());
-    let source = vtt::sound_source(s);
+    let source = s.session.vtt_sound_source();
     if cached.is_none() && source.is_none() {
         s.sounds.playing.store(false, Ordering::SeqCst);
         s.status = "Door sound previews come from your VTT: send a map to an open world once (File › VTT connections… sets up the connection)".into();

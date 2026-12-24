@@ -90,6 +90,12 @@ allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 crate = "i-slint-renderer-skia"
 allow = ["LicenseRef-Slint-Royalty-free-2.0"]
 
+# Slint's testing backend: only behind mapsloth-ui-slint's `test-support`
+# feature, for the scenario runners (ADR-0108); never in a build.
+[[licenses.exceptions]]
+crate = "i-slint-backend-testing"
+allow = ["LicenseRef-Slint-Royalty-free-2.0"]
+
 # sloth-ui: its code is MIT, its bundled font files OFL-1.1 (ADR-0060,
 # ADR-0061). OFL is accepted for this crate's fonts only, never for code.
 [[licenses.exceptions]]
@@ -146,6 +152,22 @@ crate = "mapsloth-render"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-session"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-android"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-scenarios"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
+crate = "mapsloth-wiring"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-tools"
 allow = ["GPL-3.0-or-later"]
 
@@ -187,17 +209,19 @@ deny = [
     { name = "axum", wrappers = ["mapsloth-mcp"] },
     { name = "schemars", wrappers = ["mapsloth-mcp", "rmcp"] },
     # Second line of defence for the hexagon at Cargo level (ADR-0002):
-    # adapters are wired only by the composition root.
-    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-adapter-assets", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-render", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-export-image", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-export-pdf", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-tools", wrappers = ["mapsloth-app"] },
-    { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app"] },
+    # adapters are wired only by the composition roots and their shared
+    # wiring (ADR-0100).
+    { name = "mapsloth-adapter-file", wrappers = ["mapsloth-app", "mapsloth-android", "mapsloth-wiring"] },
+    { name = "mapsloth-adapter-assets", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-render", wrappers = ["mapsloth-app", "mapsloth-android"] },
+    { name = "mapsloth-export-uvtt", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-export-image", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-export-pdf", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    { name = "mapsloth-tools", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    # (and the scenario runners' window, behind its test-support feature, ADR-0108)
+    { name = "mapsloth-ui-slint", wrappers = ["mapsloth-app", "mapsloth-scenarios"] },
     { name = "mapsloth-mcp", wrappers = ["mapsloth-app"] },
     # The format library sits behind the file adapter (ADR-0020); its own
     # integration tests use it too, for its `test-support` feature.

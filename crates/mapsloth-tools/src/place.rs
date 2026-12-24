@@ -56,7 +56,7 @@ impl PlaceTool {
             asset,
             world,
             &[],
-            view.snap(modifiers),
+            view.placing_snap(modifiers),
             view.reach(WALL_MOUNT_REACH),
         );
         let mut transform = placed.transform;
@@ -100,6 +100,10 @@ impl PlaceTool {
         let at = transform.position;
         let result = place_object(cx.editor, cx.ids, layer, asset, transform, appearance);
         let message = match result {
+            Ok(_) if cx.touch => format!(
+                "Placed at x {:.1}, y {:.1} – Undo takes it back, Select edits it",
+                at.x, at.y
+            ),
             Ok(_) => format!(
                 "Placed at x {:.1}, y {:.1} – Ctrl+Z takes it back, Select (1) edits it",
                 at.x, at.y
@@ -136,7 +140,10 @@ impl Tool for PlaceTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick an asset on the right, then click the map or drag the asset onto it. It snaps to the grid and to other objects (Ctrl: snapping on/off); wall-mounted assets hang on nearby walls. Shift + wheel turns it by 90°, Alt + wheel freely."
+        "Pick an asset on the right, then click the map or drag the asset onto it. It goes where you put it (Ctrl: snapped to the grid), snapping to other objects if that is on; wall-mounted assets hang on nearby walls. Shift + wheel turns it by 90°, Alt + wheel freely."
+    }
+    fn touch_hint(&self) -> &str {
+        "Pick an asset in the Library, then tap the map. It goes where you put it, snapping to other objects if that is on; wall-mounted assets hang on nearby walls. The Turn slider turns it."
     }
 
     fn cursor(&self) -> Cursor {
@@ -226,7 +233,9 @@ impl Tool for PlaceTool {
                 items: vec![AssetItem {
                     asset: view.picked_asset.cloned(),
                     caption: "Picked asset".into(),
-                    empty: "Pick one on the right".into(),
+                    empty: view
+                        .says("Pick one on the right", "Pick one in the Library")
+                        .into(),
                     selected: false,
                     color: view.color,
                     adds: false,
@@ -242,15 +251,25 @@ impl Tool for PlaceTool {
                 max: 360.0,
                 value: self.rotation,
             },
-            Widget::Hint("Shift + wheel turns by 90°, Alt + wheel freely.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift + wheel turns by 90°, Alt + wheel freely.",
+                    "The Turn slider turns the next object.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "unturn".into(),
                 label: "Don't turn".into(),
                 enabled: self.rotation != 0.0,
             },
-            Widget::Hint(format!(
-                "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
-            )),
+            Widget::Hint(if view.touch {
+                format!("Goes on layer “{layer}”; the palette in the Library colours it.")
+            } else {
+                format!(
+                    "Goes on layer “{layer}” (click another in the Layers list); the palette colours it."
+                )
+            }),
         ])
     }
 
@@ -273,7 +292,7 @@ mod tests {
     use crate::testing::Harness;
 
     #[test]
-    fn a_click_places_the_picked_asset_snapped_in_one_step() {
+    fn a_click_places_the_picked_asset_where_it_is_put_in_one_step() {
         let mut h = Harness::new();
         let mut tool = PlaceTool::default();
         h.click(&mut tool, 3.0, 3.0);
@@ -282,8 +301,16 @@ mod tests {
         h.click(&mut tool, 3.3, 3.2);
         let objects = &h.scene().objects;
         assert_eq!(objects.len(), 1);
-        // A 1 × 1 placeholder fills a cell.
-        assert_eq!(objects[0].transform.position, Point::new(3.5, 3.5));
+        // Where it was put; Ctrl snaps it (a 1 × 1 placeholder fills a cell).
+        assert_eq!(objects[0].transform.position, Point::new(3.3, 3.2));
+        h.modifiers.ctrl = true;
+        h.click(&mut tool, 5.3, 5.2);
+        assert_eq!(
+            h.scene().objects[1].transform.position,
+            Point::new(5.5, 5.5)
+        );
+        h.modifiers.ctrl = false;
+        assert!(h.editor.undo().unwrap());
         assert!(
             h.selection.is_empty(),
             "not selected: a colour picked next is for the next object"
@@ -305,6 +332,8 @@ mod tests {
                 world: Point::new(3.3, 3.2),
                 screen,
                 modifiers: Modifiers::default(),
+                pressure: None,
+                kind: mapsloth_plugin_api::PointerKind::Mouse,
             };
             tool.pointer(&mut h.cx(), &event);
         };
@@ -318,8 +347,8 @@ mod tests {
         };
         assert_eq!(
             (*at, *size),
-            (Point::new(3.5, 3.5), Point::new(1.0, 1.0)),
-            "snapped like a click"
+            (Point::new(3.3, 3.2), Point::new(1.0, 1.0)),
+            "where a click puts it"
         );
     }
 
@@ -335,6 +364,8 @@ mod tests {
             world: Point::new(3.3, 3.2),
             screen: h.at(3.3, 3.2),
             modifiers: Modifiers::default(),
+            pressure: None,
+            kind: mapsloth_plugin_api::PointerKind::Mouse,
         };
         tool.pointer(&mut h.cx(), &event);
         let first_pixel = |shapes: &[Shape]| match shapes {

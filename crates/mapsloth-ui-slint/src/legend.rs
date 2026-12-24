@@ -1,7 +1,7 @@
 //! The map's legend (ADR-0072): what the colours of the wall and door
 //! marks mean, for what the current level has.
 
-use mapsloth_application::marks::{self, Swatch};
+use mapsloth_session::app::Swatch;
 use slint::{Color, Model, ModelRc, VecModel};
 
 use crate::{MainWindow, State, generated::LegendRow};
@@ -9,7 +9,7 @@ use crate::{MainWindow, State, generated::LegendRow};
 /// The legend's rows: each section's heading, then its entries.
 fn rows(state: &State) -> Vec<LegendRow> {
     let mut out = Vec::new();
-    for section in marks::legend(state.document.scene()) {
+    for section in state.session.legend() {
         out.push(LegendRow {
             heading: true,
             label: section.heading.into(),

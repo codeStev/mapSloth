@@ -2,23 +2,20 @@
 //! testing backend, with in-memory ports and a fake VTT. No display, no
 //! OpenGL: the map isn't drawn.
 //!
-//! Slint's context is per thread, but the event loop it hands work to
-//! (`upgrade_in_event_loop`) can be set up only once per process. So every
-//! window test runs on one thread that owns the testing backend
-//! ([`on_ui_thread`]); the tests themselves stay separate.
+//! Every window test runs on the one thread that owns the testing backend
+//! (`testing::on_ui_thread`); the tests themselves stay separate.
 
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex, OnceLock,
-        mpsc::{self, Sender},
-    },
+    sync::{Arc, Mutex},
     thread,
 };
 
 use i_slint_backend_testing::ElementHandle;
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
+    document::new_scene,
+    ports::PrefabStore,
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
         AssetSummary, DecodedImage, ImportReport, PackInfo, SequentialIdGenerator, Viewport,
@@ -28,62 +25,25 @@ use mapsloth_application::{
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
     testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+    walls::{WallSnap, add_wall},
 };
-use mapsloth_domain::scene::{ContentHash, Scene};
-use mapsloth_plugin_api::{
-    Connection, Destination, ExportError, Exporter, LinkError, PrintWriter, SceneState, Sent,
-    VttFolder, VttLink, VttStructure, World,
+use mapsloth_session::domain::scene::{ContentHash, Scene};
+use mapsloth_session::domain::{color::Appearance, geometry::Point};
+use mapsloth_session::plugin_api::{
+    Connection, Destination, ExportError, Exporter, LinkError, Panel, PanelEvent, PointerEvent,
+    PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
+    World,
 };
 use slint::{
     Model,
-    platform::update_timers_and_animations,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
 use super::*;
-use crate::generated::PrintState;
+use crate::{generated::PrintState, intents::with_session};
+use mapsloth_session::{Answer, Intent};
 
-type Job = Box<dyn FnOnce() + Send>;
-/// A test's body and where its outcome goes.
-type Queued = (Job, Sender<thread::Result<()>>);
-
-/// Runs `test` on the window test thread and waits for it; its panic
-/// (a failed assertion) fails the calling test.
-fn on_ui_thread(test: impl FnOnce() + Send + 'static) {
-    static JOBS: OnceLock<Mutex<Sender<Queued>>> = OnceLock::new();
-    let jobs = JOBS.get_or_init(|| {
-        let (send, receive) = mpsc::channel::<Queued>();
-        thread::Builder::new()
-            .name("window-tests".into())
-            .spawn(move || {
-                // With an event loop: deferred work runs in `settle`.
-                i_slint_backend_testing::init_integration_test_with_mock_time();
-                for (job, done) in receive {
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
-                    let _ = done.send(result);
-                }
-            })
-            .expect("the window test thread starts");
-        Mutex::new(send)
-    });
-    let (done, result) = mpsc::channel();
-    jobs.lock()
-        .expect("no window test broke the queue")
-        .send((Box::new(test), done))
-        .expect("the window test thread runs");
-    if let Err(panic) = result.recv().expect("the window test thread answers") {
-        std::panic::resume_unwind(panic);
-    }
-}
-
-/// Runs what was handed to the event loop (e.g. a dialog opened later)
-/// and the `changed` handlers, as a real event loop turn does before it
-/// draws.
-fn settle() {
-    slint::quit_event_loop().expect("the testing backend has an event loop");
-    slint::run_event_loop().expect("the queued work runs");
-    update_timers_and_animations();
-}
+pub(crate) use crate::testing::{on_ui_thread, settle};
 
 /// [`settle`], then builds what `if`s and `for`s show, as drawing does:
 /// layouts only count those once built.
@@ -93,13 +53,13 @@ fn settle_drawn(app: &App) {
 }
 
 /// The window with in-memory ports, one fake VTT and no map file.
-fn window() -> App {
+pub(crate) fn window() -> App {
     build(services(), None).expect("the window builds")
 }
 
 fn services() -> Services {
     Services {
-        repository: Box::new(MemorySceneRepository::default()),
+        repository: Arc::new(MemorySceneRepository::default()),
         ids: Box::new(SequentialIdGenerator::default()),
         viewport: Box::new(NoViewport),
         library: Box::new(EmptyLibrary),
@@ -117,6 +77,78 @@ fn services() -> Services {
         secrets: Some(Arc::new(MemorySecretStore::default())),
         printer: Arc::new(NoPrintWriter),
     }
+}
+
+/// What the fake tools were told, oldest first.
+type ToolLog = Arc<Mutex<Vec<String>>>;
+
+/// A tool that writes down what it gets; `panel`: it has a number field
+/// `size` (shown in cells, kept in half cells).
+struct FakeTool {
+    id: &'static str,
+    name: &'static str,
+    key: char,
+    panel: bool,
+    log: ToolLog,
+}
+
+impl PluginTool for FakeTool {
+    fn id(&self) -> &str {
+        self.id
+    }
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn shortcut(&self) -> Option<char> {
+        Some(self.key)
+    }
+    fn hint(&self) -> &str {
+        "Click to try"
+    }
+    fn pointer(&mut self, _: &mut ToolContext, _: &PointerEvent) {}
+    fn panel(&self, _: &ToolView) -> Panel {
+        let mut panel = Panel::default();
+        if self.panel {
+            panel.widgets.push(Widget::Number {
+                id: "size".into(),
+                label: "Size".into(),
+                min: 0.0,
+                max: 10.0,
+                limit: 20.0,
+                value: 1.0,
+                scale: 2.0,
+                unit: "cells".into(),
+            });
+        }
+        panel
+    }
+    fn panel_event(&mut self, _: &mut ToolContext, event: &PanelEvent) {
+        self.log
+            .lock()
+            .unwrap()
+            .push(format!("{}: {event:?}", self.name));
+    }
+}
+
+/// The window with a Select (1), a Wall (2) and a Place (3) tool.
+fn window_with_tools() -> (App, ToolLog) {
+    let log = ToolLog::default();
+    let tool = |id, name, key, panel| -> Box<dyn PluginTool> {
+        Box::new(FakeTool {
+            id,
+            name,
+            key,
+            panel,
+            log: Arc::clone(&log),
+        })
+    };
+    let mut services = services();
+    services.tools = vec![
+        tool(mapsloth_session::SELECT_TOOL, "Select", '1', false),
+        tool("mapsloth.wall", "Wall", '2', true),
+        tool(mapsloth_session::PLACE_TOOL, "Place", '3', false),
+    ];
+    (build(services, None).expect("the window builds"), log)
 }
 
 /// Whether the window shows an element labelled `label` (dialogs
@@ -162,6 +194,42 @@ fn a_renamed_connection_shows_its_new_name_in_the_menu() {
         app.ui.set_conn_name("Home server".into());
         app.ui.invoke_conn_apply();
         assert_eq!(names(&app), ["Home server"], "right away, not on reopening");
+    });
+}
+
+#[test]
+fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_conn_add();
+        app.ui.set_conn_url("http://relay:3010".into());
+        app.ui.set_conn_key("secret".into());
+        app.ui.invoke_conn_apply();
+        assert_eq!(app.ui.get_conn_key().as_str(), "", "the key was taken");
+        app.ui.set_export_target(1);
+        app.ui.invoke_vtt_opened();
+        app.ui.invoke_vtt_target_changed();
+        settle_until(|| !app.ui.get_vtt_busy());
+        assert_eq!(app.ui.get_vtt_worlds().row_count(), 1);
+        assert_eq!(
+            app.ui.get_vtt_note().as_str(),
+            "1 world, 1 open. Pick the one to send to."
+        );
+        app.ui.set_vtt_world(0);
+        app.ui.invoke_vtt_world_picked();
+        settle_until(|| app.ui.get_vtt_rows().row_count() == 1);
+        assert_eq!(
+            app.ui.get_vtt_rows().row_data(0).unwrap().label.as_str(),
+            "Scenes (top level)"
+        );
+        app.ui.set_vtt_scene_name("Cave".into());
+        app.ui.invoke_vtt_send();
+        settle_until(|| app.ui.get_status().starts_with("Sent to"));
+        assert_eq!(
+            app.state.borrow().session.document().scene().name,
+            "Cave",
+            "the map takes the name it was sent under"
+        );
     });
 }
 
@@ -288,6 +356,138 @@ fn limits(app: &App, side: Orientation) -> (f32, f32) {
 }
 
 #[test]
+fn levels_are_added_switched_and_their_heights_typed() {
+    on_ui_thread(|| {
+        let app = window();
+        let levels = || -> Vec<(String, String, bool)> {
+            app.ui
+                .get_level_rows()
+                .iter()
+                .map(|r| (r.name.to_string(), r.meta.to_string(), r.current))
+                .collect()
+        };
+        assert_eq!(
+            levels(),
+            [("Ground floor".to_string(), "0 ft".to_string(), true)]
+        );
+        app.ui.invoke_level_added();
+        assert_eq!(levels().len(), 2);
+        assert_eq!(
+            levels()[0],
+            ("Level 2".to_string(), "+10 ft".to_string(), true)
+        );
+        assert_eq!(app.ui.get_level_names().row_count(), 2);
+        assert_eq!(app.ui.get_level_index(), 1);
+        assert_eq!(app.ui.get_move_level_index(), 0, "another level to move to");
+        app.ui.invoke_level_switched(0);
+        assert_eq!(app.ui.get_status().as_str(), "Level: Ground floor");
+        assert_eq!(app.ui.get_level_name().as_str(), "Ground floor");
+        app.ui.invoke_level_heights("-12,5".into(), "8".into());
+        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
+        // Wrong text: the fields show the level's values again.
+        app.ui.set_level_elevation("low".into());
+        app.ui.invoke_level_heights("low".into(), "8".into());
+        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Type numbers for the floor and the height"
+        );
+    });
+}
+
+#[test]
+fn a_background_job_s_result_reaches_the_window() {
+    on_ui_thread(|| {
+        let app = window();
+        {
+            // As if the folder dialog had answered (it can't open here).
+            let mut s = app.state.borrow_mut();
+            with_session(&app.ui, &mut s, |session, cx| {
+                session.dispatch(Intent::ImportFolder, cx);
+                // The folder question is answered here, not by a dialog.
+                while session.next_event().is_some() {}
+                let answer = Answer::Path(Some("/images/forest".into()));
+                session.dispatch(Intent::Answer(answer), cx);
+            });
+            assert!(s.session.importing());
+        }
+        // The job's change signal reaches the UI thread, which polls.
+        settle_until(|| !app.state.borrow().session.importing());
+        assert!(
+            app.ui
+                .get_status()
+                .starts_with("Imported 0 sources, 0 new assets – 1 failed"),
+            "{}",
+            app.ui.get_status()
+        );
+        assert!(!app.ui.get_importing());
+    });
+}
+
+#[test]
+fn the_palette_runs_a_command_and_the_checklist_shows_its_rows() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_command_opened();
+        assert!(app.ui.get_command_rows().row_count() > 0);
+        app.ui.invoke_command_search("grid hex col".into());
+        let first = app.ui.get_command_rows().row_data(0).unwrap();
+        assert_eq!(first.label.as_str(), "Grid: Hex columns (flat tops)");
+        app.ui.invoke_command_run(0);
+        assert_eq!(app.ui.get_grid_kind(), 2, "the session changed the grid");
+        // A command the window does itself comes back to it.
+        app.ui.invoke_command_search("fit the map".into());
+        app.ui.invoke_command_run(0);
+        settle();
+        app.ui.invoke_check_opened();
+        let titles: Vec<String> = app
+            .ui
+            .get_check_rows()
+            .iter()
+            .map(|r| r.title.to_string())
+            .collect();
+        assert_eq!(titles[0], "Walls: no overlaps");
+        assert_eq!(app.ui.get_check_issues(), 0);
+    });
+}
+
+#[test]
+fn the_wall_check_marks_overlaps_and_fixes_them() {
+    on_ui_thread(|| {
+        let app = window();
+        {
+            let mut s = app.state.borrow_mut();
+            let State {
+                session, services, ..
+            } = &mut *s;
+            let points = [
+                WallSnap::Grid(Point::new(1.0, 1.0)),
+                WallSnap::Grid(Point::new(6.0, 1.0)),
+            ];
+            for _ in 0..2 {
+                add_wall(
+                    session.document_mut().editor_mut(),
+                    services.ids.as_mut(),
+                    &points,
+                    Default::default(),
+                )
+                .unwrap();
+            }
+        }
+        app.ui.set_wall_check(true);
+        app.ui.invoke_next_wall_issue();
+        assert_eq!(app.ui.get_overlap_count(), 1);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Issue 1 of 1: Overlapping wall"
+        );
+        app.ui.invoke_fix_overlaps();
+        assert_eq!(app.ui.get_overlap_count(), 0);
+        assert!(!app.ui.get_wall_issues());
+    });
+}
+
+#[test]
 fn a_layer_is_set_to_send_its_objects_as_tiles() {
     on_ui_thread(|| {
         let app = window();
@@ -332,7 +532,7 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
 #[test]
 fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
     on_ui_thread(|| {
-        let app = window();
+        let (app, _) = window_with_tools();
         assert_eq!(app.ui.get_inspector_places().row_count(), 0);
         app.ui
             .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
@@ -357,6 +557,179 @@ fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
         app.ui.invoke_tool_changed();
         settle();
         assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+    });
+}
+
+#[test]
+fn the_window_shows_the_tool_the_session_switched_to() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Select (1)");
+        assert!(app.ui.invoke_tool_shortcut("2".into()), "W is a shortcut");
+        settle();
+        assert_eq!(app.ui.get_tool().as_str(), "mapsloth.wall");
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
+        assert_eq!(app.ui.get_status().as_str(), "Click to try");
+        assert!(!app.ui.invoke_tool_shortcut("9".into()));
+        // The Wall tool doesn't use Esc: it leaves the tool.
+        app.ui.invoke_cancel();
+        settle();
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Left the Wall tool – Select tool"
+        );
+        // Clicking a tool's button switches too.
+        app.ui.set_tool("mapsloth.wall".into());
+        app.ui.invoke_tool_changed();
+        settle();
+        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
+    });
+}
+
+#[test]
+fn a_number_typed_into_the_tool_panel_reaches_the_tool() {
+    on_ui_thread(|| {
+        let (app, log) = window_with_tools();
+        *app.state.borrow_mut().session.camera_mut() = Some(Default::default());
+        app.ui.invoke_tool_shortcut("2".into());
+        settle();
+        app.ui.invoke_tool_number("size".into(), "3".into());
+        settle();
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                r#"Wall: Slider { id: "size", value: 1.5 }"#,
+                r#"Wall: SliderDone { id: "size" }"#
+            ]
+        );
+        app.ui.invoke_tool_number("size".into(), "three".into());
+        settle();
+        assert_eq!(app.ui.get_status().as_str(), "Enter a number");
+    });
+}
+
+#[test]
+fn the_edit_menu_edits_the_map_through_the_session() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        {
+            let mut s = app.state.borrow_mut();
+            let State {
+                session, services, ..
+            } = &mut *s;
+            let asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+            for x in [1.0, 2.0] {
+                session
+                    .document_mut()
+                    .place_object(
+                        services.ids.as_mut(),
+                        asset.clone(),
+                        Point::new(x, 1.0),
+                        Appearance::default(),
+                    )
+                    .unwrap();
+            }
+        }
+        let objects = || app.state.borrow().session.document().scene().objects.len();
+        app.ui.invoke_select_all();
+        assert_eq!(app.ui.get_status().as_str(), "2 objects selected");
+        app.ui.invoke_copy_selection(false);
+        app.ui.invoke_paste();
+        assert_eq!(app.ui.get_status().as_str(), "Pasted 2 objects");
+        assert_eq!(objects(), 4);
+        assert!(app.ui.get_can_undo());
+        app.ui.invoke_undo();
+        assert_eq!(objects(), 2);
+        assert!(app.ui.get_can_redo());
+        app.ui.invoke_cancel();
+        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
+        app.ui.invoke_delete_selection();
+        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
+        assert_eq!(objects(), 2);
+    });
+}
+
+#[test]
+fn the_library_shows_what_the_session_searched_for() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        settle_until(|| app.ui.get_asset_count().as_str() == "1 asset");
+        app.ui.invoke_search_assets("crate".into());
+        settle_until(|| app.state.borrow().session.assets_shown().len() == 1);
+        assert_eq!(app.ui.get_asset_rows().row_count(), 1);
+        let row = app.ui.get_asset_rows().row_data(0).unwrap();
+        assert_eq!(row.cells.row_data(0).unwrap().name.as_str(), "Crate");
+        app.ui
+            .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
+        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::PLACE_TOOL);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Placing “Crate”: click on the map (Esc or Select (1) to stop)"
+        );
+    });
+}
+
+#[test]
+fn an_asset_dragged_onto_the_map_is_placed() {
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        app.ui
+            .window()
+            .set_size(slint::LogicalSize::new(1600.0, 1000.0));
+        settle_drawn(&app);
+        let (x, y) = (
+            app.ui.get_map_x() + app.ui.get_map_width() / 2.0,
+            app.ui.get_map_y() + 40.0,
+        );
+        assert!(app.ui.get_map_width() > 100.0, "the map area is laid out");
+        let hash = format!("sha256-{}", "a".repeat(64));
+        let objects = || app.state.borrow().session.document().scene().objects.len();
+        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
+        assert_eq!(objects(), 1, "a preview over the map");
+        app.ui
+            .invoke_drag_asset(hash.as_str().into(), -10.0, -10.0, false);
+        assert_eq!(objects(), 0, "outside it, none");
+        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
+        app.ui.invoke_drop_asset();
+        assert_eq!(objects(), 1);
+        assert_eq!(
+            app.ui.get_status().as_str(),
+            "Placed – Ctrl+Z takes it back"
+        );
+        app.ui.invoke_undo();
+        assert_eq!(objects(), 0);
+    });
+}
+
+#[test]
+fn the_stamps_tab_shows_the_saved_stamps_and_finds_them_by_name() {
+    on_ui_thread(|| {
+        let store = MemoryPrefabStore::default();
+        let mut ids = SequentialIdGenerator::default();
+        for name in ["Barrel stack", "Altar"] {
+            let mut stamp = new_scene(&mut ids);
+            stamp.name = name.into();
+            store.save(&stamp).unwrap();
+        }
+        let mut services = services();
+        services.prefabs = Box::new(store);
+        let app = build(services, None).expect("the window builds");
+        app.ui.set_library_tab(1);
+        app.ui.invoke_library_tab_changed(1);
+        assert_eq!(app.ui.get_stamp_total(), 2);
+        assert_eq!(app.ui.get_stamp_count(), 2);
+        app.ui.invoke_stamp_columns(5);
+        assert_eq!(app.ui.get_stamp_rows().row_count(), 1);
+        app.ui.invoke_search_stamps("barrel".into());
+        assert_eq!(app.ui.get_stamp_count(), 1);
+        let row = app.ui.get_stamp_rows().row_data(0).unwrap();
+        let cell = row.cells.row_data(0).unwrap();
+        assert_eq!(cell.name.as_str(), "Barrel stack");
+        assert_eq!(cell.size.as_str(), "0 objects");
+        app.ui.invoke_pick_stamp(cell.hash.clone());
+        assert_eq!(app.ui.get_status().as_str(), "No tool stamps prefabs");
     });
 }
 
@@ -487,8 +860,19 @@ impl AssetLibrary for EmptyLibrary {
     fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
         Ok(None)
     }
+    /// One crate, whatever is searched for.
     fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
-        Ok(Vec::new())
+        Ok(vec![AssetSummary {
+            hash: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
+            name: "Crate".into(),
+            category: "objects".into(),
+            pack: "pack".into(),
+            width: 256,
+            height: 256,
+            colorable: false,
+            wall_mounted: false,
+            tintable: false,
+        }])
     }
     fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
         Ok(0)
@@ -630,4 +1014,24 @@ impl VttLink for FakeVtt {
             removed: 0,
         })
     }
+}
+
+#[test]
+fn the_palette_shows_the_session_s_swatches_and_the_assets_own_colours() {
+    on_ui_thread(|| {
+        let app = window();
+        let shown: Vec<String> = app
+            .ui
+            .get_palette()
+            .iter()
+            .map(|c| c.hex.to_string())
+            .collect();
+        let mut expected: Vec<String> = mapsloth_session::PALETTE
+            .iter()
+            .map(|c| (*c).to_string())
+            .collect();
+        // Last: the assets' own colours.
+        expected.push(String::new());
+        assert_eq!(shown, expected, "the same swatches as Android");
+    });
 }

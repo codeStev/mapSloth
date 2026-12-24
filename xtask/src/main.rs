@@ -7,6 +7,11 @@
 //! - `pup --fixture`: run the rules on `xtask/fixtures/violating`; succeeds
 //!   only if every lint reports a violation there.
 //! - `gen`: regenerate `pup.ron` only.
+//! - `parity`: the UI parity scan (ADR-0099).
+//! - `check --full` also runs `./gradlew checkLicense parityCheck testDebugUnitTest`
+//!   where `ANDROID_HOME` is set.
+//! - `--parity=warn` (after `check` or `check --full`): UI parity gaps
+//!   only warn; refused when `CI` is set, so nothing with gaps merges.
 
 use std::{
     path::Path,
@@ -14,7 +19,7 @@ use std::{
 };
 
 use cargo_pup_lint_config::Severity;
-use xtask::{repo_root, write_pup_config};
+use xtask::{parity, repo_root, write_pup_config};
 
 /// Toolchain cargo-pup is built against (README of cargo-pup 0.1.9).
 const PUP_TOOLCHAIN: &str = "nightly-2026-01-22";
@@ -30,9 +35,15 @@ fn main() -> ExitCode {
         ["gen"] => generate().map(|_| ()),
         ["pup"] => pup_workspace(),
         ["pup", "--fixture"] => pup_fixture(),
-        ["check"] => check(),
-        ["check", "--full"] => check_full(),
-        _ => Err("usage: cargo xtask <check [--full] | pup [--fixture] | gen>".into()),
+        ["parity"] => parity(Parity::Strict),
+        ["check"] => check(Parity::Strict),
+        ["check", "--parity=warn"] => warn_mode().and_then(|()| check(Parity::Warn)),
+        ["check", "--full"] => check_full(Parity::Strict),
+        ["check", "--full", "--parity=warn"] => warn_mode().and_then(|()| check_full(Parity::Warn)),
+        _ => Err(
+            "usage: cargo xtask <check [--full] [--parity=warn] | parity | pup [--fixture] | gen>"
+                .into(),
+        ),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -126,7 +137,92 @@ fn pup_fixture() -> Result<()> {
     Ok(())
 }
 
-fn check() -> Result<()> {
+/// Whether UI parity gaps fail the check (ADR-0099).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Parity {
+    Strict,
+    Warn,
+}
+
+/// `--parity=warn` is for trying things locally only.
+fn warn_mode() -> Result<()> {
+    if std::env::var_os("CI").is_some() {
+        return Err("--parity=warn is refused in CI: a feature lands in both UIs".into());
+    }
+    // The desktop's exhaustiveness module is left out of its tests.
+    // SAFETY: set before any other thread runs.
+    unsafe { std::env::set_var("MAPSLOTH_PARITY", "warn") };
+    Ok(())
+}
+
+/// The UI parity scan: fails on gaps, or only warns.
+fn parity(mode: Parity) -> Result<()> {
+    println!("xtask: UI parity");
+    let root = repo_root();
+    let base = base_parity_file(&root)?;
+    let problems = parity::check(&root, base.as_deref())?;
+    if problems.is_empty() {
+        println!("xtask: the UIs use the whole session contract");
+        return Ok(());
+    }
+    for p in &problems {
+        eprintln!("xtask: parity: {p}");
+    }
+    match mode {
+        Parity::Warn => {
+            eprintln!(
+                "xtask: {} parity gaps (warnings only: --parity=warn)",
+                problems.len()
+            );
+            Ok(())
+        }
+        Parity::Strict => Err(format!("{} UI parity gaps (ADR-0099)", problems.len())),
+    }
+}
+
+/// `ui-parity.toml` on the branch this one merges into (`GITHUB_BASE_REF`
+/// in a pull request, else `develop`), for the backlog that only shrinks
+/// (ADR-0107). Not readable: an error in CI, a warning locally.
+fn base_parity_file(root: &Path) -> Result<Option<String>> {
+    let base = std::env::var("GITHUB_BASE_REF")
+        .ok()
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "develop".into());
+    for rev in [format!("origin/{base}"), base.clone()] {
+        let known = Command::new("git")
+            .args([
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{rev}^{{commit}}"),
+            ])
+            .current_dir(root)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !known {
+            continue;
+        }
+        let file = Command::new("git")
+            .args(["show", &format!("{rev}:ui-parity.toml")])
+            .current_dir(root)
+            .output()
+            .map_err(|e| format!("git show: {e}"))?;
+        return Ok(Some(if file.status.success() {
+            String::from_utf8_lossy(&file.stdout).into_owned()
+        } else {
+            String::new()
+        }));
+    }
+    if std::env::var_os("CI").is_some() {
+        return Err(format!(
+            "can't read ui-parity.toml on {base} to check the Android backlog only shrinks: git fetch origin {base}"
+        ));
+    }
+    eprintln!("xtask: parity: no {base} branch here, the backlog's growth isn't checked");
+    Ok(None)
+}
+
+fn check(mode: Parity) -> Result<()> {
     let root = repo_root();
     step(&root, "cargo", &["fmt", "--all", "--check"])?;
     step(
@@ -142,12 +238,36 @@ fn check() -> Result<()> {
         ],
     )?;
     step(&root, "cargo", &["test", "--workspace"])?;
-    pup_workspace()
+    pup_workspace()?;
+    parity(mode)
 }
 
 /// Everything CI checks, so a green run here means a green pipeline.
-fn check_full() -> Result<()> {
-    check()?;
+fn check_full(mode: Parity) -> Result<()> {
+    check(mode)?;
     pup_fixture()?;
-    step(&repo_root(), "cargo", &["deny", "check"])
+    step(&repo_root(), "cargo", &["deny", "check"])?;
+    android_checks(mode)
+}
+
+/// The Android app's checks where its SDK is set up (`ANDROID_HOME`; CI
+/// runs them in its Android job): the Gradle dependencies' licences
+/// (`checkLicense`, ADR-0102), and with strict parity the Kotlin half of
+/// the gate (`parityCheck`) and the scenarios on Compose
+/// (`testDebugUnitTest`, ADR-0108; Robolectric needs a Java 21+ toolchain).
+fn android_checks(mode: Parity) -> Result<()> {
+    if std::env::var_os("ANDROID_HOME").is_none() {
+        println!("xtask: no ANDROID_HOME, the Gradle checks are left to CI");
+        return Ok(());
+    }
+    let gradlew = if cfg!(windows) {
+        "gradlew.bat"
+    } else {
+        "./gradlew"
+    };
+    let mut tasks = vec!["-q", "checkLicense"];
+    if mode == Parity::Strict {
+        tasks.extend(["parityCheck", "testDebugUnitTest"]);
+    }
+    step(&repo_root().join("android"), gradlew, &tasks)
 }

@@ -1,0 +1,264 @@
+//! New, open and save, unsaved changes and autosave (ADR-0029).
+
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use mapsloth_application::{
+    autosave,
+    document::{Document, SaveError, new_scene_of},
+    ports::Recovery,
+};
+use mapsloth_domain::geometry::Point;
+use mapsloth_plugin_api::{DocumentError, Importer};
+
+use crate::{After, Context, Event, FileFilter, PathRequest, Pending, Session};
+
+/// MapSloth's own map files.
+const MAP_EXTENSION: &str = "slothmap";
+
+fn map_filter() -> FileFilter {
+    FileFilter {
+        name: "MapSloth map".into(),
+        extensions: vec![MAP_EXTENSION.into()],
+    }
+}
+
+/// `path`, with the map extension if it has none.
+pub(crate) fn with_map_extension(mut path: PathBuf) -> PathBuf {
+    if path.extension().is_none() {
+        path.set_extension(MAP_EXTENSION);
+    }
+    path
+}
+
+/// How long ago `saved_at` (seconds since the Unix epoch) was, in words.
+fn ago(saved_at: u64) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    match now.saturating_sub(saved_at) / 60 {
+        0 => "less than a minute ago".into(),
+        1 => "a minute ago".into(),
+        m if m < 120 => format!("{m} minutes ago"),
+        m => format!("{} hours ago", m / 60),
+    }
+}
+
+impl Session {
+    /// Deals with unsaved changes (asking if there are any), then goes on
+    /// with `then`.
+    pub(crate) fn confirm(&mut self, then: After, cx: &mut Context) {
+        if self.document.is_dirty() {
+            let map = self.document.title().trim_end_matches(" *").to_string();
+            self.ask(Event::AskSaveChanges { map }, Pending::SaveChanges(then));
+        } else {
+            self.go_on(then, cx);
+        }
+    }
+
+    /// The open map's changes were saved or dropped: its recovery copy goes,
+    /// then `then` happens.
+    pub(crate) fn go_on(&mut self, then: After, cx: &mut Context) {
+        if then == After::Nothing {
+            return;
+        }
+        let _ = self
+            .autosave
+            .discard(&self.document, self.ports.recovery.as_ref());
+        match then {
+            After::Nothing => {}
+            After::NewMap(size) => self.new_map(size, cx),
+            After::Open => {
+                let mut filters = vec![map_filter()];
+                filters.extend(self.ports.importers.iter().map(|i| FileFilter {
+                    name: i.name().into(),
+                    extensions: vec![i.extension().into()],
+                }));
+                self.ask(
+                    Event::AskPath(PathRequest::Open { filters }),
+                    Pending::OpenPath,
+                );
+            }
+            After::Close => self.close_allowed = true,
+            After::Follow(target) => self.open_elsewhere(&target),
+        }
+    }
+
+    /// Saves the map, asking where first if `ask_path` or it has no file;
+    /// then `then`.
+    pub(crate) fn save(&mut self, ask_path: bool, then: After, cx: &mut Context) {
+        if ask_path || self.document.path().is_none() {
+            let suggested = format!(
+                "{}.{MAP_EXTENSION}",
+                self.document.title().trim_end_matches(" *")
+            );
+            let request = PathRequest::Save {
+                suggested,
+                filter: map_filter(),
+            };
+            self.ask(Event::AskPath(request), Pending::SavePath(then));
+        } else {
+            self.save_and_go_on(None, then, cx);
+        }
+    }
+
+    pub(crate) fn save_and_go_on(&mut self, path: Option<PathBuf>, then: After, cx: &mut Context) {
+        match self.save_to(path.as_deref()) {
+            Ok(_) => self.go_on(then, cx),
+            Err(e) => self.fail("Could not save map", e.to_string()),
+        }
+    }
+
+    /// Saves the map, to `path` if given; returns where it was saved.
+    pub fn save_to(&mut self, path: Option<&Path>) -> Result<PathBuf, DocumentError> {
+        let repository = self.ports.repository.as_ref();
+        match path {
+            Some(path) => {
+                self.document
+                    .save_as(repository, path)
+                    .map_err(|error| DocumentError::File {
+                        path: path.to_path_buf(),
+                        error,
+                    })?;
+            }
+            None => self.document.save(repository).map_err(|e| match e {
+                SaveError::Repository(error) => DocumentError::File {
+                    path: self
+                        .document
+                        .path()
+                        .map(Path::to_path_buf)
+                        .unwrap_or_default(),
+                    error,
+                },
+                SaveError::NoPath => DocumentError::NoPath,
+            })?,
+        }
+        let saved = self
+            .document
+            .path()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        self.set_status(format!("Saved to {}", saved.display()));
+        Ok(saved)
+    }
+
+    /// Opens the map at `path` (with an importer if it is another tool's)
+    /// without asking about the open one; returns the status line.
+    pub fn open(&mut self, path: &Path, cx: &mut Context) -> Result<String, DocumentError> {
+        let extension = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_lowercase);
+        let importer = self
+            .ports
+            .importers
+            .iter()
+            .find(|i| extension.as_deref() == Some(i.extension()))
+            .cloned();
+        if let Some(importer) = importer {
+            return self.import(importer.as_ref(), path, cx);
+        }
+        let document = Document::open(self.ports.repository.as_ref(), path).map_err(|error| {
+            DocumentError::File {
+                path: path.to_path_buf(),
+                error,
+            }
+        })?;
+        self.set_document(document);
+        let status = format!("Opened {}", path.display());
+        self.set_status(status.clone());
+        Ok(status)
+    }
+
+    /// Opens another tool's map as a new, unsaved map; what couldn't be
+    /// taken over goes to the status line.
+    fn import(
+        &mut self,
+        importer: &dyn Importer,
+        path: &Path,
+        cx: &mut Context,
+    ) -> Result<String, DocumentError> {
+        let imported =
+            importer
+                .import(path, cx.ids, cx.library)
+                .map_err(|error| DocumentError::Import {
+                    path: path.to_path_buf(),
+                    error,
+                })?;
+        self.set_document(Document::recovered(imported.scene, None));
+        let notes = if imported.warnings.is_empty() {
+            String::new()
+        } else {
+            format!(" – {}", imported.warnings.join("; "))
+        };
+        let status = format!("Imported {}{notes}", path.display());
+        self.set_status(status.clone());
+        Ok(status)
+    }
+
+    /// Starts a new map of `size` cells without asking about the open one.
+    pub fn new_map(&mut self, size: Point, cx: &mut Context) {
+        self.set_document(Document::new(new_scene_of(cx.ids, size)));
+        self.set_status(format!("New map, {} × {} cells", size.x, size.y));
+    }
+
+    /// Drops the open map's recovery copy: its changes were saved or
+    /// deliberately dropped.
+    pub fn discard_autosave(&mut self) {
+        let _ = self
+            .autosave
+            .discard(&self.document, self.ports.recovery.as_ref());
+    }
+
+    pub(crate) fn autosave_tick(&mut self) {
+        if let Err(e) = self
+            .autosave
+            .tick(&self.document, self.ports.recovery.as_ref())
+        {
+            self.set_status(format!("Autosave failed: {e}"));
+        }
+    }
+
+    pub(crate) fn offer_recoveries(&mut self) {
+        let Ok(pending) = autosave::pending(self.ports.recovery.as_ref()) else {
+            return;
+        };
+        self.offer_next(pending.into());
+    }
+
+    fn offer_next(&mut self, queue: VecDeque<Recovery>) {
+        let Some(next) = queue.front() else {
+            return;
+        };
+        let event = Event::AskRestore {
+            map: next.name.clone(),
+            file: next.original.clone(),
+            saved: ago(next.saved_at),
+        };
+        self.ask(event, Pending::Restore(queue));
+    }
+
+    pub(crate) fn restore_answered(&mut self, mut queue: VecDeque<Recovery>, restore: bool) {
+        let Some(recovery) = queue.pop_front() else {
+            return;
+        };
+        if !restore {
+            let _ = self.ports.recovery.remove(&recovery.key);
+            self.offer_next(queue);
+            return;
+        }
+        match autosave::restore(self.ports.recovery.as_ref(), &recovery) {
+            Ok(document) => {
+                self.set_document(document);
+                self.set_status(format!("Restored “{}” – save to keep it", recovery.name));
+            }
+            Err(e) => {
+                self.set_status(format!("Could not restore “{}”: {e}", recovery.name));
+                self.offer_next(queue);
+            }
+        }
+    }
+}

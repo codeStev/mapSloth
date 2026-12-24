@@ -1,0 +1,750 @@
+//! MapSloth's Android composition root (ADR-0100): wires the session from
+//! the app's directories and hands it to the Compose UI through UniFFI
+//! (ADR-0101). The UI sends intents and reads view state from its main
+//! thread; the map is drawn from the GL thread of its `GLSurfaceView`. The
+//! session sits behind one lock, so both may call at any time.
+
+mod gl;
+
+use std::{
+    path::Path,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+};
+
+use mapsloth_adapter_file::SystemSecretStore;
+use mapsloth_render::GlViewport;
+use mapsloth_session::{
+    Assets, Command, Context, Event, FrameInputs, Intent, MapCard, PALETTE, Pixels, Session,
+    SessionPorts, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
+    app::{
+        AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SelectionColor,
+        Settings, SettingsStore, SnapMode, SnapSettings, Viewport,
+    },
+    domain::{color::Color, geometry::Point, scene::ContentHash},
+    map_cards,
+    plugin_api::{Handled, Shape},
+};
+use mapsloth_wiring::{Wired, wire};
+
+uniffi::setup_scaffolding!("mapsloth_android");
+// The session's mirror of the domain's point (ADR-0101).
+uniffi::use_remote_type!(mapsloth_session::Point);
+uniffi::use_remote_type!(mapsloth_session::AssetSummary);
+uniffi::use_remote_type!(mapsloth_session::SnapMode);
+uniffi::use_remote_type!(mapsloth_session::Shape);
+uniffi::use_remote_type!(mapsloth_session::SelectionColor);
+uniffi::use_remote_type!(mapsloth_session::Color);
+
+/// How close (logical pixels) other objects' edges attract.
+const SNAP_REACH: f64 = 10.0;
+/// Memory for decoded asset images.
+const IMAGE_CACHE_BYTES: usize = 256 << 20;
+/// The colour around the map (the theme's ground until themes come).
+const BACKDROP: Color = Color::rgb(0x1c, 0x1d, 0x21);
+
+/// Where the app keeps MapSloth's files.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Dirs {
+    /// Stamps and autosave copies.
+    pub data: String,
+    /// Settings and connection keys.
+    pub config: String,
+    /// The asset library's index.
+    pub assets: String,
+}
+
+/// What the Rust side tells the app from any thread.
+#[uniffi::export(with_foreign)]
+pub trait Listener: Send + Sync {
+    /// The session has news: send `Intent.Poll` from the main thread.
+    fn changed(&self);
+    /// Decoded images are ready: draw the map again.
+    fn images_ready(&self);
+}
+
+/// Why MapSloth couldn't start.
+#[derive(Debug, uniffi::Error)]
+pub enum StartError {
+    /// A file or the asset library couldn't be opened.
+    Files {
+        /// What went wrong.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Files { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for StartError {}
+
+/// Why a folder couldn't be listed.
+#[derive(Debug, uniffi::Error)]
+pub enum FolderError {
+    /// Reading it failed.
+    Unreadable {
+        /// What went wrong.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for FolderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Unreadable { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for FolderError {}
+
+/// What an intent did.
+#[derive(Debug, uniffi::Record)]
+pub struct Dispatched {
+    /// Whether the session used it (else the UI does what it does
+    /// otherwise, e.g. a key the tool didn't take).
+    pub handled: bool,
+    /// What the session asks for or tells, in order.
+    pub events: Vec<Event>,
+}
+
+/// The library for the sheet.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LibraryView {
+    /// The assets found for what the library is narrowed to.
+    pub assets: Vec<AssetSummary>,
+    /// Counts up with each new result.
+    pub revision: u64,
+    /// Only the active tool's kind of assets.
+    pub for_tool: bool,
+    /// Only the assets picked lately.
+    pub recent: bool,
+    /// The picked asset's hash.
+    pub picked: Option<String>,
+    /// The browse filters in effect, in words (empty: none).
+    pub filters: String,
+}
+
+/// Longest side of library thumbnails, in pixels (96 dp at 2×).
+const THUMBNAIL_SIDE: u32 = 192;
+
+/// One frame of the map, in the GL surface's pixels.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct Frame {
+    /// The surface's width in pixels.
+    pub width_px: i32,
+    /// The surface's height in pixels.
+    pub height_px: i32,
+    /// Pixels per logical (density-independent) pixel.
+    pub density: f64,
+}
+
+/// Everything behind the lock.
+struct State {
+    session: Session,
+    ids: Box<dyn IdGenerator>,
+    assets: Assets,
+    viewport: GlViewport,
+    /// Whether the viewport has a GL context.
+    gl_ready: bool,
+    /// The map area in logical pixels.
+    view_size: Point,
+    /// A problem of the bridge itself, for the status line.
+    trouble: Option<String>,
+    /// Grid snapping and snapping to objects, as the app sets them.
+    snap: (SnapMode, bool),
+    /// The settings as loaded (fields Android doesn't use stay as they are).
+    settings: Settings,
+    /// Where they are kept.
+    settings_store: Box<dyn SettingsStore>,
+    /// The map area's left edge in the window and its width, once placed.
+    map_area: Option<(f64, f64)>,
+}
+
+/// The open map and everything around it, for the Compose UI.
+#[derive(uniffi::Object)]
+pub struct MapSloth {
+    state: Mutex<State>,
+    /// Reads map folders without waiting for the session.
+    repository: Arc<dyn SceneRepository>,
+}
+
+impl MapSloth {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+#[uniffi::export]
+impl MapSloth {
+    /// Wires MapSloth with its files in `dirs`; `listener` hears about news
+    /// from background work.
+    #[uniffi::constructor]
+    pub fn new(dirs: Dirs, listener: Arc<dyn Listener>) -> Result<Arc<Self>, StartError> {
+        let dirs = mapsloth_wiring::Dirs {
+            data: dirs.data.into(),
+            config: dirs.config.into(),
+            assets: dirs.assets.into(),
+        };
+        let Wired {
+            repository,
+            mut ids,
+            library,
+            images,
+            open_library,
+            exporters,
+            recovery,
+            settings: settings_store,
+            importers,
+            tools,
+            prefabs,
+            links,
+            printer,
+        } = wire(&dirs).map_err(|reason| StartError::Files { reason })?;
+        let cache = ImageCache::new(Arc::clone(&images), 2, IMAGE_CACHE_BYTES);
+        let woken = Arc::clone(&listener);
+        cache.set_wake(move || woken.images_ready());
+        let changed = Arc::clone(&listener);
+        let maps = Arc::clone(&repository);
+        let mut session = Session::with_new_map(
+            SessionPorts {
+                repository,
+                recovery,
+                importers,
+                tools,
+                prefabs,
+                exporters,
+                open_library,
+                images,
+                printer,
+                links,
+                secrets: Arc::new(SystemSecretStore::new(dirs.config.clone())),
+                services: Vec::new(),
+                changed: Arc::new(move || changed.changed()),
+            },
+            ids.as_mut(),
+        );
+        // The user's settings (the session's share, and snapping); a file
+        // that can't be read leaves the defaults (ADR-0063's settings).
+        let settings = settings_store.load().unwrap_or_default();
+        session.restore_settings(&settings);
+        // A touch UI: tools and the session word their texts for it.
+        session.set_touch(true);
+        let snap = (
+            SnapMode::ALL
+                .get(settings.snap_mode as usize)
+                .copied()
+                .unwrap_or_default(),
+            settings.snap_objects,
+        );
+        Ok(Arc::new(Self {
+            state: Mutex::new(State {
+                session,
+                ids,
+                assets: Assets::new(library, cache),
+                viewport: GlViewport::default(),
+                gl_ready: false,
+                view_size: Point::new(1.0, 1.0),
+                trouble: None,
+                snap,
+                settings,
+                settings_store,
+                map_area: None,
+            }),
+            repository: maps,
+        }))
+    }
+
+    /// Gives `intent` to the session; what it asks for comes back.
+    pub fn send(&self, intent: Intent) -> Dispatched {
+        let mut guard = self.state();
+        let State {
+            session,
+            ids,
+            assets,
+            view_size,
+            snap,
+            ..
+        } = &mut *guard;
+        let zoom = session.camera().unwrap_or_default().zoom;
+        let library = assets.library.borrow();
+        let mut cx = Context {
+            ids: ids.as_mut(),
+            library: library.as_ref(),
+            assets: &*assets,
+            view_size: *view_size,
+            snap: SnapSettings {
+                mode: snap.0,
+                objects: snap.1,
+                threshold: SNAP_REACH / zoom,
+            },
+        };
+        let handled = session.dispatch(intent, &mut cx) == Handled::Yes;
+        drop(library);
+        let mut events = Vec::new();
+        while let Some(event) = session.next_event() {
+            if matches!(event, Event::LibraryImported) {
+                assets.forget_sizes();
+            }
+            events.push(event);
+        }
+        Dispatched { handled, events }
+    }
+
+    /// The maps in folder `dir`, last written first (any thread; reads
+    /// every map, so not on the main thread).
+    pub fn map_cards(&self, dir: String) -> Result<Vec<MapCard>, FolderError> {
+        map_cards(self.repository.as_ref(), Path::new(&dir))
+            .map_err(|reason| FolderError::Unreadable { reason })
+    }
+
+    /// The status line, if the session has a new one.
+    pub fn take_status(&self) -> Option<String> {
+        let mut state = self.state();
+        state.trouble.take().or_else(|| state.session.take_status())
+    }
+
+    /// The map's title: its name, with `*` while it has unsaved changes.
+    pub fn title(&self) -> String {
+        self.state().session.document().title()
+    }
+
+    /// The library as the session narrowed it (ADR-0098): the assets
+    /// found, the toggles, the picked asset.
+    pub fn library(&self) -> LibraryView {
+        let state = self.state();
+        let s = &state.session;
+        LibraryView {
+            assets: s.assets_shown().to_vec(),
+            revision: s.assets_revision(),
+            for_tool: s.library_for_tool(),
+            recent: s.library_recent(),
+            picked: s.picked_asset().map(|h| h.as_str().to_string()),
+            filters: s.filters().summary(),
+        }
+    }
+
+    /// An asset's thumbnail, if decoded; else it is decoded in the
+    /// background and [`Listener::images_ready`] says when.
+    pub fn thumbnail(&self, hash: String) -> Option<Pixels> {
+        let hash = ContentHash::parse(&hash)?;
+        let state = self.state();
+        let mut images = state.assets.images.borrow_mut();
+        // Takes in what the decoder finished since (its wake said so).
+        images.poll();
+        let image = images.get(&hash, THUMBNAIL_SIDE);
+        match image {
+            ImageState::Ready(decoded) => Some(Pixels {
+                width: decoded.width,
+                height: decoded.height,
+                rgba: decoded.rgba.clone(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// The palette colour new colourable objects get (`None`: assets' own).
+    pub fn color(&self) -> Option<Color> {
+        self.state().session.color()
+    }
+
+    /// What picking a colour does now ("A colour is for new objects", …).
+    pub fn palette_hint(&self) -> String {
+        self.look(|session, view| session.palette_hint(view))
+    }
+
+    /// The selected objects' colour, for the inspector's Colour row.
+    pub fn selection_color(&self) -> SelectionColor {
+        self.look(|session, view| session.selection_color(view))
+    }
+
+    /// The palette's swatches (hex), as both UIs show them.
+    pub fn palette(&self) -> Vec<String> {
+        PALETTE.iter().map(|c| (*c).to_string()).collect()
+    }
+
+    /// The tools, in the order the rail shows them.
+    pub fn tools(&self) -> Vec<ToolInfo> {
+        self.state().session.tools()
+    }
+
+    /// Whether the active tool is drawing something (Done, Undo point and
+    /// Cancel show while it is).
+    pub fn drafting(&self) -> bool {
+        self.state().session.drafting()
+    }
+
+    /// The tool in use, if any.
+    pub fn active_tool(&self) -> Option<ToolInfo> {
+        self.state().session.active_tool()
+    }
+
+    /// The panel to show: the active tool's settings, or the inspector of
+    /// the selected element (ADR-0036, ADR-0055).
+    pub fn panel(&self) -> Option<ToolPanel> {
+        self.look(|session, view| session.panel(view))
+    }
+
+    /// The active tool's overlay on the map, in the map area's logical
+    /// pixels (the placement preview, drafts, brush rings, handles).
+    pub fn overlay(&self, wall_check: bool) -> Vec<Shape> {
+        self.look(|session, view| session.screen_overlay(view, wall_check))
+    }
+
+    /// The command registry (the app bar's undo and redo, the menu): what
+    /// can run now. Android keeps no view switches of its own yet.
+    pub fn commands(&self) -> Vec<Command> {
+        self.state().session.commands(&ViewSwitches::default())
+    }
+
+    /// Where grid point (`x`, `y`) is on the map view, in logical pixels.
+    pub fn screen_point(&self, x: f64, y: f64) -> Point {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        state
+            .session
+            .world_to_screen(Point::new(x, y), state.view_size)
+    }
+
+    /// Snapping from now on: the grid `mode` and whether other objects
+    /// attract (ADR-0097: the map corner's switch, no Ctrl on a tablet).
+    pub fn set_snap(&self, mode: SnapMode, objects: bool) {
+        self.state().snap = (mode, objects);
+    }
+
+    /// Grid snapping as the settings left it.
+    pub fn snap_mode(&self) -> SnapMode {
+        self.state().snap.0
+    }
+
+    /// How often unsaved changes go to recovery copies (ADR-0029).
+    pub fn autosave_seconds(&self) -> u32 {
+        self.state().settings.autosave_seconds
+    }
+
+    /// Stores the user's settings (when the app goes to the background):
+    /// snapping and the session's share; a failure only shows in the
+    /// status line.
+    pub fn save_settings(&self) {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let mut settings = state.settings.clone();
+        settings.snap_mode = SnapMode::ALL
+            .iter()
+            .position(|m| *m == state.snap.0)
+            .unwrap_or(1) as u32;
+        settings.snap_objects = state.snap.1;
+        state.session.store_settings(&mut settings);
+        let settings = settings.sanitized();
+        if let Err(e) = state.settings_store.save(&settings) {
+            state.trouble = Some(format!("Could not save the settings: {e}"));
+        }
+        state.settings = settings;
+    }
+
+    /// The map area is `width` × `height` logical pixels now, its left
+    /// edge `left` from the window's: when a panel opened or closed beside
+    /// it, the view moves with it so the map stays where it is on screen
+    /// (`Session::map_area_moved`, as on the desktop).
+    pub fn place(&self, left: f64, width: f64, height: f64) {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        let (width, height) = (width.max(1.0), height.max(1.0));
+        // Compared with where it was placed last, not with the size drawing
+        // set (the GL surface's, a fraction of a pixel off): only a panel
+        // coming or going moves the view.
+        if let Some((old_left, old_width)) = state.map_area
+            && ((old_left - left).abs() > 0.5 || (old_width - width).abs() > 0.5)
+        {
+            state
+                .session
+                .map_area_moved(old_left, old_width, left, width);
+        }
+        state.map_area = Some((left, width));
+        state.view_size = Point::new(width, height);
+    }
+
+    /// The map area is `width` × `height` logical pixels now (where it is
+    /// unknown: the map isn't kept in place).
+    pub fn resize(&self, width: f64, height: f64) {
+        self.state().view_size = Point::new(width.max(1.0), height.max(1.0));
+    }
+
+    /// Draws the map (GL thread, its context current); `true` if it should
+    /// be drawn again soon.
+    pub fn draw(&self, frame: Frame) -> bool {
+        let mut guard = self.state();
+        let state = &mut *guard;
+        // Takes in the images the decoder finished (its wake asked for
+        // this frame), so they are drawn instead of placeholders.
+        state.assets.images.borrow_mut().poll();
+        if !state.gl_ready {
+            if let Err(e) = state.viewport.init(&gl::proc_address) {
+                state.trouble = Some(format!("Could not set up the map renderer: {e}"));
+                return false;
+            }
+            state.gl_ready = true;
+        }
+        let density = frame.density.max(0.1);
+        let view_size = Point::new(
+            f64::from(frame.width_px.max(1)) / density,
+            f64::from(frame.height_px.max(1)) / density,
+        );
+        state.view_size = view_size;
+        let inputs = FrameInputs {
+            rect_px: [0, 0, frame.width_px, frame.height_px],
+            view_size,
+            light_preview: false,
+            marks: Marks {
+                walls: true,
+                lights: true,
+            },
+            vision_from: None,
+            levels_below: true,
+            backdrop: BACKDROP,
+        };
+        state
+            .session
+            .draw(&mut state.viewport, inputs, &state.assets)
+    }
+
+    /// The GL context is gone (the surface was destroyed): the next frame
+    /// sets the renderer up again.
+    pub fn gl_lost(&self) {
+        let mut state = self.state();
+        if state.gl_ready {
+            state.viewport.release();
+            state.gl_ready = false;
+        }
+    }
+}
+
+impl MapSloth {
+    /// Runs `f` with what the tools see: the view fitted now if no frame
+    /// was drawn yet, once the map area's size is known (not the
+    /// placeholder before it is laid out, which would fit the map into a
+    /// dot).
+    fn look<R>(&self, f: impl FnOnce(&Session, &ViewContext) -> R) -> R {
+        let mut guard = self.state();
+        let size = guard.view_size;
+        if size.x > 1.0 && size.y > 1.0 {
+            guard.session.fitted_camera(size);
+        }
+        let zoom = guard.session.camera().unwrap_or_default().zoom;
+        let view = ViewContext {
+            assets: &guard.assets,
+            view_size: guard.view_size,
+            snap: SnapSettings {
+                mode: guard.snap.0,
+                objects: guard.snap.1,
+                threshold: SNAP_REACH / zoom,
+            },
+        };
+        f(&guard.session, &view)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use mapsloth_session::{
+        Answer, PathRequest, PointerInput,
+        plugin_api::{PointerKind, PointerPhase, Style, Widget},
+    };
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Count {
+        changed: AtomicUsize,
+    }
+
+    impl Listener for Count {
+        fn changed(&self) {
+            self.changed.fetch_add(1, Ordering::SeqCst);
+        }
+        fn images_ready(&self) {}
+    }
+
+    fn start(root: &std::path::Path) -> Arc<MapSloth> {
+        let dir = |name: &str| root.join(name).to_string_lossy().into_owned();
+        let dirs = Dirs {
+            data: dir("data"),
+            config: dir("config"),
+            assets: dir("data/assets"),
+        };
+        MapSloth::new(dirs, Arc::new(Count::default())).unwrap()
+    }
+
+    #[test]
+    fn a_new_map_is_saved_where_the_app_says() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        assert_eq!(app.title(), "Untitled map");
+        let done = app.send(Intent::NewMap(Point::new(12.0, 8.0)));
+        assert!(done.events.is_empty(), "nothing to ask: {:?}", done.events);
+        let asked = app.send(Intent::SaveMapAs).events;
+        let [Event::AskPath(PathRequest::Save { suggested, .. })] = asked.as_slice() else {
+            panic!("asks where to save: {asked:?}");
+        };
+        assert!(suggested.ends_with(".slothmap"), "{suggested}");
+        let path = root.path().join("hall.slothmap");
+        app.send(Intent::Answer(Answer::Path(Some(path.clone()))));
+        assert!(path.is_file());
+        assert_eq!(app.title(), "hall");
+        let cards = app
+            .map_cards(root.path().to_string_lossy().into_owned())
+            .unwrap();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(
+            (cards[0].name.as_str(), cards[0].meta.as_str()),
+            ("hall", "1 level")
+        );
+        assert!(app.take_status().is_some_and(|s| s.starts_with("Saved")));
+        assert_eq!(app.take_status(), None);
+    }
+
+    #[test]
+    fn a_wall_in_the_making_is_in_the_overlay_on_the_screen() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.resize(800.0, 600.0);
+        app.send(Intent::SelectTool("mapsloth.wall".into()));
+        assert!(app.overlay(false).is_empty(), "nothing drawn yet");
+        let (a, b) = (app.screen_point(2.0, 2.0), app.screen_point(8.0, 2.0));
+        for screen in [a, b] {
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
+                }));
+            }
+        }
+        let overlay = app.overlay(false);
+        let dots: Vec<Point> = overlay
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Dots { points, .. } => Some(points.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let near = |p: &Point, q: Point| p.distance(q) < 0.5;
+        assert!(
+            dots.iter().any(|p| near(p, a)) && dots.iter().any(|p| near(p, b)),
+            "{overlay:?}"
+        );
+        assert!(
+            overlay
+                .iter()
+                .any(|s| matches!(s, Shape::Line { points, .. } if points.len() >= 2)),
+            "the draft line: {overlay:?}"
+        );
+        // Finished (the last point again), then picked with the Select
+        // tool: its outline is a highlight under the tool's overlay.
+        let tap = |screen: Point| {
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
+                }));
+            }
+        };
+        tap(b);
+        app.send(Intent::SelectTool("mapsloth.select".into()));
+        tap(app.screen_point(5.0, 2.0));
+        let overlay = app.overlay(false);
+        let highlighted = overlay.iter().any(|s| {
+            matches!(s, Shape::Line { style: Style::Highlight, points, .. }
+                if points.iter().any(|p| near(p, a)))
+        });
+        assert!(highlighted, "the selected wall's outline: {overlay:?}");
+    }
+
+    #[test]
+    fn the_rail_s_tools_draw_where_the_screen_points_say() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.resize(800.0, 600.0);
+        let tools = app.tools();
+        assert!(
+            tools
+                .iter()
+                .any(|t| t.id == "mapsloth.wall" && !t.icon.is_empty())
+        );
+        let enabled = |id: &str| app.commands().iter().any(|c| c.id == id && c.enabled);
+        assert!(!enabled("undo"), "nothing to undo yet");
+        app.send(Intent::SelectTool("mapsloth.wall".into()));
+        assert_eq!(
+            app.active_tool().map(|t| t.id),
+            Some("mapsloth.wall".into())
+        );
+        let panel = app.panel().expect("the wall tool's panel");
+        assert!(!panel.inspects);
+        let has_use = panel
+            .panel
+            .widgets
+            .iter()
+            .any(|w| matches!(w, Widget::Button { id, .. } if id == "use"));
+        assert!(has_use, "{:?}", panel.panel.widgets);
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            let screen = app.screen_point(x, y);
+            for phase in [PointerPhase::Press, PointerPhase::Release] {
+                app.send(Intent::Pointer(PointerInput {
+                    phase,
+                    screen,
+                    shift: false,
+                    ctrl: false,
+                    pressure: None,
+                    kind: PointerKind::Touch,
+                }));
+            }
+        }
+        assert!(!app.drafting(), "the last point again finished the wall");
+        assert!(enabled("undo"), "the wall can be taken back");
+        assert!(app.title().ends_with('*'));
+    }
+
+    #[test]
+    fn unusable_directories_say_why() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("file");
+        std::fs::write(&file, b"x").unwrap();
+        let dirs = Dirs {
+            data: root.path().to_string_lossy().into_owned(),
+            config: root.path().to_string_lossy().into_owned(),
+            assets: file.join("assets").to_string_lossy().into_owned(),
+        };
+        let Err(StartError::Files { reason }) = MapSloth::new(dirs, Arc::new(Count::default()))
+        else {
+            panic!("starts without a library");
+        };
+        assert!(reason.starts_with("asset library at"), "{reason}");
+    }
+
+    #[test]
+    fn the_map_area_size_reaches_the_view() {
+        // Drawing needs the device's GL (the tablet run checks it).
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        app.resize(400.0, 300.0);
+        app.gl_lost();
+        assert_eq!(app.state().view_size, Point::new(400.0, 300.0));
+        app.resize(0.0, -5.0);
+        assert_eq!(app.state().view_size, Point::new(1.0, 1.0), "never empty");
+        assert!(app.send(Intent::FitView).handled);
+    }
+}

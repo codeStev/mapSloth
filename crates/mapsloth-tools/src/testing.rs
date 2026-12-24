@@ -19,8 +19,8 @@ use mapsloth_domain::{
     wall::Blocking,
 };
 use mapsloth_plugin_api::{
-    Button, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Tool, ToolContext,
-    ToolView,
+    Button, Modifiers, Panel, PanelEvent, PointerEvent, PointerKind, PointerPhase, Shape, Tool,
+    ToolContext, ToolView,
 };
 
 /// The state a host keeps around a tool.
@@ -37,6 +37,12 @@ pub struct Harness {
     /// The door sound the tool asked to hear.
     pub preview_sound: Option<DoorSound>,
     pub modifiers: Modifiers,
+    /// The pen's pressure in the next events (`None`: a mouse).
+    pub pressure: Option<f32>,
+    /// What the pointer is in the next events.
+    pub kind: PointerKind,
+    /// The UI is a touch UI (texts for touch, ADR-0109).
+    pub touch: bool,
     pub picked_asset: Option<ContentHash>,
     pub color: Option<Color>,
     /// Assets have a 2 × 2 px image (else none, like before decoding).
@@ -141,6 +147,9 @@ impl Harness {
             preview_door: None,
             preview_sound: None,
             modifiers: Modifiers::default(),
+            pressure: None,
+            kind: PointerKind::Mouse,
+            touch: false,
             picked_asset: None,
             color: None,
             textured: false,
@@ -193,6 +202,8 @@ impl Harness {
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
+            finger: self.kind == PointerKind::Touch,
+            touch: self.touch,
             status: &mut self.status,
             preview_door: &mut self.preview_door,
             preview_sound: &mut self.preview_sound,
@@ -210,6 +221,8 @@ impl Harness {
             picked_asset: self.picked_asset.as_ref(),
             color: self.color,
             target_layer: Some(LayerId(1)),
+            finger: self.kind == PointerKind::Touch,
+            touch: self.touch,
         }
     }
 
@@ -220,6 +233,8 @@ impl Harness {
             world: self.camera.screen_to_world(screen, self.view_size),
             screen,
             modifiers: self.modifiers,
+            pressure: self.pressure,
+            kind: self.kind,
         };
         tool.pointer(&mut self.cx(), &event);
     }

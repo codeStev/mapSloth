@@ -30,6 +30,15 @@ jobs:
             exit 1
           fi
 
+  parity:
+    name: UI parity
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      # Nothing with UI parity gaps is released (ADR-0099).
+      - run: cargo xtask parity
+
   notices:
     name: third-party licenses
     runs-on: ubuntu-24.04
@@ -47,7 +56,7 @@ jobs:
 
   linux:
     name: AppImage (Linux)
-    needs: [version, notices]
+    needs: [version, notices, parity]
     # The oldest supported glibc: AppImages run on this release and newer.
     runs-on: ubuntu-22.04
     steps:
@@ -70,7 +79,7 @@ jobs:
 
   windows:
     name: zip (Windows)
-    needs: [version, notices]
+    needs: [version, notices, parity]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5

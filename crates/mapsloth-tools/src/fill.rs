@@ -62,7 +62,10 @@ fn create(
     polygon: Vec<Point>,
 ) {
     let Some(texture) = texture.or_else(|| cx.picked_asset.cloned()) else {
-        cx.say("Put a floor texture into the Fill tool's slot first (click or drop an asset)");
+        cx.say(cx.view().says(
+            "Put a floor texture into the Fill tool's slot first (click or drop an asset)",
+            "Put a floor texture into the Fill tool's slot first (tap an asset in the Library)",
+        ));
         return;
     };
     let Some(layer) = fill_layer(cx.scene(), layer) else {
@@ -124,7 +127,10 @@ fn texture_slot(id: &str, texture: Option<ContentHash>, empty: &str) -> Widget {
 impl FillTool {
     fn set_texture(&mut self, cx: &mut ToolContext, asset: ContentHash) {
         self.texture = Some(asset);
-        cx.say("New fills use this texture – drag a rectangle or click polygon points");
+        cx.say(cx.view().says(
+            "New fills use this texture – drag a rectangle or click polygon points",
+            "New fills use this texture – drag a rectangle or tap polygon points",
+        ));
     }
 
     /// Changes the selected fill's texture.
@@ -153,7 +159,8 @@ impl FillTool {
     /// last point again fills it.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let view = cx.view();
-        let near = |p: &Point| view.to_screen(*p).distance(event.screen) <= CLOSE_REACH;
+        let near =
+            |p: &Point| view.to_screen(*p).distance(event.screen) <= view.pixels(CLOSE_REACH);
         if self.draft.len() >= 3
             && (self.draft.first().is_some_and(near) || self.draft.last().is_some_and(near))
         {
@@ -163,13 +170,19 @@ impl FillTool {
         self.draft
             .push(point(&cx.view(), event.world, event.modifiers));
         let n = self.draft.len();
-        cx.say(format!(
-            "{n} points – click the first or last point or press Enter to fill, Backspace takes a point back, Esc cancels"
-        ));
+        cx.say(if cx.touch {
+            format!("{n} points – tap the first or last point or Done to fill, Undo point takes a point back, Cancel stops")
+        } else {
+            format!("{n} points – click the first or last point or press Enter to fill, Backspace takes a point back, Esc cancels")
+        });
     }
 }
 
 impl Tool for FillTool {
+    fn drafting(&self) -> bool {
+        !self.draft.is_empty()
+    }
+
     fn id(&self) -> &str {
         "mapsloth.fill"
     }
@@ -196,6 +209,9 @@ impl Tool for FillTool {
 
     fn hint(&self) -> &str {
         "Drag a rectangle, or click polygon points (Enter, the first or the last point again fills it; Backspace takes a point back, Esc cancels), to floor it with the texture in the slot. Ctrl: snapping on/off."
+    }
+    fn touch_hint(&self) -> &str {
+        "Drag a rectangle, or tap polygon points (Done, the first or the last point again fills it; Undo point takes a point back, Cancel stops), to floor it with the texture in the slot."
     }
 
     fn cursor(&self) -> Cursor {
@@ -311,9 +327,18 @@ impl Tool for FillTool {
             texture_slot(
                 "texture",
                 self.texture.clone(),
-                "Empty – drop or click a texture",
+                view.says(
+                    "Empty – drop or click a texture",
+                    "Empty – tap a texture in the Library",
+                ),
             ),
-            Widget::Hint("Click an asset while the Fill tool is on, or drop one here.".into()),
+            Widget::Hint(
+                view.says(
+                    "Click an asset while the Fill tool is on, or drop one here.",
+                    "Tap an asset in the Library while the Fill tool is on.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "use".into(),
                 label: "Use picked asset".into(),

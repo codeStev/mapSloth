@@ -59,9 +59,14 @@ fn preview(prefab: &Scene, assets: &dyn AssetLookup, images: &dyn AssetImages) -
     })
 }
 
-/// Where a stamp at `world` lands: snapped unless Ctrl is held.
+/// Where a stamp at `world` lands: where it is put, snapped to the grid
+/// with Ctrl.
 fn target(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
-    snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
+    snap::snap_point_on(
+        view.scene.grid.kind,
+        world,
+        view.placing_snap(modifiers).mode,
+    )
 }
 
 impl StampTool {
@@ -100,7 +105,8 @@ impl StampTool {
         };
         match self.store.load(&info.key) {
             Ok(prefab) => {
-                cx.say(format!("Click to stamp “{}”", prefab.name));
+                let verb = if cx.touch { "Tap" } else { "Click" };
+                cx.say(format!("{verb} to stamp “{}”", prefab.name));
                 self.preview = preview(&prefab, cx.assets, self.images.as_ref());
                 self.picked = Some((index, prefab));
                 self.variant = None;
@@ -329,7 +335,8 @@ impl StampTool {
                 // so a palette colour picked next recolours nothing placed.
                 cx.selection.clear();
                 cx.selection.set_light(None);
-                format!("Stamped “{}” – Ctrl+Z takes it back", prefab.name)
+                let undo = if cx.touch { "Undo" } else { "Ctrl+Z" };
+                format!("Stamped “{}” – {undo} takes it back", prefab.name)
             }
             Err(e) => format!("Could not place the stamp: {e}"),
         };
@@ -359,7 +366,10 @@ impl Tool for StampTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick a stamp in the library's Stamps tab, then click the map to place a copy (Ctrl: snapping on/off). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
+        "Pick a stamp in the library's Stamps tab, then click the map to place a copy where you click (Ctrl: snapped to the grid). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
+    }
+    fn touch_hint(&self) -> &str {
+        "Pick a stamp in the Library's Stamps tab, then tap the map to place a copy where you tap. The Turn slider turns it. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {
@@ -450,7 +460,7 @@ impl Tool for StampTool {
         self.recolor_part(cx, color)
     }
 
-    fn panel(&self, _view: &ToolView) -> Panel {
+    fn panel(&self, view: &ToolView) -> Panel {
         let picked = self.picked.as_ref().map(|(i, _)| *i);
         let mut widgets = Vec::new();
         if self.picked.is_none() {
@@ -522,7 +532,7 @@ impl Tool for StampTool {
                     drops: Drops::None,
                 },
                 Widget::Hint(
-                    "Click a colourable asset, then a palette colour to recolour it. Changes make a variant: the saved stamp stays."
+                    view.says("Click a colourable asset, then a palette colour to recolour it. Changes make a variant: the saved stamp stays.", "Tap a colourable asset, then a palette colour to recolour it. Changes make a variant: the saved stamp stays.")
                         .into(),
                 ),
             ]);
@@ -562,7 +572,13 @@ impl Tool for StampTool {
                 max: 360.0,
                 value: self.rotation,
             },
-            Widget::Hint("Shift + wheel turns by 90°, Alt + wheel freely.".into()),
+            Widget::Hint(
+                view.says(
+                    "Shift + wheel turns by 90°, Alt + wheel freely.",
+                    "The Turn slider turns the stamp.",
+                )
+                .into(),
+            ),
             Widget::Button {
                 id: "unturn".into(),
                 label: "Don't turn".into(),

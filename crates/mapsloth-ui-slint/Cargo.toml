@@ -9,9 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-mapsloth-domain.workspace = true
-mapsloth-application.workspace = true
-mapsloth-plugin-api.workspace = true
+mapsloth-session.workspace = true
 slint.workspace = true
 # The suite's components and tokens, imported as @sloth-ui (ADR-0060).
 sloth-ui.workspace = true
@@ -21,6 +19,12 @@ raw-window-handle.workspace = true
 rfd.workspace = true
 rodio.workspace = true
 lewton.workspace = true
+# The window on Slint's testing backend for other crates' tests (ADR-0108).
+i-slint-backend-testing = { workspace = true, optional = true }
+
+[features]
+# `testing`: drives the real window without a display (mapsloth-scenarios).
+test-support = ["dep:i-slint-backend-testing"]
 
 [dev-dependencies]
 mapsloth-application = { workspace = true, features = ["test-support"] }

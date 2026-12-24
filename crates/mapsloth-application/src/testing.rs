@@ -18,8 +18,9 @@ use mapsloth_domain::{
 use crate::{
     document::{Document, new_scene},
     ports::{
-        AssetError, AssetLibrary, AssetQuery, AssetSummary, PrefabInfo, PrefabStore, Recovery,
-        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
+        AssetError, AssetFacets, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
+        ImportReport, PackInfo, PrefabInfo, PrefabStore, Recovery, RecoveryStore, RepositoryError,
+        SceneRepository, SequentialIdGenerator, StoredMap,
     },
 };
 
@@ -32,6 +33,19 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub struct MemorySceneRepository(Mutex<HashMap<PathBuf, Scene>>);
 
 impl SceneRepository for MemorySceneRepository {
+    /// The maps whose path is in `dir`, all written at time 0.
+    fn list(&self, dir: &Path) -> Result<Vec<StoredMap>, RepositoryError> {
+        let mut maps: Vec<StoredMap> = locked(&self.0)
+            .keys()
+            .filter(|p| p.parent() == Some(dir))
+            .map(|path| StoredMap {
+                path: path.clone(),
+                modified: 0,
+            })
+            .collect();
+        maps.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(maps)
+    }
     fn load(&self, path: &Path) -> Result<Scene, RepositoryError> {
         locked(&self.0)
             .get(path)
@@ -93,6 +107,47 @@ impl RecoveryStore for MemoryRecoveryStore {
     fn remove(&self, key: &str) -> Result<(), RepositoryError> {
         locked(&self.copies).remove(key);
         Ok(())
+    }
+}
+
+/// An asset library with no packs: searches find nothing, reads fail.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EmptyAssetLibrary;
+
+impl AssetLibrary for EmptyAssetLibrary {
+    fn import(
+        &mut self,
+        _: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<ImportReport, AssetError> {
+        Err(AssetError::Io("the empty library imports nothing".into()))
+    }
+    fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn denies_third_party(&self, _: &Path) -> Result<Option<String>, AssetError> {
+        Ok(None)
+    }
+    fn search(&self, _: &AssetQuery) -> Result<Vec<AssetSummary>, AssetError> {
+        Ok(Vec::new())
+    }
+    fn count(&self, _: &AssetQuery) -> Result<usize, AssetError> {
+        Ok(0)
+    }
+    fn facets(&self, _: &AssetQuery) -> Result<AssetFacets, AssetError> {
+        Ok(AssetFacets::default())
+    }
+    fn asset(&self, _: &ContentHash) -> Result<Option<AssetSummary>, AssetError> {
+        Ok(None)
+    }
+    fn find(&self, _: &str, _: &str) -> Result<Option<ContentHash>, AssetError> {
+        Ok(None)
+    }
+    fn read(&self, _: &ContentHash) -> Result<Vec<u8>, AssetError> {
+        Err(AssetError::Io("the empty library has no assets".into()))
+    }
+    fn locations(&self, _: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
+        Ok(Vec::new())
     }
 }
 

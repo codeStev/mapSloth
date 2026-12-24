@@ -10,7 +10,7 @@ use mapsloth_application::{
     editor::SceneEditor,
     ports::{AssetLookup, DecodedImage, IdGenerator},
     selection::{Element, Selection},
-    snap::{SnapMode, SnapSettings},
+    snap::{SnapMode, SnapSettings, for_placing},
 };
 use mapsloth_domain::{
     color::{Appearance, Color},
@@ -22,6 +22,10 @@ use mapsloth_domain::{
 
 /// A press that moves more than this many logical pixels is a drag.
 pub const CLICK_SLOP: f64 = 4.0;
+
+/// How much farther a finger reaches than a mouse or a pen: 8 px become
+/// 24, half Material's 48 dp touch target (ADR-0097).
+pub const FINGER: f64 = 3.0;
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,20 @@ pub struct Modifiers {
     pub ctrl: bool,
     /// Alt is held.
     pub alt: bool,
+}
+
+/// What the pointer is (ADR-0103).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PointerKind {
+    /// A mouse (or a platform that doesn't say).
+    #[default]
+    Mouse,
+    /// A finger.
+    Touch,
+    /// A pen's tip.
+    Pen,
+    /// A pen's eraser end: brushes erase with it.
+    Eraser,
 }
 
 /// What the pointer did.
@@ -73,6 +91,24 @@ pub struct PointerEvent {
     pub screen: Point,
     /// Modifier keys held.
     pub modifiers: Modifiers,
+    /// How hard a pen presses, 0 to 1 (`None`: the pointer doesn't say,
+    /// full strength). Brushes multiply their strength by it (ADR-0103).
+    pub pressure: Option<f32>,
+    /// What the pointer is.
+    pub kind: PointerKind,
+}
+
+impl PointerEvent {
+    /// The share of a brush's strength this event paints with: the
+    /// pressure, or all of it without one.
+    pub fn strength(&self) -> f64 {
+        self.pressure.map_or(1.0, |p| f64::from(p.clamp(0.0, 1.0)))
+    }
+
+    /// Whether a pen's eraser end did this: brushes erase.
+    pub fn is_eraser(&self) -> bool {
+        self.kind == PointerKind::Eraser
+    }
 }
 
 /// A key the active tool may handle.
@@ -164,6 +200,12 @@ pub struct ToolView<'a> {
     pub color: Option<Color>,
     /// The layer new objects go on (`None`: the map has no object layer).
     pub target_layer: Option<LayerId>,
+    /// The pointer is a finger (touch): pick distances grow to a finger's
+    /// size ([`ToolView::reach`], [`ToolView::pixels`]).
+    pub finger: bool,
+    /// The UI is used by touch and pen (Android), not mouse and keyboard:
+    /// texts say so ([`ToolView::says`], ADR-0109).
+    pub touch: bool,
 }
 
 impl ToolView<'_> {
@@ -181,14 +223,36 @@ impl ToolView<'_> {
         }
     }
 
-    /// `pixels` logical pixels in grid units at the current zoom (pick distances).
+    /// A pick distance of `pixels` logical pixels in grid units at the
+    /// current zoom; a finger's is [`FINGER`] times as far.
     pub fn reach(&self, pixels: f64) -> f64 {
-        pixels / self.camera.zoom
+        self.pixels(pixels) / self.camera.zoom
+    }
+
+    /// The text for the UI in use (ADR-0109): `mouse` for mouse and
+    /// keyboard, `touch` for touch and pen (Tap, Done, Cancel, the Snap
+    /// switch, the pen's button, the Library).
+    pub fn says<'t>(&self, mouse: &'t str, touch: &'t str) -> &'t str {
+        if self.touch { touch } else { mouse }
+    }
+
+    /// A pick distance of `pixels` logical pixels on the screen, for the
+    /// pointer in use: a finger's is [`FINGER`] times as far (a fingertip
+    /// covers what a mouse or a pen points at exactly).
+    pub fn pixels(&self, pixels: f64) -> f64 {
+        if self.finger { pixels * FINGER } else { pixels }
     }
 
     /// Grid point `p` in screen coordinates.
     pub fn to_screen(&self, p: Point) -> Point {
         self.camera.world_to_screen(p, self.view_size)
+    }
+
+    /// The snapping for putting a new asset down with `modifiers`
+    /// ([`snap::for_placing`](mapsloth_application::snap::for_placing)):
+    /// where it is put, Ctrl snaps it to the grid.
+    pub fn placing_snap(&self, modifiers: Modifiers) -> SnapSettings {
+        for_placing(self.snap, modifiers.ctrl)
     }
 
     /// The snapping that applies with `modifiers`: holding Ctrl toggles it,
@@ -244,6 +308,10 @@ pub struct ToolContext<'a> {
     pub preview_door: &'a mut Option<DoorId>,
     /// Set to hear a door sound (ADR-0085), as the VTT plays it.
     pub preview_sound: &'a mut Option<DoorSound>,
+    /// The pointer is a finger (touch), as [`ToolView::finger`].
+    pub finger: bool,
+    /// The UI is used by touch and pen, as [`ToolView::touch`].
+    pub touch: bool,
 }
 
 impl ToolContext<'_> {
@@ -259,6 +327,8 @@ impl ToolContext<'_> {
             picked_asset: self.picked_asset,
             color: self.color,
             target_layer: self.target_layer,
+            finger: self.finger,
+            touch: self.touch,
         }
     }
 
@@ -694,7 +764,7 @@ pub enum PanelEvent {
 pub type ToolSettings = BTreeMap<String, String>;
 
 /// An interactive editing tool (select, place, wall, …). Named `*Tool`.
-pub trait Tool {
+pub trait Tool: Send {
     /// Stable id, e.g. `mapsloth.light`.
     fn id(&self) -> &str;
 
@@ -730,6 +800,12 @@ pub trait Tool {
     /// How the tool works, for the status bar.
     fn hint(&self) -> &str;
 
+    /// How the tool works in a touch UI (ADR-0109): taps, Done / Undo point
+    /// / Cancel, the Snap switch, the pen's button; by default the hint.
+    fn touch_hint(&self) -> &str {
+        self.hint()
+    }
+
     /// Whether the tool's panel also edits a selected `element` of this
     /// kind while a tool without a panel (the Select tool) is active, e.g.
     /// the Light tool for lights.
@@ -756,6 +832,14 @@ pub trait Tool {
     /// Whether the pointer is a brush rather than a token (the vision
     /// preview doesn't follow it).
     fn is_brush(&self) -> bool {
+        false
+    }
+
+    /// Whether something is being drawn (ADR-0055): [`ToolKey::Enter`]
+    /// finishes it, [`ToolKey::Delete`] takes its last point back,
+    /// [`ToolKey::Escape`] cancels it. A touch UI shows those as buttons
+    /// while it is.
+    fn drafting(&self) -> bool {
         false
     }
 
@@ -891,6 +975,8 @@ mod tests {
             picked_asset: None,
             color: None,
             target_layer: None,
+            finger: false,
+            touch: false,
         };
         assert_eq!(view.snap(Modifiers::default()), snap);
         let off = view.snap(Modifiers {

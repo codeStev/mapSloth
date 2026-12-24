@@ -56,7 +56,7 @@ pub use walls::*;
 /// a `Command` so it can be undone, redone and journaled.
 ///
 /// Implementors are named `*Command` (`docs/architecture/naming.adl`).
-pub trait Command: fmt::Debug {
+pub trait Command: fmt::Debug + Send {
     /// Applies the change. On success returns the command that reverts it;
     /// on error the scene is unchanged.
     fn apply(&self, scene: &mut Scene) -> Result<Box<dyn Command>, CommandError>;

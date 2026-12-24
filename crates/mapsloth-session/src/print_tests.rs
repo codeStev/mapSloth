@@ -1,0 +1,180 @@
+//! Scenarios of print mode: choosing levels, the preview made in the
+//! background, another map on the back, saving the PDF.
+
+use std::path::Path;
+
+use mapsloth_application::{document::new_scene, ports::SequentialIdGenerator};
+
+use crate::{Answer, Event, Intent, PathRequest, PrintForm, tests::Fixture};
+
+fn status(f: &mut Fixture) -> String {
+    f.session.take_status().unwrap_or_default()
+}
+
+/// A4 sheets, a suggested poster.
+fn form() -> PrintForm {
+    PrintForm {
+        dpi: 0,
+        margin: "5".into(),
+        overlap: "10".into(),
+        ..PrintForm::default()
+    }
+}
+
+/// Polls until the preview is made (or failed).
+fn wait_for_preview(f: &mut Fixture) {
+    for _ in 0..1000 {
+        f.send(Intent::Poll);
+        if !f.session.print_busy() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    panic!("the preview wasn't made");
+}
+
+#[test]
+fn print_mode_puts_the_level_being_edited_on_the_front_and_previews_it() {
+    let mut f = Fixture::new();
+    f.send(Intent::EnterPrint(form()));
+    assert!(f.session.print_active());
+    assert_eq!(
+        status(&mut f),
+        "Print: choose the levels and sizes on the left; Esc goes back to the map."
+    );
+    let rows = f.session.print_rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Ground floor");
+    assert_eq!(rows[0].roles[rows[0].role], "Front");
+    assert_eq!(rows[0].roles.len(), 3, "no level below to overlay");
+    assert!(f.session.print_busy(), "made in the background");
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    assert!(preview.summary.last().unwrap().ends_with("in the PDF"));
+    assert!(!preview.joined.is_empty());
+    assert!(!preview.sheets.is_empty());
+    assert!(!preview.duplex);
+}
+
+#[test]
+fn nothing_chosen_gives_no_preview_but_says_why() {
+    let mut f = Fixture::new();
+    f.send(Intent::EnterPrint(form()));
+    wait_for_preview(&mut f);
+    f.send(Intent::SetPrintRole { row: 0, role: 0 });
+    assert_eq!(f.session.print_rows()[0].role, 0);
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap();
+    assert!(preview.is_err(), "nothing to print: {preview:?}");
+}
+
+#[test]
+fn leaving_drops_a_preview_still_underway() {
+    let mut f = Fixture::new();
+    f.send(Intent::EnterPrint(form()));
+    f.send(Intent::LeavePrint);
+    assert!(!f.session.print_active());
+    assert!(!f.session.print_busy());
+    assert_eq!(status(&mut f), "Back to the map.");
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    f.send(Intent::Poll);
+    assert!(f.session.print_preview().is_none(), "dropped");
+    // Changes while print mode is off lay nothing out.
+    f.send(Intent::PrintChanged(form()));
+    assert!(!f.session.print_busy());
+}
+
+#[test]
+fn another_map_s_level_goes_on_the_back() {
+    let mut f = Fixture::new();
+    let mut ids = SequentialIdGenerator::default();
+    let mut other = new_scene(&mut ids);
+    other.name = "Cellar".into();
+    f.save_map(&other, Path::new("/maps/cellar.slothmap"));
+    f.send(Intent::EnterPrint(form()));
+    let asked = f.send(Intent::PickPrintMap);
+    let [Event::AskPath(PathRequest::Open { filters })] = asked.as_slice() else {
+        panic!("asks for the map: {asked:?}");
+    };
+    assert_eq!(filters[0].extensions, ["slothmap"]);
+    f.send(Intent::Answer(Answer::Path(Some(
+        "/maps/cellar.slothmap".into(),
+    ))));
+    assert_eq!(f.session.print_other_map(), Some("cellar"));
+    let rows = f.session.print_rows();
+    assert_eq!(rows[1].name, "Ground floor (cellar)");
+    assert_eq!(rows[1].roles[rows[1].role], "Back");
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    assert!(preview.duplex, "both sides");
+    f.send(Intent::DropPrintMap);
+    assert_eq!(f.session.print_other_map(), None);
+    assert_eq!(f.session.print_rows().len(), 1);
+    // A map that can't be read is reported.
+    f.send(Intent::PickPrintMap);
+    let failed = f.send(Intent::Answer(Answer::Path(Some(
+        "/maps/gone.slothmap".into(),
+    ))));
+    assert!(
+        matches!(failed.as_slice(), [Event::Error { title, .. }] if title == "Could not open map")
+    );
+}
+
+#[test]
+fn the_print_is_saved_as_a_pdf_in_the_background() {
+    let mut f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    f.send(Intent::EnterPrint(form()));
+    let asked = f.send(Intent::SavePrint(form()));
+    let [Event::AskPath(PathRequest::Save { suggested, filter })] = asked.as_slice() else {
+        panic!("asks where: {asked:?}");
+    };
+    assert_eq!(suggested, "Untitled map.pdf");
+    assert_eq!(filter.extensions, ["pdf"]);
+    let path = dir.path().join("poster");
+    f.send(Intent::Answer(Answer::Path(Some(path.clone()))));
+    assert!(f.session.print_saving());
+    let pdf = path.with_extension("pdf");
+    assert_eq!(status(&mut f), format!("Printing to {}…", pdf.display()));
+    for _ in 0..1000 {
+        f.send(Intent::Poll);
+        if !f.session.print_saving() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(
+        status(&mut f),
+        format!("Saved the print to {}", pdf.display())
+    );
+    assert!(pdf.exists());
+}
+
+#[test]
+fn a_failed_print_is_reported() {
+    let mut f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    f.send(Intent::EnterPrint(form()));
+    f.send(Intent::SavePrint(form()));
+    f.send(Intent::Answer(Answer::Path(Some(
+        dir.path().join("broken.pdf"),
+    ))));
+    let mut events = Vec::new();
+    for _ in 0..1000 {
+        events.extend(f.send(Intent::Poll));
+        if !f.session.print_saving() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Error { title, .. } if title == "Printing failed")),
+        "{events:?}"
+    );
+    assert_eq!(
+        status(&mut f),
+        "Printing failed: could not write the export: the printer jammed"
+    );
+}

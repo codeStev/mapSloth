@@ -15,7 +15,11 @@ members = [
     "crates/mapsloth-import-dungeondraft",
     "crates/mapsloth-tools",
     "crates/mapsloth-mcp",
+    "crates/mapsloth-session",
     "crates/mapsloth-ui-slint",
+    "crates/mapsloth-wiring",
+    "crates/mapsloth-scenarios",
+    "crates/mapsloth-android",
     "crates/sloth-ui",
     "crates/mapsloth-app",
     "xtask",
@@ -53,6 +57,9 @@ mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
 sloth-ui = { path = "crates/sloth-ui" }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
+mapsloth-session = { path = "crates/mapsloth-session" }
+mapsloth-wiring = { path = "crates/mapsloth-wiring" }
+mapsloth-android = { path = "crates/mapsloth-android" }
 
 # File format (ADR-0020).
 serde = { version = "1.0", features = ["derive"] }
@@ -62,6 +69,8 @@ zip = { version = "9.9", default-features = false, features = ["deflate"] }
 uuid = "1.29.3"
 # Polygon slicing for breaking objects (ADR-0047).
 i_overlay = "9.2"
+# Kotlin bindings for the Android UI (ADR-0101).
+uniffi = "0.33"
 # Rendering (ADR-0021).
 glow = "0.18"
 # UI (ADR-0015) and native dialogs (ADR-0022).

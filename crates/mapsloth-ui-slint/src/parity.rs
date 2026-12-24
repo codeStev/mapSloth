@@ -1,0 +1,425 @@
+//! UI parity, compile-time half (ADR-0099): every intent, event and
+//! view-state field of the session is handled here without wildcards,
+//! naming where the desktop does it. A new intent, event or field fails
+//! the desktop's test build until the desktop handles it (and the scan in
+//! `xtask parity` finds it used). Left out with `MAPSLOTH_PARITY=warn`
+//! (`cargo xtask check --parity=warn`, never in CI).
+
+#![allow(dead_code)]
+
+use mapsloth_session::*;
+
+/// Where the desktop sends each intent.
+fn intent(intent: &Intent) -> &'static str {
+    match intent {
+        Intent::NewMap(..) => "files.rs",
+        Intent::OpenMap => "files.rs",
+        Intent::SaveMap => "files.rs",
+        Intent::SaveMapAs => "files.rs",
+        Intent::Close => "files.rs",
+        Intent::OfferRecoveries => "autosave.rs",
+        Intent::AutosaveTick => "autosave.rs",
+        Intent::Answer(..) => "intents.rs",
+        Intent::SelectTool(..) => "hosted.rs",
+        Intent::ToolShortcut(..) => "hosted.rs",
+        Intent::OpenPrefabTool => "hosted.rs",
+        Intent::Pointer(..) => "hosted.rs",
+        Intent::ToolKey(..) => "hosted.rs",
+        Intent::ToolWheel { .. } => "hosted.rs",
+        Intent::Settle => "hosted.rs",
+        Intent::PickColor(..) => "edit.rs",
+        Intent::RecolorSelection(..) => "edit.rs",
+        Intent::PickAsset(..) => "import.rs",
+        Intent::SearchAssets(..) => "import.rs",
+        Intent::LibraryForTool(..) => "import.rs",
+        Intent::LibraryRecent(..) => "import.rs",
+        Intent::PickFilter(..) => "browse.rs",
+        Intent::ToggleFilter(..) => "browse.rs",
+        Intent::ClearFilters => "browse.rs",
+        Intent::DragAsset { .. } => "input.rs",
+        Intent::DropAsset => "input.rs",
+        Intent::RefreshStamps => "stamps.rs",
+        Intent::SearchStamps(..) => "stamps.rs",
+        Intent::SwitchLevel(..) => "layers.rs",
+        Intent::AddLevel { .. } => "layers.rs",
+        Intent::RemoveLevel => "layers.rs",
+        Intent::RenameLevel(..) => "layers.rs",
+        Intent::SetLevelHeights { .. } => "layers.rs",
+        Intent::MoveSelectionToLevel(..) => "layers.rs",
+        Intent::RemoveTerrain => "layers.rs",
+        Intent::ToggleLayerVisible(..) => "layers.rs",
+        Intent::AddLayer => "layers.rs",
+        Intent::RemoveLayer => "layers.rs",
+        Intent::MoveLayer(..) => "layers.rs",
+        Intent::RenameLayer(..) => "layers.rs",
+        Intent::SetLayerKind(..) => "layers.rs",
+        Intent::SetLayerOpacity(..) => "layers.rs",
+        Intent::SetLayerTiles(..) => "layers.rs",
+        Intent::MoveSelectionToLayer => "layers.rs",
+        Intent::TargetLayer(..) => "layers.rs",
+        Intent::Export { .. } => "export.rs",
+        Intent::ImportPacks => "import.rs",
+        Intent::ImportFolder => "import.rs",
+        Intent::EnterPrint(..) => "print.rs",
+        Intent::LeavePrint => "print.rs",
+        Intent::PrintChanged(..) => "print.rs",
+        Intent::SetPrintRole { .. } => "print.rs",
+        Intent::SetPrintRoof { .. } => "print.rs",
+        Intent::PickPrintMap => "print.rs",
+        Intent::DropPrintMap => "print.rs",
+        Intent::SavePrint(..) => "print.rs",
+        Intent::VttOpened(..) => "vtt.rs",
+        Intent::VttTargetChanged(..) => "vtt.rs",
+        Intent::VttRefresh => "vtt.rs",
+        Intent::VttWorldPicked(..) => "vtt.rs",
+        Intent::VttRowPicked { .. } => "vtt.rs",
+        Intent::VttCreateFolder(..) => "vtt.rs",
+        Intent::VttSend(..) => "vtt.rs",
+        Intent::VttQuickSend { .. } => "vtt.rs",
+        Intent::ConnOpened => "vtt.rs",
+        Intent::ConnPicked { .. } => "vtt.rs",
+        Intent::ConnAdd(..) => "vtt.rs",
+        Intent::ConnRemove => "vtt.rs",
+        Intent::ConnForgetKey => "vtt.rs",
+        Intent::ConnCheck(..) => "vtt.rs",
+        Intent::ConnApply(..) => "vtt.rs",
+        Intent::Check { .. } => "checklist.rs",
+        Intent::CheckAction(..) => "checklist.rs",
+        Intent::PaletteOpened(..) => "commands.rs",
+        Intent::PaletteSearch(..) => "commands.rs",
+        Intent::RunPaletteRow(..) => "commands.rs",
+        Intent::RunCommand(..) => "ui-parity.toml (not on the desktop)",
+        Intent::ToggleService(..) => "services.rs",
+        Intent::NextWallIssue => "wall.rs",
+        Intent::FixOverlaps => "wall.rs",
+        Intent::PortalChooseMap => "portal.rs",
+        Intent::PortalLink(..) => "portal.rs",
+        Intent::PortalFollow => "portal.rs",
+        Intent::Poll => "intents.rs",
+        Intent::PickPrefab(..) => "hosted.rs",
+        Intent::Panel(..) => "hosted.rs",
+        Intent::PanelNumber { .. } => "hosted.rs",
+        Intent::Undo => "edit.rs",
+        Intent::Redo => "edit.rs",
+        Intent::Cancel => "edit.rs",
+        Intent::SelectAll => "edit.rs",
+        Intent::Delete => "edit.rs",
+        Intent::Rotate(..) => "edit.rs",
+        Intent::Scale(..) => "edit.rs",
+        Intent::Nudge(..) => "edit.rs",
+        Intent::Arrange(..) => "edit.rs",
+        Intent::Copy { .. } => "edit.rs",
+        Intent::Paste(..) => "edit.rs",
+        Intent::ToggleSelected => "door.rs",
+        Intent::ResizeLight(..) => "light.rs",
+        Intent::SetGridKind(..) => "edit.rs",
+        Intent::SetDarkness(..) => "edit.rs",
+        Intent::ResizeMap { .. } => "edit.rs",
+        Intent::FitView => "edit.rs",
+        Intent::Pan(..) => "input.rs",
+        Intent::Zoom { .. } => "input.rs",
+    }
+}
+
+/// Where the desktop shows or answers each event.
+fn event(event: &Event) -> &'static str {
+    match event {
+        Event::AskSaveChanges { .. } => "files.rs",
+        Event::AskPath(..) => "files.rs",
+        Event::AskRestore { .. } => "files.rs",
+        Event::AskShrinkMap { .. } => "files.rs",
+        Event::AskPacks { .. } => "files.rs",
+        Event::AskImportRestricted { .. } => "files.rs",
+        Event::LibraryImported => "files.rs",
+        Event::AskUpdateScene { .. } => "files.rs",
+        Event::AskReplaceScene { .. } => "files.rs",
+        Event::FillSendFields { .. } => "files.rs",
+        Event::CloseSendDialog => "files.rs",
+        Event::SendTargetReset => "files.rs",
+        Event::OpenVttConnections => "files.rs",
+        Event::OpenSendDialog(..) => "files.rs",
+        Event::WindowCommand(..) => "files.rs",
+        Event::FolderCreated => "files.rs",
+        Event::FillConnFields { .. } => "files.rs",
+        Event::ConnKeyTaken => "files.rs",
+        Event::AskReplaceFiles { .. } => "files.rs",
+        Event::AskRemoveTerrain { .. } => "files.rs",
+        Event::PreviewSound(..) => "files.rs",
+        Event::Error { .. } => "files.rs",
+    }
+}
+
+/// Every field of [`CheckRow`] the desktop shows.
+fn check_row(v: CheckRow) {
+    let CheckRow {
+        state,
+        title,
+        detail,
+        action,
+    } = v;
+    let _ = (state, title, detail, action);
+}
+
+/// Every field of [`Command`] the desktop shows.
+fn command(v: Command) {
+    let Command {
+        id,
+        group,
+        label,
+        detail,
+        enabled,
+    } = v;
+    let _ = (id, group, label, detail, enabled);
+}
+
+/// Every field of [`PaletteRow`] the desktop shows.
+fn palette_row(v: PaletteRow) {
+    let PaletteRow {
+        head,
+        group,
+        label,
+        detail,
+    } = v;
+    let _ = (head, group, label, detail);
+}
+
+/// Every field of [`LayerRow`] the desktop shows.
+fn layer_row(v: LayerRow) {
+    let LayerRow {
+        id,
+        name,
+        role,
+        count,
+        visible,
+        target,
+        tiles,
+    } = v;
+    let _ = (id, name, role, count, visible, target, tiles);
+}
+
+/// Every field of [`LevelRow`] the desktop shows.
+fn level_row(v: LevelRow) {
+    let LevelRow {
+        index,
+        name,
+        meta,
+        current,
+    } = v;
+    let _ = (index, name, meta, current);
+}
+
+/// Every field of [`TargetLayer`] the desktop shows.
+fn target_layer(v: TargetLayer) {
+    let TargetLayer {
+        name,
+        kind,
+        opacity,
+        tiles,
+        tiles_possible,
+        tiles_hidden,
+    } = v;
+    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_hidden);
+}
+
+/// Every field of [`LevelFields`] the desktop shows.
+fn level_fields(v: LevelFields) {
+    let LevelFields {
+        name,
+        elevation,
+        height,
+        unit,
+    } = v;
+    let _ = (name, elevation, height, unit);
+}
+
+/// Every field of [`FileFilter`] the desktop shows.
+fn file_filter(v: FileFilter) {
+    let FileFilter { name, extensions } = v;
+    let _ = (name, extensions);
+}
+
+/// Every field of [`FilterRow`] the desktop shows.
+fn filter_row(v: FilterRow) {
+    let FilterRow {
+        depth,
+        key,
+        label,
+        count,
+        expandable,
+        expanded,
+        selected,
+    } = v;
+    let _ = (depth, key, label, count, expandable, expanded, selected);
+}
+
+/// Every field of [`PortalMarker`] the desktop shows.
+fn portal_marker(v: PortalMarker) {
+    let PortalMarker {
+        rect,
+        label,
+        selected,
+    } = v;
+    let _ = (rect, label, selected);
+}
+
+/// Every field of [`PortalView`] the desktop shows.
+fn portal_view(v: PortalView) {
+    let PortalView {
+        markers,
+        links,
+        selected,
+        target,
+        link_choices,
+    } = v;
+    let _ = (markers, links, selected, target, link_choices);
+}
+
+/// Every field of [`PrintRow`] the desktop shows.
+fn print_row(v: PrintRow) {
+    let PrintRow {
+        name,
+        role,
+        roles,
+        roof,
+        has_roof,
+    } = v;
+    let _ = (name, role, roles, roof, has_roof);
+}
+
+/// Every field of [`PrintPreview`] the desktop shows.
+fn print_preview(v: PrintPreview) {
+    let PrintPreview {
+        summary,
+        duplex,
+        joined,
+        joined_back,
+        sheets,
+    } = v;
+    let _ = (summary, duplex, joined, joined_back, sheets);
+}
+
+/// Every field of [`Composed`] the desktop shows.
+fn composed(v: Composed) {
+    let Composed {
+        title,
+        paper,
+        image,
+        strokes,
+        texts,
+    } = v;
+    let _ = (title, paper, image, strokes, texts);
+}
+
+/// Every field of [`ServiceRow`] the desktop shows.
+fn service_row(v: ServiceRow) {
+    let ServiceRow { id, name, on } = v;
+    let _ = (id, name, on);
+}
+
+/// Every field of [`Stamp`] the desktop shows.
+fn stamp(v: Stamp) {
+    let Stamp {
+        key,
+        name,
+        contents,
+        scene,
+    } = v;
+    let _ = (key, name, contents, scene);
+}
+
+/// Every field of [`ToolInfo`] the desktop shows.
+fn tool_info(v: ToolInfo) {
+    let ToolInfo {
+        id,
+        name,
+        shortcut,
+        group,
+        icon,
+        hint,
+        asset_category,
+        cursor,
+        is_brush,
+    } = v;
+    let _ = (
+        id,
+        name,
+        shortcut,
+        group,
+        icon,
+        hint,
+        asset_category,
+        cursor,
+        is_brush,
+    );
+}
+
+/// Every field of [`ToolPanel`] the desktop shows.
+fn tool_panel(v: ToolPanel) {
+    let ToolPanel {
+        tool,
+        inspects,
+        panel,
+    } = v;
+    let _ = (tool, inspects, panel);
+}
+
+/// Every field of [`VttView`] the desktop shows.
+fn vtt_view(v: VttView) {
+    let VttView {
+        targets,
+        busy,
+        note,
+        worlds,
+        world,
+        rows,
+        row,
+        plan,
+    } = v;
+    let _ = (targets, busy, note, worlds, world, rows, row, plan);
+}
+
+/// Every field of [`VttRow`] the desktop shows.
+fn vtt_row(v: VttRow) {
+    let VttRow {
+        label,
+        depth,
+        folder,
+        meta,
+    } = v;
+    let _ = (label, depth, folder, meta);
+}
+
+/// Every field of [`ConnView`] the desktop shows.
+fn conn_view(v: ConnView) {
+    let ConnView {
+        names,
+        index,
+        kind,
+        kept,
+        note,
+        busy,
+    } = v;
+    let _ = (names, index, kind, kept, note, busy);
+}
+
+/// Every field of [`NarrowDoor`] the desktop shows.
+fn narrow_door(v: NarrowDoor) {
+    let NarrowDoor {
+        from,
+        to,
+        mid,
+        label,
+    } = v;
+    let _ = (from, to, mid, label);
+}
+
+/// Every field of [`WallIssues`] the desktop shows.
+fn wall_issues(v: WallIssues) {
+    let WallIssues {
+        overlaps,
+        narrow,
+        summary,
+        current,
+    } = v;
+    let _ = (overlaps, narrow, summary, current);
+}

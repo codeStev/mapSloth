@@ -1,0 +1,305 @@
+package app.mapsloth
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import uniffi.mapsloth_session.Arrange
+import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.SelectionColor
+import uniffi.mapsloth_session.SnapMode
+import uniffi.mapsloth_session.ToolInfo
+import uniffi.mapsloth_session.ToolKey
+
+/**
+ * The open map (the design's "Tablet · Map"): the bar with the title and
+ * undo/redo, the tool rail, the map with the modifier chips and the hint.
+ */
+@Composable
+fun MapScreen(core: Core, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    // Back cancels what is being drawn first, as Esc does on the desktop.
+    BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
+    var library by remember { mutableStateOf(false) }
+    if (library) LibrarySheet(core) { library = false }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
+        MapBar(core, onBack) { library = true }
+        Row(Modifier.weight(1f)) {
+            ToolRail(core)
+            val parts = core.panel?.let(::parts)
+            if (parts != null && (parts.own.isNotEmpty() || parts.footer.isNotEmpty())) {
+                PanelColumn(
+                    core,
+                    core.activeTool?.name.orEmpty(),
+                    parts.own,
+                    parts.footer,
+                    Modifier.width(320.dp).fillMaxHeight().testTag("tool-panel"),
+                ) { SelectionColorRow(core) }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                MapView(core, Modifier.fillMaxSize())
+                MapOverlay(core.overlay, Modifier.fillMaxSize())
+                if (core.drafting) {
+                    DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+                } else if ("delete" in core.enabled) {
+                    SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
+                }
+                HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
+            }
+            if (parts != null && parts.selected.isNotEmpty()) {
+                PanelColumn(
+                    core,
+                    "Selected",
+                    parts.selected,
+                    emptyList(),
+                    Modifier.width(360.dp).fillMaxHeight().testTag("inspector"),
+                ) { SelectionColorRow(core) }
+            }
+        }
+        Text(
+            core.status,
+            Modifier.testTag("status").fillMaxWidth().background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MapBar(core: Core, onBack: () -> Unit, onLibrary: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surface)
+            .padding(start = 8.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        IconButton(onClick = onBack, Modifier.testTag("back")) {
+            Icon(pathIcon(AppIcons.BACK), contentDescription = "Back to your maps")
+        }
+        Text(
+            core.title,
+            Modifier.testTag("title").weight(1f).padding(start = 4.dp),
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(onClick = { core.send(Intent.Undo) }, Modifier.testTag("undo"), enabled = core.canUndo) {
+            Icon(pathIcon(AppIcons.UNDO), contentDescription = "Undo")
+        }
+        IconButton(onClick = { core.send(Intent.Redo) }, Modifier.testTag("redo"), enabled = core.canRedo) {
+            Icon(pathIcon(AppIcons.REDO), contentDescription = "Redo")
+        }
+        OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
+        TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
+    }
+}
+
+/** The tools as a navigation rail; the active one highlighted. */
+@Composable
+private fun ToolRail(core: Core) {
+    Column(
+        Modifier.width(88.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
+            .verticalScroll(rememberScrollState()).padding(top = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for (tool in core.tools) {
+            RailItem(tool, active = tool.id == core.activeTool?.id) {
+                core.send(Intent.SelectTool(tool.id))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
+    val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        Modifier.width(80.dp).height(64.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag("tool:${tool.id}")
+            .semantics {
+                role = Role.Tab
+                selected = active
+                contentDescription = tool.name
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            Modifier.width(56.dp).height(32.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (active) ink.copy(alpha = 0.14f) else Color.Transparent),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (tool.icon.isNotEmpty()) {
+                Icon(pathIcon(tool.icon), contentDescription = null, Modifier.size(22.dp), tint = ink)
+            } else {
+                Text(tool.name.take(1), color = ink)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(tool.name, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
+
+/** The active tool's hint and Fit. */
+@Composable
+private fun HintPill(core: Core, modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val hint = core.activeTool?.hint.orEmpty()
+        if (hint.isNotEmpty()) {
+            Text(
+                hint,
+                Modifier.testTag("hint").width(360.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        val snap = when (core.snapMode) {
+            SnapMode.OFF -> "Snap: off"
+            SnapMode.CELLS -> "Snap: cells"
+            SnapMode.HALF_CELLS -> "Snap: half cells"
+            SnapMode.CENTERS -> "Snap: centers"
+        }
+        // Grid snapping for moving and drawing; new assets go where they
+        // are put (ADR-0097: a switch, as a tablet has no Ctrl).
+        TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap) }
+        IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
+            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map", tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
+/** What the selection can do (the design's floating bar over the map). */
+/** [tag] is the scenario element's id (ADR-0108). */
+private data class Action(val tag: String, val label: String, val icon: String, val intents: List<Intent>)
+
+private val OBJECT_ACTIONS = listOf(
+    Action(tag = "duplicate", "Duplicate", "M8 8h12v12H8zM4 16V4h12", listOf(Intent.Copy(false), Intent.Paste(null))),
+    Action(tag = "turn", "Turn 90°", "M20 12a8 8 0 1 1-3-6.2M20 4v5h-5", listOf(Intent.Rotate(90.0))),
+    Action(tag = "forward", "Forward", "M12 19V5M6 11l6-6 6 6", listOf(Intent.Arrange(Arrange.FORWARD))),
+    Action(tag = "back", "Back", "M12 5v14M6 13l6 6 6-6", listOf(Intent.Arrange(Arrange.BACKWARD))),
+)
+
+private val DELETE = Action(
+    tag = "delete",
+    "Delete",
+    "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
+    listOf(Intent.Delete),
+)
+
+/**
+ * The selection's actions: for objects (what `copy` is enabled for)
+ * duplicate, turn and arrange; for anything selected, delete.
+ */
+@Composable
+private fun SelectionBar(core: Core, modifier: Modifier) {
+    val actions = (if ("copy" in core.enabled) OBJECT_ACTIONS else emptyList()) + DELETE
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for (action in actions) {
+            val ink = if (action === DELETE) Color(0xFFF26B5E) else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.height(48.dp).clip(RoundedCornerShape(10.dp))
+                    .clickable { action.intents.forEach { core.send(it) } }
+                    .testTag(action.tag)
+                    .padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(pathIcon(action.icon), contentDescription = null, Modifier.size(20.dp), tint = ink)
+                Text(action.label, color = ink, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/**
+ * While a tool draws something (a wall, a path, a floor): Done, Undo
+ * point and Cancel, the desktop's Enter, Backspace and Esc (ADR-0055).
+ */
+@Composable
+private fun DraftBar(core: Core, modifier: Modifier) {
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextButton(onClick = { core.send(Intent.Cancel) }, Modifier.testTag("cancel")) { Text("Cancel") }
+        TextButton(onClick = { core.send(Intent.Delete) }, Modifier.testTag("undo-point")) { Text("Undo point") }
+        Button(onClick = { core.send(Intent.ToolKey(ToolKey.Enter)) }, Modifier.testTag("done")) { Text("Done") }
+    }
+}
+
+/**
+ * The selection's Colour row (the desktop inspector's): shown while the
+ * selected objects take a colour; a swatch recolours only them.
+ */
+@Composable
+private fun SelectionColorRow(core: Core) {
+    val now = core.selectionColor
+    if (now is SelectionColor.Nothing) return
+    Text("COLOUR", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+    PaletteRow(
+        core.palette,
+        current = (now as? SelectionColor.One)?.v1,
+        hint = if (now is SelectionColor.Mixed) "The selected objects have different colours" else null,
+        tag = "selection-colour",
+        onPick = { core.send(Intent.RecolorSelection(it)) },
+    )
+}

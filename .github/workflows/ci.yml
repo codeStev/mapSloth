@@ -33,6 +33,60 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Includes the ADL traceability tests and the pup.ron freshness check.
       - run: cargo test --workspace
+      # UI parity (ADR-0099): every intent, event and view-state field used
+      # by the UIs, or declared in ui-parity.toml. Never with --parity=warn
+      # here. The base branch's ui-parity.toml shows whether the Android
+      # backlog grew (ADR-0107).
+      - name: Fetch the base branch
+        shell: bash
+        run: |
+          base="${GITHUB_BASE_REF:-develop}"
+          git fetch --no-tags --depth=1 origin "+refs/heads/$base:refs/remotes/origin/$base"
+      - run: cargo xtask parity
+
+  android:
+    # The Android app (ADR-0102): the Rust library for arm64 through
+    # cargo-ndk, its Kotlin bindings, the Gradle dependencies' licences
+    # (checkLicense, ADR-0102), the Kotlin parity whens (ADR-0099), the
+    # scenarios on Compose (Robolectric over the host's Rust library,
+    # ADR-0108) and the debug APK.
+    name: android (debug APK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          # 25 for Robolectric's Android 16 (the test toolchain), 17 builds.
+          java-version: |
+            25
+            17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Check, test and build the debug APK
+        working-directory: android
+        # The runner's NDK path is a shell variable, not in the `env` context;
+        # Gradle finds the Java 25 toolchain through setup-java's variable.
+        # Resolving the Gradle plugins sometimes fails on the runner's
+        # network (plugin not found in any repository): one more try.
+        run: |
+          gradle() {
+            ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew \
+              -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64 \
+              checkLicense parityCheck testDebugUnitTest assembleDebug --console=plain
+          }
+          gradle || { echo "::warning::Gradle failed, trying once more"; sleep 30; gradle; }
+      - uses: actions/upload-artifact@v5
+        with:
+          name: mapsloth-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
 
   pup:
     name: architecture (cargo-pup)

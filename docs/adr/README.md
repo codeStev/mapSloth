@@ -117,3 +117,7 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0103](0103-pen-pressure-in-the-plugin-api.md) | Pen pressure in the plugin API | Accepted |
 | [0104](0104-the-android-ui-follows-the-same-rules.md) | The Android UI follows the same rules | Accepted |
 | [0105](0105-the-tool-wheel.md) | The tool wheel | Accepted |
+| [0106](0106-the-session-crosses-threads.md) | The session crosses threads | Proposed |
+| [0107](0107-a-shrink-only-android-backlog.md) | A shrink-only Android backlog | Proposed |
+| [0108](0108-scenario-tests-as-semantic-actions.md) | Scenario tests as semantic actions | Proposed |
+| [0109](0109-texts-worded-for-touch.md) | Texts worded for touch | Proposed |

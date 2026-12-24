@@ -8,18 +8,20 @@ use std::{
     process::{Command, Stdio},
 };
 
-use mapsloth_application::{ports::AssetLocation, selection};
-use mapsloth_domain::scene::ContentHash;
+use mapsloth_session::app::AssetLocation;
+use mapsloth_session::domain::scene::ContentHash;
+use mapsloth_session::{asset_locations, asset_name};
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::AssetPlace, hosted, with_state};
+use crate::{MainWindow, Shared, State, generated::AssetPlace, with_state};
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_locate_asset(with_state(ui, state, |ui, s, hash: SharedString| {
         let Some(hash) = ContentHash::parse(&hash) else {
             return;
         };
-        ui.set_located_name(s.assets.name(&hash).into());
+        let name = asset_name(s.assets.library.borrow().as_ref(), &hash);
+        ui.set_located_name(name.into());
         ui.set_located_places(places(s, &hash));
         ui.set_located_shown(true);
     }));
@@ -31,43 +33,31 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 }
 
-/// The inspector's File row: where the selected objects' asset is stored,
-/// when they all show one; else, with the Place tool, where the asset
-/// picked in the library is.
+/// The inspector's File row the session asks for (ADR-0098): where the
+/// selected objects' asset, or the asset being placed, is stored. The
+/// library is asked only when the row changes.
 pub fn show_selection_file(ui: &MainWindow, s: &State) {
-    let selected = selection::selection_asset(s.document.scene(), &s.selection);
-    let picked = selected.is_none() && ui.get_tool().as_str() == hosted::PLACE;
-    let asset = if picked {
-        s.selected_asset.clone()
-    } else {
-        selected
-    };
-    let shown = (asset, picked);
-    if s.located.borrow().as_ref() == Some(&shown) {
+    let row = s.session.file_row();
+    if s.located.borrow().as_ref() == Some(&row) {
         return;
     }
-    let (asset, picked) = &shown;
-    let (places, title) = match asset {
-        Some(hash) if *picked => (
-            places(s, hash),
-            format!("Picked asset: {}", s.assets.name(hash)),
-        ),
-        Some(hash) => (places(s, hash), "File".to_string()),
+    let (places, title) = match &row {
+        Some(row) => {
+            let library = s.assets.library.borrow();
+            let title = s.session.file_row_title(row, library.as_ref());
+            drop(library);
+            (places(s, row.asset()), title)
+        }
         None => (ModelRc::default(), String::new()),
     };
     ui.set_inspector_places(places);
     ui.set_inspector_places_title(title.into());
-    *s.located.borrow_mut() = Some(shown);
+    *s.located.borrow_mut() = Some(row);
 }
 
 /// Where `hash` is stored, as rows for [`AssetPlace`] lists.
 fn places(s: &State, hash: &ContentHash) -> ModelRc<AssetPlace> {
-    let found = s
-        .assets
-        .library
-        .borrow()
-        .locations(hash)
-        .unwrap_or_default();
+    let found = asset_locations(s.assets.library.borrow().as_ref(), hash);
     ModelRc::new(VecModel::from(
         found.iter().map(place).collect::<Vec<AssetPlace>>(),
     ))
