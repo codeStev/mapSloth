@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test builds are an app of their own beside the released one (ADR-0114). -->
+<resources>
+    <string name="app_name">MapSloth Test</string>
+</resources>
