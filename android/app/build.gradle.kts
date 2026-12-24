@@ -12,10 +12,13 @@ plugins {
 
 /** The Cargo workspace with the Rust core. */
 val workspace: File = rootDir.parentFile
+
 /** Where cargo-ndk puts the Rust library, by ABI. */
 val rustLibs = layout.buildDirectory.dir("rust/jniLibs")
+
 /** The Kotlin bindings UniFFI generates from it (never edited, ADR-0101). */
 val bindings = layout.buildDirectory.dir("generated/uniffi")
+
 /** Rust in release mode unless `-Prust.debug` (debug Rust is slow to draw). */
 val rustRelease = !project.hasProperty("rust.debug")
 val rustProfile = if (rustRelease) "release" else "debug"
@@ -48,13 +51,22 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    lint {
+        // Clean code (ADR-0104): warnings fail, as Clippy's do.
+        warningsAsErrors = true
+        checkDependencies = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    compilerOptions { allWarningsAsErrors = true }
+}
 
 /** Builds the Rust library for the device with cargo-ndk (ADR-0102). */
 val cargoBuild = tasks.register<Exec>("cargoBuild") {
@@ -110,6 +122,11 @@ tasks.withType<Test>().configureEach {
     dependsOn(cargoHostBuild)
     systemProperty("jna.library.path", workspace.resolve("target/debug").path)
     systemProperty("mapsloth.scenarios", workspace.resolve("scenarios").path)
+    // The ArchUnit rules must fire on the violating fixture (ADR-0104).
+    val fixtures = project(":arch-fixtures").layout.buildDirectory.dir("classes/kotlin/main")
+    dependsOn(":arch-fixtures:classes")
+    systemProperty("mapsloth.arch-fixtures", fixtures.get().asFile.path)
+    inputs.dir(fixtures)
     // Re-run when a scenario or the Rust library changes.
     inputs.dir(workspace.resolve("scenarios"))
     inputs.file(workspace.resolve("target/debug/libmapsloth_android.so"))
@@ -129,10 +146,46 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.junit)
+    testImplementation(libs.archunit)
     // JNA for the JVM (the AAR's native part is Android's).
     testImplementation(libs.jna)
     debugImplementation(libs.compose.ui.test.manifest)
 }
+
+/**
+ * Clean code (ADR-0104): detekt with its ktlint rules over the app, its
+ * tests and the build files, any finding fails. Run by its command line:
+ * the 1.x Gradle plugin predates this Android Gradle plugin.
+ */
+val detektClasspath = configurations.create("detekt")
+
+dependencies {
+    detektClasspath(libs.detekt.cli)
+    detektClasspath(libs.detekt.formatting)
+}
+
+val detekt = tasks.register<JavaExec>("detekt") {
+    group = "verification"
+    description = "Checks the Kotlin code with detekt and its ktlint rules."
+    val config = rootProject.file("detekt.yml")
+    val sources =
+        files("src", "build.gradle.kts", rootProject.file("build.gradle.kts"), rootProject.file("settings.gradle.kts"))
+    inputs.files(config, sources.asFileTree)
+    classpath = detektClasspath
+    mainClass = "io.gitlab.arturbosch.detekt.cli.Main"
+    args(
+        "--input",
+        sources.joinToString(","),
+        "--config",
+        config.path,
+        "--build-upon-default-config",
+        "--jvm-target",
+        "17",
+    )
+    if (project.hasProperty("detekt.fix")) args("--auto-correct")
+}
+
+tasks.named("check") { dependsOn(detekt, "checkLicense") }
 
 /**
  * UI parity, the compile-time half (ADR-0099): compiles the unit-test

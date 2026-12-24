@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "MapSloth"
 include(":app")
+// Violates every architecture rule, to prove the rules fire (ADR-0104).
+include(":arch-fixtures")

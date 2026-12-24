@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme

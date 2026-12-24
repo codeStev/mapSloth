@@ -1,4 +1,5 @@
 //! Traceability between ADL files and their rules files (ADR-0011, ADR-0017).
+//! The Android app's ADL files have ArchUnit rules files instead (ADR-0104).
 //! Runs with a plain `cargo test`; no nightly or cargo-pup needed.
 
 #[cfg(test)]
@@ -8,6 +9,26 @@ mod tests {
     use cargo_pup_lint_config::{LintBuilder, Severity};
 
     use crate::{Rules, adl, repo_root, rules::FILES, write_pup_config};
+
+    /// The ADL files whose rules are ArchUnit's (ADR-0104, ADR-0110).
+    const KOTLIN_RULES: &str = "android/app/src/test/kotlin/app/mapsloth/architecture";
+    const KOTLIN_FILES: &[(&str, &str)] = &[
+        ("android", "AndroidRules.kt"),
+        ("android-naming", "AndroidNamingRules.kt"),
+    ];
+
+    /// Every rules file with its ADL file's name: cargo-pup's and ArchUnit's.
+    fn rules_files() -> Vec<(&'static str, String)> {
+        FILES
+            .iter()
+            .map(|f| (f.adl, f.source.to_string()))
+            .chain(
+                KOTLIN_FILES
+                    .iter()
+                    .map(|(adl, file)| (*adl, format!("{KOTLIN_RULES}/{file}"))),
+            )
+            .collect()
+    }
 
     fn adl_stems() -> BTreeSet<String> {
         fs::read_dir(repo_root().join("docs/architecture"))
@@ -20,7 +41,10 @@ mod tests {
 
     #[test]
     fn every_adl_has_exactly_one_rules_file_and_vice_versa() {
-        let registered: BTreeSet<String> = FILES.iter().map(|f| f.adl.to_string()).collect();
+        let registered: BTreeSet<String> = rules_files()
+            .iter()
+            .map(|(adl, _)| adl.to_string())
+            .collect();
         assert_eq!(
             adl_stems(),
             registered,
@@ -28,7 +52,7 @@ mod tests {
         );
         assert_eq!(
             registered.len(),
-            FILES.len(),
+            rules_files().len(),
             "an ADL file is registered twice"
         );
 
@@ -54,22 +78,42 @@ mod tests {
     }
 
     #[test]
+    fn every_kotlin_rules_file_quotes_its_adl() {
+        let on_disk: BTreeSet<String> = fs::read_dir(repo_root().join(KOTLIN_RULES))
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+            .filter(|n| n.ends_with("Rules.kt"))
+            .collect();
+        let registered: BTreeSet<String> =
+            KOTLIN_FILES.iter().map(|(_, f)| f.to_string()).collect();
+        assert_eq!(on_disk, registered, "ArchUnit rules files on disk");
+        for (adl, file) in KOTLIN_FILES {
+            let text = fs::read_to_string(repo_root().join(format!("docs/architecture/{adl}.adl")))
+                .unwrap();
+            let source =
+                fs::read_to_string(repo_root().join(format!("{KOTLIN_RULES}/{file}"))).unwrap();
+            assert_eq!(
+                adl::quoted_asserts(&source),
+                adl::asserts(&text),
+                "ASSERTs of {adl}.adl vs {file}"
+            );
+        }
+    }
+
+    #[test]
     fn rules_files_carry_the_current_adl_hash() {
-        for f in FILES {
-            let adl_path = repo_root().join(format!("docs/architecture/{}.adl", f.adl));
-            let source = fs::read_to_string(repo_root().join(f.source)).unwrap();
+        for (name, source_path) in rules_files() {
+            let adl_path = repo_root().join(format!("docs/architecture/{name}.adl"));
+            let source = fs::read_to_string(repo_root().join(&source_path)).unwrap();
             let expected = adl::sha256_hex(&adl_path).unwrap();
             assert!(
-                source.starts_with(&format!("// ADL: docs/architecture/{}.adl sha256=", f.adl)),
-                "{} must start with its `// ADL:` header",
-                f.source
+                source.starts_with(&format!("// ADL: docs/architecture/{name}.adl sha256=")),
+                "{source_path} must start with its `// ADL:` header"
             );
             assert_eq!(
                 adl::header_hash(&source),
                 Some(expected.as_str()),
-                "{}.adl changed: update {} and its header hash",
-                f.adl,
-                f.source
+                "{name}.adl changed: update {source_path} and its header hash"
             );
         }
     }

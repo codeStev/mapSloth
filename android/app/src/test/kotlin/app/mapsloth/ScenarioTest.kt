@@ -1,17 +1,21 @@
 package app.mapsloth
 
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
+import app.mapsloth.bridge.Core
+import app.mapsloth.ui.App
+import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -20,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** One step of a scenario (the format: `scenarios/README.md`, ADR-0108). */
 sealed interface Step {
@@ -73,6 +78,7 @@ fun parseScenario(text: String): List<Step> =
 @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
 class ScenarioTest(private val name: String) {
     @get:Rule val compose = createComposeRule()
+
     @get:Rule val tmp = TemporaryFolder()
 
     companion object {
@@ -101,8 +107,10 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        val core = Core(ApplicationProvider.getApplicationContext(), folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
+        // `answer save`: the dialog the next step opens takes its suggested name.
+        var saves = 0
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> {
@@ -117,17 +125,20 @@ class ScenarioTest(private val name: String) {
                 }
                 // One finger, no pen yet: taps go to the tool (MapView).
                 is Step.Tap -> for ((x, y) in step.points) {
-                    val at = core.session.screenPoint(x, y)
+                    val at = core.screenPoint(x, y)
                     val px = compose.density.density
                     compose.onNodeWithTag("map").performTouchInput {
                         click(Offset((at.x * px).toFloat(), (at.y * px).toFloat()))
                     }
                     compose.waitForIdle()
                 }
-                // Android saves into its folder under the suggested name and
-                // imports the packs there without asking (Core), so neither
-                // answer needs a reply.
-                is Step.Answer -> check(step.reply in setOf("save", "packs")) { "can't answer `${step.reply}`" }
+                // Android imports the packs in its folder without asking
+                // (Core), so `packs` needs no reply.
+                is Step.Answer -> when (step.reply) {
+                    "save" -> saves++
+                    "packs" -> {}
+                    else -> error("can't answer `${step.reply}`")
+                }
                 is Step.Expect -> {
                     val fits = { shown: String ->
                         when (step.how) {
@@ -138,18 +149,26 @@ class ScenarioTest(private val name: String) {
                     }
                     // Background jobs (an import) finish in their time; the
                     // session's change signal posts the poll.
-                    runCatching {
+                    try {
                         compose.waitUntil(10_000) {
                             shadowOf(Looper.getMainLooper()).idle()
                             fits(text(step.id))
                         }
+                    } catch (_: ComposeTimeoutException) {
+                        // The assertion below says what it shows instead.
                     }
                     val shown = text(step.id)
                     assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits(shown))
                 }
             }
             compose.waitForIdle()
+            if (saves > 0 && step !is Step.Answer && core.questions.isNotEmpty()) {
+                compose.onNodeWithTag("save-confirm").performClick()
+                compose.waitForIdle()
+                saves--
+            }
         }
+        assertTrue("$name: $saves answers left over", saves == 0)
         assertTrue("$name: nobody answers ${core.questions.toList()}", core.questions.isEmpty())
     }
 }

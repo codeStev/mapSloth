@@ -1,0 +1,41 @@
+# Clean code for the Android app (ADR-0104), on top of detekt's defaults:
+# only what differs is listed, with why.
+complexity:
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
+  LongMethod:
+    # Compose layouts are long trees of calls; tests may list every type.
+    ignoreAnnotated: ['Composable']
+    excludes: ['**/test/**']
+  TooManyFunctions:
+    # The bridge's Core is one facade over the session (ADR-0110); a file
+    # of composables holds a screen's small parts.
+    thresholdInFiles: 25
+    thresholdInClasses: 30
+  CyclomaticComplexMethod:
+    # A `when` over the session's sealed types has one arm per type.
+    ignoreSimpleWhenEntries: true
+
+naming:
+  FunctionNaming:
+    # Composables are named like types (Compose's own convention).
+    ignoreAnnotated: ['Composable']
+  MatchingDeclarationName:
+    active: true
+
+style:
+  MagicNumber:
+    # Sizes and colours in layouts; numbers elsewhere get a name.
+    ignoreAnnotated: ['Composable']
+    ignorePropertyDeclaration: true
+    excludes: ['**/test/**', '**/*.gradle.kts']
+  MaxLineLength:
+    maxLineLength: 140
+  ReturnCount:
+    max: 4
+
+formatting:
+  MaximumLineLength:
+    maxLineLength: 140
+  FunctionStartOfBodySpacing:
+    active: false

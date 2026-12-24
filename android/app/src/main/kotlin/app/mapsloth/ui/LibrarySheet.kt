@@ -1,6 +1,5 @@
-package app.mapsloth
+package app.mapsloth.ui
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,8 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,10 +42,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.nio.ByteBuffer
+import androidx.core.graphics.createBitmap
+import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.AssetSummary
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Pixels
+import java.nio.ByteBuffer
 
 /**
  * The library as a bottom sheet (the design's "Tablet · Library sheet"):
@@ -56,7 +58,7 @@ import uniffi.mapsloth_session.Pixels
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibrarySheet(core: Core, onClose: () -> Unit) {
-    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     LaunchedEffect(Unit) {
         core.libraryOpen = true
         // A first search shows what the library holds.
@@ -152,12 +154,16 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
 @Composable
 private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: () -> Unit) {
     // Asked again when thumbnails arrive (decoded in the background).
-    val image: ImageBitmap? = remember(asset.hash, core.thumbnails) { core.session.thumbnail(asset.hash)?.bitmap() }
+    val image: ImageBitmap? = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
     val accent = MaterialTheme.colorScheme.tertiary
     Column(
         Modifier.clip(RoundedCornerShape(12.dp))
             .background(if (picked) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant)
-            .border(if (picked) 2.dp else 1.dp, if (picked) accent else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .border(
+                if (picked) 2.dp else 1.dp,
+                if (picked) accent else MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(12.dp)
+            )
             .clickable(onClick = onPick)
             .testTag("asset:${asset.hash}")
             .padding(8.dp),
@@ -165,7 +171,12 @@ private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: 
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1.25f), contentAlignment = Alignment.Center) {
             if (image != null) {
-                Image(image, contentDescription = asset.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                Image(
+                    image,
+                    contentDescription = asset.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
         Text(asset.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -176,7 +187,7 @@ private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: 
 fun Pixels.bitmap(): ImageBitmap {
     val w = width.toInt().coerceAtLeast(1)
     val h = height.toInt().coerceAtLeast(1)
-    return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+    return createBitmap(w, h).apply {
         copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
     }.asImageBitmap()
 }

@@ -1,36 +1,32 @@
-package app.mapsloth
+package app.mapsloth.bridge
 
-import android.content.Context
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.File
 import uniffi.mapsloth_android.Dirs
+import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.PathRequest
+import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
-import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
-
-/** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
-fun documents(): File = File(
-    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-    "MapSloth",
-).apply { mkdirs() }
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
@@ -38,9 +34,10 @@ fun documents(): File = File(
  * [questions] until answered.
  */
 class Core(
-    context: Context,
-    /** Where maps and packs live: [documents] (tests give their own). */
-    val folder: File = documents(),
+    /** The app's own files: the settings and the asset index. */
+    files: File,
+    /** Where maps and packs live (ADR-0097). */
+    val folder: File,
 ) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -122,7 +119,7 @@ class Core(
         private set
 
     /** Counts up when decoded thumbnails arrived: the sheet asks again. */
-    var thumbnails by mutableStateOf(0)
+    var thumbnails by mutableIntStateOf(0)
         private set
 
     /** Questions the session asked, oldest first. */
@@ -142,8 +139,7 @@ class Core(
         }
     }
 
-    val session: MapSloth = run {
-        val files = context.filesDir
+    private val session: MapSloth = run {
         MapSloth(
             Dirs(
                 data = files.path,
@@ -155,14 +151,16 @@ class Core(
     }
 
     /** Counts up when a map was opened by answering a question (a restore). */
-    var opened by mutableStateOf(0)
+    var opened by mutableIntStateOf(0)
         private set
+
+    private val autosaveMillis = TimeUnit.SECONDS.toMillis(session.autosaveSeconds().toLong())
 
     /** Autosave (ADR-0029): unsaved changes go to recovery copies regularly. */
     private val autosave: Runnable = object : Runnable {
         override fun run() {
             send(Intent.AutosaveTick)
-            main.postDelayed(this, session.autosaveSeconds().toLong() * 1000)
+            main.postDelayed(this, autosaveMillis)
         }
     }
 
@@ -170,7 +168,7 @@ class Core(
         tools = session.tools()
         snapMode = session.snapMode()
         refresh()
-        main.postDelayed(autosave, session.autosaveSeconds().toLong() * 1000)
+        main.postDelayed(autosave, autosaveMillis)
         // Copies an earlier run left behind (it ended without saving).
         send(Intent.OfferRecoveries)
     }
@@ -205,16 +203,10 @@ class Core(
         redraw()
     }
 
-    /**
-     * A pointer on the map for the active tool, at ([x], [y]) logical
-     * pixels in the map area; a pen's [pressure] and what the pointer is
-     * (ADR-0103); [shift]: the S Pen's side button is held (the other
-     * mode, as Shift on the desktop).
-     */
-    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind, shift: Boolean = false) {
-        val moving = phase == PointerPhase.DRAG || phase == PointerPhase.HOVER
-        // No Ctrl: snapping is the map corner's switch.
-        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, false, pressure, kind)), light = moving)
+    /** A pointer on the map for the active tool (ADR-0103). */
+    fun pointer(input: PointerInput) {
+        val moving = input.phase == PointerPhase.DRAG || input.phase == PointerPhase.HOVER
+        send(Intent.Pointer(input), light = moving)
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */
@@ -230,6 +222,27 @@ class Core(
         // A restored copy is the open map now: show it.
         if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
     }
+
+    /** The maps in the shared folder (reads files: not on the main thread). */
+    fun mapCards(): List<MapCard> = session.mapCards(folder.path)
+
+    /** The asset's thumbnail, once decoded. */
+    fun thumbnail(hash: String): Pixels? = session.thumbnail(hash)
+
+    /** Where grid point ([x], [y]) is on the map view, in logical pixels. */
+    fun screenPoint(x: Double, y: Double): Point = session.screenPoint(x, y)
+
+    /** Stores the settings (the app goes to the background). */
+    fun saveSettings() = session.saveSettings()
+
+    /** The map view has a new GL context: the renderer sets itself up again. */
+    fun glLost() = session.glLost()
+
+    /** The map view is [width] × [height] logical pixels now. */
+    fun resized(width: Double, height: Double) = session.resize(width, height)
+
+    /** Draws the map (on the GL thread); whether it needs another frame. */
+    fun draw(frame: Frame): Boolean = session.draw(frame)
 
     private fun handle(event: Event) {
         when {
@@ -249,10 +262,6 @@ class Core(
                 // The desktop asks with a file dialog; here an empty folder
                 // would otherwise do nothing visible.
                 if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
-            }
-            event is Event.AskPath && event.v1 is PathRequest.Save -> {
-                val suggested = event.v1.suggested
-                send(Intent.Answer(Answer.Path(File(folder, suggested).path)))
             }
             else -> questions.add(event)
         }

@@ -112,7 +112,6 @@ items = [
     "Intent::ResizeMap",
     "Intent::RunCommand",
     "Intent::RunPaletteRow",
-    "Intent::SaveMapAs",
     "Intent::SavePrint",
     "Intent::Scale",
     "Intent::SearchStamps",

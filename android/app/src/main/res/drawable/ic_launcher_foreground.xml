@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- packaging/icons/mapsloth.svg's battlemap sheet, inside the safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.3164"
+        android:scaleY="0.3164"
+        android:translateX="13.5"
+        android:translateY="13.5">
+        <group
+            android:pivotX="128"
+            android:pivotY="128"
+            android:rotation="-6">
+            <path
+                android:fillColor="#d9c49a"
+                android:pathData="M58,52H198a10,10 0,0 1,10 10V194a10,10 0,0 1,-10 10H58a10,10 0,0 1,-10 -10V62a10,10 0,0 1,10 -10Z" />
+            <path
+                android:pathData="M48,90H208M48,128H208M48,166H208M88,52V204M128,52V204M168,52V204"
+                android:strokeWidth="2"
+                android:strokeAlpha="0.7"
+                android:strokeColor="#a88f5f" />
+            <path
+                android:fillColor="#8f3b2e"
+                android:pathData="M77.6,170.8a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM91.6,163.4a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM107.1,159.3a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM122.1,153.7a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM133.9,143.0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM142.9,130.0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM152.8,117.3a4,4 0,1 1,8 0a4,4 0,1 1,-8 0ZM163.4,105.4a4,4 0,1 1,8 0a4,4 0,1 1,-8 0Z" />
+            <path
+                android:pathData="M176,76l20,20M196,76l-20,20"
+                android:strokeWidth="8"
+                android:strokeColor="#8f3b2e"
+                android:strokeLineCap="round" />
+            <path
+                android:fillColor="#3f6b55"
+                android:pathData="M61,182a9,9 0,1 1,18 0a9,9 0,1 1,-18 0Z" />
+        </group>
+    </group>
+</vector>

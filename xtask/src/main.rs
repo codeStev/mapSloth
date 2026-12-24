@@ -239,22 +239,24 @@ fn check(mode: Parity) -> Result<()> {
     )?;
     step(&root, "cargo", &["test", "--workspace"])?;
     pup_workspace()?;
-    parity(mode)
+    parity(mode)?;
+    android_checks(mode)
 }
 
 /// Everything CI checks, so a green run here means a green pipeline.
 fn check_full(mode: Parity) -> Result<()> {
     check(mode)?;
     pup_fixture()?;
-    step(&repo_root(), "cargo", &["deny", "check"])?;
-    android_checks(mode)
+    step(&repo_root(), "cargo", &["deny", "check"])
 }
 
 /// The Android app's checks where its SDK is set up (`ANDROID_HOME`; CI
-/// runs them in its Android job): the Gradle dependencies' licences
-/// (`checkLicense`, ADR-0102), and with strict parity the Kotlin half of
-/// the gate (`parityCheck`) and the scenarios on Compose
-/// (`testDebugUnitTest`, ADR-0108; Robolectric needs a Java 21+ toolchain).
+/// runs them in its Android job): `./gradlew check` is detekt, Android
+/// Lint, the ArchUnit rules (ADR-0104), the dependencies' licences
+/// (ADR-0102), the Kotlin half of the parity gate (ADR-0099) and the
+/// scenarios on Compose (ADR-0108; Robolectric needs a Java 21+
+/// toolchain). With `--parity=warn` the tests are left out: they compile
+/// the exhaustive parity `when`s.
 fn android_checks(mode: Parity) -> Result<()> {
     if std::env::var_os("ANDROID_HOME").is_none() {
         println!("xtask: no ANDROID_HOME, the Gradle checks are left to CI");
@@ -265,9 +267,9 @@ fn android_checks(mode: Parity) -> Result<()> {
     } else {
         "./gradlew"
     };
-    let mut tasks = vec!["-q", "checkLicense"];
-    if mode == Parity::Strict {
-        tasks.extend(["parityCheck", "testDebugUnitTest"]);
-    }
-    step(&repo_root().join("android"), gradlew, &tasks)
+    let tasks: &[&str] = match mode {
+        Parity::Strict => &["-q", "check"],
+        Parity::Warn => &["-q", "detekt", "checkLicense", "lintDebug"],
+    };
+    step(&repo_root().join("android"), gradlew, tasks)
 }

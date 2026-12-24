@@ -1,0 +1,70 @@
+package app.mapsloth.ui
+
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.freeName
+import app.mapsloth.bridge.mapFile
+import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.PathRequest
+import java.io.File
+
+/**
+ * Asks what to call the map (the desktop's save dialog): a name nothing in
+ * the folder has yet is suggested, and a map already there is only
+ * replaced when the button says so.
+ */
+@Composable
+fun SaveDialog(core: Core, request: PathRequest.Save) {
+    val extension = request.filter.extensions.first()
+    var name by remember(request) { mutableStateOf(freeName(core.folder, request.suggested, extension)) }
+    val file: File? = mapFile(core.folder, name, extension)
+    val taken = file?.exists() == true
+    val save = { if (file != null) core.answer(Answer.Path(file.path)) }
+    AlertDialog(
+        onDismissRequest = { core.answer(Answer.Path(null)) },
+        title = { Text("Save the map") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Name") },
+                supportingText = {
+                    Text(
+                        when {
+                            file == null -> "A file can't have this name (not empty, no leading dot, none of \\ / : * ? \" < > |)."
+                            taken -> "There is a map with this name already: saving replaces it."
+                            else -> "Saved in Documents/MapSloth"
+                        },
+                    )
+                },
+                isError = file == null || taken,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                // The keyboard's Done never replaces a map: that takes the button.
+                keyboardActions = KeyboardActions(onDone = { if (!taken) save() }),
+                modifier = Modifier.testTag("save-name"),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = save, Modifier.testTag("save-confirm"), enabled = file != null) {
+                Text(if (taken) "Replace" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { core.answer(Answer.Path(null)) }) { Text("Cancel") }
+        },
+    )
+}

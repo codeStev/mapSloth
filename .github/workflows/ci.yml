@@ -46,10 +46,10 @@ jobs:
 
   android:
     # The Android app (ADR-0102): the Rust library for arm64 through
-    # cargo-ndk, its Kotlin bindings, the Gradle dependencies' licences
-    # (checkLicense, ADR-0102), the Kotlin parity whens (ADR-0099), the
-    # scenarios on Compose (Robolectric over the host's Rust library,
-    # ADR-0108) and the debug APK.
+    # cargo-ndk, its Kotlin bindings, `check` as in `cargo xtask check`
+    # (ADR-0104: detekt, Android Lint, the ArchUnit rules, the
+    # dependencies' licences, the Kotlin parity whens, the scenarios on
+    # Compose over the host's Rust library) and the debug APK.
     name: android (debug APK)
     runs-on: ubuntu-24.04
     steps:
@@ -79,7 +79,7 @@ jobs:
           gradle() {
             ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ./gradlew \
               -Porg.gradle.java.installations.fromEnv=JAVA_HOME_25_X64 \
-              checkLicense parityCheck testDebugUnitTest assembleDebug --console=plain
+              check assembleDebug --console=plain
           }
           gradle || { echo "::warning::Gradle failed, trying once more"; sleep 30; gradle; }
       - uses: actions/upload-artifact@v5
