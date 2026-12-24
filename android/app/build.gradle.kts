@@ -110,6 +110,11 @@ tasks.withType<Test>().configureEach {
     dependsOn(cargoHostBuild)
     systemProperty("jna.library.path", workspace.resolve("target/debug").path)
     systemProperty("mapsloth.scenarios", workspace.resolve("scenarios").path)
+    // The ArchUnit rules must fire on the violating fixture (ADR-0104).
+    val fixtures = project(":arch-fixtures").layout.buildDirectory.dir("classes/kotlin/main")
+    dependsOn(":arch-fixtures:classes")
+    systemProperty("mapsloth.arch-fixtures", fixtures.get().asFile.path)
+    inputs.dir(fixtures)
     // Re-run when a scenario or the Rust library changes.
     inputs.dir(workspace.resolve("scenarios"))
     inputs.file(workspace.resolve("target/debug/libmapsloth_android.so"))
@@ -129,6 +134,7 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.robolectric)
     testImplementation(libs.junit)
+    testImplementation(libs.archunit)
     // JNA for the JVM (the AAR's native part is Android's).
     testImplementation(libs.jna)
     debugImplementation(libs.compose.ui.test.manifest)

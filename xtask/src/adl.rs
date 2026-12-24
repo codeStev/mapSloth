@@ -14,6 +14,17 @@ pub fn asserts(adl: &str) -> Vec<String> {
         .collect()
 }
 
+/// The `ASSERT` lines a Kotlin rules file quotes as string literals, in
+/// order (the Android app's ArchUnit rules, ADR-0104).
+pub fn quoted_asserts(kotlin: &str) -> Vec<String> {
+    kotlin
+        .lines()
+        .filter_map(|l| l.split_once("\"ASSERT("))
+        .filter_map(|(_, rest)| rest.rsplit_once('"'))
+        .map(|(inner, _)| format!("ASSERT({inner}"))
+        .collect()
+}
+
 /// Lowercase hex SHA-256 of a file's text with line endings normalized to
 /// LF, so the hash is the same on every platform and git `autocrlf` setting.
 pub fn sha256_hex(path: &Path) -> std::io::Result<String> {
@@ -38,6 +49,12 @@ mod tests {
     fn finds_asserts_including_foreach() {
         let adl = "TYPE Structural\nASSERT(a)\nFOREACH $X IN Y DO\n   ASSERT($X b)\nEND\n";
         assert_eq!(asserts(adl), ["ASSERT(a)", "ASSERT($X b)"]);
+    }
+
+    #[test]
+    fn finds_asserts_quoted_in_kotlin() {
+        let kotlin = "AdlRule(\n    \"ASSERT(Ui has {A, B})\",\n    rule(\"x\"),\n)";
+        assert_eq!(quoted_asserts(kotlin), ["ASSERT(Ui has {A, B})"]);
     }
 
     #[test]
