@@ -3,7 +3,7 @@ package app.mapsloth
 import android.content.Context
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -12,7 +12,6 @@ import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.mapFile
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,12 +22,14 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** Saving asks for a name and never replaces a map unasked. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
 class SaveDialogTest {
     @get:Rule val compose = createComposeRule()
+
     @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var folder: File

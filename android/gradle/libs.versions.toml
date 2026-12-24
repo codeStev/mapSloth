@@ -10,6 +10,7 @@ license-report = "3.1.6"
 robolectric = "4.18.1"
 junit = "4.13.2"
 archunit = "1.5.1"
+detekt = "1.23.8"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -25,6 +26,9 @@ robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 # The architecture rules (ADR-0104).
 archunit = { group = "com.tngtech.archunit", name = "archunit", version.ref = "archunit" }
+# Clean code (ADR-0104): run by its command line, not its Gradle plugin.
+detekt-cli = { group = "io.gitlab.arturbosch.detekt", name = "detekt-cli", version.ref = "detekt" }
+detekt-formatting = { group = "io.gitlab.arturbosch.detekt", name = "detekt-formatting", version.ref = "detekt" }
 # UniFFI's Kotlin bindings call the Rust library through JNA (ADR-0101).
 jna = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
 

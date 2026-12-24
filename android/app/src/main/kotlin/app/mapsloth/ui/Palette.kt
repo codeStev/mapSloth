@@ -18,11 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,23 +32,41 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color as UiColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import uniffi.mapsloth_session.Color
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
-import uniffi.mapsloth_session.Color
+import android.graphics.Color as AndroidColor
+import androidx.compose.ui.graphics.Color as UiColor
+
+/** How many digits `rrggbb` has. */
+private const val HEX_DIGITS = 6
 
 /** `#rrggbb` as the session's colour. */
 fun colorOf(hex: String): Color? {
-    val v = hex.removePrefix("#").toLongOrNull(16) ?: return null
-    if (hex.length != 7) return null
-    return Color(((v shr 16) and 0xff).toUByte(), ((v shr 8) and 0xff).toUByte(), (v and 0xff).toUByte(), 255u)
+    val digits = hex.removePrefix("#")
+    if (digits.length != HEX_DIGITS || digits.length == hex.length) return null
+    return digits.toIntOrNull(radix = 16)?.let(::colorOf)
 }
+
+/** Android's packed `0xaarrggbb` as the session's colour, opaque. */
+private fun colorOf(argb: Int): Color = Color(
+    AndroidColor.red(argb).toUByte(),
+    AndroidColor.green(argb).toUByte(),
+    AndroidColor.blue(argb).toUByte(),
+    UByte.MAX_VALUE,
+)
+
+/** `#rrggbb` of the colour. */
+private fun Color.hex(): String =
+    String.format(Locale.ROOT, "#%02x%02x%02x", r.toInt(), g.toInt(), b.toInt())
 
 /** The session's colour for Compose. */
 fun Color.ui(): UiColor = UiColor(r.toInt(), g.toInt(), b.toInt(), a.toInt())
@@ -105,9 +123,18 @@ private fun Swatch(fill: UiColor?, on: Boolean, label: String, onClick: () -> Un
                 .background(fill ?: MaterialTheme.colorScheme.surfaceVariant)
                 .border(1.dp, line, CircleShape)
                 .then(
-                    if (fill == null) Modifier.drawBehind {
-                        drawLine(line, Offset(size.width * 0.2f, size.height * 0.8f), Offset(size.width * 0.8f, size.height * 0.2f), 2.dp.toPx())
-                    } else Modifier,
+                    if (fill == null) {
+                        Modifier.drawBehind {
+                            drawLine(
+                                line,
+                                Offset(size.width * 0.2f, size.height * 0.8f),
+                                Offset(size.width * 0.8f, size.height * 0.2f),
+                                2.dp.toPx()
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
                 ),
         )
     }
@@ -115,7 +142,13 @@ private fun Swatch(fill: UiColor?, on: Boolean, label: String, onClick: () -> Un
 
 /** Hue around the wheel (0° right, clockwise), saturation outward. */
 private val HUES = listOf(
-    UiColor.Red, UiColor.Yellow, UiColor.Green, UiColor.Cyan, UiColor.Blue, UiColor.Magenta, UiColor.Red,
+    UiColor.Red,
+    UiColor.Yellow,
+    UiColor.Green,
+    UiColor.Cyan,
+    UiColor.Blue,
+    UiColor.Magenta,
+    UiColor.Red,
 )
 
 /**
@@ -136,9 +169,11 @@ private fun WheelSwatch(custom: Color?, current: Color?, onPick: (Color?) -> Uni
         Box(Modifier.size(28.dp).clip(CircleShape).background(Brush.sweepGradient(HUES)))
         if (custom != null) Box(Modifier.size(12.dp).clip(CircleShape).background(custom.ui()))
     }
-    if (open) ColorPicker(current, onDismiss = { open = false }) {
-        open = false
-        onPick(it)
+    if (open) {
+        ColorPicker(current, onDismiss = { open = false }) {
+            open = false
+            onPick(it)
+        }
     }
 }
 
@@ -148,22 +183,25 @@ private fun ColorPicker(start: Color?, onDismiss: () -> Unit, onApply: (Color) -
     val hsv = remember {
         FloatArray(3).also {
             val c = start ?: Color(255u, 255u, 255u, 255u)
-            android.graphics.Color.RGBToHSV(c.r.toInt(), c.g.toInt(), c.b.toInt(), it)
+            AndroidColor.RGBToHSV(c.r.toInt(), c.g.toInt(), c.b.toInt(), it)
         }
     }
-    var hue by remember { mutableStateOf(hsv[0]) }
-    var sat by remember { mutableStateOf(hsv[1]) }
-    var value by remember { mutableStateOf(hsv[2]) }
-    val argb = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value))
-    val picked = Color(
-        ((argb shr 16) and 0xff).toUByte(), ((argb shr 8) and 0xff).toUByte(), (argb and 0xff).toUByte(), 255u,
-    )
-    var hex by remember(picked) { mutableStateOf(String.format("#%02x%02x%02x", picked.r.toInt(), picked.g.toInt(), picked.b.toInt())) }
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var sat by remember { mutableFloatStateOf(hsv[1]) }
+    var value by remember { mutableFloatStateOf(hsv[2]) }
+    val argb = AndroidColor.HSVToColor(floatArrayOf(hue, sat, value))
+    val picked = colorOf(argb)
+    var hex by remember(picked) {
+        mutableStateOf(picked.hex())
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Any colour") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                 fun at(p: Offset, size: Float) {
                     val c = size / 2
                     val (dx, dy) = p.x - c to p.y - c
@@ -188,15 +226,25 @@ private fun ColorPicker(start: Color?, onDismiss: () -> Unit, onApply: (Color) -
                     val r = 100.dp
                     val angle = Math.toRadians(hue.toDouble())
                     Box(
-                        Modifier.offset(
-                            x = r + r * (kotlin.math.cos(angle) * sat).toFloat() - 7.dp,
-                            y = r + r * (kotlin.math.sin(angle) * sat).toFloat() - 7.dp,
-                        ).size(14.dp).clip(CircleShape).background(picked.ui())
+                        Modifier.offset {
+                            val x = r + r * (kotlin.math.cos(angle) * sat).toFloat() - 7.dp
+                            val y = r + r * (kotlin.math.sin(angle) * sat).toFloat() - 7.dp
+                            IntOffset(x.roundToPx(), y.roundToPx())
+                        }.size(14.dp).clip(CircleShape).background(picked.ui())
                             .border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape),
                     )
                 }
-                Slider(value = value, onValueChange = { value = it }, modifier = Modifier.width(220.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ValueSlider(
+                    value.toDouble(),
+                    0.0,
+                    1.0,
+                    onChange = { value = it.toFloat() },
+                    modifier = Modifier.width(220.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Box(Modifier.size(32.dp).clip(CircleShape).background(picked.ui()))
                     OutlinedTextField(
                         value = hex,
@@ -204,7 +252,7 @@ private fun ColorPicker(start: Color?, onDismiss: () -> Unit, onApply: (Color) -
                             hex = text
                             colorOf(if (text.startsWith("#")) text else "#$text")?.let {
                                 val out = FloatArray(3)
-                                android.graphics.Color.RGBToHSV(it.r.toInt(), it.g.toInt(), it.b.toInt(), out)
+                                AndroidColor.RGBToHSV(it.r.toInt(), it.g.toInt(), it.b.toInt(), out)
                                 hue = out[0]
                                 sat = out[1]
                                 value = out[2]

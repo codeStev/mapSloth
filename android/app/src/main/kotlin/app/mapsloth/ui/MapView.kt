@@ -25,13 +25,14 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import app.mapsloth.bridge.Core
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.opengles.GL10
 import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
+import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
 
 /** Whether a pen has been used: from then on fingers only move the view. */
 private class Palm {
@@ -64,7 +65,10 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
             PointerType.Mouse -> null to PointerKind.MOUSE
             else -> null to PointerKind.TOUCH
         }
-        core.pointer(phase, at.x / density, at.y / density, pressure, kind, shift = button)
+        // The pen's side button is Shift (the other mode); no Ctrl: snapping
+        // is the map corner's switch.
+        val place = Point(at.x / density, at.y / density)
+        core.pointer(PointerInput(phase, place, button, false, pressure, kind))
     }
     Box(
         modifier
@@ -135,15 +139,10 @@ private suspend fun AwaitPointerEventScope.stroke(
     tool(PointerPhase.PRESS, down, down.position, button)
     var last = moved ?: down
     if (moved != null) tool(PointerPhase.DRAG, moved, moved.position, button)
-    while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-        change.consume()
-        if (!change.pressed) {
-            last = change
-            break
-        }
-        last = change
-        tool(PointerPhase.DRAG, change, change.position, button)
+    while (last.pressed) {
+        last = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+        last.consume()
+        if (last.pressed) tool(PointerPhase.DRAG, last, last.position, button)
     }
     tool(PointerPhase.RELEASE, last, last.position, button)
 }

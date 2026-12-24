@@ -36,13 +36,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
-import java.text.DateFormat
-import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uniffi.mapsloth_android.FolderException
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.Point
+import java.text.DateFormat
+import java.util.Date
 
 /** Size of a new map in cells (the desktop's default too). */
 private val NEW_MAP = Point(30.0, 20.0)
@@ -56,7 +57,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
         withContext(Dispatchers.IO) {
             try {
                 cards = core.mapCards()
-            } catch (e: Exception) {
+            } catch (e: FolderException) {
                 problem = e.message
             }
         }

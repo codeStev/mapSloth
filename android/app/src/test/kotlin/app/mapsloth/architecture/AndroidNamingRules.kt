@@ -12,7 +12,9 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /** Fails for an implementor of a bridge interface not named after it. */
-private val namedAfterItsPort = object : ArchCondition<JavaClass>("be named after the bridge interface they implement") {
+private val namedAfterItsPort = object : ArchCondition<JavaClass>(
+    "be named after the bridge interface they implement"
+) {
     override fun check(item: JavaClass, events: ConditionEvents) {
         item.allRawInterfaces
             .filter { it.packageName.startsWith("app.mapsloth.bridge") }

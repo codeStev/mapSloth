@@ -29,7 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,7 +43,6 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,30 +53,7 @@ import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.ListRow
 import uniffi.mapsloth_session.PanelEvent
 import uniffi.mapsloth_session.Pixels
-import uniffi.mapsloth_session.ToolPanel
 import uniffi.mapsloth_session.Widget
-
-/** A panel's parts: settings for new elements, the selection's, the footer. */
-data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val footer: List<Widget>)
-
-/**
- * Splits [panel] as the designs show it, one panel at a time so the map
- * keeps its room: a tool's panel beside the rail (its settings, then the
- * selected element's section, the footer always in view); a panel that
- * is all about the selection (the Select tool's, or one shown for it) is
- * the inspector at the right.
- */
-fun parts(panel: ToolPanel): PanelParts {
-    val widgets = panel.panel.widgets
-    val footer = panel.panel.footerFrom?.toInt()?.coerceIn(0, widgets.size) ?: widgets.size
-    val selected = panel.panel.selectedFrom?.toInt()?.coerceIn(0, footer)
-    // All of it is about the selection (the Select tool's): an inspector.
-    return if (panel.inspects || (selected == 0 && footer == widgets.size)) {
-        PanelParts(emptyList(), widgets.subList(selected ?: 0, footer), emptyList())
-    } else {
-        PanelParts(widgets.subList(0, footer), emptyList(), widgets.subList(footer, widgets.size))
-    }
-}
 
 /**
  * Widgets of a tool's panel under [title], scrolling, with [footer] always
@@ -131,12 +106,13 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
         is Widget.Menu -> Menu(w.id, null, w.options, w.selected.toInt(), send)
         is Widget.Choice -> Choice(w, send)
         is Widget.Slider -> Labelled(w.label, null) {
-            Slider(
-                value = w.value.toFloat(),
-                onValueChange = { send(PanelEvent.Slider(w.id, it.toDouble())) },
-                onValueChangeFinished = { send(PanelEvent.SliderDone(w.id)) },
-                valueRange = w.min.toFloat()..w.max.toFloat().coerceAtLeast(w.min.toFloat() + 0.0001f),
+            ValueSlider(
+                w.value,
+                w.min,
+                w.max,
+                onChange = { send(PanelEvent.Slider(w.id, it)) },
                 modifier = Modifier.testTag("panel:${w.id}"),
+                onDone = { send(PanelEvent.SliderDone(w.id)) },
             )
         }
         is Widget.Number -> NumberView(core, w, send)
@@ -161,7 +137,11 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
 private fun Labelled(label: String, value: String?, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (label.isNotEmpty()) {
-            Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Text(
+                label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium
+            )
         }
         if (!value.isNullOrEmpty()) {
             Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
@@ -176,7 +156,12 @@ private fun Menu(id: String, label: String?, options: List<String>, selected: In
     Labelled(label.orEmpty(), null) {
         Box {
             OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth().testTag("panel:$id")) {
-                Text(options.getOrElse(selected) { "" }, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    options.getOrElse(selected) { "" },
+                    Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text("▾")
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -208,8 +193,11 @@ private fun Choice(w: Widget.Choice, send: (PanelEvent) -> Unit) {
                 Box(
                     Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp))
                         .then(
-                            if (on) Modifier.background(accent.copy(alpha = 0.14f))
-                            else Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)),
+                            if (on) {
+                                Modifier.background(accent.copy(alpha = 0.14f))
+                            } else {
+                                Modifier.border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
+                            },
                         )
                         .clickable { send(PanelEvent.Menu(w.id, i.toULong())) },
                     contentAlignment = Alignment.Center,
@@ -221,9 +209,12 @@ private fun Choice(w: Widget.Choice, send: (PanelEvent) -> Unit) {
     }
 }
 
+/** Numbers show in hundredths. */
+private const val SHOWN_STEPS = 100.0
+
 /** The shown value of a number: two decimals at most, like the desktop's. */
 private fun shown(v: Double): String {
-    val rounded = Math.round(v * 100.0) / 100.0
+    val rounded = Math.round(v * SHOWN_STEPS) / SHOWN_STEPS
     return if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()
 }
 
@@ -239,12 +230,13 @@ private fun NumberView(core: Core, w: Widget.Number, send: (PanelEvent) -> Unit)
     // The unit (e.g. "ft (0.25 cells)") beside the label, the field for the number.
     Labelled(w.label, w.unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Slider(
-                value = w.value.coerceIn(w.min, w.max).toFloat(),
-                onValueChange = { send(PanelEvent.Slider(w.id, it.toDouble())) },
-                onValueChangeFinished = { send(PanelEvent.SliderDone(w.id)) },
-                valueRange = w.min.toFloat()..w.max.toFloat().coerceAtLeast(w.min.toFloat() + 0.0001f),
+            ValueSlider(
+                w.value,
+                w.min,
+                w.max,
+                onChange = { send(PanelEvent.Slider(w.id, it)) },
                 modifier = Modifier.weight(1f).testTag("panel:${w.id}"),
+                onDone = { send(PanelEvent.SliderDone(w.id)) },
             )
             OutlinedTextField(
                 value = typing ?: shown(w.value * w.scale),
@@ -309,7 +301,9 @@ private fun Tiles(core: Core, id: String, items: List<AssetItem>, empty: String,
             val color = item.color?.let { Color(it.r.toInt(), it.g.toInt(), it.b.toInt(), it.a.toInt()) }
             val border = if (item.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
             Column(
-                Modifier.width(64.dp).clip(RoundedCornerShape(10.dp)).clickable { send(PanelEvent.ListPick(id, i.toULong())) },
+                Modifier.width(
+                    64.dp
+                ).clip(RoundedCornerShape(10.dp)).clickable { send(PanelEvent.ListPick(id, i.toULong())) },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -333,7 +327,12 @@ private fun Tiles(core: Core, id: String, items: List<AssetItem>, empty: String,
                     }
                 }
                 if (item.caption.isNotEmpty()) {
-                    Text(item.caption, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        item.caption,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -351,7 +350,9 @@ private fun ListView(id: String, rows: List<ListRow>, empty: String, send: (Pane
             Text(
                 row.label,
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
-                    .background(if (row.selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent)
+                    .background(
+                        if (row.selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.Transparent
+                    )
                     .clickable { send(PanelEvent.ListPick(id, i.toULong())) }
                     .padding(horizontal = 12.dp, vertical = 14.dp),
                 color = if (row.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

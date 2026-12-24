@@ -17,9 +17,9 @@ import androidx.compose.ui.text.input.ImeAction
 import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.freeName
 import app.mapsloth.bridge.mapFile
-import java.io.File
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.PathRequest
+import java.io.File
 
 /**
  * Asks what to call the map (the desktop's save dialog): a name nothing in

@@ -3,10 +3,10 @@ package app.mapsloth.bridge
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.File
 import uniffi.mapsloth_android.Dirs
 import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_android.LibraryView
@@ -20,12 +20,13 @@ import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
-import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
@@ -118,7 +119,7 @@ class Core(
         private set
 
     /** Counts up when decoded thumbnails arrived: the sheet asks again. */
-    var thumbnails by mutableStateOf(0)
+    var thumbnails by mutableIntStateOf(0)
         private set
 
     /** Questions the session asked, oldest first. */
@@ -150,14 +151,16 @@ class Core(
     }
 
     /** Counts up when a map was opened by answering a question (a restore). */
-    var opened by mutableStateOf(0)
+    var opened by mutableIntStateOf(0)
         private set
+
+    private val autosaveMillis = TimeUnit.SECONDS.toMillis(session.autosaveSeconds().toLong())
 
     /** Autosave (ADR-0029): unsaved changes go to recovery copies regularly. */
     private val autosave: Runnable = object : Runnable {
         override fun run() {
             send(Intent.AutosaveTick)
-            main.postDelayed(this, session.autosaveSeconds().toLong() * 1000)
+            main.postDelayed(this, autosaveMillis)
         }
     }
 
@@ -165,7 +168,7 @@ class Core(
         tools = session.tools()
         snapMode = session.snapMode()
         refresh()
-        main.postDelayed(autosave, session.autosaveSeconds().toLong() * 1000)
+        main.postDelayed(autosave, autosaveMillis)
         // Copies an earlier run left behind (it ended without saving).
         send(Intent.OfferRecoveries)
     }
@@ -200,16 +203,10 @@ class Core(
         redraw()
     }
 
-    /**
-     * A pointer on the map for the active tool, at ([x], [y]) logical
-     * pixels in the map area; a pen's [pressure] and what the pointer is
-     * (ADR-0103); [shift]: the S Pen's side button is held (the other
-     * mode, as Shift on the desktop).
-     */
-    fun pointer(phase: PointerPhase, x: Double, y: Double, pressure: Float?, kind: PointerKind, shift: Boolean = false) {
-        val moving = phase == PointerPhase.DRAG || phase == PointerPhase.HOVER
-        // No Ctrl: snapping is the map corner's switch.
-        send(Intent.Pointer(PointerInput(phase, Point(x, y), shift, false, pressure, kind)), light = moving)
+    /** A pointer on the map for the active tool (ADR-0103). */
+    fun pointer(input: PointerInput) {
+        val moving = input.phase == PointerPhase.DRAG || input.phase == PointerPhase.HOVER
+        send(Intent.Pointer(input), light = moving)
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */

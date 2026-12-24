@@ -5,8 +5,9 @@ import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -15,7 +16,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
-import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** One step of a scenario (the format: `scenarios/README.md`, ADR-0108). */
 sealed interface Step {
@@ -77,6 +78,7 @@ fun parseScenario(text: String): List<Step> =
 @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
 class ScenarioTest(private val name: String) {
     @get:Rule val compose = createComposeRule()
+
     @get:Rule val tmp = TemporaryFolder()
 
     companion object {
@@ -147,11 +149,13 @@ class ScenarioTest(private val name: String) {
                     }
                     // Background jobs (an import) finish in their time; the
                     // session's change signal posts the poll.
-                    runCatching {
+                    try {
                         compose.waitUntil(10_000) {
                             shadowOf(Looper.getMainLooper()).idle()
                             fits(text(step.id))
                         }
+                    } catch (_: ComposeTimeoutException) {
+                        // The assertion below says what it shows instead.
                     }
                     val shown = text(step.id)
                     assertTrue("$name: ${step.id} shows \"$shown\", expected \"${step.text}\"", fits(shown))

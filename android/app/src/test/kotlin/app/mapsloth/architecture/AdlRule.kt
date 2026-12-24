@@ -3,8 +3,8 @@ package app.mapsloth.architecture
 import com.tngtech.archunit.core.domain.JavaClasses
 import com.tngtech.archunit.core.importer.ClassFileImporter
 import com.tngtech.archunit.lang.ArchRule
-import java.io.File
 import org.junit.Assert.assertTrue
+import java.io.File
 
 /** One `ASSERT` of an ADL file, quoted, and the rule that checks it (ADR-0104). */
 class AdlRule(val assert: String, private val rule: ArchRule) {
@@ -27,6 +27,6 @@ class AdlRule(val assert: String, private val rule: ArchRule) {
 
         /** Read from its folder: its packages are the app's. */
         val FIXTURE: JavaClasses = ClassFileImporter()
-            .importPath(File(System.getProperty("mapsloth.arch-fixtures")).toPath())
+            .importPath(File(checkNotNull(System.getProperty("mapsloth.arch-fixtures"))).toPath())
     }
 }
