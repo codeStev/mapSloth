@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android Lint (ADR-0104): warnings fail; what doesn't fit, with why. -->
+<lint>
+    <!-- Sideloaded, not on Play: packs are indexed in place (ADR-0097). -->
+    <issue id="ScopedStorage" severity="ignore" />
+    <!-- Tablets in landscape only, by design (ADR-0097). -->
+    <issue id="DiscouragedApi">
+        <ignore path="src/main/AndroidManifest.xml" />
+    </issue>
+    <!-- Only arm64 tablets (ADR-0102). -->
+    <issue id="ChromeOsAbiSupport" severity="ignore" />
+    <!-- UniFFI's bindings look for the newer Cleaner before using it, and
+         fall back to JNA's. -->
+    <issue id="NewApi">
+        <ignore path="build/generated/uniffi" />
+    </issue>
+    <!-- These turn red when something new is released elsewhere, not when
+         the code changes: updates are a change of their own. -->
+    <issue id="OldTargetApi" severity="ignore" />
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+</lint>

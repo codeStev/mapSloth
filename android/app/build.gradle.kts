@@ -51,6 +51,12 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    lint {
+        // Clean code (ADR-0104): warnings fail, as Clippy's do.
+        warningsAsErrors = true
+        checkDependencies = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
