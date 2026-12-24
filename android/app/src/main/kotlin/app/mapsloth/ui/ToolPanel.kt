@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,14 +41,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.AssetItem
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.ListRow
@@ -318,7 +319,7 @@ private fun Tiles(core: Core, id: String, items: List<AssetItem>, empty: String,
                     contentAlignment = Alignment.Center,
                 ) {
                     val thumb = item.asset?.let { hash ->
-                        remember(hash, core.thumbnails) { core.session.thumbnail(hash)?.bitmap() }
+                        remember(hash, core.thumbnails) { core.thumbnail(hash)?.bitmap() }
                     }
                     when {
                         thumb != null -> Image(thumb, contentDescription = item.caption, Modifier.size(52.dp))

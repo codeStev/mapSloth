@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui.screen
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -44,6 +44,15 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Core
+import app.mapsloth.ui.AppIcons
+import app.mapsloth.ui.LibrarySheet
+import app.mapsloth.ui.MapOverlay
+import app.mapsloth.ui.MapView
+import app.mapsloth.ui.PaletteRow
+import app.mapsloth.ui.PanelColumn
+import app.mapsloth.ui.parts
+import app.mapsloth.ui.pathIcon
 import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.SelectionColor

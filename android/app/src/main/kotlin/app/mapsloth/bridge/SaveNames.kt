@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.bridge
 
 import java.io.File
 

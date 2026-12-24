@@ -1,15 +1,20 @@
-package app.mapsloth
+package app.mapsloth.app
 
-import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.mapsloth.bridge.Core
+import app.mapsloth.platform.askForFiles
+import app.mapsloth.platform.mayUseFiles
+import app.mapsloth.platform.sharedFolder
+import app.mapsloth.ui.App
+import app.mapsloth.ui.MapSlothTheme
+import app.mapsloth.ui.screen.PermissionScreen
+import uniffi.mapsloth_session.Intent
 
 /** MapSloth's one activity: permission, start screen, map (ADR-0097). */
 class MainActivity : ComponentActivity() {
@@ -22,9 +27,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MapSlothTheme {
                 if (!allowed) {
-                    PermissionScreen(onAllow = ::askForFiles)
+                    PermissionScreen(onAllow = { askForFiles(this) })
                 } else {
-                    App(core ?: Core(applicationContext).also { core = it })
+                    App(core ?: Core(filesDir, sharedFolder()).also { core = it })
                 }
             }
         }
@@ -32,22 +37,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        allowed = Environment.isExternalStorageManager()
+        allowed = mayUseFiles()
     }
 
     override fun onPause() {
         super.onPause()
-        core?.send(uniffi.mapsloth_session.Intent.AutosaveTick)
-        core?.session?.saveSettings()
-    }
-
-    /** All files access lives in the system settings. */
-    private fun askForFiles() {
-        startActivity(
-            android.content.Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.parse("package:$packageName"),
-            ),
-        )
+        core?.send(Intent.AutosaveTick)
+        core?.saveSettings()
     }
 }

@@ -11,7 +11,7 @@ import uniffi.mapsloth_session.Intent
 
 /** Where the app sends each intent. */
 fun intentHandledIn(intent: Intent): String = when (intent) {
-        is Intent.NewMap -> "Screens.kt"
+        is Intent.NewMap -> "StartScreen.kt"
         Intent.OpenMap -> "Core.kt"
         Intent.SaveMap -> "MapScreen.kt"
         Intent.SaveMapAs -> "MapScreen.kt"
@@ -121,12 +121,12 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
 
 /** Where the app answers each event. */
 fun eventHandledIn(event: Event): String = when (event) {
-        is Event.AskSaveChanges -> "Screens.kt"
-        is Event.AskPath -> "Screens.kt"
-        is Event.AskRestore -> "Screens.kt"
+        is Event.AskSaveChanges -> "Questions.kt"
+        is Event.AskPath -> "Questions.kt"
+        is Event.AskRestore -> "Questions.kt"
         is Event.AskShrinkMap -> "backlog"
         is Event.AskPacks -> "Core.kt"
-        is Event.AskImportRestricted -> "Screens.kt"
+        is Event.AskImportRestricted -> "Questions.kt"
         Event.LibraryImported -> "backlog"
         is Event.AskUpdateScene -> "backlog"
         is Event.AskReplaceScene -> "backlog"
@@ -142,5 +142,5 @@ fun eventHandledIn(event: Event): String = when (event) {
         is Event.AskReplaceFiles -> "backlog"
         is Event.AskRemoveTerrain -> "backlog"
         is Event.PreviewSound -> "backlog"
-        is Event.Error -> "Screens.kt"
+        is Event.Error -> "Questions.kt"
 }

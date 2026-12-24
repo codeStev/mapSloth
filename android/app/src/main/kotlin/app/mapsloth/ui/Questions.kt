@@ -1,0 +1,89 @@
+package app.mapsloth.ui
+
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import app.mapsloth.bridge.Core
+import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.Event
+import uniffi.mapsloth_session.PathRequest
+import uniffi.mapsloth_session.SaveChoice
+
+/** What the session asks, one at a time. */
+@Composable
+fun Questions(core: Core) {
+    when (val question = core.questions.firstOrNull()) {
+        null -> {}
+        is Event.AskSaveChanges -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.SaveChanges(SaveChoice.CANCEL)) },
+            title = { Text("Save changes to “${question.map}”?") },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.SaveChanges(SaveChoice.SAVE)) }) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { core.answer(Answer.SaveChanges(SaveChoice.DISCARD)) }) {
+                        Text("Don't save")
+                    }
+                    TextButton(onClick = { core.answer(Answer.SaveChanges(SaveChoice.CANCEL)) }) {
+                        Text("Cancel")
+                    }
+                }
+            },
+        )
+        is Event.AskPath -> when (val request = question.v1) {
+            is PathRequest.Save -> SaveDialog(core, request)
+            // Exporting and image folders: phase 4; no question stays open.
+            else -> LaunchedEffect(question) { core.answer(Answer.Path(null)) }
+        }
+        is Event.Error -> AlertDialog(
+            onDismissRequest = { core.questions.removeFirstOrNull() },
+            title = { Text(question.title) },
+            text = { Text(question.message) },
+            confirmButton = {
+                TextButton(onClick = { core.questions.removeFirstOrNull() }) { Text("OK") }
+            },
+        )
+        is Event.AskRestore -> AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Restore unsaved changes?") },
+            text = {
+                val place = question.file?.let { " ($it)" }.orEmpty()
+                Text(
+                    "MapSloth closed without saving “${question.map}”$place. The last " +
+                        "autosave is from ${question.saved}.\n\nRestore it? “Delete” deletes the autosave.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.Restore(true)) }) { Text("Restore") }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.Restore(false)) }) { Text("Delete") }
+            },
+        )
+        is Event.AskImportRestricted -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.ImportRestricted(false)) },
+            title = { Text("Packs asking not to be read") },
+            text = {
+                Text(
+                    "The authors of these packs ask other mapping software not to read them:\n\n" +
+                        question.packs.joinToString("\n") { "• $it" } +
+                        "\n\nImport them anyway for your own use?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.ImportRestricted(true)) }) { Text("Import anyway") }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
+            },
+        )
+        // The rest arrives with the features that ask it (phase 4).
+        else -> LaunchedEffect(question) { core.questions.removeFirstOrNull() }
+    }
+}

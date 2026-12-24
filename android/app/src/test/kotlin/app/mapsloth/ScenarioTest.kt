@@ -1,16 +1,20 @@
 package app.mapsloth
 
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
+import app.mapsloth.bridge.Core
+import app.mapsloth.ui.App
+import app.mapsloth.ui.MapSlothTheme
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -101,7 +105,7 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        val core = Core(ApplicationProvider.getApplicationContext(), folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0
@@ -119,7 +123,7 @@ class ScenarioTest(private val name: String) {
                 }
                 // One finger, no pen yet: taps go to the tool (MapView).
                 is Step.Tap -> for ((x, y) in step.points) {
-                    val at = core.session.screenPoint(x, y)
+                    val at = core.screenPoint(x, y)
                     val px = compose.density.density
                     compose.onNodeWithTag("map").performTouchInput {
                         click(Offset((at.x * px).toFloat(), (at.y * px).toFloat()))

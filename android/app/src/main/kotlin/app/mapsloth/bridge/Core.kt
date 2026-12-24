@@ -1,7 +1,5 @@
-package app.mapsloth
+package app.mapsloth.bridge
 
-import android.content.Context
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -10,13 +8,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import uniffi.mapsloth_android.Dirs
+import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.PathRequest
+import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerKind
@@ -26,21 +27,16 @@ import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
 
-/** `Documents/MapSloth`, where maps and packs live (ADR-0097). */
-fun documents(): File = File(
-    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-    "MapSloth",
-).apply { mkdirs() }
-
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
  * go in on the main thread; questions come back as events and wait in
  * [questions] until answered.
  */
 class Core(
-    context: Context,
-    /** Where maps and packs live: [documents] (tests give their own). */
-    val folder: File = documents(),
+    /** The app's own files: the settings and the asset index. */
+    files: File,
+    /** Where maps and packs live (ADR-0097). */
+    val folder: File,
 ) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -142,8 +138,7 @@ class Core(
         }
     }
 
-    val session: MapSloth = run {
-        val files = context.filesDir
+    private val session: MapSloth = run {
         MapSloth(
             Dirs(
                 data = files.path,
@@ -230,6 +225,27 @@ class Core(
         // A restored copy is the open map now: show it.
         if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
     }
+
+    /** The maps in the shared folder (reads files: not on the main thread). */
+    fun mapCards(): List<MapCard> = session.mapCards(folder.path)
+
+    /** The asset's thumbnail, once decoded. */
+    fun thumbnail(hash: String): Pixels? = session.thumbnail(hash)
+
+    /** Where grid point ([x], [y]) is on the map view, in logical pixels. */
+    fun screenPoint(x: Double, y: Double): Point = session.screenPoint(x, y)
+
+    /** Stores the settings (the app goes to the background). */
+    fun saveSettings() = session.saveSettings()
+
+    /** The map view has a new GL context: the renderer sets itself up again. */
+    fun glLost() = session.glLost()
+
+    /** The map view is [width] × [height] logical pixels now. */
+    fun resized(width: Double, height: Double) = session.resize(width, height)
+
+    /** Draws the map (on the GL thread); whether it needs another frame. */
+    fun draw(frame: Frame): Boolean = session.draw(frame)
 
     private fun handle(event: Event) {
         when {

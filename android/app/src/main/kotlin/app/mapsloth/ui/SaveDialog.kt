@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,6 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
+import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.freeName
+import app.mapsloth.bridge.mapFile
 import java.io.File
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.PathRequest

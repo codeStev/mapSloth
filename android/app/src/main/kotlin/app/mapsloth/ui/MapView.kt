@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import android.opengl.GLSurfaceView
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
+import app.mapsloth.bridge.Core
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import uniffi.mapsloth_android.Frame
@@ -199,16 +200,16 @@ private class Renderer(
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A new context: the renderer sets itself up again.
-        core.session.glLost()
+        core.glLost()
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         this.width = width
         this.height = height
-        core.session.resize(width / density, height / density)
+        core.resized(width / density, height / density)
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        if (core.session.draw(Frame(width, height, density))) again()
+        if (core.draw(Frame(width, height, density))) again()
     }
 }

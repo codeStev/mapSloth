@@ -1,5 +1,6 @@
 package app.mapsloth
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -7,6 +8,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.mapFile
+import app.mapsloth.ui.App
+import app.mapsloth.ui.MapSlothTheme
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -32,7 +37,7 @@ class SaveDialogTest {
     fun open() {
         folder = tmp.newFolder("maps")
         File(folder, "Untitled map.slothmap").writeText("another map")
-        val core = Core(ApplicationProvider.getApplicationContext(), folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
     }

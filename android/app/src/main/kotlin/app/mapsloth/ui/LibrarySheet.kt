@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Core
 import java.nio.ByteBuffer
 import uniffi.mapsloth_session.AssetSummary
 import uniffi.mapsloth_session.Intent
@@ -152,7 +153,7 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
 @Composable
 private fun AssetTile(core: Core, asset: AssetSummary, picked: Boolean, onPick: () -> Unit) {
     // Asked again when thumbnails arrive (decoded in the background).
-    val image: ImageBitmap? = remember(asset.hash, core.thumbnails) { core.session.thumbnail(asset.hash)?.bitmap() }
+    val image: ImageBitmap? = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
     val accent = MaterialTheme.colorScheme.tertiary
     Column(
         Modifier.clip(RoundedCornerShape(12.dp))

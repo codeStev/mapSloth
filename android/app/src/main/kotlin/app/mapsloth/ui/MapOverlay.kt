@@ -1,4 +1,4 @@
-package app.mapsloth
+package app.mapsloth.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
