@@ -20,7 +20,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -113,14 +112,13 @@ private fun Fields(core: Core, view: ConnView) {
 @Composable
 private fun KeyField(vtt: Vtt, kept: String) {
     val typed = remember { TextFieldState(vtt.connection.key) }
-    LaunchedEffect(typed) {
-        snapshotFlow { typed.text.toString() }.collect { vtt.connection = vtt.connection.copy(key = it) }
-    }
     // Taken by the session, or another connection's fields came.
     val held = vtt.connection.key
     LaunchedEffect(held) { if (held.isEmpty()) typed.clearText() }
     OutlinedSecureTextField(
         state = typed,
+        // At once, not through a flow: Done right after typing must not lose it.
+        inputTransformation = { vtt.connection = vtt.connection.copy(key = asCharSequence().toString()) },
         label = { Text("API key") },
         supportingText = { Text(if (kept.isEmpty()) "The relay's API key" else "$kept · type to replace") },
         modifier = Modifier.fillMaxWidth().testTag("conn-key"),

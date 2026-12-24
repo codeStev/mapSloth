@@ -30,6 +30,7 @@ import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
 import uniffi.mapsloth_session.PointerPhase
+import uniffi.mapsloth_session.PortalView
 import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
@@ -89,6 +90,10 @@ class Core(
      * check's marks come with its switch.
      */
     var overlay by mutableStateOf<List<Shape>>(emptyList())
+        private set
+
+    /** The portals on the map (screen pixels) and the selected one's link. */
+    var portals by mutableStateOf<PortalView?>(null)
         private set
 
     /** The palette's swatches (the session's, the desktop's too). */
@@ -291,6 +296,7 @@ class Core(
         mapArea = area
         session.place(left, width, height)
         overlay = session.overlay()
+        portals = session.portals()
         redraw()
     }
 
@@ -408,6 +414,7 @@ class Core(
         title = session.title()
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
+        portals = session.portals()
         if (light) return
         if (libraryOpen) library = session.library()
         levels = session.levels()

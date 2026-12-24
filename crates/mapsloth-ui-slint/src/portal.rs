@@ -35,8 +35,8 @@ pub fn show(ui: &MainWindow, s: &State) {
     let links: String = view
         .links
         .iter()
-        .map(|(from, to)| {
-            let (from, to) = (screen(*from), screen(*to));
+        .map(|link| {
+            let (from, to) = (screen(link.from), screen(link.to));
             format!("M {:.1} {:.1} L {:.1} {:.1} ", from.x, from.y, to.x, to.y)
         })
         .collect();

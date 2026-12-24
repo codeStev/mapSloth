@@ -18,8 +18,8 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FrameInputs,
     GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard,
-    PALETTE, Pixels, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts,
-    TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches, VttView,
+    PALETTE, Pixels, PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session,
+    SessionPorts, TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetSummary, IdGenerator, ImageCache, ImageState, SceneRepository, SelectionColor,
         Settings, SettingsStore, SnapMode, SnapSettings, Swatch, Viewport,
@@ -27,7 +27,7 @@ use mapsloth_session::{
     darkness_index,
     domain::{
         color::Color,
-        geometry::Point,
+        geometry::{Point, Rect},
         scene::{ContentHash, GridKind, LayerKind},
     },
     map_cards,
@@ -622,6 +622,36 @@ impl MapSloth {
     pub fn overlay(&self) -> Vec<Shape> {
         let wall_check = self.state().switches.wall_check;
         self.look(|session, view| session.screen_overlay(view, wall_check))
+    }
+
+    /// The portals on the map (none while their marks are off), in the map
+    /// area's logical pixels, and the selected one's link.
+    pub fn portals(&self) -> PortalView {
+        let shown = {
+            let state = self.state();
+            let marks = state.switches.editor_marks;
+            state.session.portals_shown(marks)
+        };
+        self.look(|session, view| {
+            let mut portals = session.portal_view();
+            if !shown {
+                portals.markers.clear();
+                portals.links.clear();
+            }
+            let camera = session.camera().unwrap_or_default();
+            let screen = |p| camera.world_to_screen(p, view.view_size);
+            for marker in &mut portals.markers {
+                marker.rect = Rect {
+                    min: screen(marker.rect.min),
+                    max: screen(marker.rect.max),
+                };
+            }
+            for link in &mut portals.links {
+                link.from = screen(link.from);
+                link.to = screen(link.to);
+            }
+            portals
+        })
     }
 
     /// The command registry (the app bar's undo and redo, the menu): what

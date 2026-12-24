@@ -59,6 +59,8 @@ import app.mapsloth.ui.MenuEntry
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
+import app.mapsloth.ui.PortalLinks
+import app.mapsloth.ui.PortalMarks
 import app.mapsloth.ui.SendDialog
 import app.mapsloth.ui.ViewMenu
 import app.mapsloth.ui.parts
@@ -75,6 +77,13 @@ import uniffi.mapsloth_session.ToolKey
 private fun VttDialogs(core: Core) {
     if (core.vtt.sending) SendDialog(core)
     if (core.vtt.connecting) ConnectionsDialog(core)
+}
+
+/** What a panel shows below the tool's widgets: the selection's colour, the selected portal's link. */
+@Composable
+private fun Extras(core: Core) {
+    SelectionColorRow(core)
+    core.portals?.takeIf { it.selected }?.let { PortalLinks(core, it) }
 }
 
 /** What the panel at the right shows instead of the inspector. */
@@ -133,10 +142,11 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                     parts.own,
                     parts.footer,
                     Modifier.width(320.dp).fillMaxHeight().testTag("tool-panel"),
-                ) { SelectionColorRow(core) }
+                ) { Extras(core) }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
+                PortalMarks(core.portals, Modifier.fillMaxSize())
                 MapOverlay(core.overlay, Modifier.fillMaxSize())
                 if (core.drafting) {
                     DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
@@ -165,7 +175,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                     parts.selected,
                     emptyList(),
                     Modifier.width(360.dp).fillMaxHeight().testTag("inspector"),
-                ) { SelectionColorRow(core) }
+                ) { Extras(core) }
             }
         }
         Text(
