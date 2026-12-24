@@ -55,8 +55,8 @@ use std::{
 
 use mapsloth_session::app::Camera;
 use mapsloth_session::app::{
-    AssetImages, AssetLibrary, IdGenerator, ImageCache, MemorySecretStore, PrefabStore,
-    RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
+    AssetImages, AssetLibrary, CollectionStore, IdGenerator, ImageCache, MemorySecretStore,
+    PrefabStore, RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
 };
 use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
 use mapsloth_session::plugin_api::{
@@ -99,6 +99,8 @@ pub struct Services {
     pub exporters: Vec<Arc<dyn Exporter>>,
     /// Keeps autosave recovery copies.
     pub recovery: Box<dyn RecoveryStore>,
+    /// Keeps map collections (ADR-0119).
+    pub collections: Arc<dyn CollectionStore>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that Open… can import.
@@ -256,6 +258,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         open_library,
         exporters,
         recovery,
+        collections,
         settings,
         importers,
         tools,
@@ -297,6 +300,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         SessionPorts {
             repository,
             recovery,
+            collections,
             importers,
             tools,
             prefabs,

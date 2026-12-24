@@ -455,6 +455,7 @@ impl MapSloth {
             open_library,
             exporters,
             recovery,
+            collections,
             settings: settings_store,
             importers,
             tools,
@@ -472,6 +473,7 @@ impl MapSloth {
             SessionPorts {
                 repository,
                 recovery,
+                collections,
                 importers,
                 tools,
                 prefabs,

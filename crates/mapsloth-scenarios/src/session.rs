@@ -35,6 +35,7 @@ impl Run {
             open_library,
             exporters,
             recovery,
+            collections,
             settings: _,
             importers,
             tools,
@@ -47,6 +48,7 @@ impl Run {
             SessionPorts {
                 repository,
                 recovery,
+                collections,
                 importers,
                 tools,
                 prefabs,

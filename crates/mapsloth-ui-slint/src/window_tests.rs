@@ -24,7 +24,9 @@ use mapsloth_application::{
     print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
-    testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+    testing::{
+        MemoryCollectionStore, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository,
+    },
     walls::{WallSnap, add_wall},
 };
 use mapsloth_session::domain::scene::{ContentHash, Scene};
@@ -67,6 +69,7 @@ fn services() -> Services {
         open_library: Arc::new(|| Ok(Box::new(EmptyLibrary) as Box<dyn AssetLibrary + Send>)),
         exporters: vec![Arc::new(NoExporter)],
         recovery: Box::new(MemoryRecoveryStore::default()),
+        collections: Arc::new(MemoryCollectionStore::default()),
         settings: Box::new(NoSettings),
         importers: Vec::new(),
         tools: Vec::new(),

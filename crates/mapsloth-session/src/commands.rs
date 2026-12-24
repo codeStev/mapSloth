@@ -45,7 +45,8 @@ impl CommandGroup {
 pub struct Command {
     /// What [`Intent::RunCommand`](crate::Intent::RunCommand) names it by:
     /// `tool:<id>`, `level:<n>`, `grid:<n>`, `darkness:<n>`, `send:<n>`,
-    /// `stamp:<key>`, `asset:<hash>`, `select:<pick>`, `fix-walls`, or a
+    /// `stamp:<key>`, `asset:<hash>`, `select:<pick>`, `collection:<what>`,
+    /// `fix-walls`, or a
     /// window command's name.
     pub id: String,
     /// Where it belongs.
@@ -262,6 +263,19 @@ impl Session {
         ] {
             out.push(Command::new(format!("select:{pick}"), label, detail));
         }
+        let (unsaved, open) = self.collection_state();
+        for (what, label, detail, enabled) in [
+            ("new", "New collection…", "maps in categories", true),
+            ("open", "Open collection…", "", true),
+            ("close", "Close the collection", "", open),
+            ("add-open", "Add this map to the collection", "", open),
+            ("add-maps", "Add maps to the collection…", "", open),
+            ("save-all", "Save all maps", "", unsaved),
+        ] {
+            let mut command = Command::new(format!("collection:{what}"), label, detail);
+            command.enabled = enabled;
+            out.push(command);
+        }
         out.push(Command::new(
             "fix-walls",
             "Fix overlapping walls",
@@ -437,6 +451,14 @@ impl Session {
                 }
             }
             "select" => self.select_pick(arg),
+            "collection" => match arg {
+                "new" => self.new_collection(),
+                "open" => self.open_collection(),
+                "close" => self.close_collection(),
+                "add-open" => self.add_open_map_to_collection(cx),
+                "add-maps" => self.add_maps_to_collection(),
+                _ => self.save_all_maps(),
+            },
             "fix-walls" => self.fix_walls(cx),
             _ => self.events.push_back(Event::WindowCommand(id.to_string())),
         }

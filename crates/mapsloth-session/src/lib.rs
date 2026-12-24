@@ -21,6 +21,7 @@ pub use ffi::Pixels;
 #[cfg(feature = "uniffi")]
 uniffi::setup_scaffolding!("mapsloth_session");
 mod checklist;
+mod collections;
 mod commands;
 mod dragging;
 mod drawing;
@@ -49,6 +50,7 @@ use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
 pub use assets::{Assets, TEXTURE_SIDE};
 pub use checklist::{CheckRow, CheckState};
+pub use collections::{CollectionRow, CollectionView};
 pub use commands::{Command, CommandGroup, DARKNESS_NAMES, GRIDS, PaletteRow, ViewSwitches, score};
 /// The domain model, for the types the UIs name.
 pub use mapsloth_domain as domain;
@@ -91,8 +93,8 @@ use mapsloth_application::{
     camera::Camera,
     document::{Document, new_scene},
     ports::{
-        AssetError, AssetImages, AssetLibrary, AssetLookup, IdGenerator, PrefabStore, Recovery,
-        RecoveryStore, SceneRepository,
+        AssetError, AssetImages, AssetLibrary, AssetLookup, CollectionStore, IdGenerator,
+        PrefabStore, Recovery, RecoveryStore, SceneRepository,
     },
     selection::Selection,
     snap::{Guide, SnapSettings},
@@ -140,6 +142,45 @@ pub enum Intent {
     /// replaces it (asks to save it first); [`Session::take_close_allowed`]
     /// says whether it may.
     Close,
+    /// Start a new map collection (asks where to keep it, ADR-0119).
+    NewCollection,
+    /// Open a map collection (asks for its file).
+    OpenCollection,
+    /// Close the collection; its maps with unsaved changes are kept.
+    CloseCollection,
+    /// Row `index` of the collection was picked: a map is shown (the one
+    /// before keeps its unsaved changes), a category takes what is added.
+    PickCollectionRow(usize),
+    /// Fold or unfold category row `index`.
+    FoldCollectionRow(usize),
+    /// Start a map in the picked category, saved beside the collection.
+    NewMapInCollection {
+        /// Its name.
+        name: String,
+        /// Its size in cells.
+        size: Point,
+    },
+    /// Add map files to the picked category (asks for them).
+    AddMapsToCollection,
+    /// Add the open map to the picked category (asks where to save it if
+    /// it has no file).
+    AddOpenMapToCollection,
+    /// Add a category of this name to the picked one.
+    AddCollectionCategory(String),
+    /// Rename the picked category (the outermost: the collection).
+    RenameCollectionCategory(String),
+    /// Move the picked map or category into category `index` of
+    /// [`CollectionView::categories`].
+    MoveInCollection(usize),
+    /// Move the picked map or category up (`> 0`) or down.
+    StepInCollection(i32),
+    /// Take the picked map (its file stays) or category (what it holds
+    /// moves up) out of the collection.
+    RemoveFromCollection,
+    /// Say where the picked map, which is missing, is now (asks for it).
+    LocateCollectionMap,
+    /// Save every map with unsaved changes that has a file.
+    SaveAllMaps,
     /// Offer the recovery copies left by an earlier run, one after another.
     OfferRecoveries,
     /// The autosave timer fired (ADR-0029).
@@ -454,7 +495,7 @@ pub enum Answer {
     RemoveTerrain(bool),
     /// To [`Event::AskReplaceFiles`]: replace them (`true`).
     ReplaceFiles(bool),
-    /// To [`Event::AskPacks`]: the files picked (none: cancelled).
+    /// To [`Event::AskPacks`] and [`Event::AskMaps`]: the files picked (none: cancelled).
     Paths(Vec<PathBuf>),
     /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
     ImportRestricted(bool),
@@ -506,6 +547,12 @@ pub enum Event {
     /// Ask for packs to import (several files of this kind); answer with
     /// [`Answer::Paths`].
     AskPacks {
+        /// The kind of file.
+        filter: FileFilter,
+    },
+    /// Ask for maps to add to the collection (several files of this kind);
+    /// answer with [`Answer::Paths`].
+    AskMaps {
         /// The kind of file.
         filter: FileFilter,
     },
@@ -644,6 +691,8 @@ pub struct SessionPorts {
     pub repository: Arc<dyn SceneRepository>,
     /// Keeps recovery copies (ADR-0029).
     pub recovery: Box<dyn RecoveryStore>,
+    /// Keeps map collections (ADR-0119).
+    pub collections: Arc<dyn CollectionStore>,
     /// Maps of other tools that open as new maps.
     pub importers: Vec<Arc<dyn Importer>>,
     /// The editing tools (ADR-0036).
@@ -718,6 +767,14 @@ enum Pending {
     SavePath(After),
     /// The map to open.
     OpenPath,
+    /// Where to keep a new collection.
+    NewCollection,
+    /// The collection to open.
+    OpenCollection,
+    /// The maps to add to the collection.
+    CollectionMaps,
+    /// Where this missing map is now.
+    LocateMap(PathBuf),
     /// Whether to restore the first of these copies.
     Restore(VecDeque<Recovery>),
     /// Whether to remove cells anyway.
@@ -753,6 +810,10 @@ enum After {
     Close,
     /// Into the map a portal leads to.
     Follow(Box<portals::Elsewhere>),
+    /// To this map of the collection.
+    Switch(PathBuf),
+    /// Into the collection.
+    AddToCollection,
 }
 
 /// The open map and what happens to it.
@@ -760,6 +821,7 @@ pub struct Session {
     ports: SessionPorts,
     document: Document,
     autosave: Autosave,
+    collections: collections::Collections,
     tools: tools::Tools,
     selection: Selection,
     /// `None` until the first frame knows the view's size (then fitted).
@@ -836,6 +898,7 @@ impl Session {
             below: drawing::Below::default(),
             guides: Vec::new(),
             autosave: Autosave::default(),
+            collections: collections::Collections::default(),
             pending: None,
             events: VecDeque::new(),
             status: None,
@@ -869,6 +932,23 @@ impl Session {
             Intent::Close => self.confirm(After::Close, cx),
             Intent::SaveMap => self.save(false, After::Nothing, cx),
             Intent::SaveMapAs => self.save(true, After::Nothing, cx),
+            Intent::NewCollection => self.new_collection(),
+            Intent::OpenCollection => self.open_collection(),
+            Intent::CloseCollection => self.close_collection(),
+            Intent::PickCollectionRow(row) => self.pick_collection_row(row, cx),
+            Intent::FoldCollectionRow(row) => self.fold_collection_row(row),
+            Intent::NewMapInCollection { name, size } => {
+                self.new_map_in_collection(&name, size, cx);
+            }
+            Intent::AddMapsToCollection => self.add_maps_to_collection(),
+            Intent::AddOpenMapToCollection => self.add_open_map_to_collection(cx),
+            Intent::AddCollectionCategory(name) => self.add_collection_category(&name, cx.ids),
+            Intent::RenameCollectionCategory(name) => self.rename_collection_category(&name),
+            Intent::MoveInCollection(category) => self.move_in_collection(category),
+            Intent::StepInCollection(steps) => self.step_in_collection(steps),
+            Intent::RemoveFromCollection => self.remove_from_collection(),
+            Intent::LocateCollectionMap => self.locate_collection_map(),
+            Intent::SaveAllMaps => self.save_all_maps(),
             Intent::OfferRecoveries => self.offer_recoveries(),
             Intent::AutosaveTick => self.autosave_tick(),
             Intent::Answer(answer) => self.answer(answer, cx),
@@ -1031,6 +1111,8 @@ impl Session {
     /// the view belong to the old one.
     fn set_document(&mut self, document: Document) {
         self.document = document;
+        // The old map's recovery copy, if its changes weren't dealt with, stays.
+        self.autosave = Autosave::default();
         self.forget_view();
     }
 
@@ -1067,6 +1149,18 @@ impl Session {
                 if let Err(e) = self.open(&path, cx) {
                     self.fail("Could not open map", e.to_string());
                 }
+            }
+            (Pending::NewCollection, Answer::Path(Some(path))) => {
+                self.new_collection_picked(path, cx.ids);
+            }
+            (Pending::OpenCollection, Answer::Path(Some(path))) => {
+                self.open_collection_picked(&path);
+            }
+            (Pending::CollectionMaps, Answer::Paths(paths)) => {
+                self.collection_maps_picked(paths);
+            }
+            (Pending::LocateMap(from), Answer::Path(Some(to))) => {
+                self.collection_map_located(&from, to);
             }
             (Pending::Restore(queue), Answer::Restore(restore)) => {
                 self.restore_answered(queue, restore);
@@ -1108,6 +1202,8 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+mod collections_tests;
 #[cfg(test)]
 mod commands_tests;
 #[cfg(test)]

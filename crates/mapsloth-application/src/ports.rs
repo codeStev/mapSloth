@@ -10,6 +10,7 @@ use std::{
 };
 
 use mapsloth_domain::{
+    collection::Collection,
     color::Color,
     geometry::Point,
     id::ObjectId,
@@ -38,6 +39,21 @@ pub trait SceneRepository: Send + Sync {
     /// Stores `scene` at `path`, replacing what's there only once the new
     /// content is complete.
     fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError>;
+}
+
+/// Keeps map collections (ADR-0119), implemented by `mapsloth-adapter-file`.
+/// The maps' files are absolute in the domain; how the store writes them
+/// is its own business.
+pub trait CollectionStore: Send + Sync {
+    /// Reads the collection stored at `path`.
+    fn load(&self, path: &Path) -> Result<Collection, RepositoryError>;
+
+    /// Stores `collection` at `path`, replacing what's there only once the
+    /// new content is complete.
+    fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError>;
+
+    /// Whether there is a file at `path` (a map moved away is missing).
+    fn exists(&self, path: &Path) -> bool;
 }
 
 /// A recovery copy of a document with unsaved changes (autosave).

@@ -3,6 +3,8 @@
 //! lately, the VTT connections, the print settings — restored and stored the same way by both
 //! UIs. The UIs add their own (view switches, theme, layout).
 
+use std::path::Path;
+
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::{color::Color, scene::ContentHash};
 
@@ -17,6 +19,9 @@ const LIBRARY_FOR_TOOL: &str = "libraryForTool";
 /// The library's switch "Recent" in the settings' layout.
 const LIBRARY_RECENT: &str = "libraryRecent";
 
+/// The open map collection's file in the settings' layout.
+const COLLECTION: &str = "collection";
+
 impl Session {
     /// Takes over the session's share of `settings`.
     pub fn restore_settings(&mut self, settings: &Settings) {
@@ -29,6 +34,9 @@ impl Session {
         let on = |key: &str| settings.layout.get(key).is_some_and(|v| v == "true");
         self.set_for_tool(on(LIBRARY_FOR_TOOL));
         self.set_show_recent(on(LIBRARY_RECENT));
+        if let Some(path) = settings.layout.get(COLLECTION).filter(|p| !p.is_empty()) {
+            self.restore_collection(Path::new(path));
+        }
         self.restore_vtt_settings(settings.links.clone());
         self.restore_print_form(PrintForm::restored(&settings.layout));
     }
@@ -51,6 +59,11 @@ impl Session {
         ] {
             settings.layout.insert(key.to_string(), on.to_string());
         }
+        let collection = self.collection_path().map(Path::to_string_lossy);
+        settings.layout.insert(
+            COLLECTION.to_string(),
+            collection.unwrap_or_default().into_owned(),
+        );
         settings.links = self.vtt_settings();
         self.print_form().store(&mut settings.layout);
     }

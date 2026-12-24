@@ -1,7 +1,8 @@
 //! Driven adapter: SceneRepository backed by sloth-format (.slothmap files),
-//! the autosave recovery store, the prefab store, the settings file and
+//! map collections, the autosave recovery store, the prefab store, the settings file and
 //! secrets (the system's password store, ADR-0078).
 
+mod collections;
 mod mapping;
 mod prefabs;
 mod recovery;
@@ -10,6 +11,7 @@ mod settings;
 
 use std::{path::Path, time::UNIX_EPOCH};
 
+pub use collections::FileCollectionStore;
 use mapsloth_application::ports::{RepositoryError, SceneRepository, StoredMap};
 use mapsloth_domain::scene::Scene;
 pub use prefabs::FilePrefabStore;

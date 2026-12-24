@@ -9,6 +9,7 @@ use std::{
 };
 
 use mapsloth_domain::{
+    collection::Collection,
     color::Appearance,
     geometry::Point,
     id::SceneId,
@@ -19,8 +20,8 @@ use crate::{
     document::{Document, new_scene},
     ports::{
         AssetError, AssetFacets, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
-        ImportReport, PackInfo, PrefabInfo, PrefabStore, Recovery, RecoveryStore, RepositoryError,
-        SceneRepository, SequentialIdGenerator, StoredMap,
+        CollectionStore, ImportReport, PackInfo, PrefabInfo, PrefabStore, Recovery, RecoveryStore,
+        RepositoryError, SceneRepository, SequentialIdGenerator, StoredMap,
     },
 };
 
@@ -56,6 +57,28 @@ impl SceneRepository for MemorySceneRepository {
     fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
         locked(&self.0).insert(path.to_path_buf(), scene.clone());
         Ok(())
+    }
+}
+
+/// Collections in memory, by path.
+#[derive(Debug, Default)]
+pub struct MemoryCollectionStore(Mutex<HashMap<PathBuf, Collection>>);
+
+impl CollectionStore for MemoryCollectionStore {
+    fn load(&self, path: &Path) -> Result<Collection, RepositoryError> {
+        locked(&self.0)
+            .get(path)
+            .cloned()
+            .ok_or(RepositoryError::NotFound)
+    }
+
+    fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError> {
+        locked(&self.0).insert(path.to_path_buf(), collection.clone());
+        Ok(())
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        locked(&self.0).contains_key(path)
     }
 }
 

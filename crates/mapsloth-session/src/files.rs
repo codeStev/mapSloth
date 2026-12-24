@@ -17,9 +17,9 @@ use mapsloth_plugin_api::{DocumentError, Importer};
 use crate::{After, Context, Event, FileFilter, PathRequest, Pending, Session};
 
 /// MapSloth's own map files.
-const MAP_EXTENSION: &str = "slothmap";
+pub(crate) const MAP_EXTENSION: &str = "slothmap";
 
-fn map_filter() -> FileFilter {
+pub(crate) fn map_filter() -> FileFilter {
     FileFilter {
         name: "MapSloth map".into(),
         extensions: vec![MAP_EXTENSION.into()],
@@ -82,7 +82,17 @@ impl Session {
                     Pending::OpenPath,
                 );
             }
-            After::Close => self.close_allowed = true,
+            After::Close => {
+                // Other maps of the collection may have unsaved changes too:
+                // each is shown and asked about.
+                if self.show_unsaved_aside() {
+                    self.confirm(After::Close, cx);
+                } else {
+                    self.close_allowed = true;
+                }
+            }
+            After::Switch(path) => self.show_map(&path),
+            After::AddToCollection => self.add_shown_map(),
             After::Follow(target) => self.open_elsewhere(&target),
         }
     }
@@ -141,6 +151,7 @@ impl Session {
             .path()
             .map(Path::to_path_buf)
             .unwrap_or_default();
+        self.map_saved(&saved);
         self.set_status(format!("Saved to {}", saved.display()));
         Ok(saved)
     }
@@ -160,6 +171,13 @@ impl Session {
             .cloned();
         if let Some(importer) = importer {
             return self.import(importer.as_ref(), path, cx);
+        }
+        // Unsaved changes of a map set aside aren't lost to its file.
+        if let Some(aside) = self.take_aside(path) {
+            self.show_aside(aside);
+            let status = format!("Opened {}", path.display());
+            self.set_status(status.clone());
+            return Ok(status);
         }
         let document = Document::open(self.ports.repository.as_ref(), path).map_err(|error| {
             DocumentError::File {
@@ -252,8 +270,11 @@ impl Session {
         }
         match autosave::restore(self.ports.recovery.as_ref(), &recovery) {
             Ok(document) => {
-                self.set_document(document);
+                let more = self.restored(document, &recovery.key);
                 self.set_status(format!("Restored “{}” – save to keep it", recovery.name));
+                if more {
+                    self.offer_next(queue);
+                }
             }
             Err(e) => {
                 self.set_status(format!("Could not restore “{}”: {e}", recovery.name));
