@@ -38,7 +38,11 @@ class ExportTest {
     fun open() {
         folder = tmp.newFolder("maps")
         val core =
-            testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, folder, sharer = { shared = it })
+            testCore(
+                ApplicationProvider.getApplicationContext<Context>().filesDir,
+                folder,
+                testOutputs(sharer = { shared = it })
+            )
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
         press("create-map")

@@ -39,7 +39,7 @@ class PrintTest {
     @Before
     fun open() {
         val files = ApplicationProvider.getApplicationContext<Context>().filesDir
-        core = testCore(files, tmp.newFolder("maps"), printer = { printed = it })
+        core = testCore(files, tmp.newFolder("maps"), testOutputs(printer = { printed = it }))
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
         // A small poster, soon written.

@@ -209,6 +209,9 @@ private fun AssetFilters(
         ) {
             Text("Choose packs…")
         }
+        var sharing by remember { mutableStateOf(false) }
+        OutlinedButton({ sharing = true }, Modifier.testTag("network-shares")) { Text("Network share…") }
+        if (sharing) SharesDialog(core.shares, importing) { sharing = false }
         OutlinedButton(
             onClick = { core.send(Intent.ImportFolder) },
             Modifier.testTag("import-folder"),
