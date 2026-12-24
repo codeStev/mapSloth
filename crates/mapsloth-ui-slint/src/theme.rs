@@ -1,154 +1,20 @@
-//! Themes (ADR-0063): token files in the `tokens.json` format with a `base`
-//! and only the tokens they override. Moss Dark is `tokens.json` itself;
-//! light themes start from Parchment Light. Built-in ones come from
-//! `sloth-ui`, the user's own from `<config dir>/themes/*.json`. Picking
-//! one sets the window's `Tokens`; Slint redraws with them.
+//! Themes on the desktop (ADR-0063): the files come from
+//! `sloth_ui::themes`, the user's own from `<config dir>/themes/*.json`.
+//! Picking one sets the window's `Tokens`; Slint redraws with them.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::path::Path;
 
-use serde_json::Value;
 use slint::{Color, ComponentHandle, SharedString};
+use sloth_ui::themes::{
+    Color as TokenColor, DEFAULT, SYSTEM, SYSTEM_NAME, Theme, compact_factor, contrast_problems,
+    length, load, pick,
+};
 
 use crate::{MainWindow, Shared, State, action, generated::Tokens, with_state};
 
-/// The default theme's id.
-pub const DEFAULT: &str = "moss-dark";
-/// The light base's id (what `system` picks on a light desktop).
-const LIGHT: &str = "parchment-light";
-/// The setting that follows the desktop's dark or light mode.
-pub const SYSTEM: &str = "system";
 /// The `density` setting's values.
 pub const COMPACT: &str = "compact";
 const COMFORTABLE: &str = "comfortable";
-/// The token families a theme may set.
-const FAMILIES: [&str; 5] = ["color", "spacing", "radius", "size", "style"];
-
-/// A theme with every token resolved.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Theme {
-    pub id: String,
-    pub name: String,
-    /// Built on the light base.
-    pub light: bool,
-    /// Token name → value as written (`#rrggbb[aa]`, `12px`, `islands`).
-    pub tokens: BTreeMap<String, String>,
-}
-
-/// A theme file's own tokens, its name and base.
-fn read(json: &str) -> Result<(String, bool, BTreeMap<String, String>), String> {
-    let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let first_theme = v["color"]["themes"][0]["id"].as_str().unwrap_or_default();
-    let mut tokens = BTreeMap::new();
-    for family in FAMILIES {
-        for t in v[family]["tokens"].as_array().into_iter().flatten() {
-            let Some(name) = t["name"].as_str() else {
-                continue;
-            };
-            // tokens.json may give a value per theme: take the first's.
-            let value = t["value"]
-                .as_str()
-                .or_else(|| t["value"][first_theme].as_str());
-            if let Some(value) = value {
-                tokens.insert(name.to_string(), value.to_string());
-            }
-        }
-    }
-    let name = v["name"].as_str().unwrap_or_default().to_string();
-    let light = v["base"].as_str() == Some("light");
-    Ok((name, light, tokens))
-}
-
-/// The themes to choose from: Moss Dark, the built-in ones, then the
-/// user's (by file name), and what was wrong with files that were skipped.
-pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
-    let mut problems = Vec::new();
-    let (_, _, base) = read(sloth_ui::TOKENS).expect("sloth-ui's tokens.json is valid");
-    let mut files: Vec<(String, String)> = sloth_ui::THEMES
-        .iter()
-        .map(|(id, json)| ((*id).to_string(), (*json).to_string()))
-        .collect();
-    if let Some(dir) = user_dir {
-        let mut own: Vec<(String, String)> = fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .filter_map(|p| {
-                let id = p.file_stem()?.to_string_lossy().into_owned();
-                Some((id, fs::read_to_string(&p).ok()?))
-            })
-            .collect();
-        own.sort();
-        files.extend(own);
-    }
-    let mut themes = vec![Theme {
-        id: DEFAULT.into(),
-        name: "Moss Dark".into(),
-        light: false,
-        tokens: base.clone(),
-    }];
-    let mut light_base = base.clone();
-    for (id, json) in files {
-        if themes.iter().any(|t| t.id == id) || id == SYSTEM {
-            problems.push(format!("Theme {id}: the name is taken"));
-            continue;
-        }
-        match read(&json) {
-            Ok((name, light, own)) => {
-                let mut tokens = if light {
-                    light_base.clone()
-                } else {
-                    base.clone()
-                };
-                let unknown: Vec<&String> = own.keys().filter(|k| !base.contains_key(*k)).collect();
-                if !unknown.is_empty() {
-                    problems.push(format!("Theme {id}: unknown tokens {unknown:?}"));
-                }
-                // The map doesn't follow the theme: its overlays' canvas
-                // tokens stay as they are (ADR-0063).
-                let canvas: Vec<&String> = own.keys().filter(|k| is_canvas(k)).collect();
-                if !canvas.is_empty() {
-                    problems.push(format!(
-                        "Theme {id}: canvas tokens are the same in every theme, ignored: {canvas:?}"
-                    ));
-                }
-                tokens.extend(
-                    own.into_iter()
-                        .filter(|(k, _)| base.contains_key(k) && !is_canvas(k)),
-                );
-                if id == LIGHT {
-                    light_base = tokens.clone();
-                }
-                themes.push(Theme {
-                    name: if name.is_empty() { id.clone() } else { name },
-                    id,
-                    light,
-                    tokens,
-                });
-            }
-            Err(e) => problems.push(format!("Theme {id}: {e}")),
-        }
-    }
-    (themes, problems)
-}
-
-/// Whether `token` colours the map's overlays (`canvas-…`), which no theme
-/// changes.
-fn is_canvas(token: &str) -> bool {
-    token.starts_with("canvas-")
-}
-
-/// The theme for the setting `choice` (`system`: by the desktop's mode).
-pub fn pick<'a>(themes: &'a [Theme], choice: &str, system_dark: bool) -> &'a Theme {
-    let id = match choice {
-        SYSTEM if system_dark => DEFAULT,
-        SYSTEM => LIGHT,
-        id => id,
-    };
-    themes.iter().find(|t| t.id == id).unwrap_or(&themes[0])
-}
-
 /// The themes to choose from and the choice (a theme id or `system`).
 #[derive(Default)]
 pub struct Themes {
@@ -169,18 +35,6 @@ impl Themes {
     }
 }
 
-/// Compact's density factor (`density-compact` in `tokens.json`).
-fn compact_factor() -> f32 {
-    let v: Value = serde_json::from_str(sloth_ui::TOKENS).unwrap_or_default();
-    v["scale"]["tokens"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|t| t["name"] == "density-compact")
-        .and_then(|t| t["value"].as_str()?.parse().ok())
-        .unwrap_or(0.8)
-}
-
 /// Switches between Comfortable and Compact and draws with it.
 pub fn set_density(ui: &MainWindow, s: &mut State, compact: bool) {
     s.themes.compact = compact;
@@ -193,7 +47,7 @@ pub fn set_density(ui: &MainWindow, s: &mut State, compact: bool) {
 /// View menu; problems with the user's files go to the status bar.
 pub fn start(ui: &MainWindow, s: &mut State, user_dir: Option<&Path>) {
     let (list, problems) = load(user_dir);
-    let mut names: Vec<SharedString> = vec!["Follow the system".into()];
+    let mut names: Vec<SharedString> = vec![SYSTEM_NAME.into()];
     names.extend(list.iter().map(|t| SharedString::from(t.name.as_str())));
     ui.set_theme_names(slint::ModelRc::new(slint::VecModel::from(names)));
     s.themes.list = list;
@@ -261,30 +115,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
 }
 
-/// `#rgb`, `#rrggbb` or `#rrggbbaa`.
-fn color(hex: &str) -> Option<Color> {
-    let h = hex.strip_prefix('#')?;
-    let n = |i: usize, len: usize| u8::from_str_radix(h.get(i..i + len)?, 16).ok();
-    match h.len() {
-        3 => Some(Color::from_rgb_u8(
-            n(0, 1)? * 17,
-            n(1, 1)? * 17,
-            n(2, 1)? * 17,
-        )),
-        6 => Some(Color::from_rgb_u8(n(0, 2)?, n(2, 2)?, n(4, 2)?)),
-        8 => Some(Color::from_argb_u8(n(6, 2)?, n(0, 2)?, n(2, 2)?, n(4, 2)?)),
-        _ => None,
-    }
-}
-
-/// `12px` or `12`.
-fn length(value: &str) -> Option<f32> {
-    value
-        .strip_suffix("px")
-        .unwrap_or(value)
-        .trim()
-        .parse()
-        .ok()
+/// The colour a token's value is.
+fn color(value: &str) -> Option<Color> {
+    let c = TokenColor::parse(value)?;
+    Some(Color::from_argb_u8(c.alpha, c.red, c.green, c.blue))
 }
 
 /// How a token is set on the window.
@@ -379,60 +213,6 @@ pub fn apply(ui: &MainWindow, theme: &Theme, density: f32) {
     }
 }
 
-/// Relative luminance (WCAG 2) of `c` laid over `under`.
-fn luminance(c: Color, under: Color) -> f64 {
-    let a = f64::from(c.alpha()) / 255.0;
-    let mix = |x: u8, y: u8| (f64::from(x) * a + f64::from(y) * (1.0 - a)) / 255.0;
-    let lin = |v: f64| {
-        if v <= 0.040_45 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(mix(c.red(), under.red()))
-        + 0.7152 * lin(mix(c.green(), under.green()))
-        + 0.0722 * lin(mix(c.blue(), under.blue()))
-}
-
-/// The contrast ratio of `fg` on `bg` (1 to 21).
-fn contrast(fg: Color, bg: Color) -> f64 {
-    let (a, b) = (luminance(fg, bg), luminance(bg, bg));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-/// What fails ADR-0063's contrast rules: text 4.5:1 and control borders,
-/// accents and icons 3:1 on the surfaces they are used on.
-pub fn contrast_problems(theme: &Theme) -> Vec<String> {
-    let get = |n: &str| theme.tokens.get(n).and_then(|v| color(v));
-    let rules: [(&str, &[&str], f64); 4] = [
-        ("ink", &["ground", "panel", "raised"], 4.5),
-        ("ink-muted", &["panel", "raised"], 4.5),
-        ("edge", &["panel", "raised"], 3.0),
-        ("on-accent", &["moss", "torch", "ember"], 4.5),
-    ];
-    let accents: [(&str, &[&str], f64); 4] = [
-        ("moss", &["panel", "raised"], 3.0),
-        ("torch", &["panel", "raised"], 3.0),
-        ("rune", &["panel", "raised"], 3.0),
-        ("ember", &["panel", "raised"], 3.0),
-    ];
-    let mut out = Vec::new();
-    for (fg, bgs, min) in rules.into_iter().chain(accents) {
-        for bg in bgs {
-            let (Some(f), Some(b)) = (get(fg), get(bg)) else {
-                out.push(format!("{fg} on {bg}: not a colour"));
-                continue;
-            };
-            let ratio = contrast(f, b);
-            if ratio < min {
-                out.push(format!("{fg} on {bg}: {ratio:.1}:1, needs {min}:1"));
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,102 +227,8 @@ mod tests {
     }
 
     #[test]
-    fn canvas_tokens_are_the_same_in_every_theme() {
-        let (themes, _) = load(None);
-        let canvas = |t: &Theme| -> Vec<(String, String)> {
-            t.tokens
-                .iter()
-                .filter(|(k, _)| is_canvas(k))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect()
-        };
-        assert!(!canvas(&themes[0]).is_empty());
-        for t in &themes {
-            assert_eq!(canvas(t), canvas(&themes[0]), "{}", t.id);
-        }
-    }
-
-    #[test]
-    fn built_in_themes_pass_the_contrast_test() {
-        let (themes, _) = load(None);
-        assert_eq!(
-            themes.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
-            [
-                "moss-dark",
-                "parchment-light",
-                "islands-dark",
-                "high-contrast"
-            ]
-        );
-        for t in &themes {
-            assert_eq!(contrast_problems(t), Vec::<String>::new(), "{}", t.id);
-        }
-    }
-
-    #[test]
-    fn high_contrast_reaches_seven_to_one() {
-        let (themes, _) = load(None);
-        let t = pick(&themes, "high-contrast", true);
-        let get = |n: &str| color(&t.tokens[n]).unwrap();
-        for fg in ["ink", "ink-muted", "edge", "moss", "torch", "rune", "ember"] {
-            for bg in ["ground", "panel", "raised"] {
-                let ratio = contrast(get(fg), get(bg));
-                assert!(ratio >= 7.0, "{fg} on {bg}: {ratio:.1}:1");
-            }
-        }
-        for bg in ["moss", "torch", "ember"] {
-            assert!(
-                contrast(get("on-accent"), get(bg)) >= 7.0,
-                "on-accent on {bg}"
-            );
-        }
-    }
-
-    #[test]
-    fn themes_start_from_their_base() {
-        let (themes, _) = load(None);
-        let islands = pick(&themes, "islands-dark", true);
-        assert_eq!(islands.tokens["ground"], "#0b0c0e");
-        assert_eq!(
-            islands.tokens["moss"], themes[0].tokens["moss"],
-            "from Moss Dark"
-        );
-        assert_eq!(islands.tokens["panel-style"], "islands");
-        let light = pick(&themes, "parchment-light", true);
-        assert_eq!(light.tokens["panel-style"], "flush");
-        // Parchment Light sets every colour but the map's: nothing dark is
-        // left.
-        let (_, _, own) = read(sloth_ui::THEMES[0].1).unwrap();
-        for (name, value) in &themes[0].tokens {
-            if color(value).is_some() && !is_canvas(name) {
-                assert!(own.contains_key(name), "Parchment Light lacks {name}");
-            }
-        }
-    }
-
-    #[test]
-    fn system_follows_the_desktop_and_unknown_ids_fall_back() {
-        let (themes, _) = load(None);
-        assert_eq!(pick(&themes, SYSTEM, true).id, "moss-dark");
-        assert_eq!(pick(&themes, SYSTEM, false).id, "parchment-light");
-        assert_eq!(pick(&themes, "gone", false).id, "moss-dark");
-    }
-
-    #[test]
     fn density_scales_gaps_and_controls_only() {
-        assert!((compact_factor() - 0.8).abs() < 1e-6, "from tokens.json");
         assert!(dense("space-3") && dense("control-h") && dense("tool-size"));
         assert!(!dense("radius-md") && !dense("panel-w"));
-    }
-
-    #[test]
-    fn hex_colours_and_lengths_parse() {
-        assert_eq!(color("#fff"), Some(Color::from_rgb_u8(255, 255, 255)));
-        assert_eq!(
-            color("#8fca7a24"),
-            Some(Color::from_argb_u8(0x24, 0x8f, 0xca, 0x7a))
-        );
-        assert_eq!(color("red"), None);
-        assert_eq!(length("12px"), Some(12.0));
     }
 }

@@ -12,7 +12,7 @@ repository.workspace = true
 mapsloth-session.workspace = true
 slint.workspace = true
 # The suite's components and tokens, imported as @sloth-ui (ADR-0060).
-sloth-ui.workspace = true
+sloth-ui = { workspace = true, features = ["components"] }
 # Theme files (ADR-0063), the adapter's own format (ADR-0053).
 serde_json.workspace = true
 raw-window-handle.workspace = true

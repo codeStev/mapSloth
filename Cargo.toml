@@ -54,7 +54,7 @@ mapsloth-export-image = { path = "crates/mapsloth-export-image" }
 mapsloth-export-pdf = { path = "crates/mapsloth-export-pdf" }
 mapsloth-import-dungeondraft = { path = "crates/mapsloth-import-dungeondraft" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
-sloth-ui = { path = "crates/sloth-ui" }
+sloth-ui = { path = "crates/sloth-ui", default-features = false }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
 mapsloth-session = { path = "crates/mapsloth-session" }
