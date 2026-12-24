@@ -5,10 +5,12 @@
 //! Android app in Kotlin, through UniFFI's names (`Intent.FitView`,
 //! `.widthPx`). Until Android has caught up (end of phase 4), what it
 //! lacks today is a frozen backlog that may only shrink (ADR-0107).
-//! Semantic element ids join with the scenario runners.
+//! Semantic element ids join with the scenario runners. The tool panels'
+//! widgets and events, the session's queries and the Android bridge are
+//! scanned too, and no UI reads the map's elements itself (ADR-0113).
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -34,6 +36,19 @@ pub struct Contract {
     pub intents: BTreeSet<String>,
     /// `<Struct>.<field>` for every public field of view state.
     pub fields: BTreeSet<String>,
+    /// `Session::<method>` for every public method of the session: what
+    /// one UI asks, the other asks too (ADR-0113).
+    pub queries: BTreeSet<String>,
+    /// The queries each query asks itself.
+    asks: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Contract {
+    fn has(&self, item: &str) -> bool {
+        [&self.intents, &self.fields, &self.queries]
+            .iter()
+            .any(|items| items.contains(item))
+    }
 }
 
 /// A declared difference: `item` isn't in the UI of `platform`.
@@ -45,6 +60,9 @@ pub struct Difference {
     pub platform: String,
     /// Why.
     pub reason: String,
+    /// The UI uses the item, but not as the other one does (`partial =
+    /// true`, ADR-0113).
+    pub partial: bool,
 }
 
 /// The files ending in `ext` under `dir` (not recursing into `skip` names).
@@ -120,6 +138,7 @@ fn top_level_lines(body: &str) -> Vec<&str> {
 /// tests' format).
 pub fn contract(session: &Path) -> Contract {
     let mut c = Contract::default();
+    let mut bodies = Vec::new();
     for file in sources(session, &[], ".rs") {
         let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if name.ends_with("_tests.rs")
@@ -133,50 +152,232 @@ pub fn contract(session: &Path) -> Contract {
             continue;
         };
         for kind in ["Intent", "Event"] {
-            let Some(at) = text.find(&format!("pub enum {kind} {{")) else {
-                continue;
-            };
-            for line in top_level_lines(block(&text, at)) {
-                let word: String = line
-                    .trim()
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                if is_ident(&word) && word.chars().next().is_some_and(char::is_uppercase) {
-                    c.intents.insert(format!("{kind}::{word}"));
-                }
+            c.intents.extend(variants(&text, kind));
+        }
+        for (name, fields) in structs(&text) {
+            if !INPUTS.contains(&name.as_str()) {
+                c.fields.extend(fields);
             }
         }
-        let mut from = 0;
-        while let Some(i) = text[from..].find("\npub struct ") {
-            let at = from + i + "\npub struct ".len();
-            from = at;
-            let name: String = text[at..]
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        for (query, body) in methods(&text, "Session") {
+            bodies.push((query.clone(), body));
+            c.queries.insert(query);
+        }
+    }
+    for (query, body) in bodies {
+        let asked = c
+            .queries
+            .iter()
+            .filter(|other| uses(&body, &format!("self.{}", method(other))))
+            .cloned()
+            .collect();
+        c.asks.insert(query, asked);
+    }
+    c
+}
+
+/// The method's name in `<Type>::<method>`.
+fn method(item: &str) -> &str {
+    item.rsplit(':').next().unwrap_or_default()
+}
+
+/// The identifier `text` starts with.
+fn word(text: &str) -> String {
+    text.chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect()
+}
+
+/// `<kind>::<Variant>` for the variants of `pub enum <kind>` in `text`.
+fn variants(text: &str, kind: &str) -> Vec<String> {
+    let Some(at) = text.find(&format!("pub enum {kind} {{")) else {
+        return Vec::new();
+    };
+    top_level_lines(block(text, at))
+        .into_iter()
+        .map(|line| word(line.trim()))
+        .filter(|w| is_ident(w) && w.starts_with(char::is_uppercase))
+        .map(|w| format!("{kind}::{w}"))
+        .collect()
+}
+
+/// Every top-level `pub struct` with fields in `text`: its name and
+/// `<Struct>.<field>` for each public one.
+fn structs(text: &str) -> Vec<(String, Vec<String>)> {
+    const START: &str = "\npub struct ";
+    text.match_indices(START)
+        .filter_map(|(i, _)| {
+            let at = i + START.len();
+            let name = word(&text[at..]);
+            if !text[at + name.len()..].trim_start().starts_with('{') {
+                return None;
+            }
+            let fields = top_level_lines(block(text, at))
+                .into_iter()
+                .filter_map(|line| line.trim().strip_prefix("pub "))
+                .map(word)
+                .filter(|f| is_ident(f))
+                .map(|f| format!("{name}.{f}"))
                 .collect();
-            if INPUTS.contains(&name.as_str()) {
-                continue;
-            }
-            let rest = &text[at + name.len()..];
-            if !rest.trim_start().starts_with('{') {
-                continue;
-            }
-            for line in top_level_lines(block(&text, at)) {
-                let Some(field) = line.trim().strip_prefix("pub ") else {
-                    continue;
-                };
-                let field: String = field
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                    .collect();
-                if is_ident(&field) {
-                    c.fields.insert(format!("{name}.{field}"));
-                }
+            Some((name, fields))
+        })
+        .collect()
+}
+
+/// `<ty>::<method>` and its body for the public methods in the `impl <ty>`
+/// blocks of `text` (constructors, which take no `self`, left out).
+fn methods(text: &str, ty: &str) -> Vec<(String, String)> {
+    let start = format!("\nimpl {ty} {{");
+    let mut out = Vec::new();
+    for (i, _) in text.match_indices(&start) {
+        let body = block(text, i);
+        for (at, m) in body.match_indices("\n    pub fn ") {
+            let rest = &body[at + m.len()..];
+            let takes = rest.split(')').next().unwrap_or_default();
+            if takes.contains("self") {
+                out.push((format!("{ty}::{}", word(rest)), block(rest, 0).into()));
             }
         }
     }
-    c
+    out
+}
+
+/// The tool panels and overlays every UI draws (ADR-0036), from the plugin
+/// API's `tool.rs`: what there is to draw and to send back.
+fn panels(tool: &str, c: &mut Contract) {
+    for kind in ["PanelEvent", "Widget", "Shape", "Cursor"] {
+        c.intents.extend(variants(tool, kind));
+    }
+    for (name, fields) in structs(tool) {
+        if ["Panel", "AssetItem", "ListRow", "Style"].contains(&name.as_str()) {
+            c.fields.extend(fields);
+        }
+    }
+    // The widgets' own fields, by name: `Widget.removable`.
+    if let Some(at) = tool.find("pub enum Widget {") {
+        for line in block(tool, at).lines() {
+            let line = line.trim();
+            let field = word(line);
+            if field.starts_with(char::is_lowercase) && line[field.len()..].starts_with(':') {
+                c.fields.insert(format!("Widget.{field}"));
+            }
+        }
+    }
+}
+
+/// Bridge structs Kotlin fills in rather than reads.
+const BRIDGE_INPUTS: &[&str] = &["Dirs", "Frame"];
+
+/// What the Android bridge in `dir` offers Kotlin and Kotlin doesn't use:
+/// its functions (`MapSloth::<function>`) and its records' fields.
+fn unused_bridge(dir: &Path, kotlin: &str) -> (Contract, Vec<String>) {
+    let mut c = Contract::default();
+    for file in sources(dir, &[], ".rs") {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        let offered = methods(&text, "MapSloth").into_iter().map(|(name, _)| name);
+        c.queries.extend(offered);
+        for (name, fields) in structs(&text) {
+            if !BRIDGE_INPUTS.contains(&name.as_str()) {
+                c.fields.extend(fields);
+            }
+        }
+    }
+    let unused = c
+        .queries
+        .iter()
+        .chain(&c.fields)
+        .filter(|item| {
+            let name = item.rsplit(['.', ':']).next().unwrap_or_default();
+            !uses(kotlin, &format!(".{}", camel(name)))
+        })
+        .cloned()
+        .collect();
+    (c, unused)
+}
+
+/// The queries only the other UI asks: `Session::x` that `there` calls
+/// and `here` doesn't, nor any query it calls. What neither asks is for
+/// services and tests.
+fn unasked(contract: &Contract, here: &str, there: &str) -> Vec<String> {
+    let mut asked = BTreeSet::new();
+    let mut next: Vec<&String> = contract
+        .queries
+        .iter()
+        .filter(|q| calls(here, method(q)))
+        .collect();
+    while let Some(query) = next.pop() {
+        if asked.insert(query) {
+            next.extend(contract.asks.get(query).into_iter().flatten());
+        }
+    }
+    contract
+        .queries
+        .iter()
+        .filter(|q| calls(there, method(q)) && !asked.contains(q))
+        .cloned()
+        .collect()
+}
+
+/// Whether `text` calls (or names) method `name`.
+fn calls(text: &str, name: &str) -> bool {
+    uses(text, &format!(".{name}")) || uses(text, &format!("::{name}"))
+}
+
+/// What a UI may read off the scene itself: facts about the map as a whole.
+const FACTS_OF_THE_MAP: &[&str] = &["size", "grid", "darkness", "level"];
+
+/// Files of the UI in `ui` that read more off the scene than those facts
+/// instead of asking the session: a mark built there is one the other UI
+/// can't have (ADR-0113).
+fn reads_the_map(ui: &Path, skip: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in sources(ui, skip, ".rs") {
+        let text = fs::read_to_string(&file).unwrap_or_default();
+        // Chains over several lines read as one.
+        let text: String = without_tests(&text).split_whitespace().collect();
+        if !text.contains(".scene()") {
+            continue;
+        }
+        let mut read = BTreeSet::new();
+        for (i, by) in text.match_indices(".scene()") {
+            let rest = &text[i + by.len()..];
+            match rest.strip_prefix('.') {
+                Some(rest) => read.insert(word(rest)),
+                // `let scene = ….scene();`: what is read off it is below.
+                None if rest.starts_with(';') => false,
+                None => read.insert("elements (it is handed on)".into()),
+            };
+        }
+        for (i, by) in text.match_indices("scene.") {
+            read.insert(word(&text[i + by.len()..]));
+        }
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        for what in read
+            .iter()
+            .filter(|w| !FACTS_OF_THE_MAP.contains(&w.as_str()))
+        {
+            out.push(format!(
+                "{name}: reads the scene's {what} itself: let the session say what to show, for both UIs (ADR-0113)"
+            ));
+        }
+    }
+    out
+}
+
+/// Whether `text` uses `item` other than as a pattern: `Kind::Variant {
+/// id, .. }` only looks at one.
+fn makes(text: &str, item: &str) -> bool {
+    text.match_indices(item).any(|(i, _)| {
+        let rest = &text[i + item.len()..];
+        if rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            return false;
+        }
+        let body = match rest.trim_start().strip_prefix('{') {
+            Some(body) => body.split('}').next().unwrap_or_default(),
+            None => "",
+        };
+        !body.trim_end().ends_with("..")
+    })
 }
 
 /// Whether `needle` occurs in `text` as a whole name (not followed by more
@@ -192,8 +393,16 @@ fn joined(files: &[PathBuf]) -> String {
     files
         .iter()
         .filter_map(|f| fs::read_to_string(f).ok())
+        .map(|text| without_tests(&text).to_string())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A Rust file without its test module (`mod tests { … }` at its end).
+fn without_tests(text: &str) -> &str {
+    text.split("#[cfg(test)]\nmod tests {")
+        .next()
+        .unwrap_or_default()
 }
 
 /// The items of `contract` that the Rust UI in `ui` doesn't use: intents
@@ -203,7 +412,14 @@ pub fn missing(contract: &Contract, ui: &Path, skip: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = contract
         .intents
         .iter()
-        .filter(|i| !uses(&text, i))
+        .filter(|i| {
+            // Panel events are the UI's to send; matching on one isn't.
+            if i.starts_with("PanelEvent::") {
+                !makes(&text, i)
+            } else {
+                !uses(&text, i)
+            }
+        })
         .cloned()
         .collect();
     for item in &contract.fields {
@@ -217,6 +433,28 @@ pub fn missing(contract: &Contract, ui: &Path, skip: &[&str]) -> Vec<String> {
         }
     }
     out
+}
+
+/// What the Kotlin mirror calls a variant otherwise (`List` would hide
+/// Kotlin's own).
+const RENAMED: &[(&str, &str)] = &[("Widget::List", "Widget::Rows")];
+
+/// Whether Kotlin `text` names `Kind::Variant` as UniFFI does: `Kind.Variant`,
+/// or `Kind.VARIANT` in an enum without data.
+fn names_variant(text: &str, item: &str) -> bool {
+    let item = RENAMED
+        .iter()
+        .find(|(rust, _)| *rust == item)
+        .map_or(item, |(_, kotlin)| kotlin);
+    let (kind, variant) = item.split_once("::").unwrap_or_default();
+    let mut constant = String::new();
+    for c in variant.chars() {
+        if c.is_ascii_uppercase() && !constant.is_empty() {
+            constant.push('_');
+        }
+        constant.push(c.to_ascii_uppercase());
+    }
+    uses(text, &format!("{kind}.{variant}")) || uses(text, &format!("{kind}.{constant}"))
 }
 
 /// A Rust field's name in UniFFI's Kotlin: `width_px` is `widthPx`.
@@ -250,13 +488,14 @@ pub fn missing_kotlin(contract: &Contract, ui: &Path, typed: bool) -> Vec<String
     let mut out: Vec<String> = contract
         .intents
         .iter()
-        .filter(|i| !uses(&text, &i.replace("::", ".")))
+        .filter(|i| !names_variant(&text, i))
         .cloned()
         .collect();
     for item in &contract.fields {
         let (ty, field) = item.split_once('.').unwrap_or_default();
         let field = format!(".{}", camel(field));
         let read = if typed {
+            // The session's own types and its mirrors of the plugin API's.
             let import = format!("import uniffi.mapsloth_session.{ty}");
             files.iter().any(|f| uses(f, &import) && uses(f, &field))
         } else {
@@ -279,16 +518,24 @@ pub struct Declared {
     pub backlog: Option<Vec<String>>,
 }
 
-type Open = (Option<String>, Option<String>, Option<String>);
+/// A `[[difference]]` table being read.
+#[derive(Default)]
+struct Open {
+    item: Option<String>,
+    platform: Option<String>,
+    reason: Option<String>,
+    partial: bool,
+}
 
 fn finish(d: Option<Open>, out: &mut Vec<Difference>) -> Result<(), String> {
-    if let Some((item, platform, reason)) = d {
-        match (item, platform, reason) {
+    if let Some(d) = d {
+        match (d.item, d.platform, d.reason) {
             (Some(item), Some(platform), Some(reason)) if !reason.trim().is_empty() => {
                 out.push(Difference {
                     item,
                     platform,
                     reason,
+                    partial: d.partial,
                 });
             }
             (item, _, _) => {
@@ -334,7 +581,7 @@ pub fn declarations(text: &str) -> Result<Declared, String> {
         }
         if line == "[[difference]]" {
             finish(current.take(), &mut declared.differences)?;
-            current = Some((None, None, None));
+            current = Some(Open::default());
             in_backlog = false;
             continue;
         }
@@ -367,9 +614,10 @@ pub fn declarations(text: &str) -> Result<Declared, String> {
             return Err(format!("ui-parity.toml: `{line}` outside a [[difference]]"));
         };
         match key.trim() {
-            "item" => d.0 = Some(value),
-            "platform" => d.1 = Some(value),
-            "reason" => d.2 = Some(value),
+            "item" => d.item = Some(value),
+            "platform" => d.platform = Some(value),
+            "reason" => d.reason = Some(value),
+            "partial" => d.partial = value == "true",
             other => return Err(format!("ui-parity.toml: unknown key `{other}`")),
         }
     }
@@ -400,26 +648,25 @@ fn problems_of(
             || declared
                 .differences
                 .iter()
-                .any(|d| d.item == item && d.platform == platform)
+                .any(|d| d.item == item && d.platform == platform && !d.partial)
     };
     for item in missing.iter().filter(|item| !allowed(item)) {
         out.push(format!(
             "{platform}: {item} isn't used (build it in this UI too, or declare the difference in ui-parity.toml)"
         ));
     }
-    let exists = |item: &str| contract.intents.contains(item) || contract.fields.contains(item);
     let declared_here = declared
         .differences
         .iter()
         .filter(|d| d.platform == platform)
-        .map(|d| (d.item.as_str(), "difference"))
-        .chain(backlog.iter().map(|b| (b.as_str(), "backlog entry")));
-    for (item, what) in declared_here {
-        if !exists(item) {
+        .map(|d| (d.item.as_str(), "difference", d.partial))
+        .chain(backlog.iter().map(|b| (b.as_str(), "backlog entry", false)));
+    for (item, what, partial) in declared_here {
+        if !contract.has(item) {
             out.push(format!(
                 "ui-parity.toml: {item} isn't in the session any more: drop the {what}"
             ));
-        } else if !unread.iter().any(|m| m == item) {
+        } else if !partial && !unread.iter().any(|m| m == item) {
             out.push(format!(
                 "ui-parity.toml: {platform} uses {item} now: drop the {what}"
             ));
@@ -434,22 +681,34 @@ fn problems_of(
 /// branch merged into; `None` when it can't be read). The backlog only
 /// shrinks; a base without one lets it be set up (ADR-0107).
 pub fn check(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
-    let contract = contract(&root.join("crates/mapsloth-session/src"));
+    let mut contract = contract(&root.join("crates/mapsloth-session/src"));
+    let tool = root.join("crates/mapsloth-plugin-api/src/tool.rs");
+    panels(&fs::read_to_string(tool).unwrap_or_default(), &mut contract);
     let declared = match fs::read_to_string(root.join("ui-parity.toml")) {
         Ok(text) => declarations(&text)?,
         Err(_) => Declared::default(),
     };
-    let desktop = missing(
-        &contract,
-        &root.join("crates/mapsloth-ui-slint/src"),
-        &["window_tests.rs", "parity.rs"],
-    );
+    let slint = root.join("crates/mapsloth-ui-slint/src");
+    let bridge = root.join("crates/mapsloth-android/src");
+    // Tests, test support and the exhaustiveness module aren't the UI.
+    let skip = ["window_tests.rs", "parity.rs", "testing.rs"];
+    let mut desktop = missing(&contract, &slint, &skip);
     let kotlin = root.join("android/app/src/main/kotlin");
     // Gaps by name; a backlog entry is done only once its type's fields
     // are read where the type is named (ADR-0107).
-    let android = missing_kotlin(&contract, &kotlin, false);
-    let android_typed = missing_kotlin(&contract, &kotlin, true);
-    let mut problems = Vec::new();
+    let mut android = missing_kotlin(&contract, &kotlin, false);
+    let mut android_typed = missing_kotlin(&contract, &kotlin, true);
+    // The session's queries: the bridge asks them for Kotlin.
+    let asks = joined(&sources(&slint, &skip, ".rs"));
+    let bridge_asks = joined(&sources(&bridge, &[], ".rs"));
+    desktop.extend(unasked(&contract, &asks, &bridge_asks));
+    let unasked = unasked(&contract, &bridge_asks, &asks);
+    let (offered, unused) = unused_bridge(&bridge, &joined(&sources(&kotlin, &[], ".kt")));
+    for list in [&mut android, &mut android_typed] {
+        list.extend(unasked.iter().chain(&unused).cloned());
+    }
+    let mut problems = reads_the_map(&slint, &skip);
+    problems.extend(reads_the_map(&bridge, &[]));
     problems_of(
         "desktop",
         &contract,
@@ -458,6 +717,8 @@ pub fn check(root: &Path, base: Option<&str>) -> Result<Vec<String>, String> {
         &declared,
         &mut problems,
     );
+    contract.fields.extend(offered.fields);
+    contract.queries.extend(offered.queries);
     problems_of(
         "android",
         &contract,
@@ -553,7 +814,8 @@ fn labels_agree(contract: &Contract, parity_kt: &str, declared: &Declared) -> Ve
     let arms = kotlin_arms(parity_kt);
     let backlog = declared.backlog.as_deref().unwrap_or_default();
     let mut out = Vec::new();
-    for item in &contract.intents {
+    let named = |i: &&String| i.starts_with("Intent::") || i.starts_with("Event::");
+    for item in contract.intents.iter().filter(named) {
         let in_backlog = backlog.contains(item);
         match arms.iter().find(|(i, _)| i == item) {
             None => out.push(format!("{KOTLIN_PARITY}: {item} has no arm")),
@@ -647,6 +909,129 @@ mod tests {
             "but not of a Row"
         );
         assert_eq!(camel("width_px"), "widthPx");
+    }
+
+    const TOOL: &str = "
+pub struct AssetItem {
+    pub adds: bool,
+}
+
+pub struct Click {
+    pub start: Point,
+}
+
+pub enum Widget {
+    /// A list.
+    List {
+        /// Its rows.
+        rows: Vec<Row>,
+    },
+    Assets {
+        removable: bool,
+    },
+}
+
+pub enum PanelEvent {
+    Remove { id: String },
+}
+
+pub enum Cursor {
+    Default,
+}
+";
+
+    #[test]
+    fn the_panels_are_part_of_the_contract() {
+        let mut c = Contract::default();
+        panels(TOOL, &mut c);
+        let intents: Vec<&str> = c.intents.iter().map(String::as_str).collect();
+        assert_eq!(
+            intents,
+            [
+                "Cursor::Default",
+                "PanelEvent::Remove",
+                "Widget::Assets",
+                "Widget::List"
+            ]
+        );
+        let fields: Vec<&str> = c.fields.iter().map(String::as_str).collect();
+        assert_eq!(
+            fields,
+            ["AssetItem.adds", "Widget.removable", "Widget.rows"],
+            "a click isn't shown"
+        );
+    }
+
+    #[test]
+    fn matching_on_a_panel_event_is_not_sending_it() {
+        let item = "PanelEvent::Remove";
+        assert!(!makes("if let PanelEvent::Remove { id, .. } = e {}", item));
+        assert!(!makes("PanelEvent::RemoveAll { id }", item));
+        assert!(makes("send(PanelEvent::Remove { id, index: 0 })", item));
+        assert!(names_variant("Cursor.DEFAULT ->", "Cursor::Default"));
+        assert!(names_variant("is Widget.Rows ->", "Widget::List"));
+        assert!(!names_variant("Cursor.CROSSHAIR ->", "Cursor::Default"));
+    }
+
+    #[test]
+    fn what_one_ui_asks_the_session_the_other_asks_too() {
+        let c = contract(&fixture().join("session"));
+        let queries: Vec<&str> = c.queries.iter().map(String::as_str).collect();
+        assert_eq!(
+            queries,
+            ["Session::everything", "Session::marks", "Session::title"],
+            "`new` asks nothing"
+        );
+        let desktop = "s.marks(); s.title();";
+        assert_eq!(
+            unasked(&c, "s.everything();", desktop),
+            ["Session::title"],
+            "`everything` asks for the marks"
+        );
+        assert!(unasked(&c, desktop, "").is_empty());
+        assert_eq!(
+            unasked(&c, desktop, "s.everything()"),
+            ["Session::everything"]
+        );
+    }
+
+    #[test]
+    fn what_the_bridge_offers_is_used() {
+        let (offered, unused) =
+            unused_bridge(&fixture().join("bridge"), "session.noteMarks() + view.top");
+        assert_eq!(offered.queries.len(), 2);
+        assert_eq!(unused, ["MapSloth::file_view", "View.is_open"]);
+    }
+
+    #[test]
+    fn a_ui_does_not_read_the_map_itself() {
+        let found = reads_the_map(&fixture().join("ui"), &[]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("lib.rs: reads the scene's notes itself"));
+    }
+
+    #[test]
+    fn a_partial_difference_is_still_used() {
+        let c = contract(&fixture().join("session"));
+        let declare = |item: &str| {
+            declarations(&format!(
+                "[[difference]]\nitem = \"{item}\"\nplatform = \"desktop\"\npartial = true\nreason = \"less\"\n"
+            ))
+            .unwrap()
+        };
+        let lacks = ["Intent::Pick".to_string()];
+        let mut out = Vec::new();
+        problems_of("desktop", &c, &[], &[], &declare("Intent::Open"), &mut out);
+        assert!(out.is_empty(), "{out:?}");
+        problems_of(
+            "desktop",
+            &c,
+            &lacks,
+            &lacks,
+            &declare("Intent::Pick"),
+            &mut out,
+        );
+        assert_eq!(out.len(), 1, "nothing partial about lacking it: {out:?}");
     }
 
     const BACKLOG: &str = "[[difference]]\nitem = \"Intent::Undo\"\nplatform = \"desktop\"\nreason = \"r\"\n\n[android-backlog]\nreason = \"catching up\"\nitems = [\n    \"Intent::Undo\",\n    \"Row.label\",\n]\n";

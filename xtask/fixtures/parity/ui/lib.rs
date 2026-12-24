@@ -12,3 +12,12 @@ fn on(event: Event) {
         println!("{path}");
     }
 }
+
+fn notes(s: &Session) -> usize {
+    s.scene().notes.len()
+}
+
+fn width(s: &Session) -> f64 {
+    let scene = s.scene();
+    scene.size.x
+}

@@ -2,6 +2,7 @@
 # names what a UI doesn't use of the session's contract, the platform
 # ("desktop" or "android") and why. Anything else a UI lacks fails
 # `cargo xtask check`. A feature lands in both UIs in the same PR.
+# `partial = true`: the UI uses the item, but does less with it (ADR-0113).
 #
 # The Android backlog of ADR-0107 (what the app lacked when it joined the
 # gate) was worked off and is gone: there are no other exceptions.
@@ -109,3 +110,94 @@ reason = "The palette's rows carry it (PaletteRow.group); the menu shows command
 item = "ToolInfo.is_brush"
 platform = "android"
 reason = "The Rust bridge uses it (the vision preview keeps its place while brushing)."
+
+[[difference]]
+item = "Session::restore_services"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "Session::service_rows"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "Session::service_settings"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "Session::stop_services"
+platform = "android"
+reason = "No MCP server on Android, since a tablet isn't where an assistant runs (ADR-0097)."
+
+[[difference]]
+item = "Event::PreviewSound"
+platform = "android"
+partial = true
+reason = "Door sounds aren't played on Android yet: the desktop plays them with rodio, which the app doesn't have. The button says so in the status line."
+
+[[difference]]
+item = "Session::vtt_sound_source"
+platform = "android"
+reason = "Door sounds aren't played on Android yet: the desktop plays them with rodio, which the app doesn't have. The button says so in the status line."
+
+[[difference]]
+item = "Session::dragging_asset"
+platform = "android"
+reason = "Nothing is dragged out of the library on Android (Intent::DragAsset)."
+
+[[difference]]
+item = "Session::take_close_allowed"
+platform = "android"
+reason = "Android apps are not quit (Intent::Close)."
+
+[[difference]]
+item = "Session::open"
+platform = "android"
+reason = "Opens the map named on the command line, which an Android app does not have."
+
+[[difference]]
+item = "Session::stamps_revision"
+platform = "android"
+reason = "Saves the desktop from filling its list again; Compose compares the stamps itself."
+
+[[difference]]
+item = "Session::tool_view"
+platform = "android"
+reason = "The desktop turns the shapes into Slint paths itself; Android gets them all with Session::screen_overlay."
+
+[[difference]]
+item = "Widget.limit"
+platform = "desktop"
+reason = "The session keeps a typed number within it (Intent::PanelNumber)."
+
+[[difference]]
+item = "Widget.limit"
+platform = "android"
+reason = "The session keeps a typed number within it (Intent::PanelNumber)."
+
+[[difference]]
+item = "Session::screen_overlay"
+platform = "desktop"
+reason = "The desktop turns the shapes into Slint paths itself, from Session::tool_view and Session::map_marks."
+
+[[difference]]
+item = "Session::set_touch"
+platform = "desktop"
+reason = "Words the texts for touch; the desktop has a mouse and keys (ADR-0109)."
+
+[[difference]]
+item = "Session::drafting"
+platform = "desktop"
+reason = "Shows the buttons Done, Undo point and Cancel, for which the desktop has Enter, Backspace and Esc."
+
+[[difference]]
+item = "Session::exporting"
+platform = "desktop"
+reason = "The desktop leaves Export enabled: the session says in the status line that an export is still running."
+
+[[difference]]
+item = "Session::portals_shown"
+platform = "desktop"
+reason = "main.slint works it out (show-portals), so the marks switch without a round trip."
