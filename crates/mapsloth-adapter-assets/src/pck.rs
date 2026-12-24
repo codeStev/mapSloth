@@ -2,12 +2,13 @@
 //! only. File contents are read later, directly at their offsets.
 
 use std::{
-    fs::File,
-    io::{BufReader, Read, Seek, SeekFrom},
+    io::{BufReader, Read},
     path::Path,
 };
 
 use mapsloth_application::ports::AssetError;
+
+use crate::files::Files;
 
 /// One file inside a PCK.
 #[derive(Debug, Clone)]
@@ -32,6 +33,10 @@ fn u64(r: &mut impl Read) -> std::io::Result<u64> {
     Ok(u64::from_le_bytes(b))
 }
 
+fn skip(r: &mut impl Read, bytes: u64) -> std::io::Result<()> {
+    std::io::copy(&mut r.take(bytes), &mut std::io::sink()).map(|_| ())
+}
+
 /// Bytes of a file table entry besides its path: path length, offset,
 /// size, MD5.
 const MIN_ENTRY_BYTES: u64 = 4 + 8 + 8 + 16;
@@ -39,12 +44,11 @@ const MIN_ENTRY_BYTES: u64 = 4 + 8 + 8 + 16;
 /// Layout: magic `GDPC`, format version (1 = Godot 3), engine version
 /// (3 × u32), 16 reserved u32, file count, then per file: path length, path
 /// (zero-padded), offset (u64), size (u64), MD5 (16 bytes).
-pub fn read_entries(path: &Path) -> Result<Vec<Entry>, AssetError> {
+pub fn read_entries(files: &Files, path: &Path) -> Result<Vec<Entry>, AssetError> {
     let io = |e: std::io::Error| AssetError::Io(format!("{}: {e}", path.display()));
     let damaged =
         |what: &str| AssetError::Invalid(format!("{} is damaged: {what}", path.display()));
-    let file = File::open(path).map_err(io)?;
-    let file_len = file.metadata().map_err(io)?.len();
+    let (file, file_len) = files.open(path).map_err(io)?;
     let mut r = BufReader::new(file);
     let mut magic = [0; 4];
     r.read_exact(&mut magic).map_err(io)?;
@@ -60,7 +64,7 @@ pub fn read_entries(path: &Path) -> Result<Vec<Entry>, AssetError> {
             "unsupported pack format {format} (expected Godot 3)"
         )));
     }
-    r.seek(SeekFrom::Current(3 * 4 + 16 * 4)).map_err(io)?;
+    skip(&mut r, 3 * 4 + 16 * 4).map_err(io)?;
     let count = u32(&mut r).map_err(io)?;
     // Counts and lengths come from the file: never reserve more memory than
     // a file of this size can describe.
@@ -77,7 +81,7 @@ pub fn read_entries(path: &Path) -> Result<Vec<Entry>, AssetError> {
         r.read_exact(&mut name).map_err(io)?;
         let offset = u64(&mut r).map_err(io)?;
         let size = u64(&mut r).map_err(io)?;
-        r.seek(SeekFrom::Current(16)).map_err(io)?;
+        skip(&mut r, 16).map_err(io)?;
         let path = String::from_utf8_lossy(&name)
             .trim_end_matches('\0')
             .to_string();
@@ -118,7 +122,7 @@ mod tests {
     #[test]
     fn reads_the_file_table() {
         let file = pck(1, &entry("res://a.png\0", 7, 9));
-        let entries = read_entries(file.path()).unwrap();
+        let entries = read_entries(&Files::default(), file.path()).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].path, "res://a.png");
         assert_eq!((entries[0].offset, entries[0].size), (7, 9));
@@ -128,7 +132,7 @@ mod tests {
     fn a_file_count_larger_than_the_file_is_rejected() {
         let file = pck(u32::MAX, &entry("res://a.png", 0, 0));
         assert!(matches!(
-            read_entries(file.path()),
+            read_entries(&Files::default(), file.path()),
             Err(AssetError::Invalid(_))
         ));
     }
@@ -139,7 +143,7 @@ mod tests {
         table.extend_from_slice(&[0; 64]);
         let file = pck(1, &table);
         assert!(matches!(
-            read_entries(file.path()),
+            read_entries(&Files::default(), file.path()),
             Err(AssetError::Invalid(_))
         ));
     }

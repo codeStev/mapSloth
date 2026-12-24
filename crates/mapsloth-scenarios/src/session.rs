@@ -13,7 +13,7 @@ use mapsloth_session::{
     plugin_api::{PanelEvent, PointerKind, PointerPhase, ToolKey},
     scenario::{self, Reply, Scenario, Step},
 };
-use mapsloth_wiring::{Wired, wire};
+use mapsloth_wiring::{Files, Wired, wire};
 
 /// The map area, in logical pixels.
 const VIEW: Point = Point::new(1000.0, 700.0);
@@ -41,7 +41,7 @@ impl Run {
             prefabs,
             links,
             printer,
-        } = wire(&crate::dirs(root), None).expect("the adapters start");
+        } = wire(&crate::dirs(root), None, Files::default()).expect("the adapters start");
         let cache = ImageCache::new(Arc::clone(&images), 1, 64 << 20);
         let session = Session::with_new_map(
             SessionPorts {

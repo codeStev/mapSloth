@@ -6,6 +6,7 @@
 use std::{path::PathBuf, sync::Arc};
 
 use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
+pub use mapsloth_adapter_assets::{Files, RemoteFiles};
 use mapsloth_adapter_file::{
     FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
 };
@@ -97,20 +98,22 @@ pub fn settings_store(dirs: &Dirs) -> FileSettingsStore {
 }
 
 /// Wires every port to its adapter, with the files in `dirs`. VTT links
-/// trust `roots`, or whatever the system's verifier does (ADR-0111).
-pub fn wire(dirs: &Dirs, roots: Option<Roots>) -> Result<Wired, String> {
+/// trust `roots`, or whatever the system's verifier does (ADR-0111). Packs
+/// are read from `files` (ADR-0116).
+pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, String> {
     let assets = dirs.assets.clone();
-    let library = SqliteAssetLibrary::open(&assets)
+    let library = SqliteAssetLibrary::open_with(&assets, files.clone())
         .map_err(|e| format!("asset library at {}: {e}", assets.display()))?;
     let images: Arc<dyn AssetImages> =
-        Arc::new(AssetImageDecoder::open(&assets).map_err(|e| e.to_string())?);
+        Arc::new(AssetImageDecoder::open_with(&assets, files.clone()).map_err(|e| e.to_string())?);
     let exporters: Vec<Arc<dyn Exporter>> = vec![
         Arc::new(FoundryExporter),
         Arc::new(UvttExporter),
         Arc::new(PngExporter),
     ];
     let open_library: OpenLibrary = Arc::new(move || {
-        SqliteAssetLibrary::open(&assets).map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
+        SqliteAssetLibrary::open_with(&assets, files.clone())
+            .map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
     });
     let prefabs = dirs.prefabs();
     Ok(Wired {
@@ -151,7 +154,7 @@ mod tests {
     fn everything_is_wired_from_the_platforms_directories() {
         let root = tempfile::tempdir().unwrap();
         let dirs = dirs(root.path());
-        let mut wired = wire(&dirs, None).unwrap();
+        let mut wired = wire(&dirs, None, Files::default()).unwrap();
         assert_eq!(wired.library.count(&Default::default()).unwrap(), 0);
         assert!((wired.open_library)().is_ok(), "opens again for jobs");
         assert_eq!(
@@ -174,7 +177,7 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let mut dirs = dirs(root.path());
         dirs.assets = file.join("assets");
-        let err = wire(&dirs, None).err().unwrap();
+        let err = wire(&dirs, None, Files::default()).err().unwrap();
         assert!(err.starts_with("asset library at"), "{err}");
     }
 }
