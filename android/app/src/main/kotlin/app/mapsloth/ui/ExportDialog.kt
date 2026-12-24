@@ -1,0 +1,92 @@
+package app.mapsloth.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.isFileName
+import java.io.File
+
+/**
+ * Format, resolution, the name and what gets written (the desktop's export
+ * dialog, ADR-0027). Each export gets a folder of its own under
+ * `Exports`; replacing one asks first.
+ */
+@Composable
+fun ExportDialog(core: Core, onClose: () -> Unit) {
+    var format by remember { mutableIntStateOf(0) }
+    var resolution by remember { mutableIntStateOf(core.exportResolution()) }
+    var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
+    val view = remember(core.exporting, format, resolution) { core.exportView(format, resolution) }
+    val named = isFileName(name)
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Export the map") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+                OptionMenu(view.formats.getOrElse(format) { "" }, view.formats, "export-format") { format = it }
+                val sizes = view.resolutions.map { "$it px per cell" }
+                OptionMenu(sizes.getOrElse(resolution) { "" }, sizes, "export-resolution") { resolution = it }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name") },
+                    supportingText = {
+                        Text(if (named) "In Documents/MapSloth/Exports/${name.trim()}" else NOT_A_NAME)
+                    },
+                    isError = !named,
+                    singleLine = true,
+                    modifier = Modifier.testTag("export-name"),
+                )
+                view.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (view.running) Text("An export is still running.", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onClose()
+                    core.export(format, resolution, name.trim())
+                },
+                Modifier.testTag("export-confirm"),
+                enabled = named && !view.running,
+            ) { Text("Export") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/** An export finished: what it wrote, to share with other apps. */
+@Composable
+fun ExportedDialog(files: List<File>, onShare: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Exported") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                files.firstOrNull()?.parentFile?.let { Text("In Documents/MapSloth/Exports/${it.name}:") }
+                files.forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onShare, Modifier.testTag("export-share"), enabled = files.isNotEmpty()) { Text("Share…") }
+        },
+        dismissButton = { TextButton(onClick = onClose, Modifier.testTag("export-done")) { Text("Done") } },
+    )
+}

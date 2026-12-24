@@ -88,6 +88,10 @@ fn intents(id: &str) -> Vec<Intent> {
     match id {
         "new-map" => vec![Intent::NewMap(Point::new(30.0, 20.0))],
         "save" => vec![Intent::SaveMap],
+        "export" => vec![Intent::Export {
+            format: 0,
+            ppc: 100,
+        }],
         "undo" => vec![Intent::Undo],
         "redo" => vec![Intent::Redo],
         "import-packs" => vec![Intent::ImportPacks],

@@ -20,7 +20,7 @@
 //! - `tap <x>,<y> …`: taps the map at grid points (a press and a release
 //!   each, without modifiers), in order.
 //! - `panel <widget id>`: presses a button in the active tool's panel.
-//! - `answer save`: the next question where to save a map takes the
+//! - `answer save`: the next question where to save a map or an export takes the
 //!   suggested name (in the runner's folder); `answer packs`: the next
 //!   question which packs to import takes the packs in the runner's folder
 //!   (the runners copy `scenarios/packs` there). Answers are given before the
@@ -74,6 +74,11 @@ pub const ELEMENTS: &[Element] = &[
         id: "save",
         kind: Kind::Action,
         about: "Saves the map (asking where, the first time).",
+    },
+    Element {
+        id: "export",
+        kind: Kind::Action,
+        about: "Exports the map in the first format (asking where).",
     },
     Element {
         id: "undo",
@@ -175,7 +180,8 @@ pub const ELEMENTS: &[Element] = &[
 /// How a question gets answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {
-    /// Where to save a map: the suggested name, in the runner's folder.
+    /// Where to save a map or an export: the suggested name, in the
+    /// runner's folder.
     SaveAsSuggested,
     /// Which packs to import: those in the runner's folder.
     Packs,
@@ -344,6 +350,12 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
     match (reply, question) {
         (Reply::SaveAsSuggested, Event::AskPath(PathRequest::Save { suggested, .. })) => {
             Some(Answer::Path(Some(folder.join(suggested))))
+        }
+        (Reply::SaveAsSuggested, Event::AskPath(PathRequest::Export { suggested, filters })) => {
+            let extension = filters.first()?.extensions.first()?;
+            Some(Answer::Path(Some(
+                folder.join(format!("{suggested}.{extension}")),
+            )))
         }
         (Reply::Packs, Event::AskPacks { filter }) => {
             let mut packs: Vec<_> = fs::read_dir(folder)

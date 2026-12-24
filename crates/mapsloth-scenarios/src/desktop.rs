@@ -81,6 +81,7 @@ fn press(w: &TestWindow, id: &str) {
             w.click("Create");
         }
         "save" => w.command("save"),
+        "export" => w.export(),
         "undo" => w.command("undo"),
         "redo" => w.command("redo"),
         // Enter, Backspace and Esc.

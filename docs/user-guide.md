@@ -116,6 +116,8 @@ In the export dialog, pick the connection in **Send to**, give the scene a name 
 
 **Map › Export resolution** sets pixels per grid cell (50–256). Assets missing from the library are left out and reported in the status bar.
 
+On Android tablets, **Export…** in the app bar asks for the format, the resolution and a name; the files go to `Documents/MapSloth/Exports/<name>/`. When they are written, **Share…** hands them to another app (e.g. your cloud storage).
+
 ## Printing
 **File › Print…** (Ctrl+P) prints the map as a **poster at one square per inch**, so miniatures fit: a PDF of sheets your printer prints (e.g. A4) that you glue together into a large map (e.g. A0). The print settings replace the tools in the left dock and a preview covers the map; **Back to map** or Esc leaves print mode, and the settings are kept for next time.
 

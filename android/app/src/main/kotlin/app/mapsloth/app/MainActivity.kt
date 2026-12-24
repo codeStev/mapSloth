@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
+import app.mapsloth.platform.SystemSharer
 import app.mapsloth.platform.askForFiles
 import app.mapsloth.platform.mayUseFiles
 import app.mapsloth.platform.sharedFolder
@@ -29,7 +30,7 @@ class MainActivity : ComponentActivity() {
                 if (!allowed) {
                     PermissionScreen(onAllow = { askForFiles(this) })
                 } else {
-                    App(core ?: Core(filesDir, sharedFolder()).also { core = it })
+                    App(core ?: Core(filesDir, sharedFolder(), SystemSharer(this)).also { core = it })
                 }
             }
         }

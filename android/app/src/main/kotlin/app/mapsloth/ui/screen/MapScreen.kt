@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
+import app.mapsloth.ui.ExportDialog
 import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
 import app.mapsloth.ui.MapOverlay
@@ -72,9 +73,17 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
     BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
     var library by remember { mutableStateOf(false) }
     var levels by remember { mutableStateOf(false) }
+    var export by remember { mutableStateOf(false) }
+    if (export) ExportDialog(core) { export = false }
     if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-        MapBar(core, onBack, onLevels = { levels = !levels }, onLibrary = { library = true })
+        MapBar(
+            core,
+            onBack,
+            onLevels = { levels = !levels },
+            onLibrary = { library = true },
+            onExport = { export = true }
+        )
         Row(Modifier.weight(1f)) {
             ToolRail(core)
             val parts = core.panel?.let(::parts)
@@ -122,7 +131,13 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MapBar(core: Core, onBack: () -> Unit, onLevels: () -> Unit, onLibrary: () -> Unit) {
+private fun MapBar(
+    core: Core,
+    onBack: () -> Unit,
+    onLevels: () -> Unit,
+    onLibrary: () -> Unit,
+    onExport: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surface)
             .padding(start = 8.dp, end = 12.dp),
@@ -151,6 +166,7 @@ private fun MapBar(core: Core, onBack: () -> Unit, onLevels: () -> Unit, onLibra
         OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
         TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
         TextButton(onClick = { core.send(Intent.SaveMapAs) }, Modifier.testTag("save-as")) { Text("Save as…") }
+        Button(onClick = onExport, Modifier.testTag("export")) { Text("Export…") }
     }
 }
 

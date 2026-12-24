@@ -6,11 +6,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.SaveChoice
+import java.io.File
 
 /** What the session asks, one at a time. */
 @Composable
@@ -38,7 +41,7 @@ fun Questions(core: Core) {
         )
         is Event.AskPath -> when (val request = question.v1) {
             is PathRequest.Save -> SaveDialog(core, request)
-            // Exporting and image folders: phase 4; no question stays open.
+            // Image folders and printing: phase 4; no question stays open.
             else -> LaunchedEffect(question) { core.answer(Answer.Path(null)) }
         }
         is Event.Error -> AlertDialog(
@@ -83,6 +86,31 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
             },
         )
+        is Event.AskReplaceFiles -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.ReplaceFiles(false)) },
+            title = { Text("Replace the export?") },
+            text = {
+                Text(
+                    "There is an export with this name already. This replaces:\n\n" + question.files.joinToString("\n")
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.ReplaceFiles(true)) }, Modifier.testTag("replace-files")) {
+                    Text("Replace")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.ReplaceFiles(false)) }) { Text("Cancel") }
+            },
+        )
+        is Event.Exported -> {
+            val files = question.files.map(::File)
+            ExportedDialog(
+                files,
+                onShare = { core.share(files) },
+                onClose = { core.questions.removeFirstOrNull() },
+            )
+        }
         is Event.AskRemoveTerrain -> AlertDialog(
             onDismissRequest = { core.answer(Answer.RemoveTerrain(false)) },
             title = { Text("Remove the terrain?") },

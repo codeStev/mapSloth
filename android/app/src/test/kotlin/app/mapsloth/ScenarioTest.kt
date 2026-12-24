@@ -116,6 +116,8 @@ class ScenarioTest(private val name: String) {
             compose.onNodeWithTag(id).performScrollTo()
         }
         compose.onNodeWithTag(id).performClick()
+        // The export dialog suggests the map's name.
+        if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
     }
 
     private fun expect(step: Step.Expect) {
@@ -145,13 +147,21 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0
+        // Exports write in the background; their dialog says when.
+        var exports = 0
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
-                is Step.Press -> press(step.id)
+                is Step.Press -> {
+                    press(step.id)
+                    if (step.id == "export") {
+                        saves--
+                        exports++
+                    }
+                }
                 is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
                 is Step.Tool -> {
                     check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
@@ -181,6 +191,10 @@ class ScenarioTest(private val name: String) {
                 compose.waitForIdle()
                 saves--
             }
+        }
+        repeat(exports) {
+            compose.onNodeWithTag("export-done").performClick()
+            compose.waitForIdle()
         }
         assertTrue("$name: $saves answers left over", saves == 0)
         assertTrue("$name: nobody answers ${core.questions.toList()}", core.questions.isEmpty())

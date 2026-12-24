@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the share sheet may hand out: the exports, nothing else. -->
+<paths>
+    <external-path
+        name="exports"
+        path="Documents/MapSloth/Exports/" />
+</paths>

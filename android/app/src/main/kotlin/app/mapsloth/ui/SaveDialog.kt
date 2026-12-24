@@ -21,6 +21,9 @@ import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.PathRequest
 import java.io.File
 
+/** Why a name can't be a file's. */
+const val NOT_A_NAME = "A file can't have this name (not empty or very long, no leading dot, none of \\ / : * ? \" < > |)."
+
 /**
  * Asks what to call the map (the desktop's save dialog): a name nothing in
  * the folder has yet is suggested, and a map already there is only
@@ -44,7 +47,7 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
                 supportingText = {
                     Text(
                         when {
-                            file == null -> "A file can't have this name (not empty, no leading dot, none of \\ / : * ? \" < > |)."
+                            file == null -> NOT_A_NAME
                             taken -> "There is a map with this name already: saving replaces it."
                             else -> "Saved in Documents/MapSloth"
                         },

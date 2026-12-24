@@ -38,7 +38,7 @@ class SaveDialogTest {
     fun open() {
         folder = tmp.newFolder("maps")
         File(folder, "Untitled map.slothmap").writeText("another map")
-        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
+        val core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
     }

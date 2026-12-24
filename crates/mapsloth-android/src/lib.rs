@@ -15,8 +15,8 @@ use mapsloth_adapter_file::SystemSecretStore;
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, Command, Context, Event, FrameInputs, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
-    LevelFields, LevelRow, MapCard, PALETTE, Pixels, Session, SessionPorts, TargetLayer, ToolInfo,
-    ToolPanel, ViewContext, ViewSwitches,
+    LevelFields, LevelRow, MapCard, PALETTE, Pixels, RESOLUTIONS, Session, SessionPorts,
+    TargetLayer, ToolInfo, ToolPanel, ViewContext, ViewSwitches,
     app::{
         AssetSummary, IdGenerator, ImageCache, ImageState, Marks, SceneRepository, SelectionColor,
         Settings, SettingsStore, SnapMode, SnapSettings, Viewport,
@@ -133,6 +133,19 @@ pub struct LibraryView {
     pub picked: Option<String>,
     /// The browse filters in effect, in words (empty: none).
     pub filters: String,
+}
+
+/// The export dialog: what there is to choose, what the choice writes.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ExportView {
+    /// The formats, by name.
+    pub formats: Vec<String>,
+    /// The resolutions, in pixels per grid cell.
+    pub resolutions: Vec<u32>,
+    /// What gets written and what reaches the VTT, line by line.
+    pub summary: Vec<String>,
+    /// An export is running (another has to wait).
+    pub running: bool,
 }
 
 /// The levels and layers, as their panel shows them.
@@ -359,6 +372,38 @@ impl MapSloth {
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
             filters: s.filters().summary(),
         }
+    }
+
+    /// The export dialog for format `format` at `ppc` pixels per cell
+    /// (ADR-0027).
+    pub fn export_view(&self, format: u32, ppc: u32) -> ExportView {
+        let state = self.state();
+        let library = state.assets.library.borrow();
+        let summary = state
+            .session
+            .export_summary(format as usize, ppc, library.as_ref());
+        ExportView {
+            formats: state.session.export_formats(),
+            resolutions: RESOLUTIONS.to_vec(),
+            summary: summary.map(|(lines, _)| lines).unwrap_or_default(),
+            running: state.session.exporting(),
+        }
+    }
+
+    /// Whether an export is running.
+    pub fn exporting(&self) -> bool {
+        self.state().session.exporting()
+    }
+
+    /// The export resolution set last (an index into
+    /// [`ExportView::resolutions`]).
+    pub fn export_resolution(&self) -> u32 {
+        self.state().settings.export_resolution
+    }
+
+    /// The export resolution from now on (kept with the settings).
+    pub fn set_export_resolution(&self, index: u32) {
+        self.state().settings.export_resolution = index;
     }
 
     /// The levels and the current level's layers (ADR-0032, ADR-0043).
