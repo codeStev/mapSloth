@@ -51,6 +51,13 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    // Test builds are an app of their own beside the released one, "MapSloth
+    // Test" (its name and icon are in src/debug, ADR-0114).
+    buildTypes.getByName("debug") {
+        applicationIdSuffix = ".debug"
+        versionNameSuffix = "-test"
+    }
+
     if (keystore != null) {
         signingConfigs.create("release") {
             storeFile = file(keystore)

@@ -125,3 +125,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0111](0111-api-keys-and-certificates-on-android.md) | API keys and trusted certificates on Android | Proposed |
 | [0112](0112-themes-shared-by-both-uis.md) | Themes shared by both UIs | Proposed |
 | [0113](0113-parity-covers-panels-queries-and-the-bridge.md) | Parity covers panels, queries and the bridge | Proposed |
+| [0114](0114-android-test-builds-are-an-app-of-their-own.md) | Android test builds are an app of their own | Proposed |

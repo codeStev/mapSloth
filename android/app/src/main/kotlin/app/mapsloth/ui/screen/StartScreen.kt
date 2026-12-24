@@ -40,8 +40,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.mapsloth.R
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AboutDialog
 import app.mapsloth.ui.NewMapDialog
@@ -76,7 +78,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("MapSloth") },
+                title = { Text(stringResource(R.string.app_name)) },
                 actions = { TextButton({ about = true }, Modifier.testTag("about")) { Text("About") } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface,
