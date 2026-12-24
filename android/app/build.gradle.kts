@@ -129,6 +129,12 @@ tasks.withType<Test>().configureEach {
     // Robolectric's Android 16 (SDK 36) needs Java 21 or newer.
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     dependsOn(cargoHostBuild)
+    // Robolectric fetches its Android itself: from the mirror too (settings.gradle.kts).
+    systemProperty("robolectric.dependency.repo.id", "maven-central-mirror")
+    systemProperty(
+        "robolectric.dependency.repo.url",
+        "https://maven-central.storage-download.googleapis.com/maven2",
+    )
     systemProperty("jna.library.path", workspace.resolve("target/debug").path)
     systemProperty("mapsloth.scenarios", workspace.resolve("scenarios").path)
     // The ArchUnit rules must fire on the violating fixture (ADR-0104).
