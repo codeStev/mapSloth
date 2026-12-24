@@ -95,7 +95,7 @@ export component CollectionPanel inherits VerticalLayout {
     scroll := ScrollArea {
         // Grows with its rows, then scrolls: the levels below need room too.
         preferred-height: min(tree.preferred-height, 260px);
-        min-height: min(tree.preferred-height, 84px);
+        min-height: min(tree.preferred-height, 144px);
         max-height: tree.preferred-height;
         tree := VerticalLayout {
             width: scroll.visible-width;
