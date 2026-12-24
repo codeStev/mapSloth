@@ -10,6 +10,7 @@ use mapsloth_application::{
 use mapsloth_domain::{
     fluid::FluidKind,
     geometry::Point,
+    id::LayerId,
     path::Path,
     scene::{ContentHash, Layer, Scene},
 };
@@ -138,9 +139,10 @@ fn in_triangle(p: Point, a: Point, b: Point, c: Point) -> bool {
 }
 
 /// The liquid mask: per sample the field of water (and custom liquids),
-/// lava, swamp and acid in R, G, B, A; `None` without liquids.
-pub fn fluid_mask(scene: &Scene) -> Option<(u32, u32, Vec<u8>)> {
-    if scene.fluids.is_empty() {
+/// lava, swamp and acid in R, G, B, A; `None` without liquids on `layer`
+/// (`None`: the ground) or if it is hidden.
+pub fn fluid_mask(scene: &Scene, layer: Option<LayerId>) -> Option<(u32, u32, Vec<u8>)> {
+    if !scene.is_shown(layer) || scene.fluids_on(layer).next().is_none() {
         return None;
     }
     let channel = |kind: &FluidKind| match kind {
@@ -152,8 +154,7 @@ pub fn fluid_mask(scene: &Scene) -> Option<(u32, u32, Vec<u8>)> {
     let mut mask: Option<(usize, usize, Vec<u8>)> = None;
     for c in 0..4 {
         let fluids: Vec<_> = scene
-            .fluids
-            .iter()
+            .fluids_on(layer)
             .filter(|f| channel(&f.kind) == c)
             .collect();
         let field = FluidField::of(scene.size, fluids);
@@ -169,17 +170,28 @@ pub fn fluid_mask(scene: &Scene) -> Option<(u32, u32, Vec<u8>)> {
 
 /// Floats per path vertex: world position (2), along in tiles and across
 /// (2), slot UV min (2) and size (2), texture layer (1, `-1` = not loaded),
-/// edge fade (1).
-pub const FLOATS_PER_PATH_VERTEX: usize = 10;
+/// edge fade (1), opacity (1).
+pub const FLOATS_PER_PATH_VERTEX: usize = 11;
 
-/// Triangles for every path, bottom to top.
+/// Triangles for every path on `layer` (`None`: the ground), bottom to
+/// top; none if it is hidden.
 pub fn path_vertices(
     scene: &Scene,
+    layer: Option<LayerId>,
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
-    let strips: Vec<_> = scene.paths.iter().map(|p| (p, paths::strip(p))).collect();
-    strip_vertices(&strips, assets, slot)
+    if !scene.is_shown(layer) {
+        return Vec::new();
+    }
+    let opacity = layer
+        .and_then(|id| scene.layer(id))
+        .map_or(1.0, |l| l.opacity as f32);
+    let strips: Vec<_> = scene
+        .paths_on(layer)
+        .map(|p| (p, paths::strip(p)))
+        .collect();
+    strip_vertices(&strips, opacity, assets, slot)
 }
 
 /// Triangles for the wall art (ADR-0042), ragged at breaches (ADR-0070).
@@ -189,13 +201,14 @@ pub fn wall_vertices(
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
     let strips: Vec<_> = walls.iter().map(|w| (&w.path, w.strip())).collect();
-    strip_vertices(&strips, assets, slot)
+    strip_vertices(&strips, 1.0, assets, slot)
 }
 
 /// Triangles for textured strips (paths, or wall art): each path with its
 /// strip's triangles.
 fn strip_vertices(
     strips: &[(&Path, Vec<StripVertex>)],
+    opacity: f32,
     assets: &dyn AssetLookup,
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
@@ -224,6 +237,7 @@ fn strip_vertices(
                 uv_size[1],
                 layer,
                 path.fade.clamp(0.01, 1.0) as f32,
+                opacity,
             ]);
         }
     }
@@ -235,7 +249,7 @@ mod tests {
     use mapsloth_application::ports::NoAssets;
     use mapsloth_domain::{
         fill::Fill,
-        id::{FillId, LayerId, SceneId},
+        id::{FillId, SceneId},
         scene::{Grid, Layer, LayerKind},
     };
 

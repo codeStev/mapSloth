@@ -107,8 +107,15 @@ impl Viewport for GlViewport {
                 self.uploaded_art = Some((state, frame.door_preview));
             }
             if self.uploaded_fluids != Some(frame.scene_state) {
-                let mask = fills::fluid_mask(frame.scene);
-                gpu.upload_fluids(mask.as_ref().map(|(w, h, b)| (*w, *h, b.as_slice())));
+                // The ground's liquids, then each layer's (ADR-0123).
+                let on = frame.scene.layers.iter().map(|l| Some(l.id));
+                let masks: Vec<_> = std::iter::once(None)
+                    .chain(on)
+                    .map(|layer| fills::fluid_mask(frame.scene, layer))
+                    .collect();
+                if let Err(e) = gpu.upload_fluids(&masks) {
+                    eprintln!("mapsloth: liquids: {e}");
+                }
                 self.uploaded_fluids = Some(frame.scene_state);
             }
             if let Some(u) = frame.underlay
@@ -232,7 +239,14 @@ unsafe fn stream_textures(
     let terrain_textures = splat_textures(frame);
     let fill_textures = terrain_textures
         .chain(frame.scene.visible_fills().map(|f| &f.texture))
-        .chain(frame.scene.paths.iter().map(|p| &p.texture))
+        .chain(
+            frame
+                .scene
+                .paths
+                .iter()
+                .filter(|p| frame.scene.is_shown(p.layer))
+                .map(|p| &p.texture),
+        )
         .chain(frame.scene.level_walls().filter_map(|w| w.style.as_ref()));
     let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
     let art_assets = art.iter().map(|o| &o.asset);
@@ -284,29 +298,30 @@ unsafe fn upload_art(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFr
     }
 }
 
-/// Uploads what changes with the scene or the atlas: layers (fills and
-/// objects), lights, wall art and paths.
+/// Uploads what changes with the scene or the atlas: layers (fills, paths
+/// and objects), lights, wall art and the ground's paths.
 ///
 /// # Safety
 /// The GL context must be current.
 unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFrame) {
     let plan = layers::draw_plan(frame.scene);
     let mut clips = Vec::new();
-    let data: Vec<(Vec<f32>, Vec<f32>)> = frame
+    let data: Vec<gl::LayerData> = frame
         .scene
         .layers
         .iter()
-        .map(|layer| {
-            (
-                fills::fill_vertices(frame.scene, layer, frame.assets, &|h| atlas.get(h)),
-                instances::object_instances(
-                    frame.scene,
-                    layer,
-                    frame.assets,
-                    &|h| atlas.get(h),
-                    &mut clips,
-                ),
-            )
+        .map(|layer| gl::LayerData {
+            fills: fills::fill_vertices(frame.scene, layer, frame.assets, &|h| atlas.get(h)),
+            paths: fills::path_vertices(frame.scene, Some(layer.id), frame.assets, &|h| {
+                atlas.get(h)
+            }),
+            objects: instances::object_instances(
+                frame.scene,
+                layer,
+                frame.assets,
+                &|h| atlas.get(h),
+                &mut clips,
+            ),
         })
         .collect();
     let walls = walls::level_art(frame.scene, frame.assets);
@@ -319,9 +334,12 @@ unsafe fn upload_scene(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &Viewport
         gpu.upload_walls(&fills::wall_vertices(&walls, frame.assets, &|h| {
             atlas.get(h)
         }));
-        gpu.upload_paths(&fills::path_vertices(frame.scene, frame.assets, &|h| {
-            atlas.get(h)
-        }));
+        gpu.upload_paths(&fills::path_vertices(
+            frame.scene,
+            None,
+            frame.assets,
+            &|h| atlas.get(h),
+        ));
     }
 }
 
