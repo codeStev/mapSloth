@@ -106,7 +106,7 @@ use mapsloth_plugin_api::{
     Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Service, Tool, ToolKey,
     VttLink,
 };
-pub use portals::{PortalMarker, PortalView};
+pub use portals::{PortalLink, PortalMarker, PortalView};
 pub use print::{
     PrintForm, PrintPreview, PrintRow,
     preview::{Composed, PageStroke, PageText},

@@ -200,6 +200,15 @@ impl Session {
         }
     }
 
+    /// Whether the portals show: with `editor_marks`, else while the Portal
+    /// tool works on them.
+    pub fn portals_shown(&self, editor_marks: bool) -> bool {
+        editor_marks
+            || self
+                .active_tool()
+                .is_some_and(|t| t.id == "mapsloth.portal")
+    }
+
     /// What the colours of the wall and door marks mean, for what the
     /// current level has.
     pub fn legend(&self) -> Vec<Section> {

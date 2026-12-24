@@ -18,6 +18,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: **Ready for the VTT?** (**⋮**) lists what needs a look before exporting, with **Show** and **Fix**; the export dialog says how many things do. **Wall check** marks overlapping walls and narrow doors, goes through them and fixes overlaps.
 - Android: **sending to Foundry VTT**. **⋮ › VTT connections…** sets up and checks relays (API keys are kept encrypted on the tablet), **Send to Foundry VTT…** picks the world and the folder or scene, **Update in Foundry VTT** sends again where the map went last.
 - Android: **printing**. **⋮ › Print…** is the desktop's print mode with its preview; the PDF goes to `Documents/MapSloth/Exports`, and **Print…** hands it to a printer, **Share…** to another app.
+- Android: **portals** show on the map with their names and links; with one selected, **Go to** follows it and **Link map…** links it to a portal in another map.
 
 ### Changed
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.

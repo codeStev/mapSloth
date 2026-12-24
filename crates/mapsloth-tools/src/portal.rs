@@ -270,8 +270,11 @@ impl Tool for PortalTool {
                     enabled: portal.target != Target::None,
                 },
                 Widget::Hint(
-                    "Link it to another map, or go to where it leads, in the right dock (Portal link)."
-                        .into(),
+                    view.says(
+                        "Link it to another map, or go to where it leads, in the right dock (Portal link).",
+                        "Link it to another map, or go to where it leads, below (Portal link).",
+                    )
+                    .into(),
                 ),
             ]);
         }

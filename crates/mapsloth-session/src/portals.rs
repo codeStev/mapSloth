@@ -24,6 +24,7 @@ pub(crate) struct LinkChoice {
 
 /// A portal's area on the current level.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PortalMarker {
     /// The area, in grid units.
     pub rect: Rect,
@@ -33,13 +34,24 @@ pub struct PortalMarker {
     pub selected: bool,
 }
 
+/// A line from a portal to its target area on the same level.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PortalLink {
+    /// The portal's middle, in grid units.
+    pub from: Point,
+    /// Its target area's middle.
+    pub to: Point,
+}
+
 /// The portals on the current level and the portal panel.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PortalView {
     /// The areas.
     pub markers: Vec<PortalMarker>,
     /// Lines from a portal to its target area on the same level.
-    pub links: Vec<(Point, Point)>,
+    pub links: Vec<PortalLink>,
     /// Whether a portal is selected.
     pub selected: bool,
     /// Where the selected portal leads, in words.
@@ -117,7 +129,10 @@ impl Session {
                     });
                 }
                 if start_here && target_here {
-                    view.links.push((center(p.anchor.rect), center(a.rect)));
+                    view.links.push(PortalLink {
+                        from: center(p.anchor.rect),
+                        to: center(a.rect),
+                    });
                 }
             }
         }
