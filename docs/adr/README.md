@@ -115,6 +115,8 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0101](0101-uniffi-for-the-kotlin-bridge.md) | UniFFI for the Kotlin bridge | Accepted |
 | [0102](0102-android-build-and-release.md) | Android build and release | Accepted |
 | [0103](0103-pen-pressure-in-the-plugin-api.md) | Pen pressure in the plugin API | Accepted |
+| [0104](0104-the-android-ui-follows-the-same-rules.md) | The Android UI follows the same rules | Accepted |
+| [0105](0105-the-tool-wheel.md) | The tool wheel | Accepted |
 | [0106](0106-the-session-crosses-threads.md) | The session crosses threads | Proposed |
 | [0107](0107-a-shrink-only-android-backlog.md) | A shrink-only Android backlog | Proposed |
 | [0108](0108-scenario-tests-as-semantic-actions.md) | Scenario tests as semantic actions | Proposed |
