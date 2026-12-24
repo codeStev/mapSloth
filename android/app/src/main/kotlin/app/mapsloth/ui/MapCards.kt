@@ -2,6 +2,7 @@ package app.mapsloth.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,7 @@ private val CARD = RoundedCornerShape(14.dp)
 @Composable
 fun MapCards(core: Core, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (core.legend.isNotEmpty()) Legend(core.legend)
+        if (core.legend.isNotEmpty()) Legend(core.legend, core.legendFolded) { core.legendFolded = !core.legendFolded }
         core.walls?.let { found ->
             Row(Modifier.card().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { core.send(Intent.NextWallIssue) }, Modifier.testTag("next-wall-issue")) {
@@ -49,13 +50,15 @@ fun MapCards(core: Core, modifier: Modifier = Modifier) {
     }
 }
 
-/** What the colours of the wall and door marks mean (ADR-0072). */
+/** What the colours of the wall and door marks mean (ADR-0072); a tap folds it to its name or opens it. */
 @Composable
-private fun Legend(rows: List<LegendRow>) {
+private fun Legend(rows: List<LegendRow>, folded: Boolean, onFold: () -> Unit) {
     Column(
-        Modifier.card().testTag("legend-card").padding(12.dp),
+        Modifier.card().testTag("legend-card").clickable(onClick = onFold).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        Text(if (folded) "Legend  ▸" else "Legend  ▾", style = MaterialTheme.typography.labelLarge)
+        if (folded) return@Column
         for (row in rows) {
             if (row.heading) {
                 Text(

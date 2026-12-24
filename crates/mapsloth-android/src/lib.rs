@@ -25,11 +25,11 @@ use mapsloth_session::{
     PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo,
     ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
-        AssetImages, AssetSummary, IdGenerator, ImageCache, ImageState, LibraryLookup,
-        SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode, SnapSettings, Swatch,
-        Viewport,
+        AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
+        LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
+        SnapSettings, Swatch, Viewport,
     },
-    darkness_index,
+    asset_locations, darkness_index,
     domain::{
         color::Color,
         geometry::{Point, Rect},
@@ -147,6 +147,26 @@ pub struct LibraryView {
     pub browse: Vec<FilterRow>,
 }
 
+/// A place an asset is stored in (ADR-0095).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AssetFile {
+    /// The pack's name.
+    pub pack: String,
+    /// The image, or the pack file it is in.
+    pub file: String,
+    /// Its path inside a pack file (empty: the file is the image).
+    pub inside: String,
+}
+
+/// The inspector's File row: whose file it is, and where.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FileView {
+    /// `File`, or the picked asset's name.
+    pub title: String,
+    /// Where it is stored (empty: the library lacks it).
+    pub files: Vec<AssetFile>,
+}
+
 /// The library's Stamps tab.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct StampsView {
@@ -167,6 +187,15 @@ pub struct ExportView {
     pub summary: Vec<String>,
     /// An export is running (another has to wait).
     pub running: bool,
+}
+
+/// What sending writes, for the send dialog.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SendSummary {
+    /// What gets sent and what reaches the VTT, line by line.
+    pub lines: Vec<String>,
+    /// How many things the checklist says need a look.
+    pub issues: u32,
 }
 
 /// The levels and layers, as their panel shows them.
@@ -278,6 +307,18 @@ pub struct PrintView {
     pub preview: Option<PrintPreview>,
     /// Why there is no preview (empty: there is one, or none yet).
     pub error: String,
+}
+
+/// Where `hash` is stored, for the UI.
+fn asset_files(library: &dyn AssetLibrary, hash: &ContentHash) -> Vec<AssetFile> {
+    asset_locations(library, hash)
+        .into_iter()
+        .map(|l| AssetFile {
+            pack: l.pack_name,
+            file: l.file.to_string_lossy().into_owned(),
+            inside: l.inside.unwrap_or_default(),
+        })
+        .collect()
 }
 
 /// Where the settings' layout keeps the legend's switch, as the desktop.
@@ -584,6 +625,61 @@ impl MapSloth {
             summary: summary.map(|(lines, _)| lines).unwrap_or_default(),
             running: state.session.exporting(),
         }
+    }
+
+    /// What sending to target `target` (0 is a file) at `ppc` pixels per
+    /// cell takes along; `None` for a file.
+    pub fn send_summary(&self, target: u32, ppc: u32) -> Option<SendSummary> {
+        let state = self.state();
+        let link = state.session.vtt_exporter(target as usize)?;
+        let library = state.assets.library.borrow();
+        let (lines, issues) = state
+            .session
+            .summary_for(link.exporter(), ppc, library.as_ref());
+        Some(SendSummary {
+            lines,
+            issues: u32::try_from(issues).unwrap_or(u32::MAX),
+        })
+    }
+
+    /// Where the asset is stored (ADR-0095).
+    pub fn asset_files(&self, hash: String) -> Vec<AssetFile> {
+        let Some(hash) = ContentHash::parse(&hash) else {
+            return Vec::new();
+        };
+        let state = self.state();
+        let library = state.assets.library.borrow();
+        asset_files(library.as_ref(), &hash)
+    }
+
+    /// The inspector's File row: the selected objects' asset, or the one
+    /// being placed.
+    pub fn file_view(&self) -> Option<FileView> {
+        let state = self.state();
+        let row = state.session.file_row()?;
+        let library = state.assets.library.borrow();
+        Some(FileView {
+            title: state.session.file_row_title(&row, library.as_ref()),
+            files: asset_files(library.as_ref(), row.asset()),
+        })
+    }
+
+    /// Whether there are no assets at all yet.
+    pub fn library_empty(&self) -> bool {
+        let state = self.state();
+        let library = state.assets.library.borrow();
+        library.count(&AssetQuery::default()).unwrap_or(0) == 0
+    }
+
+    /// What the UI keeps under `key` in the settings' layout (the keys the
+    /// desktop uses too, where both have the thing).
+    pub fn layout_value(&self, key: String) -> Option<String> {
+        self.state().settings.layout.get(&key).cloned()
+    }
+
+    /// Keeps `value` under `key`; stored with the settings.
+    pub fn set_layout_value(&self, key: String, value: String) {
+        self.state().settings.layout.insert(key, value);
     }
 
     /// Whether an export is running.
@@ -1210,9 +1306,17 @@ mod tests {
             ..before
         };
         app.set_switches(flipped);
+        app.set_layout_value("libraryTab".into(), "stamps".into());
+        app.send(Intent::LibraryForTool(true));
         app.save_settings();
         drop(app);
-        let again = start(root.path()).switches();
+        let app = start(root.path());
+        let again = app.switches();
+        assert_eq!(
+            app.layout_value("libraryTab".into()).as_deref(),
+            Some("stamps")
+        );
+        assert!(app.library().for_tool);
         assert_eq!(
             (again.light_preview, again.legend, again.wall_check),
             (flipped.light_preview, flipped.legend, flipped.wall_check)

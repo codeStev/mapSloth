@@ -39,7 +39,7 @@ impl BrushSize {
     pub fn slider(&self, view: &ToolView) -> Widget {
         Widget::Number {
             id: "radius".into(),
-            label: "Brush radius ([ and ])".into(),
+            label: view.says("Brush radius ([ and ])", "Brush radius").into(),
             min: MIN_BRUSH,
             max: MAX_BRUSH,
             limit: MAX_BRUSH,

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.App
@@ -41,6 +42,9 @@ class PrintTest {
         core = testCore(files, tmp.newFolder("maps"), printer = { printed = it })
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
+        // A small poster, soon written.
+        compose.onNodeWithTag("new-map-width").performTextReplacement("20")
+        compose.onNodeWithTag("new-map-height").performTextReplacement("15")
         press("create-map")
     }
 

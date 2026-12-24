@@ -12,6 +12,7 @@ import uniffi.mapsloth_android.ChecklistView
 import uniffi.mapsloth_android.DarknessChoice
 import uniffi.mapsloth_android.Dirs
 import uniffi.mapsloth_android.ExportView
+import uniffi.mapsloth_android.FileView
 import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_android.GridChoice
 import uniffi.mapsloth_android.LayerRole
@@ -34,6 +35,7 @@ import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PointerInput
+import uniffi.mapsloth_session.PointerKind
 import uniffi.mapsloth_session.PointerPhase
 import uniffi.mapsloth_session.PortalView
 import uniffi.mapsloth_session.Shape
@@ -47,6 +49,9 @@ import java.util.concurrent.TimeUnit
 
 /** A map file's extension. */
 private const val MAP = "slothmap"
+
+/** The settings' key for the folded legend, the desktop's too. */
+private const val LEGEND_FOLDED = "mapLegendFolded"
 
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
@@ -214,8 +219,12 @@ class Core(
     var library by mutableStateOf<LibraryView?>(null)
         private set
 
-    /** The library sheet shows its Stamps tab (kept for the next time). */
-    var stampsTab by mutableStateOf(false)
+    /** Whose file the inspector shows, and where it is (`null`: nobody's). */
+    var file by mutableStateOf<FileView?>(null)
+        private set
+
+    /** Where a mouse or pen is over the map, in logical pixels (`null`: away, or a finger). */
+    var hovered: Point? = null
 
     /** The stamps, while the sheet is open. */
     var stamps by mutableStateOf<StampsView?>(null)
@@ -273,7 +282,7 @@ class Core(
         private set
 
     /** Sending to a running VTT. */
-    val vtt = Vtt { send(it) }
+    val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), ppc(exportResolution)) }
 
     /** Print mode. */
     val print = Print(session.printForm(), session.printPosters(), session.printPapers()) { send(it) }
@@ -297,6 +306,19 @@ class Core(
             main.postDelayed(this, autosaveMillis)
         }
     }
+
+    /** How the library shows what it has. */
+    val shelf = Shelf(session)
+
+    private var folded by mutableStateOf(session.layoutValue(LEGEND_FOLDED) == "true")
+
+    /** The legend is folded to its heading. */
+    var legendFolded: Boolean
+        get() = folded
+        set(value) {
+            folded = value
+            session.setLayoutValue(LEGEND_FOLDED, value.toString())
+        }
 
     /** The app's theme. */
     val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
@@ -345,6 +367,7 @@ class Core(
 
     /** A pointer on the map for the active tool (ADR-0103). */
     fun pointer(input: PointerInput) {
+        hovered = input.screen.takeIf { input.kind != PointerKind.TOUCH }
         val moving = input.phase == PointerPhase.DRAG || input.phase == PointerPhase.HOVER
         send(Intent.Pointer(input), light = moving)
     }
@@ -505,6 +528,7 @@ class Core(
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()
+        file = session.fileView()
         color = session.color()
         paletteHint = session.paletteHint()
         selectionColor = session.selectionColor()

@@ -3,11 +3,11 @@
 # Cancel drops a wall in the making.
 press new-map
 tool mapsloth.wall
-tap 14,2 20,2 20,6
+tap 14,10 20,10 20,14
 press undo-point
 expect status starts "Took a point back"
 press done
 expect status starts "Wall added"
-tap 14,4 20,4
+tap 14,12 20,12
 press cancel
 expect status starts "Wall cancelled"

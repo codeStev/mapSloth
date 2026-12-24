@@ -110,6 +110,8 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                             core.send(Intent.ToggleToolWheel(at))
                         } else if (event.type == PointerEventType.Move && !change.pressed && hovers) {
                             tool(PointerPhase.HOVER, change, change.position, event.buttons.heldOn(change))
+                        } else if (event.type == PointerEventType.Exit) {
+                            core.hovered = null
                         } else if (event.type == PointerEventType.Scroll) {
                             wheel(core, change, density, held.keyboardModifiers)
                         }

@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -29,9 +30,9 @@ import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.VttRow
 import uniffi.mapsloth_session.VttView
 
-/** Sends the map into a running Foundry VTT world (ADR-0073, ADR-0076). */
+/** Sends the map into a running Foundry VTT world (ADR-0073, ADR-0076); [onCheck] shows what needs a look. */
 @Composable
-fun SendDialog(core: Core) {
+fun SendDialog(core: Core, onCheck: () -> Unit) {
     val vtt = core.vtt
     val view = vtt.view ?: return
     AlertDialog(
@@ -53,6 +54,10 @@ fun SendDialog(core: Core) {
                 World(core, view)
                 Where(core, view)
                 Fields(core)
+                remember(view, core.exportResolution) { vtt.summary() }?.let { summary ->
+                    summary.lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Issues(summary.issues.toInt(), "send-check", onCheck)
+                }
                 if (view.plan.isNotEmpty()) Text(view.plan, Modifier.testTag("send-plan"))
                 if (view.note.isNotEmpty()) {
                     Text(view.note, Modifier.testTag("send-note"), color = MaterialTheme.colorScheme.onSurfaceVariant)

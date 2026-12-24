@@ -59,11 +59,7 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
                     modifier = Modifier.testTag("export-name"),
                 )
                 view.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                val issues = core.checklist?.issues?.toInt() ?: 0
-                if (issues > 0) {
-                    val what = if (issues == 1) "1 thing needs a look first" else "$issues things need a look first"
-                    TextButton(onClick = onCheck, Modifier.testTag("export-check")) { Text(what) }
-                }
+                Issues(core.checklist?.issues?.toInt() ?: 0, "export-check", onCheck)
                 if (view.running) Text("An export is still running.", color = MaterialTheme.colorScheme.primary)
             }
         },
@@ -79,6 +75,14 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
     )
+}
+
+/** How many things the checklist says need a look; a tap shows them. */
+@Composable
+internal fun Issues(count: Int, tag: String, onCheck: () -> Unit) {
+    if (count == 0) return
+    val what = if (count == 1) "1 thing needs a look first" else "$count things need a look first"
+    TextButton(onClick = onCheck, Modifier.testTag(tag)) { Text(what) }
 }
 
 /** An export finished: what it wrote, to share with other apps. */

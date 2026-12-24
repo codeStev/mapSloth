@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use mapsloth_session::app::Settings;
 
-use mapsloth_session::Intent;
+use mapsloth_session::{LIBRARY_FOR_TOOL, LIBRARY_RECENT};
 
-use crate::{MainWindow, State, intents::send, print, services, stamps, theme};
+use crate::{MainWindow, State, print, services, stamps, theme};
 
 fn index(v: i32) -> u32 {
     u32::try_from(v).unwrap_or(0)
@@ -25,11 +25,9 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
     stamps::refresh_if_shown(ui, s);
-    // The session's share: tools, colour, recent assets, VTT connections.
+    // The session's share: tools, colour, library switches and recent assets, VTT connections.
     s.session.restore_settings(settings);
     print::restore_settings(ui, s.session.print_form());
-    send(ui, s, Intent::LibraryForTool(ui.get_library_for_tool()));
-    send(ui, s, Intent::LibraryRecent(ui.get_library_recent()));
     s.autosave_seconds = settings.autosave_seconds;
     theme::set_density(ui, s, settings.density == theme::COMPACT);
     theme::choose(ui, s, &settings.theme);
@@ -57,7 +55,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         links: Default::default(),
         layout: layout(ui),
     };
-    // The session's share: tools, colour, recent assets, VTT connections.
+    // The session's share: tools, colour, library switches and recent assets, VTT connections.
     s.session.store_settings(&mut settings);
     settings.sanitized()
 }
@@ -87,8 +85,8 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     if let Some(t) = width(THUMB_SIZE, 48.0, 140.0) {
         ui.set_thumb_size(t);
     }
-    ui.set_library_for_tool(layout.get(FOR_TOOL).is_some_and(|v| v == "true"));
-    ui.set_library_recent(layout.get(SHOW_RECENT).is_some_and(|v| v == "true"));
+    ui.set_library_for_tool(layout.get(LIBRARY_FOR_TOOL).is_some_and(|v| v == "true"));
+    ui.set_library_recent(layout.get(LIBRARY_RECENT).is_some_and(|v| v == "true"));
     ui.set_library_tab(i32::from(
         layout.get(LIBRARY_TAB).is_some_and(|v| v == "stamps"),
     ));
@@ -133,13 +131,11 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
             }
             .to_string(),
         ),
-        (FOR_TOOL.to_string(), ui.get_library_for_tool().to_string()),
         (LEGEND.to_string(), ui.get_show_legend().to_string()),
         (
             LEGEND_FOLDED.to_string(),
             ui.get_legend_folded().to_string(),
         ),
-        (SHOW_RECENT.to_string(), ui.get_library_recent().to_string()),
         (
             LIBRARY_TAB.to_string(),
             if ui.get_library_tab() == 1 {
@@ -157,8 +153,6 @@ const RIGHT_DOCK: &str = "rightDockWidth";
 const RIGHT_FOLDED: &str = "rightDockFolded";
 const BOTTOM_DOCK: &str = "bottomDockHeight";
 const BOTTOM_FOLDED: &str = "bottomDockFolded";
-const FOR_TOOL: &str = "libraryForTool";
-const SHOW_RECENT: &str = "libraryRecent";
 /// The mouse button that opens the tool wheel: `back`, `forward` or `other`.
 const WHEEL_BUTTON: &str = "toolWheelButton";
 /// The library's tab: `assets` or `stamps`.

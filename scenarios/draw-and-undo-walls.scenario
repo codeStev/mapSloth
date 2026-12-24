@@ -4,7 +4,7 @@
 # Undo takes the edit back, Redo does it again.
 press new-map
 tool mapsloth.wall
-tap 14,2 20,2 20,6 20,6
+tap 14,10 20,10 20,14 20,14
 expect title "Untitled map *"
 expect status starts "Wall"
 press undo

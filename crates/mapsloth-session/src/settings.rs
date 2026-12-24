@@ -11,6 +11,12 @@ use crate::{PrintForm, Session};
 /// Where the assets picked lately are kept in the settings' layout.
 pub const RECENT_ASSETS: &str = "libraryRecentAssets";
 
+/// The library's switch "For this tool" in the settings' layout (`true`
+/// or `false`).
+pub const LIBRARY_FOR_TOOL: &str = "libraryForTool";
+/// The library's switch "Recent" in the settings' layout.
+pub const LIBRARY_RECENT: &str = "libraryRecent";
+
 impl Session {
     /// Takes over the session's share of `settings`.
     pub fn restore_settings(&mut self, settings: &Settings) {
@@ -20,6 +26,9 @@ impl Session {
             let recent = recent.split(' ').filter_map(ContentHash::parse).collect();
             self.restore_recent_assets(recent);
         }
+        let on = |key: &str| settings.layout.get(key).is_some_and(|v| v == "true");
+        self.set_for_tool(on(LIBRARY_FOR_TOOL));
+        self.set_show_recent(on(LIBRARY_RECENT));
         self.restore_vtt_settings(settings.links.clone());
         self.restore_print_form(PrintForm::restored(&settings.layout));
     }
@@ -36,6 +45,12 @@ impl Session {
         settings
             .layout
             .insert(RECENT_ASSETS.to_string(), recent.join(" "));
+        for (key, on) in [
+            (LIBRARY_FOR_TOOL, self.library_for_tool()),
+            (LIBRARY_RECENT, self.library_recent()),
+        ] {
+            settings.layout.insert(key.to_string(), on.to_string());
+        }
         settings.links = self.vtt_settings();
         self.print_form().store(&mut settings.layout);
     }
@@ -53,11 +68,14 @@ mod tests {
         let mut f = Fixture::new();
         let red = Color::from_hex("#aa2211");
         f.session.restore_color(red);
+        f.session.set_for_tool(true);
         let mut stored = Settings::default();
         f.session.store_settings(&mut stored);
         assert_eq!(stored.color, "#aa2211");
         let mut g = Fixture::new();
         g.session.restore_settings(&stored);
         assert_eq!(g.session.color(), red);
+        assert!(g.session.library_for_tool());
+        assert!(!g.session.library_recent());
     }
 }

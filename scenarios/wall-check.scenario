@@ -1,8 +1,8 @@
 # Wall check finds a wall drawn over another one, shows it and fixes it.
 press new-map
 tool mapsloth.wall
-tap 14,4 20,4 20,4
-tap 14,4 20,4 20,4
+tap 14,12 20,12 20,12
+tap 14,12 20,12 20,12
 press next-wall-issue
 expect status starts "Issue 1 of 1"
 press fix-overlaps
