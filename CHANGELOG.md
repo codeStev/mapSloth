@@ -24,6 +24,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Tool wheel**: the mouse's Back button (**View › Tool wheel button** picks another), or the S Pen's side button while hovering on Android, opens a wheel around the pointer with the six tools used last, undo and redo.
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: test builds install as an app of their own, **MapSloth Test** with a red icon, beside the released one; both use the maps and packs in `Documents/MapSloth`.
+- Android: **Versions** on the start screen lists the releases and the newest test builds, downloads one and hands it to Android's installer.
 - Android: **themes**. **View** offers the desktop's themes (Moss Dark, Parchment Light, Islands Dark, High Contrast or the system's dark or light mode) and your own from `Documents/MapSloth/Themes`.
 - Android: the start screen shows a picture of each map, and **New map** asks for its size.
 - Android: **notes** show on the map with their keys.

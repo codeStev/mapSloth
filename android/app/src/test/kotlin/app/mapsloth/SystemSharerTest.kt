@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import app.mapsloth.platform.GitHubBuildSource
 import app.mapsloth.platform.SystemSharer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -16,7 +17,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** The share sheet lends out exports, and only those. */
+/** The share sheet lends out exports, the installer gets builds, and that is all. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SystemSharerTest {
@@ -34,7 +35,7 @@ class SystemSharerTest {
      * while Robolectric gives every test a new storage.
      */
     @Test
-    fun exportsAreLentAndNothingElse() {
+    fun exportsAndBuildsAreLentAndNothingElse() {
         val several = shared("Exports/mill/mill.json", "Exports/mill/mill.png")
         assertEquals(Intent.ACTION_SEND_MULTIPLE, several.action)
         assertEquals(2, several.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)!!.size)
@@ -44,6 +45,13 @@ class SystemSharerTest {
         val one = shared("Exports/mill/mill.png")
         assertEquals(Intent.ACTION_SEND, one.action)
         assertEquals("content", one.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!.scheme)
+
+        // The other files lent: a downloaded build, to the installer (ADR-0115).
+        GitHubBuildSource(activity).install(File(activity.cacheDir, "builds/new.apk"))
+        val install = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, install.action)
+        assertEquals("content", install.data!!.scheme)
+        assertTrue(install.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
 
         assertThrows("a map isn't an export", IllegalArgumentException::class.java) { shared("mill.slothmap") }
     }

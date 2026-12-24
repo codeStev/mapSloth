@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the share sheet may hand out: the exports, nothing else. -->
+<!-- What other apps may be handed: the exports (share sheet), and the
+     downloaded build for Android's installer (ADR-0115). Nothing else. -->
 <paths>
     <external-path
         name="exports"
         path="Documents/MapSloth/Exports/" />
+    <cache-path
+        name="builds"
+        path="builds/" />
 </paths>
