@@ -21,6 +21,8 @@ pub struct Settings {
     pub tool_panel_open: bool,
     /// Export resolution (index into the resolution menu).
     pub export_resolution: u32,
+    /// Image format of file exports (index into its menu, ADR-0118).
+    pub export_images: u32,
     /// Mask color for new colorable objects (`#rrggbb`), empty = original.
     pub color: String,
     /// Whether the asset browser's Browse tree is open.
@@ -56,6 +58,7 @@ impl Default for Settings {
             wall_check: true,
             tool_panel_open: true,
             export_resolution: 2,
+            export_images: 0,
             color: "#8a6a4b".into(),
             browse_open: false,
             map_open: true,
@@ -86,6 +89,7 @@ impl Settings {
         };
         clamp(&mut self.snap_mode, 3, d.snap_mode);
         clamp(&mut self.export_resolution, 5, d.export_resolution);
+        clamp(&mut self.export_images, 2, d.export_images);
         self.autosave_seconds = self.autosave_seconds.clamp(5, 3600);
         self
     }

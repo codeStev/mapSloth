@@ -132,6 +132,10 @@ crate = "mapsloth-export-image"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-image-encoding"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-export-pdf"
 allow = ["GPL-3.0-or-later"]
 
@@ -219,6 +223,8 @@ deny = [
     { name = "mapsloth-export-foundry", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-export-image", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-export-pdf", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
+    # (what the exporters share, ADR-0118)
+    { name = "mapsloth-image-encoding", wrappers = ["mapsloth-export-uvtt", "mapsloth-export-foundry", "mapsloth-export-image"] },
     { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-tools", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     # (and the scenario runners' window, behind its test-support feature, ADR-0108)

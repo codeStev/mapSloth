@@ -59,9 +59,9 @@ use std::{
 };
 
 use mapsloth_plugin_api::{
-    Connection, Destination, DocumentState, Documents, Host, HostContext, HostGone, LinkError,
-    SceneOptions, SceneState, VttFolder, VttLink, VttTarget, World, existing_export_files,
-    export_path,
+    Connection, Destination, DocumentState, Documents, Host, HostContext, HostGone, ImageFormat,
+    LinkError, SceneOptions, SceneState, VttFolder, VttLink, VttTarget, World,
+    existing_export_files, export_path, exporter_for,
 };
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,

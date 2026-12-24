@@ -87,6 +87,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_image_encoding"
+version = "0.0.0"
+dependencies = [
+ "sloth_format",
+]
+
+[[package]]
 name = "mapsloth_import_dungeondraft"
 version = "0.0.0"
 dependencies = [

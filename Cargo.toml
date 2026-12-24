@@ -8,6 +8,7 @@ members = [
     "crates/mapsloth-adapter-file",
     "crates/mapsloth-adapter-assets",
     "crates/mapsloth-render",
+    "crates/mapsloth-image-encoding",
     "crates/mapsloth-export-uvtt",
     "crates/mapsloth-export-foundry",
     "crates/mapsloth-export-image",
@@ -48,6 +49,7 @@ mapsloth-plugin-api = { path = "crates/mapsloth-plugin-api" }
 mapsloth-adapter-file = { path = "crates/mapsloth-adapter-file" }
 mapsloth-adapter-assets = { path = "crates/mapsloth-adapter-assets" }
 mapsloth-render = { path = "crates/mapsloth-render" }
+mapsloth-image-encoding = { path = "crates/mapsloth-image-encoding" }
 mapsloth-export-uvtt = { path = "crates/mapsloth-export-uvtt" }
 mapsloth-export-foundry = { path = "crates/mapsloth-export-foundry" }
 mapsloth-export-image = { path = "crates/mapsloth-export-image" }

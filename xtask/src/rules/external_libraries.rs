@@ -1,7 +1,7 @@
-// ADL: docs/architecture/external-libraries.adl sha256=7c592d13cbee092ecfdaed0c3409ef04ab223e0b4342c171a10b9d4fafac5aaa
+// ADL: docs/architecture/external-libraries.adl sha256=988788a821677335bd8c3eafc68c4d1b3cb035f5e5f8d10a652a8ff92162b2d4
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0098, ADR-0014,
 //! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085,
-//! ADR-0092).
+//! ADR-0092, ADR-0118).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -77,7 +77,7 @@ pub fn rules(r: &mut Rules) {
         |b, name| only(b, sev, name, &["mapsloth_adapter_assets"], &["rusqlite"]),
     );
     r.assert(
-        "ASSERT(only AssetAdapter, ExportAdapters and McpAdapter DEPEND ON Image)",
+        "ASSERT(only AssetAdapter, ExportAdapters, ImageEncoding and McpAdapter DEPEND ON Image)",
         |b, name| {
             only(
                 b,
@@ -89,6 +89,7 @@ pub fn rules(r: &mut Rules) {
                     "mapsloth_export_foundry",
                     "mapsloth_export_image",
                     "mapsloth_export_pdf",
+                    "mapsloth_image_encoding",
                     "mapsloth_mcp",
                 ],
                 &["image"],

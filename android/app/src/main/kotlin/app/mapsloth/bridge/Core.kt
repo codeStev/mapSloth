@@ -406,11 +406,15 @@ class Core(
     /** The export dialog for [format] at the [resolution]th resolution. */
     fun exportView(format: Int, resolution: Int): ExportView = session.exportView(format.toUInt(), ppc(resolution))
 
-    /** Exports the map as [name] in [format] at the [resolution]th resolution. */
-    fun export(format: Int, resolution: Int, name: String) {
+    /** The image format of the last export (an index into the dialog's). */
+    val exportImages: Int get() = session.exportImages().toInt()
+
+    /** Exports the map as [name] in [format] with the [images]th image format at the [resolution]th resolution. */
+    fun export(format: Int, images: Int, resolution: Int, name: String) {
         chooseResolution(resolution)
+        session.setExportImages(images.toUInt())
         exportName = name
-        send(Intent.Export(format.toULong(), ppc(resolution)))
+        send(Intent.Export(format.toULong(), images.toULong(), ppc(resolution)))
         exportName = null
     }
 

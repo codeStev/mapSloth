@@ -90,6 +90,7 @@ fn intents(id: &str) -> Vec<Intent> {
         "save" => vec![Intent::SaveMap],
         "export" => vec![Intent::Export {
             format: 0,
+            images: 0,
             ppc: 100,
         }],
         "undo" => vec![Intent::Undo],

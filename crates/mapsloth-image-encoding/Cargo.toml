@@ -1,0 +1,17 @@
+[package]
+name = "mapsloth-image-encoding"
+description = "Encodes baked maps as PNG, WebP or JPEG, for the exporters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+image.workspace = true
+
+[lints]
+workspace = true

@@ -1665,6 +1665,7 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
 
     let export = |path: PathBuf, overwrite| ExportMap {
         path: path.display().to_string(),
+        images: None,
         pixels_per_cell: Some(10),
         overwrite,
     };
@@ -1674,6 +1675,13 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
     let text = &unknown.content[0].as_text().unwrap().text;
     assert!(text.contains("Text (.txt)"), "{text}");
     let out = dir.join("map.txt");
+    for (images, answer) in [("bmp", "png, webp or jpg"), ("webp", "no choice")] {
+        let mut asked = export(out.clone(), None);
+        asked.images = Some(images.into());
+        let refused = t.export_map(Parameters(asked)).await;
+        let text = &refused.content[0].as_text().unwrap().text;
+        assert!(text.contains(answer), "{text}");
+    }
     // An earlier export of another format left an image of the same name
     // in the folder: the export would replace it, so it asks first.
     let folder = dir.join("map");

@@ -3450,6 +3450,7 @@ dependencies = [
  "image",
  "mapsloth-application",
  "mapsloth-domain",
+ "mapsloth-image-encoding",
  "mapsloth-plugin-api",
  "rustls",
  "serde_json",
@@ -3464,6 +3465,7 @@ dependencies = [
  "image",
  "mapsloth-application",
  "mapsloth-domain",
+ "mapsloth-image-encoding",
  "mapsloth-plugin-api",
  "tempfile",
 ]
@@ -3488,9 +3490,19 @@ dependencies = [
  "image",
  "mapsloth-application",
  "mapsloth-domain",
+ "mapsloth-image-encoding",
  "mapsloth-plugin-api",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "mapsloth-image-encoding"
+version = "0.2.0"
+dependencies = [
+ "image",
+ "mapsloth-application",
+ "mapsloth-plugin-api",
 ]
 
 [[package]]

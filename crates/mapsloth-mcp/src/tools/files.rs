@@ -197,17 +197,31 @@ impl MapSlothMcp {
             .extension()
             .and_then(|e| e.to_str())
             .map(str::to_lowercase);
-        let Some(exporter) = self
-            .ports
-            .exporters
-            .iter()
-            .find(|e| extension.as_deref() == Some(e.extension()))
-            .cloned()
+        let Some(exporter) = extension
+            .as_deref()
+            .and_then(|e| exporter_for(&self.ports.exporters, e))
         else {
             return fail(format!(
                 "use one of these extensions: {}",
                 formats.join(", ")
             ));
+        };
+        let exporter = match &p.images {
+            None => exporter,
+            Some(name) => {
+                let named = ImageFormat::ALL
+                    .into_iter()
+                    .find(|f| f.extension() == name.to_lowercase());
+                let Some(images) = named else {
+                    return fail("images is one of png, webp or jpg");
+                };
+                match exporter.with_images(images) {
+                    // An image's own extension says its format.
+                    Some(e) if e.extension() == exporter.extension() => e,
+                    Some(_) => return fail("images and the path's extension disagree"),
+                    None => return fail(format!("{} has no choice of images", exporter.name())),
+                }
+            }
         };
         if !path.is_absolute() {
             return fail("give an absolute path");

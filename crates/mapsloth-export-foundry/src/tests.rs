@@ -352,7 +352,9 @@ fn foregrounds_are_written_next_to_their_level() {
     };
     let mut levels = one(small());
     levels[0].foreground = Some(small());
-    FoundryExporter.export(&scene(), &levels, &path).unwrap();
+    FoundryExporter::default()
+        .export(&scene(), &levels, &path)
+        .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     // Found once the folder is copied into Foundry's Data/mapsloth/.
     assert_eq!(
@@ -364,7 +366,7 @@ fn foregrounds_are_written_next_to_their_level() {
         "mapsloth/crypt/crypt.png"
     );
     assert!(dir.join("crypt-foreground.png").exists());
-    assert!(FoundryExporter.split_overhead());
+    assert!(FoundryExporter::default().split_overhead());
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -627,8 +629,8 @@ fn doors_with_an_image_become_animated_foundry_doors() {
         height: 1,
         rgba: vec![0; 8],
     };
-    FoundryExporter
-        .export_separate(&s, &one(b), &doors(vec![image]), &path)
+    FoundryExporter::default()
+        .export_separate(&s, &one(b.clone()), &doors(vec![image.clone()]), &path)
         .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let walls = doc["walls"].as_array().unwrap();
@@ -645,7 +647,28 @@ fn doors_with_an_image_become_animated_foundry_doors() {
     assert_eq!(walls[1]["flags"]["core"]["textureGridSize"], 50.0);
     assert!(walls[3].get("animation").is_none(), "windows stay baked");
     assert!(folder.join(file).exists(), "the image is written");
-    let listed = FoundryExporter.files(&s, &path);
+    // As JPEG, see-through images are WebP; the scene names what's there.
+    let jpeg = FoundryExporter::default()
+        .with_images(ImageFormat::Jpeg)
+        .unwrap();
+    let other = dir.path().join("small/small.json");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    jpeg.export_separate(&s, &one(b), &doors(vec![image]), &other)
+        .unwrap();
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(&other).unwrap()).unwrap();
+    let mut named = vec![doc["walls"][1]["animation"]["texture"].clone()];
+    for level in doc["levels"].as_array().unwrap() {
+        named.push(level["background"]["src"].clone());
+    }
+    let listed = jpeg.files(&s, &other);
+    for src in named {
+        let name = src.as_str().unwrap().trim_start_matches("mapsloth/small/");
+        assert!(!name.ends_with(".png"), "{name}");
+        let written = other.with_file_name(name);
+        assert!(written.exists(), "{name}");
+        assert!(listed.contains(&written), "{name} is asked about");
+    }
+    let listed = FoundryExporter::default().files(&s, &path);
     assert!(listed.contains(&folder.join(file)));
     assert_eq!(
         listed
@@ -655,7 +678,7 @@ fn doors_with_an_image_become_animated_foundry_doors() {
         1,
         "only the animated door's image"
     );
-    assert!(FoundryExporter.animates_doors());
+    assert!(FoundryExporter::default().animates_doors());
     // Hinged at its end, swinging to the right seen from its start: Foundry
     // gets the wall from the end on, swinging the other way (ADR-0069).
     let ends = walls[1]["c"].clone();
@@ -666,7 +689,7 @@ fn doors_with_an_image_become_animated_foundry_doors() {
     };
     let mut b = baked();
     b.image = image_again().image;
-    FoundryExporter
+    FoundryExporter::default()
         .export_separate(&s, &one(b), &doors(vec![image_again()]), &path)
         .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -710,7 +733,9 @@ fn export_writes_the_json_and_the_background() {
         height: 1,
         rgba: vec![0; 8],
     };
-    FoundryExporter.export(&scene(), &one(b), &path).unwrap();
+    FoundryExporter::default()
+        .export(&scene(), &one(b), &path)
+        .unwrap();
     assert!(dir.path().join("crypt.png").exists());
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(doc["name"], "Crypt");
@@ -835,13 +860,15 @@ fn the_files_it_lists_are_the_files_it_writes() {
             foreground: None,
         })
         .collect();
-    FoundryExporter.export(&s, &levels, &path).unwrap();
+    FoundryExporter::default()
+        .export(&s, &levels, &path)
+        .unwrap();
     let mut written: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().path())
         .collect();
     written.sort();
-    let mut listed = FoundryExporter.files(&s, &path);
+    let mut listed = FoundryExporter::default().files(&s, &path);
     listed.sort();
     assert_eq!(listed, written);
     assert_eq!(listed.len(), 3, "the JSON and one image per level");
@@ -951,7 +978,7 @@ fn tiles_are_written_with_their_images() {
     };
     let mut b = baked();
     b.image.rgba = vec![0; (b.image.width * b.image.height * 4) as usize];
-    FoundryExporter
+    FoundryExporter::default()
         .export_separate(&s, &one(b), &art, &path)
         .unwrap();
     let doc: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -967,12 +994,14 @@ fn tiles_are_written_with_their_images() {
     );
     assert!(path.with_file_name(&file).exists(), "the image is written");
     assert!(
-        FoundryExporter
+        FoundryExporter::default()
             .files(&s, &path)
             .contains(&path.with_file_name(&file)),
         "and listed before exporting"
     );
-    assert!(FoundryExporter.takes_tiles() && FoundryExporter.vtt_data().tiles);
+    assert!(
+        FoundryExporter::default().takes_tiles() && FoundryExporter::default().vtt_data().tiles
+    );
 }
 
 #[test]
@@ -980,16 +1009,19 @@ fn the_map_file_goes_beside_the_scene_and_is_asked_about() {
     let root = std::env::temp_dir().join(format!("mapsloth-foundry-copy-{}", std::process::id()));
     let path = root.join("crypt").join("crypt.json");
     let copy = root.join("crypt").join("crypt.slothmap");
-    assert_eq!(FoundryExporter.map_copy(&path), Some(copy.clone()));
+    assert_eq!(
+        FoundryExporter::default().map_copy(&path),
+        Some(copy.clone())
+    );
     let s = scene();
     assert!(
-        !FoundryExporter.files(&s, &path).contains(&copy),
+        !FoundryExporter::default().files(&s, &path).contains(&copy),
         "the exporter doesn't write it itself"
     );
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::write(&copy, "earlier").unwrap();
     assert_eq!(
-        mapsloth_plugin_api::existing_export_files(&FoundryExporter, &s, &path),
+        mapsloth_plugin_api::existing_export_files(&FoundryExporter::default(), &s, &path),
         vec![copy],
         "an earlier copy is replaced only after asking"
     );

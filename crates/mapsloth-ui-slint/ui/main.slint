@@ -480,6 +480,9 @@ export component MainWindow inherits Window {
     // `export-opened` fills it in (again after a change).
     in property <[string]> export-formats;
     in-out property <int> export-format;
+    // The formats for its images, and the chosen one (ADR-0118).
+    in property <[string]> export-images;
+    in-out property <int> export-image;
     in property <[string]> export-summary;
     in property <int> export-issues;
     callback export-opened();
@@ -832,6 +835,15 @@ export component MainWindow inherits Window {
                         model: root.export-formats;
                         current-index <=> root.export-format;
                         selected => { root.export-opened(); }
+                    }
+                }
+                if root.export-target == 0: HorizontalLayout {
+                    spacing: Tokens.dense(8px);
+                    Text { text: "Images"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        model: root.export-images;
+                        current-index <=> root.export-image;
                     }
                 }
                 if root.export-target > 0: HorizontalLayout {

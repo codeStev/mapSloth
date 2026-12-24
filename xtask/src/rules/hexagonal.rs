@@ -1,6 +1,6 @@
-// ADL: docs/architecture/hexagonal.adl sha256=17b6628b98ee6c58c3728d6f99e1da48a995b7bee78000d7d43d4e11bc2f2901
+// ADL: docs/architecture/hexagonal.adl sha256=eba74287b9644eae664efabb426d010e5b9c4f08b60351fe92fb03e45e00800b
 //! Hexagonal dependency rule (ADR-0002, ADR-0098), one composition root
-//! per platform (ADR-0100).
+//! per platform (ADR-0100); the exporters share an encoder (ADR-0118).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -95,6 +95,18 @@ pub fn rules(r: &mut Rules) {
                 .chain(APP.iter().copied())
                 .collect();
             deny(b, sev, name, adapter, krates(&others))
+        },
+    );
+    r.assert(
+        "ASSERT(ImageEncoding has NO DEPENDENCY on {Session, Adapters, App, SlothFormat})",
+        |b, name| {
+            deny(
+                b,
+                sev,
+                name,
+                "mapsloth_image_encoding",
+                with(&["mapsloth_session", "sloth_format"]),
+            )
         },
     );
     r.assert(

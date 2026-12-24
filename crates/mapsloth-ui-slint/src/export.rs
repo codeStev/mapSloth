@@ -16,16 +16,17 @@ pub(crate) fn summary(s: &State, exporter: &dyn Exporter, ppc: u32) -> (Vec<Stri
     s.session.summary_for(exporter, ppc, library.as_ref())
 }
 
+fn names(lines: Vec<String>) -> ModelRc<SharedString> {
+    let lines: Vec<SharedString> = lines.into_iter().map(Into::into).collect();
+    ModelRc::new(VecModel::from(lines))
+}
+
 /// The export dialog's state: formats, the summary for the chosen one.
 fn show_summary(ui: &MainWindow, s: &State) {
-    let names: Vec<SharedString> = s
-        .session
-        .export_formats()
-        .into_iter()
-        .map(Into::into)
-        .collect();
-    let count = names.len();
-    ui.set_export_formats(ModelRc::new(VecModel::from(names)));
+    let formats = s.session.export_formats();
+    let count = formats.len();
+    ui.set_export_formats(names(formats));
+    ui.set_export_images(names(s.session.export_images()));
     let index = usize::try_from(ui.get_export_format())
         .ok()
         .filter(|i| *i < count)
@@ -42,8 +43,7 @@ fn show_summary(ui: &MainWindow, s: &State) {
             found
         }
     };
-    let lines: Vec<SharedString> = lines.into_iter().map(Into::into).collect();
-    ui.set_export_summary(ModelRc::new(VecModel::from(lines)));
+    ui.set_export_summary(names(lines));
     ui.set_export_issues(i32::try_from(issues).unwrap_or(i32::MAX));
 }
 
@@ -58,8 +58,17 @@ pub(crate) fn resolution(ui: &MainWindow) -> u32 {
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.on_export_map(action(ui, state, |ui, s| {
         let format = usize::try_from(ui.get_export_format()).unwrap_or(0);
+        let images = usize::try_from(ui.get_export_image()).unwrap_or(0);
         let ppc = resolution(ui);
-        send(ui, s, Intent::Export { format, ppc });
+        send(
+            ui,
+            s,
+            Intent::Export {
+                format,
+                images,
+                ppc,
+            },
+        );
     }));
     ui.on_export_opened(action(ui, state, |ui, s| show_summary(ui, s)));
 }

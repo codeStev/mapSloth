@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -72,6 +73,21 @@ class ExportTest {
         val written = File(folder, "Exports/Old mill").listFiles()!!.sorted()
         assertTrue("$written", written.any { it.name == "Old mill.json" })
         assertEquals(written, shared.sorted())
+    }
+
+    @Test
+    fun theImageFormatIsChosenAndRemembered() {
+        press("export")
+        press("export-images")
+        compose.onNodeWithText("WebP (smaller, no loss)").performClick()
+        compose.onNodeWithTag("export-name").performTextReplacement("Mill")
+        press("export-confirm")
+        waitFor("export-done")
+        press("export-done")
+        val written = File(folder, "Exports/Mill").list()!!
+        assertTrue(written.contentToString(), "Mill.webp" in written)
+        press("export")
+        compose.onNodeWithText("WebP", substring = true).assertExists()
     }
 
     @Test
