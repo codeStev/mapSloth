@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.mapsloth_android.Dirs
 import uniffi.mapsloth_android.Frame
+import uniffi.mapsloth_android.LayerRole
+import uniffi.mapsloth_android.LevelsView
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_android.Listener
 import uniffi.mapsloth_android.MapSloth
@@ -100,6 +102,16 @@ class Core(
     /** The ids of the commands that can run now (the registry's). */
     var enabled by mutableStateOf<Set<String>>(emptySet())
         private set
+
+    /** Something is selected. */
+    val selected: Boolean get() = "delete" in enabled
+
+    /** The levels and the current level's layers. */
+    var levels by mutableStateOf<LevelsView?>(null)
+        private set
+
+    /** The roles a layer can have, in their menu's order. */
+    val layerRoles: List<LayerRole> by lazy { session.layerRoles() }
 
     /** Grid snapping (the map corner's switch: no Ctrl key on a tablet). */
     var snapMode by mutableStateOf(SnapMode.CELLS)
@@ -273,6 +285,7 @@ class Core(
         overlay = session.overlay(false)
         if (light) return
         if (libraryOpen) library = session.library()
+        levels = session.levels()
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()

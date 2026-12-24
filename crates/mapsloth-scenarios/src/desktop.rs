@@ -98,6 +98,12 @@ fn press(w: &TestWindow, id: &str) {
         "turn" => w.rotate_selection(90.0),
         "forward" => w.arrange_selection(1),
         "back" => w.arrange_selection(0),
+        // The command palette's entry, the tree's + menu and the buttons
+        // in the level's and the layer's settings.
+        "add-level" => w.command("add-level"),
+        "remove-level" => w.remove_level(),
+        "add-layer" => w.add_layer(),
+        "remove-layer" => w.remove_layer(),
         other => panic!("the desktop driver can't press `{other}`"),
     }
 }
@@ -118,6 +124,7 @@ fn tap(w: &TestWindow, element: &str, points: &[Point]) {
 fn text(w: &TestWindow, id: &str) -> String {
     match id {
         "title" => w.title(),
+        "level" => w.level(),
         "status" => w.status(),
         other => panic!("the desktop driver can't read `{other}`"),
     }

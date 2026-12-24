@@ -131,6 +131,26 @@ pub const ELEMENTS: &[Element] = &[
         about: "Imports asset packs into the library (asks which ones).",
     },
     Element {
+        id: "add-level",
+        kind: Kind::Action,
+        about: "Adds a level above the current one and shows it.",
+    },
+    Element {
+        id: "remove-level",
+        kind: Kind::Action,
+        about: "Removes the current level.",
+    },
+    Element {
+        id: "add-layer",
+        kind: Kind::Action,
+        about: "Adds a layer above the one new objects go on.",
+    },
+    Element {
+        id: "remove-layer",
+        kind: Kind::Action,
+        about: "Removes the layer new objects go on.",
+    },
+    Element {
         id: "map",
         kind: Kind::Map,
         about: "The map, where tools draw.",
@@ -139,6 +159,11 @@ pub const ELEMENTS: &[Element] = &[
         id: "title",
         kind: Kind::Text,
         about: "The open map's title: its file name, or Untitled map.",
+    },
+    Element {
+        id: "level",
+        kind: Kind::Text,
+        about: "The name of the level shown.",
     },
     Element {
         id: "status",

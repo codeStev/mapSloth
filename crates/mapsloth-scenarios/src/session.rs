@@ -99,6 +99,10 @@ fn intents(id: &str) -> Vec<Intent> {
         "turn" => vec![Intent::Rotate(90.0)],
         "forward" => vec![Intent::Arrange(Arrange::Forward)],
         "back" => vec![Intent::Arrange(Arrange::Backward)],
+        "add-level" => vec![Intent::AddLevel { below: false }],
+        "remove-level" => vec![Intent::RemoveLevel],
+        "add-layer" => vec![Intent::AddLayer],
+        "remove-layer" => vec![Intent::RemoveLayer],
         other => panic!("no intent for `{other}`"),
     }
 }
@@ -192,6 +196,7 @@ fn run(s: &Scenario) {
                 loop {
                     let shown = match *id {
                         "title" => r.session.document().title(),
+                        "level" => r.session.level_fields().name,
                         "status" => status.clone(),
                         other => panic!("no text `{other}`"),
                     };

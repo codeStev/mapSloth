@@ -83,6 +83,22 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
             },
         )
+        is Event.AskRemoveTerrain -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.RemoveTerrain(false)) },
+            title = { Text("Remove the terrain?") },
+            text = {
+                Text(
+                    "Removes everything painted with the Terrain tool on the ground of ${question.level}. It gets " +
+                        "transparent there (levels below show through in VTTs). Undo brings it back.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.RemoveTerrain(true)) }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.RemoveTerrain(false)) }) { Text("Cancel") }
+            },
+        )
         // The rest arrives with the features that ask it (phase 4).
         else -> LaunchedEffect(question) { core.questions.removeFirstOrNull() }
     }

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
+import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
 import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapView
@@ -70,9 +71,10 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
     // Back cancels what is being drawn first, as Esc does on the desktop.
     BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
     var library by remember { mutableStateOf(false) }
+    var levels by remember { mutableStateOf(false) }
     if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
-        MapBar(core, onBack) { library = true }
+        MapBar(core, onBack, onLevels = { levels = !levels }, onLibrary = { library = true })
         Row(Modifier.weight(1f)) {
             ToolRail(core)
             val parts = core.panel?.let(::parts)
@@ -90,12 +92,15 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 MapOverlay(core.overlay, Modifier.fillMaxSize())
                 if (core.drafting) {
                     DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
-                } else if ("delete" in core.enabled) {
+                } else if (core.selected) {
                     SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
                 }
                 HintPill(core, Modifier.align(Alignment.BottomEnd).padding(16.dp))
             }
-            if (parts != null && parts.selected.isNotEmpty()) {
+            // One panel at the right, so the map keeps its room.
+            if (levels) {
+                LevelsPanel(core, { levels = false }, Modifier.width(360.dp).fillMaxHeight().testTag("levels-panel"))
+            } else if (parts != null && parts.selected.isNotEmpty()) {
                 PanelColumn(
                     core,
                     "Selected",
@@ -117,7 +122,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
 }
 
 @Composable
-private fun MapBar(core: Core, onBack: () -> Unit, onLibrary: () -> Unit) {
+private fun MapBar(core: Core, onBack: () -> Unit, onLevels: () -> Unit, onLibrary: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surface)
             .padding(start = 8.dp, end = 12.dp),
@@ -139,6 +144,9 @@ private fun MapBar(core: Core, onBack: () -> Unit, onLibrary: () -> Unit) {
         }
         IconButton(onClick = { core.send(Intent.Redo) }, Modifier.testTag("redo"), enabled = core.canRedo) {
             Icon(pathIcon(AppIcons.REDO), contentDescription = "Redo")
+        }
+        OutlinedButton(onClick = onLevels, Modifier.testTag("levels")) {
+            Text(core.levels?.level?.name.orEmpty(), Modifier.testTag("level"), maxLines = 1)
         }
         OutlinedButton(onClick = onLibrary, Modifier.testTag("library")) { Text("Library") }
         TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
