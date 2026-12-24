@@ -51,6 +51,15 @@ android {
         unitTests.isIncludeAndroidResources = true
     }
 
+    // The same key for every debug build, from CI or any computer, so each
+    // installs over the others. Public on purpose; releases have their own.
+    signingConfigs.getByName("debug") {
+        storeFile = rootProject.file("debug.keystore")
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+    }
+
     lint {
         // Clean code (ADR-0104): warnings fail, as Clippy's do.
         warningsAsErrors = true
