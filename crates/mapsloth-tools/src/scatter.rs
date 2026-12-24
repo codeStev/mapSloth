@@ -76,7 +76,10 @@ impl ScatterTool {
     fn dab(&mut self, cx: &mut ToolContext, at: Point) {
         let entries = self.entries(cx);
         if entries.is_empty() {
-            cx.say("Add assets to the Scatter list (drop them on it) or pick one in the library");
+            cx.say(cx.view().says(
+                "Add assets to the Scatter list (drop them on it) or pick one in the library",
+                "Tap assets in the Library to add them to the Scatter list",
+            ));
             return;
         }
         let Some(layer) = cx.target_layer else {
@@ -267,10 +270,10 @@ impl Tool for ScatterTool {
         // click it to add the picked one.
         items.push(AssetItem {
             caption: "Add".into(),
-            empty: if self.mix.is_empty() {
-                "Drop assets here".into()
-            } else {
-                "Drop another asset here".into()
+            empty: match (view.touch, self.mix.is_empty()) {
+                (true, _) => "Add the picked asset".into(),
+                (false, true) => "Drop assets here".into(),
+                (false, false) => "Drop another asset here".into(),
             },
             adds: true,
             ..AssetItem::default()

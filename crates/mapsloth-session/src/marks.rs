@@ -23,7 +23,37 @@ fn arc(center: Point, radius: f64, a: f64, b: f64) -> Vec<Point> {
         .collect()
 }
 
+/// A note's marker on the map: its key in a circle.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct NoteMark {
+    /// Where the note is, in grid units.
+    pub at: Point,
+    /// Its key ("1", "A").
+    pub key: String,
+    /// Whether it is selected.
+    pub selected: bool,
+}
+
 impl Session {
+    /// The markers of the current level's notes: with `editor_marks`, else
+    /// while the Note tool works on them.
+    pub fn note_marks(&self, editor_marks: bool) -> Vec<NoteMark> {
+        let noting = self.active_tool().is_some_and(|t| t.id == "mapsloth.note");
+        if !editor_marks && !noting {
+            return Vec::new();
+        }
+        self.document
+            .scene()
+            .level_notes()
+            .map(|n| NoteMark {
+                at: n.position,
+                key: n.key.clone(),
+                selected: self.selection.note() == Some(n.id),
+            })
+            .collect()
+    }
+
     /// The marks on the map in grid units, drawn under the tool's overlay;
     /// Wall check's findings when `wall_check` is on.
     pub fn map_marks(&self, wall_check: bool) -> Vec<Shape> {

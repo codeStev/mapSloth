@@ -49,6 +49,7 @@ import androidx.core.graphics.createBitmap
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.PanelEvent
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.ToolInfo
 import java.nio.ByteBuffer
@@ -73,11 +74,21 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = state, modifier = Modifier.testTag("library-sheet")) {
         Column(Modifier.fillMaxWidth().height(560.dp).padding(horizontal = 24.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Tab("Assets", !core.stampsTab, "library-assets") { core.stampsTab = false }
-                Tab("Stamps", core.stampsTab, "library-stamps") { core.stampsTab = true }
+            if (core.slot != null) {
+                // For a panel's slot, only assets will do.
+                Text(
+                    "Tap the asset to use",
+                    Modifier.padding(bottom = 8.dp).testTag("library-slot"),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                AssetBrowser(core, close)
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tab("Assets", !core.stampsTab, "library-assets") { core.stampsTab = false }
+                    Tab("Stamps", core.stampsTab, "library-stamps") { core.stampsTab = true }
+                }
+                if (core.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
             }
-            if (core.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
         }
     }
 }
@@ -207,7 +218,14 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
             // Asked again when thumbnails arrive (decoded in the background).
             val image = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
             LibraryTile("asset:${asset.hash}", asset.name, image, picked = asset.hash == library?.picked) {
-                core.send(Intent.PickAsset(asset.hash))
+                val slot = core.slot
+                core.send(
+                    if (slot == null) {
+                        Intent.PickAsset(asset.hash)
+                    } else {
+                        Intent.Panel(PanelEvent.Drop(slot.id, slot.index, asset.hash))
+                    },
+                )
                 close()
             }
         }

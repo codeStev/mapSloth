@@ -21,9 +21,9 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FilterRow,
     FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow,
-    MapCard, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm, PrintPreview,
-    PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel,
-    ToolWheel, ViewContext, ViewSwitches, VttView,
+    MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm,
+    PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo,
+    ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetSummary, IdGenerator, ImageCache, ImageState, LibraryLookup,
         SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode, SnapSettings, Swatch,
@@ -699,6 +699,22 @@ impl MapSloth {
     pub fn overlay(&self) -> Vec<Shape> {
         let wall_check = self.state().switches.wall_check;
         self.look(|session, view| session.screen_overlay(view, wall_check))
+    }
+
+    /// The notes' markers (none while their marks are off), in the map
+    /// area's logical pixels.
+    pub fn notes(&self) -> Vec<NoteMark> {
+        let mut notes = {
+            let state = self.state();
+            state.session.note_marks(state.switches.editor_marks)
+        };
+        self.look(|session, view| {
+            let camera = session.camera().unwrap_or_default();
+            for note in &mut notes {
+                note.at = camera.world_to_screen(note.at, view.view_size);
+            }
+        });
+        notes
     }
 
     /// The portals on the map (none while their marks are off), in the map

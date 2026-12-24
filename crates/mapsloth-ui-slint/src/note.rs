@@ -10,18 +10,18 @@ pub fn show(ui: &MainWindow, s: &State) {
     let Some(camera) = s.session.camera() else {
         return;
     };
+    // The window hides them with the marks (`show-notes`).
     let markers: Vec<NoteMarker> = s
         .session
-        .document()
-        .scene()
-        .level_notes()
+        .note_marks(true)
+        .into_iter()
         .map(|n| {
-            let p = camera.world_to_screen(n.position, s.map_size);
+            let p = camera.world_to_screen(n.at, s.map_size);
             NoteMarker {
                 x: p.x as f32,
                 y: p.y as f32,
                 key: n.key.as_str().into(),
-                selected: s.session.selection().note() == Some(n.id),
+                selected: n.selected,
             }
         })
         .collect();

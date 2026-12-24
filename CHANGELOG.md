@@ -25,6 +25,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: **themes**. **View** offers the desktop's themes (Moss Dark, Parchment Light, Islands Dark, High Contrast or the system's dark or light mode) and your own from `Documents/MapSloth/Themes`.
 - Android: the start screen shows a picture of each map, and **New map** asks for its size.
+- Android: **notes** show on the map with their keys.
+- Android: lists in the tools' settings can be changed as on the desktop: **×** takes out a terrain texture, a Scatter asset, a part of a stamp or a portal's image, and **Replace…** (**Choose from the library…** while empty) puts another asset into the chosen entry.
 
 ### Changed
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.

@@ -32,7 +32,7 @@ import java.io.File
 import java.util.Base64
 
 /** A red square, 64 pixels wide. */
-private const val PNG =
+internal const val PNG =
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZklEQVR42u3QQREAAAQAMHGE0P+0IoezxwosunI+CwECBAgQIECAAAEC" +
         "BAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIOC+BQbdsf8X5o7NAAAAAElFTkSu" +
         "QmCC"
