@@ -93,6 +93,10 @@ impl Session {
                     closed: false,
                     style: Style::Notice,
                 });
+                out.push(Shape::Label {
+                    at: door.mid,
+                    text: door.label,
+                });
             }
         }
         out

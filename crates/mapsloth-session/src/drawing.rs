@@ -190,6 +190,16 @@ impl Session {
         viewport.render(&frame) || preview.is_some()
     }
 
+    /// The marks to draw: all with `editor_marks`; without, those the
+    /// active tool works on.
+    pub fn marks(&self, editor_marks: bool) -> Marks {
+        let tool = self.active_tool().map(|t| t.id).unwrap_or_default();
+        Marks {
+            walls: editor_marks || matches!(tool.as_str(), "mapsloth.wall" | "mapsloth.door"),
+            lights: editor_marks || tool == "mapsloth.light",
+        }
+    }
+
     /// What the colours of the wall and door marks mean, for what the
     /// current level has.
     pub fn legend(&self) -> Vec<Section> {
