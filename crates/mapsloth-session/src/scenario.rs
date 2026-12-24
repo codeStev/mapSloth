@@ -20,6 +20,8 @@
 //! - `tap <x>,<y> …`: taps the map at grid points (a press and a release
 //!   each, without modifiers), in order.
 //! - `panel <widget id>`: presses a button in the active tool's panel.
+//! - `wheel <command id>`: taps the open tool wheel's entry that runs the
+//!   command (`undo`, `tool:mapsloth.wall`).
 //! - `answer save`: the next question where to save a map or an export takes the
 //!   suggested name (in the runner's folder); `answer packs`: the next
 //!   question which packs to import takes the packs in the runner's folder
@@ -35,7 +37,7 @@ use std::{fs, path::Path, time::Duration};
 
 use mapsloth_domain::geometry::Point;
 
-use crate::{Answer, Event, PathRequest};
+use crate::{Answer, Event, PathRequest, ToolWheel};
 
 /// How long an `expect` waits for its text (background jobs).
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -131,6 +133,11 @@ pub const ELEMENTS: &[Element] = &[
         about: "Cancels what is drawn; again: leaves the tool (Esc).",
     },
     Element {
+        id: "tool-wheel",
+        kind: Kind::Action,
+        about: "Opens the tool wheel in the middle of the map, or closes it.",
+    },
+    Element {
         id: "import-packs",
         kind: Kind::Action,
         about: "Imports asset packs into the library (asks which ones).",
@@ -221,6 +228,8 @@ pub enum Step {
     Tap(Vec<Point>),
     /// Press the button with this id in the tool's panel.
     PanelButton(String),
+    /// Tap the entry of the open tool wheel that runs this command.
+    Wheel(String),
     /// A text element shows `text`.
     Expect {
         /// The text element.
@@ -286,6 +295,17 @@ fn points(text: &str, line: usize) -> Result<Vec<Point>, String> {
     Ok(points)
 }
 
+/// Where the entry of the open tool wheel is that runs `command`, in the
+/// map area.
+pub fn wheel_entry(wheel: Option<ToolWheel>, command: &str) -> Result<Point, String> {
+    let wheel = wheel.ok_or("the tool wheel isn't open")?;
+    let entry = wheel.entries.iter().find(|e| e.command == command);
+    entry.map(|e| e.at).ok_or_else(|| {
+        let offered: Vec<&str> = wheel.entries.iter().map(|e| e.command.as_str()).collect();
+        format!("the tool wheel has no `{command}`, only {offered:?}")
+    })
+}
+
 /// Reads a scenario.
 pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
     let mut steps = Vec::new();
@@ -302,6 +322,7 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
             "tool" if !rest.is_empty() => Step::Tool(rest.to_string()),
             "tap" => Step::Tap(points(rest, n)?),
             "panel" if !rest.is_empty() => Step::PanelButton(rest.to_string()),
+            "wheel" if !rest.is_empty() => Step::Wheel(rest.to_string()),
             "answer" => match rest {
                 "save" => Step::Answer(Reply::SaveAsSuggested),
                 "packs" => Step::Answer(Reply::Packs),

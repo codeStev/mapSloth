@@ -94,6 +94,10 @@ fn intents(id: &str) -> Vec<Intent> {
         }],
         "undo" => vec![Intent::Undo],
         "redo" => vec![Intent::Redo],
+        "tool-wheel" => vec![Intent::ToggleToolWheel(Point::new(
+            VIEW.x / 2.0,
+            VIEW.y / 2.0,
+        ))],
         "import-packs" => vec![Intent::ImportPacks],
         "done" => vec![Intent::ToolKey(ToolKey::Enter)],
         "undo-point" => vec![Intent::Delete],
@@ -128,6 +132,23 @@ fn asks(event: &Event) -> bool {
             | Event::AskReplaceFiles { .. }
             | Event::AskRemoveTerrain { .. }
     )
+}
+
+/// Taps the map area at `screen`.
+fn tap(r: &mut Run, screen: Point) -> Vec<Event> {
+    [PointerPhase::Press, PointerPhase::Release]
+        .into_iter()
+        .flat_map(|phase| {
+            r.send(Intent::Pointer(PointerInput {
+                phase,
+                screen,
+                shift: false,
+                ctrl: false,
+                pressure: None,
+                kind: PointerKind::Touch,
+            }))
+        })
+        .collect()
 }
 
 fn run(s: &Scenario) {
@@ -175,19 +196,18 @@ fn run(s: &Scenario) {
             Step::Tap(points) => {
                 for p in points {
                     let screen = r.session.world_to_screen(*p, VIEW);
-                    for phase in [PointerPhase::Press, PointerPhase::Release] {
-                        let events = r.send(Intent::Pointer(PointerInput {
-                            phase,
-                            screen,
-                            shift: false,
-                            ctrl: false,
-                            pressure: None,
-                            kind: PointerKind::Touch,
-                        }));
-                        if let Some(said) = answer_all(&mut r, events, &mut replies) {
-                            status = said;
-                        }
+                    let events = tap(&mut r, screen);
+                    if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                        status = said;
                     }
+                }
+            }
+            Step::Wheel(command) => {
+                let at = scenario::wheel_entry(r.session.tool_wheel(), command)
+                    .unwrap_or_else(|e| panic!("{}: {e}", s.name));
+                let events = tap(&mut r, at);
+                if let Some(said) = answer_all(&mut r, events, &mut replies) {
+                    status = said;
                 }
             }
             Step::PanelButton(id) => {

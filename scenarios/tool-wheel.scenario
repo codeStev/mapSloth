@@ -1,0 +1,17 @@
+# The tool wheel offers the tools used last, and undo.
+press new-map
+tool mapsloth.wall
+tap 24,4 28,4 28,4
+tool mapsloth.light
+press tool-wheel
+wheel undo
+expect status starts "Undid"
+press tool-wheel
+wheel tool:mapsloth.wall
+expect status contains "wall points"
+# The same button closes it: the map gets the tap again.
+press tool-wheel
+press tool-wheel
+tap 24,4 28,4 28,4
+press undo
+expect status starts "Undid"
