@@ -34,6 +34,7 @@ sealed interface Step {
     data class Tool(val id: String) : Step
     data class Tap(val points: List<Pair<Double, Double>>) : Step
     data class PanelButton(val id: String) : Step
+    data class Wheel(val command: String) : Step
     data class Expect(val id: String, val how: String, val text: String) : Step
 }
 
@@ -47,6 +48,7 @@ fun parseScenario(text: String): List<Step> =
             "answer" -> Step.Answer(rest)
             "tool" -> Step.Tool(rest)
             "panel" -> Step.PanelButton(rest)
+            "wheel" -> Step.Wheel(rest)
             "tap" -> Step.Tap(
                 rest.split(' ').filter(String::isNotEmpty).map {
                     val (x, y) = it.split(',')
@@ -113,6 +115,7 @@ class ScenarioTest(private val name: String) {
 
     /** Presses the element [id], opening the sheet or panel it is in. */
     private fun press(id: String) {
+        if (id == "tool-wheel") return Pen(compose).clickButton()
         if (id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
         if (id in IN_LEVELS) {
             if (compose.onAllNodesWithTag("levels-panel").fetchSemanticsNodes().isEmpty()) {
@@ -127,6 +130,13 @@ class ScenarioTest(private val name: String) {
         // The new map's dialog suggests a size, the export dialog the map's name.
         if (id == "new-map") compose.onNodeWithTag("create-map").performClick()
         if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
+    }
+
+    /** Taps the open wheel's entry that runs [command] (the map gets the tap). */
+    private fun pickFromWheel(command: String) {
+        val entry = compose.onNodeWithTag("wheel:$command").fetchSemanticsNode().boundsInRoot
+        val map = compose.onNodeWithTag("map").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag("map").performTouchInput { click(entry.center - map.topLeft) }
     }
 
     private fun expect(step: Step.Expect) {
@@ -172,6 +182,7 @@ class ScenarioTest(private val name: String) {
                     }
                 }
                 is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
+                is Step.Wheel -> pickFromWheel(step.command)
                 is Step.Tool -> {
                     check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
                     compose.onNodeWithTag("tool:${step.id}").performScrollTo().performClick()

@@ -39,6 +39,7 @@ import uniffi.mapsloth_session.Shape
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolPanel
+import uniffi.mapsloth_session.ToolWheel
 import uniffi.mapsloth_session.ViewSwitches
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -81,6 +82,10 @@ class Core(
 
     /** The tools, in the rail's order. */
     var tools by mutableStateOf<List<ToolInfo>>(emptyList())
+        private set
+
+    /** The tool wheel while it is open (ADR-0105). */
+    var toolWheel by mutableStateOf<ToolWheel?>(null)
         private set
 
     /** The active tool is drawing something: Done, Undo point, Cancel show. */
@@ -459,6 +464,7 @@ class Core(
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()
+        toolWheel = session.toolWheel()
         if (light) return
         if (libraryOpen) {
             library = session.library()

@@ -43,6 +43,7 @@ mod stamps;
 mod tools;
 mod vtt;
 mod wall_check;
+mod wheel;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
@@ -119,6 +120,7 @@ pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
 pub use wall_check::{NarrowDoor, WallIssues};
+pub use wheel::{ToolWheel, WheelEntry};
 
 /// Something the user wants done.
 #[derive(Debug, Clone, PartialEq)]
@@ -161,6 +163,10 @@ pub enum Intent {
         /// The keys held.
         modifiers: Modifiers,
     },
+    /// Open the tool wheel around this point of the map area (logical
+    /// pixels), or close the open one (ADR-0105). While it is open the
+    /// pointer picks from it.
+    ToggleToolWheel(Point),
     /// Finish open edits (typing in a panel, a drag) before undo or panning.
     Settle,
     /// A palette colour was picked: for the active tool if it takes it,
@@ -772,6 +778,7 @@ pub struct Session {
     palette: commands::Palette,
     services: Vec<services::Hosted>,
     wall_check: wall_check::WallCheck,
+    wheel: wheel::Wheel,
     link_choice: Option<portals::LinkChoice>,
     /// The door whose opening is being previewed, since when (ADR-0069).
     door_preview: Option<(DoorId, std::time::Instant)>,
@@ -820,6 +827,7 @@ impl Session {
             palette: commands::Palette::default(),
             services,
             wall_check: wall_check::WallCheck::default(),
+            wheel: wheel::Wheel::default(),
             link_choice: None,
             door_preview: None,
             below: drawing::Below::default(),
@@ -836,6 +844,22 @@ impl Session {
     /// [`next_event`](Self::next_event). `Handled::No` where the intent
     /// says so: the UI goes on with what it does otherwise.
     pub fn dispatch(&mut self, intent: Intent, cx: &mut Context) -> Handled {
+        // Using something else closes the tool wheel (what runs by itself,
+        // like the export check, doesn't); Esc does only that.
+        if matches!(
+            intent,
+            Intent::Cancel
+                | Intent::SelectTool(_)
+                | Intent::ToolShortcut(_)
+                | Intent::OpenPrefabTool
+                | Intent::Pan(_)
+                | Intent::Zoom { .. }
+                | Intent::FitView
+        ) && self.close_tool_wheel() == Handled::Yes
+            && matches!(intent, Intent::Cancel)
+        {
+            return Handled::Yes;
+        }
         match intent {
             Intent::NewMap(size) => self.confirm(After::NewMap(size), cx),
             Intent::OpenMap => self.confirm(After::Open, cx),
@@ -853,9 +877,17 @@ impl Session {
                     return Handled::No;
                 }
             }
-            Intent::Pointer(input) => return self.pointer(input, cx),
+            Intent::Pointer(input) => {
+                if self.wheel_pointer(&input, cx) == Handled::Yes {
+                    return Handled::Yes;
+                }
+                return self.pointer(input, cx);
+            }
+            Intent::ToggleToolWheel(at) => self.toggle_tool_wheel(at, cx),
             Intent::ToolKey(key) => return self.tool_key(key, cx),
-            Intent::ToolWheel { delta, modifiers } => return self.tool_wheel(delta, modifiers, cx),
+            Intent::ToolWheel { delta, modifiers } => {
+                return self.mouse_wheel(delta, modifiers, cx);
+            }
             Intent::Settle => self.settle(cx),
             Intent::PickColor(color) => self.pick_color(color, cx),
             Intent::RecolorSelection(color) => self.recolor_selection(color, cx),

@@ -59,7 +59,24 @@ pub fn show_guides(ui: &MainWindow, s: &State) {
     }
 }
 
+/// The mouse button that opens the tool wheel (ADR-0105), by the setting's
+/// index in the View menu.
+fn wheel_button(index: i32) -> PointerEventButton {
+    match index {
+        1 => PointerEventButton::Forward,
+        2 => PointerEventButton::Other,
+        _ => PointerEventButton::Back,
+    }
+}
+
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, keys: Keys) {
+    if button == wheel_button(ui.get_wheel_button()) {
+        // Not in the middle of a stroke or of panning.
+        if matches!(s.gesture, Gesture::None) {
+            send(ui, s, Intent::ToggleToolWheel(p));
+        }
+        return;
+    }
     s.gesture = match button {
         PointerEventButton::Left => {
             hosted::pointer(ui, s, PointerPhase::Press, p, keys.shift, keys.ctrl);
@@ -167,7 +184,17 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             release(ui, s, Point::new(x as f64, y as f64), Keys { shift, ctrl });
         },
     );
-    ui.on_map_release(move |_button, x, y, shift, ctrl| on_release((x, y, shift, ctrl)));
+    ui.on_map_release(move |button, x, y, shift, ctrl| {
+        // The wheel's button starts no gesture, so it ends none either.
+        let extra = [
+            PointerEventButton::Back,
+            PointerEventButton::Forward,
+            PointerEventButton::Other,
+        ];
+        if !extra.contains(&button) {
+            on_release((x, y, shift, ctrl));
+        }
+    });
 
     let on_zoom = with_state(ui, state, |ui, s, (x, y, delta): (f32, f32, f32)| {
         let at = Point::new(f64::from(x), f64::from(y));

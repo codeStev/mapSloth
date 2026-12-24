@@ -22,7 +22,7 @@ use std::{
 use i_slint_backend_testing::ElementHandle;
 use mapsloth_session::domain::geometry::Point;
 use mapsloth_session::scenario::{self, Reply};
-use mapsloth_session::{Answer, Event};
+use mapsloth_session::{Answer, Event, ToolWheel};
 use slint::platform::{PointerEventButton, update_timers_and_animations};
 
 use crate::{App, Services, build};
@@ -284,6 +284,22 @@ impl TestWindow {
             .ui
             .invoke_map_release(PointerEventButton::Left, x, y, false, false);
         settle();
+    }
+
+    /// The mouse's Back button in the middle of the map: opens or closes
+    /// the tool wheel.
+    pub fn toggle_tool_wheel(&self) {
+        let size = self.app.state.borrow().map_size;
+        let (x, y) = (size.x as f32 / 2.0, size.y as f32 / 2.0);
+        let ui = &self.app.ui;
+        ui.invoke_map_press(PointerEventButton::Back, x, y, false, false);
+        ui.invoke_map_release(PointerEventButton::Back, x, y, false, false);
+        settle();
+    }
+
+    /// The open tool wheel.
+    pub fn tool_wheel(&self) -> Option<ToolWheel> {
+        self.app.state.borrow().session.tool_wheel()
     }
 
     /// The window's title (the map's, with `*` for unsaved changes).

@@ -494,3 +494,108 @@ fn esc_a_tool_uses_tells_how_to_leave_it() {
     );
     assert_eq!(f.session.active_tool().unwrap().id, "mapsloth.wall");
 }
+
+fn at(phase: PointerPhase, x: f64, y: f64) -> Intent {
+    Intent::Pointer(PointerInput {
+        phase,
+        screen: Point::new(x, y),
+        shift: false,
+        ctrl: false,
+        pressure: None,
+        kind: PointerKind::Mouse,
+    })
+}
+
+/// The wheel's commands, in order.
+fn offered(f: &Fixture) -> Vec<String> {
+    let wheel = f.session.tool_wheel().expect("the wheel is open");
+    wheel.entries.into_iter().map(|e| e.command).collect()
+}
+
+fn open_wheel(f: &mut Fixture) {
+    f.send(Intent::ToggleToolWheel(Point::new(320.0, 240.0)));
+}
+
+#[test]
+fn the_wheel_offers_the_tools_used_last_first() {
+    let (mut f, _) = fixture();
+    f.send(Intent::SelectTool("mapsloth.scatter".into()));
+    f.send(Intent::SelectTool("mapsloth.wall".into()));
+    open_wheel(&mut f);
+    assert_eq!(
+        offered(&f),
+        [
+            "tool:mapsloth.scatter",
+            "tool:mapsloth.select",
+            "tool:mapsloth.light",
+            "tool:mapsloth.stamp",
+            "tool:mapsloth.place",
+            "undo",
+            "redo"
+        ],
+        "used tools, then the others in their order, not the current one"
+    );
+    let wheel = f.session.tool_wheel().unwrap();
+    assert_eq!(wheel.tool, "mapsloth.wall");
+    assert!(wheel.entries.iter().all(|e| !e.chosen));
+}
+
+#[test]
+fn a_press_on_the_wheel_picks_and_the_tool_gets_none_of_it() {
+    let (mut f, log) = fixture();
+    f.send(Intent::SelectTool("mapsloth.wall".into()));
+    open_wheel(&mut f);
+    taken(&log);
+    // Up from the middle: the tool used last.
+    f.send(at(PointerPhase::Hover, 320.0, 180.0));
+    let wheel = f.session.tool_wheel().unwrap();
+    assert!(wheel.entries[0].chosen);
+    f.send(at(PointerPhase::Press, 320.0, 180.0));
+    f.send(at(PointerPhase::Drag, 325.0, 180.0));
+    f.send(at(PointerPhase::Release, 325.0, 180.0));
+    assert_eq!(f.session.active_tool().unwrap().id, SELECT_TOOL);
+    assert_eq!(f.session.tool_wheel(), None);
+    assert_eq!(
+        taken(&log),
+        ["mapsloth.wall:deactivate", "mapsloth.select:activate"]
+    );
+    f.send(at(PointerPhase::Press, 320.0, 180.0));
+    assert_eq!(taken(&log).len(), 1, "the next press is the tool's");
+}
+
+#[test]
+fn the_wheel_closes_without_a_change() {
+    let (mut f, log) = fixture();
+    let far = at(PointerPhase::Hover, 320.0, 460.0);
+    let middle = at(PointerPhase::Press, 322.0, 240.0);
+    // Undo, with nothing to undo.
+    let nothing = at(PointerPhase::Press, 256.0, 304.0);
+    let again = Intent::ToggleToolWheel(Point::new(1.0, 1.0));
+    for closing in [far, middle, nothing, again, Intent::Cancel] {
+        open_wheel(&mut f);
+        f.send(closing.clone());
+        assert_eq!(f.session.tool_wheel(), None, "{closing:?}");
+        f.send(at(PointerPhase::Release, 322.0, 240.0));
+        taken(&log);
+        assert_eq!(f.session.active_tool().unwrap().id, SELECT_TOOL);
+    }
+    open_wheel(&mut f);
+    f.send(Intent::Cancel);
+    assert_eq!(taken(&log), Vec::<String>::new(), "Esc closes only it");
+}
+
+#[test]
+fn work_in_the_background_leaves_the_wheel_open() {
+    let (mut f, _) = fixture();
+    open_wheel(&mut f);
+    for own in [
+        Intent::Check { force: false },
+        Intent::AutosaveTick,
+        Intent::Poll,
+    ] {
+        f.send(own);
+    }
+    assert!(f.session.tool_wheel().is_some());
+    f.send(Intent::Pan(Point::new(5.0, 0.0)));
+    assert_eq!(f.session.tool_wheel(), None, "moving the map closes it");
+}

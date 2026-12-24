@@ -22,6 +22,8 @@ import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +31,9 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import uniffi.mapsloth_session.Intent
 
-/** The command palette, and an attached keyboard and mouse. */
+/** The command palette, an attached keyboard and mouse, and the S Pen's button. */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-mdpi")
@@ -104,5 +107,16 @@ class CommandsTest {
         }
         compose.waitForIdle()
         assertNotEquals(before, core.screenPoint(0.0, 0.0))
+    }
+
+    @Test
+    fun thePensButtonHeldWhileDrawingIsTheOtherMode() {
+        core.send(Intent.SelectTool("mapsloth.terrain"))
+        compose.waitForIdle()
+        Pen(compose).stroke(held = false)
+        assertTrue(core.status, core.status.startsWith("Painted terrain"))
+        Pen(compose).stroke(held = true)
+        assertTrue(core.status, core.status.startsWith("Erased terrain"))
+        assertNull("a held button opens no wheel", core.toolWheel)
     }
 }

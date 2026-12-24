@@ -13,6 +13,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerButtons
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -21,7 +23,6 @@ import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
-import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -61,6 +62,8 @@ private class Palm {
  *   moves past the touch slop or lifts, so a second finger arriving first
  *   turns the touch into moving the view;
  * - two fingers (or one, once a pen was used) move and zoom the view;
+ * - the S Pen's side button opens the tool wheel while the pen hovers
+ *   (ADR-0105), and is the tools' other mode while it draws;
  * - a mouse draws, its other buttons move the view, its wheel zooms.
  */
 @Composable
@@ -89,18 +92,24 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // A field being typed in is done.
                     focus.clearFocus()
+                    // The open tool wheel is for a tap of anything.
+                    if (core.toolWheel != null) return@awaitEachGesture stroke(down, ::tool)
                     gesture(down, palm, slop, ::tool) { moveView(core, density) }
                 }
             }
             .pointerInput(core) {
                 // A pen or mouse hovering: the tool shows where it would draw.
                 awaitPointerEventScope {
+                    val pen = PenButton()
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: continue
                         val hovers = change.type == PointerType.Stylus || change.type == PointerType.Mouse
-                        if (event.type == PointerEventType.Move && !change.pressed && hovers) {
-                            tool(PointerPhase.HOVER, change, change.position, event.buttons.isSecondaryPressed)
+                        if (pen.clicked(event, change)) {
+                            val at = Point(change.position.x / density, change.position.y / density)
+                            core.send(Intent.ToggleToolWheel(at))
+                        } else if (event.type == PointerEventType.Move && !change.pressed && hovers) {
+                            tool(PointerPhase.HOVER, change, change.position, event.buttons.heldOn(change))
                         } else if (event.type == PointerEventType.Scroll) {
                             wheel(core, change, density, held.keyboardModifiers)
                         }
@@ -166,9 +175,26 @@ private suspend fun AwaitPointerEventScope.gesture(
     }
 }
 
-/** The S Pen's side button (Android reports it as the secondary button). */
-private val AwaitPointerEventScope.penButton: Boolean
-    get() = currentEvent.buttons.isSecondaryPressed
+/** Tells a click of the S Pen's side button while it hovers. */
+private class PenButton {
+    private var held = false
+
+    /** Whether [event] is the click: the button went down, the pen not on the glass. */
+    fun clicked(event: PointerEvent, change: PointerInputChange): Boolean {
+        val down = event.buttons.heldOn(change)
+        val clicked = down && !held && !change.pressed
+        held = down
+        return clicked
+    }
+}
+
+/**
+ * Whether these buttons are the side button of the pen [change] is from.
+ * Compose counts `BUTTON_STYLUS_PRIMARY` as the primary button, which for
+ * a mouse is the one that draws.
+ */
+private fun PointerButtons.heldOn(change: PointerInputChange): Boolean =
+    change.type == PointerType.Stylus && isPrimaryPressed
 
 /**
  * A tool stroke: pressed where [down] went down (dragged on to [moved] if
@@ -179,7 +205,7 @@ private suspend fun AwaitPointerEventScope.stroke(
     tool: ToTool,
     moved: PointerInputChange? = null,
 ) {
-    val button = penButton
+    val button = currentEvent.buttons.heldOn(down)
     tool(PointerPhase.PRESS, down, down.position, button)
     var last = moved ?: down
     if (moved != null) tool(PointerPhase.DRAG, moved, moved.position, button)

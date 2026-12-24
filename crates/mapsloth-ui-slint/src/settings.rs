@@ -92,6 +92,11 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     ui.set_library_tab(i32::from(
         layout.get(LIBRARY_TAB).is_some_and(|v| v == "stamps"),
     ));
+    ui.set_wheel_button(match layout.get(WHEEL_BUTTON).map(String::as_str) {
+        Some("forward") => 1,
+        Some("other") => 2,
+        _ => 0,
+    });
     ui.set_show_legend(layout.get(LEGEND).is_none_or(|v| v == "true"));
     ui.set_legend_folded(layout.get(LEGEND_FOLDED).is_some_and(|v| v == "true"));
 }
@@ -119,6 +124,15 @@ fn layout(ui: &MainWindow) -> BTreeMap<String, String> {
             THUMB_SIZE.to_string(),
             ui.get_thumb_size().round().to_string(),
         ),
+        (
+            WHEEL_BUTTON.to_string(),
+            match ui.get_wheel_button() {
+                1 => "forward",
+                2 => "other",
+                _ => "back",
+            }
+            .to_string(),
+        ),
         (FOR_TOOL.to_string(), ui.get_library_for_tool().to_string()),
         (LEGEND.to_string(), ui.get_show_legend().to_string()),
         (
@@ -145,6 +159,8 @@ const BOTTOM_DOCK: &str = "bottomDockHeight";
 const BOTTOM_FOLDED: &str = "bottomDockFolded";
 const FOR_TOOL: &str = "libraryForTool";
 const SHOW_RECENT: &str = "libraryRecent";
+/// The mouse button that opens the tool wheel: `back`, `forward` or `other`.
+const WHEEL_BUTTON: &str = "toolWheelButton";
 /// The library's tab: `assets` or `stamps`.
 const LIBRARY_TAB: &str = "libraryTab";
 const THUMB_SIZE: &str = "thumbnailSize";

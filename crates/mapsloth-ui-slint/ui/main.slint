@@ -1,17 +1,18 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { AssetPlace, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
+import { AssetPlace, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
 import { FilePlaces, MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
 import { ColorPalette } from "palette.slint";
+import { WheelOverlay } from "wheel.slint";
 import { Palette } from "std-widgets.slint";
 import { PrintPanel, PrintPreview, PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText } from "print.slint";
 
 // The Rust side builds these (`generated::…`).
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
-export { Tokens, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
+export { Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -185,6 +186,11 @@ export component MainWindow inherits Window {
     // Density (ADR-0063): Compact draws gaps and controls smaller.
     in property <bool> compact;
     callback density-picked(bool);
+    // The tool wheel (ADR-0105) while it is open, and the mouse button that
+    // opens it (0 Back, 1 Forward, 2 another; saved with the layout).
+    in property <bool> wheel-open;
+    in property <WheelView> wheel;
+    in-out property <int> wheel-button;
     out property <bool> system-dark: Palette.color-scheme != ColorScheme.light;
     changed system-dark => { root.system-scheme-changed(); }
     callback system-scheme-changed();
@@ -1228,6 +1234,11 @@ export component MainWindow inherits Window {
                                 SectionTitle { text: "DENSITY"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                                 MenuEntry { text: "Comfortable"; checkable: true; checked: !root.compact; activated => { view-menu.close(); root.density-picked(false); } }
                                 MenuEntry { text: "Compact"; checkable: true; checked: root.compact; activated => { view-menu.close(); root.density-picked(true); } }
+                                MenuLine { }
+                                SectionTitle { text: "TOOL WHEEL BUTTON"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                                MenuEntry { text: "Back (mouse button 4)"; checkable: true; checked: root.wheel-button == 0; activated => { view-menu.close(); root.wheel-button = 0; } }
+                                MenuEntry { text: "Forward (mouse button 5)"; checkable: true; checked: root.wheel-button == 1; activated => { view-menu.close(); root.wheel-button = 1; } }
+                                MenuEntry { text: "Another button"; checkable: true; checked: root.wheel-button == 2; activated => { view-menu.close(); root.wheel-button = 2; } }
                             }
                         }
                     }
@@ -1849,7 +1860,7 @@ export component MainWindow inherits Window {
                                 Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
                                 Text { text: root.map-layer; color: Tokens.canvas-ink; opacity: 0.7; font-size: 12px; vertical-alignment: center; }
                             }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.right-folded = false; keys.focus(); } }
+                            TouchArea { enabled: !root.wheel-open; mouse-cursor: pointer; clicked => { root.right-folded = false; keys.focus(); } }
                         }
                         // The legend (ADR-0072): what the marks' colours mean.
                         if root.show-walls && root.show-legend && root.legend-rows.length > 0 && !root.legend-folded: Rectangle {
@@ -1870,7 +1881,7 @@ export component MainWindow inherits Window {
                                 spacing: 4px;
                                 Rectangle {
                                     height: 16px;
-                                    TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = true; keys.focus(); } }
+                                    TouchArea { enabled: !root.wheel-open; mouse-cursor: pointer; clicked => { root.legend-folded = true; keys.focus(); } }
                                     HorizontalLayout {
                                         Text { text: "LEGEND"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; font-weight: 600; letter-spacing: 0.7px; vertical-alignment: center; horizontal-stretch: 1; }
                                         Text { text: "▾"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; vertical-alignment: center; }
@@ -1916,7 +1927,13 @@ export component MainWindow inherits Window {
                             drop-shadow-offset-y: 4px;
                             drop-shadow-color: #0000008c;
                             legend-button := Text { text: "Legend ▴"; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.legend-folded = false; keys.focus(); } }
+                            TouchArea { enabled: !root.wheel-open; mouse-cursor: pointer; clicked => { root.legend-folded = false; keys.focus(); } }
+                        }
+                        // The tool wheel (ADR-0105), above everything on the map.
+                        if root.wheel-open: WheelOverlay {
+                            width: parent.width;
+                            height: parent.height;
+                            wheel: root.wheel;
                         }
                         // Print mode (ADR-0093): the preview covers the map.
                         if PrintState.active: PrintPreview {

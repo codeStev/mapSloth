@@ -90,6 +90,8 @@ fn press(w: &TestWindow, id: &str) {
         "cancel" => w.cancel(),
         // The library's Import button.
         "import-packs" => w.import_packs(),
+        // The mouse's Back button (ADR-0105).
+        "tool-wheel" => w.toggle_tool_wheel(),
         // The Edit menu's and the inspector's actions.
         "delete" => w.delete_selection(),
         "duplicate" => {
@@ -147,6 +149,11 @@ fn run(s: Scenario) {
                 Step::Press(id) => press(&w, id),
                 Step::Tool(id) => w.select_tool(id),
                 Step::Tap(points) => tap(&w, "map", points),
+                Step::Wheel(command) => {
+                    let at = scenario::wheel_entry(w.tool_wheel(), command)
+                        .unwrap_or_else(|e| panic!("{}: {e}", s.name));
+                    w.click_map(at);
+                }
                 Step::PanelButton(id) => w.panel_button(id),
                 Step::Expect {
                     id,

@@ -5,6 +5,10 @@
 #
 # The Android backlog of ADR-0107 (what the app lacked when it joined the
 # gate) was worked off and is gone: there are no other exceptions.
+#
+# Input that differs without anything left unused (ADR-0105): on Android the
+# S Pen's side button held while drawing is Shift (the tools' other mode);
+# the desktop has the Shift key.
 
 [[difference]]
 item = "Intent::RunCommand"

@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -67,6 +68,7 @@ import app.mapsloth.ui.PortalLinks
 import app.mapsloth.ui.PortalMarks
 import app.mapsloth.ui.SendDialog
 import app.mapsloth.ui.ViewMenu
+import app.mapsloth.ui.WheelOverlay
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
 import uniffi.mapsloth_session.Arrange
@@ -75,6 +77,24 @@ import uniffi.mapsloth_session.SelectionColor
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolKey
+
+/** What lies on the map: the bar of the draft or the selection, the cards and the hint. */
+@Composable
+private fun BoxScope.OnTheMap(core: Core) {
+    if (core.drafting) {
+        DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+    } else if (core.selected) {
+        SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
+    }
+    // Stacked, so the hint never covers the cards on a narrow map.
+    Column(
+        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MapCards(core)
+        HintPill(core, Modifier.align(Alignment.End))
+    }
+}
 
 /** What is open over the map. */
 @Composable
@@ -111,8 +131,9 @@ private fun Extras(core: Core) {
 @Composable
 fun MapScreen(core: Core, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    // Back cancels what is being drawn first, as Esc does on the desktop.
-    BackHandler(enabled = core.drafting) { core.send(Intent.Cancel) }
+    // Back cancels what is being drawn first, as Esc does on the desktop,
+    // and closes the tool wheel.
+    BackHandler(enabled = core.drafting || core.toolWheel != null) { core.send(Intent.Cancel) }
     val window = remember(core) { MapWindow(core, onBack) }
     DisposableEffect(window) {
         core.window = { window.run(it) }
@@ -145,19 +166,9 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
                 MapView(core, Modifier.fillMaxSize())
                 PortalMarks(core.portals, Modifier.fillMaxSize())
                 MapOverlay(core.overlay, Modifier.fillMaxSize())
-                if (core.drafting) {
-                    DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
-                } else if (core.selected) {
-                    SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
-                }
-                // Stacked, so the hint never covers the cards on a narrow map.
-                Column(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    MapCards(core)
-                    HintPill(core, Modifier.align(Alignment.End))
-                }
+                // While the tool wheel is open, nothing lies in its way.
+                val wheel = core.toolWheel
+                if (wheel != null) WheelOverlay(wheel, Modifier.fillMaxSize()) else OnTheMap(core)
             }
             // One panel at the right, so the map keeps its room.
             val shown = Modifier.width(360.dp).fillMaxHeight()
