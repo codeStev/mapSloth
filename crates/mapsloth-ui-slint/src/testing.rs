@@ -121,6 +121,12 @@ impl TestWindow {
         })
     }
 
+    /// The app behind it, for what has no driver here.
+    #[cfg(test)]
+    pub(crate) fn app(&self) -> &App {
+        &self.app
+    }
+
     /// From now on questions are answered from replies given to
     /// [`TestWindow::reply`], files going to `folder`.
     pub fn script_answers(&self, folder: PathBuf) {

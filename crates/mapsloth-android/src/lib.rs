@@ -19,9 +19,9 @@ use look::Look;
 pub use look::{ThemeColors, ThemeRow};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FilterRow,
-    FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow,
-    MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm,
+    Assets, CheckRow, CollectionView, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event,
+    FilterRow, FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields,
+    LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm,
     PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo,
     ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
@@ -455,6 +455,7 @@ impl MapSloth {
             open_library,
             exporters,
             recovery,
+            collections,
             settings: settings_store,
             importers,
             tools,
@@ -472,6 +473,7 @@ impl MapSloth {
             SessionPorts {
                 repository,
                 recovery,
+                collections,
                 importers,
                 tools,
                 prefabs,
@@ -785,6 +787,11 @@ impl MapSloth {
             layer: s.target_layer(),
             can_remove_layer: s.can_remove_layer(),
         }
+    }
+
+    /// The open map collection (ADR-0119).
+    pub fn collection(&self) -> Option<CollectionView> {
+        self.state().session.collection_view()
     }
 
     /// The roles a layer can have; [`TargetLayer::kind`] counts them.

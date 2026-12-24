@@ -11,13 +11,14 @@ pub enum FormatError {
     Io(std::io::Error),
     /// Not a valid zip container.
     Container(String),
-    /// The container has no `map.json`.
-    MissingManifest,
-    /// `map.json` is not valid JSON or doesn't match the schema.
+    /// The container has no manifest of this name (`map.json`,
+    /// `collection.json`): it is another kind of file.
+    MissingManifest(&'static str),
+    /// The manifest is not valid JSON or doesn't match the schema.
     Json(serde_json::Error),
     /// The schema version is missing, malformed or from an unsupported major version.
     UnsupportedVersion(String),
-    /// `map.json` unpacks to more than this many bytes.
+    /// The manifest unpacks to more than this many bytes.
     TooLarge(u64),
     /// The map wouldn't load again once written (e.g. a number that isn't
     /// finite, which JSON can't hold); nothing was written.
@@ -28,11 +29,11 @@ impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io(e) => write!(f, "file error: {e}"),
-            Self::Container(e) => write!(f, "not a valid .slothmap container: {e}"),
-            Self::MissingManifest => write!(f, "the container has no map.json"),
-            Self::Json(e) => write!(f, "invalid map.json: {e}"),
+            Self::Container(e) => write!(f, "not a valid container: {e}"),
+            Self::MissingManifest(name) => write!(f, "the container has no {name}"),
+            Self::Json(e) => write!(f, "invalid content: {e}"),
             Self::UnsupportedVersion(v) => write!(f, "unsupported schema version: {v}"),
-            Self::TooLarge(limit) => write!(f, "map.json is larger than {limit} bytes"),
+            Self::TooLarge(limit) => write!(f, "the content is larger than {limit} bytes"),
             Self::Unwritable(e) => write!(
                 f,
                 "the map holds a value that can't be saved ({e}); undo the last changes and save again"
@@ -66,7 +67,6 @@ impl From<serde_json::Error> for FormatError {
 impl From<ZipError> for FormatError {
     fn from(e: ZipError) -> Self {
         match e {
-            ZipError::FileNotFound => Self::MissingManifest,
             ZipError::Io(e) => Self::Io(e),
             other => Self::Container(other.to_string()),
         }

@@ -8,9 +8,22 @@ use crate::{
     ports::{Recovery, RecoveryStore, RepositoryError},
 };
 
-/// The recovery key of `document`: its scene id, stable across saves.
+/// The recovery key of `document`: its scene id and, once it has a file, a
+/// hash of its path (a map saved under another name keeps its scene id, and
+/// both may have unsaved changes at once, ADR-0119). Only hex digits.
 pub fn key(document: &Document) -> String {
-    format!("{:032x}", document.scene().id.0)
+    let id = document.scene().id.0;
+    match document.path() {
+        Some(path) => format!("{id:032x}{:016x}", fnv1a(&path.to_string_lossy())),
+        None => format!("{id:032x}"),
+    }
+}
+
+/// FNV-1a: the same in every run and version, unlike the standard hasher.
+fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Remembers what was autosaved last, so unchanged documents aren't
@@ -22,6 +35,14 @@ pub struct Autosave {
 }
 
 impl Autosave {
+    /// For a document restored from the copy `key`, which goes once the
+    /// document is saved or autosaved under another key.
+    pub fn restored(key: impl Into<String>) -> Self {
+        Self {
+            last: Some((key.into(), 0, u64::MAX)),
+        }
+    }
+
     /// Stores or removes `document`'s recovery copy as needed. Returns
     /// `true` if a copy was written.
     pub fn tick(
@@ -46,7 +67,11 @@ impl Autosave {
             return Ok(false);
         }
         store.store(&key, document.path(), document.scene())?;
-        self.last = Some(state);
+        if let Some((last, ..)) = self.last.replace(state)
+            && last != key
+        {
+            store.remove(&last)?;
+        }
         Ok(true)
     }
 
@@ -57,7 +82,9 @@ impl Autosave {
         document: &Document,
         store: &dyn RecoveryStore,
     ) -> Result<(), RepositoryError> {
-        self.last = None;
+        if let Some((last, ..)) = self.last.take() {
+            store.remove(&last)?;
+        }
         store.remove(&key(document))
     }
 }
@@ -138,7 +165,7 @@ mod tests {
     fn restored_documents_are_unsaved_and_keep_their_file() {
         let mut ids = SequentialIdGenerator::default();
         let mut doc = Document::new(new_scene(&mut ids));
-        let (store, mut autosave) = (MemoryRecoveryStore::default(), Autosave::default());
+        let store = MemoryRecoveryStore::default();
         edit(&mut doc, &mut ids);
         store
             .store(
@@ -153,7 +180,25 @@ mod tests {
         assert_eq!(restored.scene(), doc.scene());
         assert!(restored.is_dirty());
         assert_eq!(restored.path(), Some(Path::new("/maps/crypt.slothmap")));
+        // The copy was kept under another key: it goes too.
+        assert_ne!(key(&restored), found[0].key);
+        let mut autosave = Autosave::restored(&found[0].key);
+        assert!(autosave.tick(&restored, &store).unwrap());
+        let left = pending(&store).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].key, key(&restored));
         autosave.discard(&restored, &store).unwrap();
         assert!(pending(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn copies_of_a_map_under_two_names_have_a_recovery_copy_each() {
+        let mut ids = SequentialIdGenerator::default();
+        let scene = new_scene(&mut ids);
+        let named = |path: &str| Document::recovered(scene.clone(), Some(path.into()));
+        let (a, b) = (named("/maps/a.slothmap"), named("/maps/b.slothmap"));
+        assert_ne!(key(&a), key(&b));
+        assert_eq!(key(&a), key(&named("/maps/a.slothmap")));
+        assert!(key(&a).bytes().all(|c| c.is_ascii_hexdigit()));
     }
 }

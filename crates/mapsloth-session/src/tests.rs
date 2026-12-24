@@ -13,16 +13,21 @@ use mapsloth_application::{
     document::{Document, new_scene},
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
-        AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, Recovery,
-        RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator, StoredMap,
+        AssetSummary, CollectionStore, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo,
+        Recovery, RecoveryStore, RepositoryError, SceneRepository, SequentialIdGenerator,
+        StoredMap,
     },
     print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
     snap::SnapSettings,
-    testing::{EmptyAssetLibrary, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+    testing::{
+        EmptyAssetLibrary, MemoryCollectionStore, MemoryPrefabStore, MemoryRecoveryStore,
+        MemorySceneRepository,
+    },
 };
 use mapsloth_domain::door::DoorSound;
 use mapsloth_domain::{
+    collection::Collection,
     color::Appearance,
     geometry::Point,
     scene::{ContentHash, Scene},
@@ -59,6 +64,22 @@ impl SceneRepository for SharedRepository {
     fn save(&self, scene: &Scene, path: &Path) -> Result<(), RepositoryError> {
         check(&self.1)?;
         self.0.save(scene, path)
+    }
+}
+
+/// A collection store the test keeps looking into.
+pub(crate) struct SharedCollections(MemoryCollectionStore, Broken);
+
+impl CollectionStore for SharedCollections {
+    fn load(&self, path: &Path) -> Result<Collection, RepositoryError> {
+        self.0.load(path)
+    }
+    fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError> {
+        check(&self.1)?;
+        self.0.save(collection, path)
+    }
+    fn exists(&self, path: &Path) -> bool {
+        self.0.exists(path)
     }
 }
 
@@ -368,7 +389,9 @@ pub(crate) struct Fixture {
     pub(crate) session: Session,
     pub(crate) ids: SequentialIdGenerator,
     repository: Arc<MemorySceneRepository>,
-    recovery: Arc<MemoryRecoveryStore>,
+    pub(crate) recovery: Arc<MemoryRecoveryStore>,
+    /// The map collections.
+    pub(crate) collections: Arc<SharedCollections>,
     broken: Broken,
     /// The saved stamps, shared with the session.
     pub(crate) prefabs: MemoryPrefabStore,
@@ -398,8 +421,13 @@ impl Fixture {
 
     fn with_parts(tools: Vec<Box<dyn Tool>>, services: Vec<Box<dyn Service>>) -> Self {
         let mut ids = SequentialIdGenerator::default();
-        let (repository, recovery) = (Arc::default(), Arc::default());
+        let repository = Arc::<MemorySceneRepository>::default();
+        let recovery = Arc::<MemoryRecoveryStore>::default();
         let broken = Broken::default();
+        let collections = Arc::new(SharedCollections(
+            MemoryCollectionStore::with_maps(Arc::clone(&repository)),
+            Arc::clone(&broken),
+        ));
         let prefabs = MemoryPrefabStore::default();
         let exporter = Arc::new(NoteExporter::default());
         let link = Arc::new(FakeLink::default());
@@ -412,6 +440,7 @@ impl Fixture {
                 Arc::clone(&broken),
             )),
             recovery: Box::new(SharedRecovery(Arc::clone(&recovery), Arc::clone(&broken))),
+            collections: collections.clone(),
             importers: vec![Arc::new(OtherImporter)],
             tools,
             prefabs: Box::new(prefabs.clone()),
@@ -432,6 +461,7 @@ impl Fixture {
             ids,
             repository,
             recovery,
+            collections,
             broken,
             prefabs,
             exporter,
@@ -461,6 +491,11 @@ impl Fixture {
     /// Whether the session saved a map to `path`.
     pub(crate) fn repository_has(&self, path: &Path) -> bool {
         self.repository.load(path).is_ok()
+    }
+
+    /// The map stored at `path`.
+    pub(crate) fn stored(&self, path: &str) -> Scene {
+        self.repository.load(Path::new(path)).unwrap()
     }
 
     /// From now on, writing files fails.
@@ -497,7 +532,7 @@ impl Fixture {
     }
 
     /// An unsaved change: an object placed.
-    fn edit(&mut self) {
+    pub(crate) fn edit(&mut self) {
         let asset = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
         self.session
             .document_mut()
@@ -510,7 +545,7 @@ impl Fixture {
             .unwrap();
     }
 
-    fn objects(&self) -> usize {
+    pub(crate) fn objects(&self) -> usize {
         self.session.document().scene().objects.len()
     }
 }

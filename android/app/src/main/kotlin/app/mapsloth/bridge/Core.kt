@@ -25,6 +25,7 @@ import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_android.StampsView
 import uniffi.mapsloth_android.WallFindings
 import uniffi.mapsloth_session.Answer
+import uniffi.mapsloth_session.CollectionView
 import uniffi.mapsloth_session.Command
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
@@ -49,6 +50,9 @@ import java.util.concurrent.TimeUnit
 
 /** A map file's extension. */
 private const val MAP = "slothmap"
+
+/** A map collection's file extension. */
+private const val COLLECTION = "slothcollection"
 
 /** The settings' key for the folded legend, the desktop's too. */
 private const val LEGEND_FOLDED = "mapLegendFolded"
@@ -160,6 +164,10 @@ class Core(
     var levels by mutableStateOf<LevelsView?>(null)
         private set
 
+    /** The open map collection (ADR-0119). */
+    var collection by mutableStateOf<CollectionView?>(null)
+        private set
+
     /** The roles a layer can have, in their menu's order. */
     val layerRoles: List<LayerRole> by lazy { session.layerRoles() }
 
@@ -239,8 +247,8 @@ class Core(
     /** Where exports go, each into a folder of its own. */
     private val exports = File(folder, "Exports")
 
-    /** Where a file with [extension] is saved: maps in the shared folder, prints with the exports. */
-    fun saveFolder(extension: String): File = if (extension == MAP) folder else exports
+    /** Where a file with [extension] is saved: maps and collections in the shared folder, prints with the exports. */
+    fun saveFolder(extension: String): File = if (extension == MAP || extension == COLLECTION) folder else exports
 
     /** An export is running. */
     var exporting by mutableStateOf(false)
@@ -442,6 +450,13 @@ class Core(
     /** The maps in the shared folder (reads files: not on the main thread). */
     fun mapCards(): List<MapCard> = session.mapCards(folder.path)
 
+    /**
+     * The files with [extension] in the shared folder and its folders, the
+     * exports left out (reads files: not on the main thread).
+     */
+    fun files(extension: String): List<File> = folder.walkTopDown().onEnter { it != exports }
+        .filter { it.isFile && it.extension == extension }.sortedBy { it.path }.toList()
+
     private val pictures = MapPictures(File(files, "map-pictures")) { session.mapPicture(it) }
 
     /** The picture of [card]'s map (may draw it: not on the main thread). */
@@ -514,6 +529,7 @@ class Core(
             stamps = session.stamps()
         }
         levels = session.levels()
+        collection = session.collection()
         exporting = session.exporting()
         switches = session.switches()
         mapInfo = session.mapInfo()

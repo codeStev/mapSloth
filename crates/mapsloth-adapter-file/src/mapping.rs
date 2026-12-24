@@ -32,17 +32,17 @@ use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, String>;
 
-fn id(text: &str, what: &str) -> Result<u128> {
+pub(crate) fn id(text: &str, what: &str) -> Result<u128> {
     Uuid::parse_str(text)
         .map(|u| u.as_u128())
         .map_err(|e| format!("invalid {what} id {text:?}: {e}"))
 }
 
-fn uuid(id: u128) -> String {
+pub(crate) fn uuid(id: u128) -> String {
     Uuid::from_u128(id).hyphenated().to_string()
 }
 
-fn opaque(extra: Map<String, Value>) -> Opaque {
+pub(crate) fn opaque(extra: Map<String, Value>) -> Opaque {
     if extra.is_empty() {
         Opaque::default()
     } else {
@@ -70,7 +70,7 @@ fn value_name(value: &Value) -> String {
     }
 }
 
-fn extra(opaque: &Opaque) -> Result<Map<String, Value>> {
+pub(crate) fn extra(opaque: &Opaque) -> Result<Map<String, Value>> {
     if opaque.is_empty() {
         return Ok(Map::new());
     }

@@ -1,5 +1,6 @@
 //! MapSloth domain model: scene, layers, objects, walls, doors, lights, commands, geometry. Depends only on std.
 
+pub mod collection;
 pub mod color;
 pub mod command;
 pub mod door;

@@ -7,6 +7,7 @@ mod assets;
 mod autosave;
 mod browse;
 mod checklist;
+mod collection;
 mod color_wheel;
 mod commands;
 mod door;
@@ -55,8 +56,8 @@ use std::{
 
 use mapsloth_session::app::Camera;
 use mapsloth_session::app::{
-    AssetImages, AssetLibrary, IdGenerator, ImageCache, MemorySecretStore, PrefabStore,
-    RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
+    AssetImages, AssetLibrary, CollectionStore, IdGenerator, ImageCache, MemorySecretStore,
+    PrefabStore, RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
 };
 use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
 use mapsloth_session::plugin_api::{
@@ -99,6 +100,8 @@ pub struct Services {
     pub exporters: Vec<Arc<dyn Exporter>>,
     /// Keeps autosave recovery copies.
     pub recovery: Box<dyn RecoveryStore>,
+    /// Keeps map collections (ADR-0119).
+    pub collections: Arc<dyn CollectionStore>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that Open… can import.
@@ -180,6 +183,8 @@ struct State {
     sounds: sound::Sounds,
     /// Print mode (ADR-0093).
     print: print::PrintMode,
+    /// The map collection shown (ADR-0119).
+    collection: collection::Collection,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -256,6 +261,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         open_library,
         exporters,
         recovery,
+        collections,
         settings,
         importers,
         tools,
@@ -297,6 +303,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         SessionPorts {
             repository,
             recovery,
+            collections,
             importers,
             tools,
             prefabs,
@@ -337,6 +344,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         vtt: vtt::Vtt::default(),
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
+        collection: collection::Collection::default(),
     }));
 
     if let Some(path) = open {
@@ -365,6 +373,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     door::connect(&ui, &state);
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
+    collection::connect(&ui, &state);
     portal::connect(&ui, &state);
     print::connect(&ui, &state);
     hosted::connect(&ui, &state);
@@ -472,6 +481,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     legend::show(ui, state);
     wheel::show(ui, state);
     layers::show(ui, state);
+    collection::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
     ui.set_darkness_index(edit::shown_darkness(state));

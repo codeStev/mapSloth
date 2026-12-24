@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mapsloth_application::{camera::Camera, document::Document, levels, portals};
+use mapsloth_application::{camera::Camera, levels, portals};
 use mapsloth_domain::{
     geometry::{Point, Rect},
     id::{AnchorId, PortalId, SceneId},
@@ -270,31 +270,51 @@ impl Session {
                     scene,
                     anchor,
                 };
-                self.confirm(After::Follow(Box::new(target)), cx);
+                if self.may_set_aside() {
+                    self.settle(cx);
+                    self.open_elsewhere(&target);
+                } else {
+                    self.confirm(After::Follow(Box::new(target)), cx);
+                }
             }
         }
     }
 
-    /// Opens the map a portal leads to, at the linked portal.
+    /// Opens the map a portal leads to, at the linked portal. If it isn't
+    /// where the link says, it may be one of the collection's maps.
     pub(crate) fn open_elsewhere(&mut self, target: &Elsewhere) {
-        let path = &target.path;
-        match Document::open(self.ports.repository.as_ref(), path) {
-            Ok(doc) if doc.scene().id == target.scene => {
-                let portal = doc.scene().portal_with_anchor(target.anchor).map(|p| p.id);
-                let rect = portals::anchor_rect(doc.scene(), target.anchor);
-                self.set_document(doc);
+        let mut found = self.fetch(&target.path);
+        if !matches!(&found, Ok(map) if map.document().scene().id == target.scene)
+            && let Some(moved) = self.find_in_collection(target.scene)
+        {
+            if let Ok(other) = found {
+                self.keep_aside(other);
+            }
+            found = self.fetch(&moved);
+        }
+        match found {
+            Ok(map) if map.document().scene().id == target.scene => {
+                let scene = map.document().scene();
+                let portal = scene.portal_with_anchor(target.anchor).map(|p| p.id);
+                let rect = portals::anchor_rect(scene, target.anchor);
+                self.switch_to(map);
                 if let Some(rect) = rect {
                     self.show_area(rect, portal);
                 }
-                self.set_status(format!("Opened {} at the linked portal", path.display()));
+                let path = self.document.path().unwrap_or(&target.path);
+                let status = format!("Opened {} at the linked portal", path.display());
+                self.set_status(status);
             }
-            Ok(_) => self.set_status(format!(
-                "{} is another map now – link it again",
-                path.display()
-            )),
+            Ok(other) => {
+                self.keep_aside(other);
+                self.set_status(format!(
+                    "{} is another map now – link it again",
+                    target.path.display()
+                ));
+            }
             Err(e) => self.fail(
                 "Could not open the linked map",
-                format!("{}: {e}", path.display()),
+                format!("{}: {e}", target.path.display()),
             ),
         }
     }

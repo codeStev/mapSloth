@@ -41,11 +41,12 @@ fun Questions(core: Core) {
         )
         is Event.AskPath -> when (val request = question.v1) {
             is PathRequest.Save -> SaveDialog(core, request)
-            is PathRequest.Open -> PickMapDialog(core)
+            is PathRequest.Open -> PickFileDialog(core, request)
             is PathRequest.Folder -> PickFolderDialog(core)
             // Core answers these itself.
             is PathRequest.Export -> {}
         }
+        is Event.AskMaps -> PickMapsDialog(core, question.filter.extensions.first())
         is Event.Error -> AlertDialog(
             onDismissRequest = { core.questions.removeFirstOrNull() },
             title = { Text(question.title) },

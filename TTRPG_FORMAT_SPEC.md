@@ -246,7 +246,19 @@ New pack versions are additive by hash: unchanged assets keep their hash, so map
 - Several apps can point at the same store folder.
 - Sources: `.mapack`, `.dungeondraft_pack`, plain image folders. Imported assets are never written back out as a pack unless the license allows it.
 
-## 4. Dungeondraft mapping (import, and pack export from the Pack Builder)
+## 4. Map collection (`.slothcollection`)
+The maps of a campaign in nested categories. A zip with one `collection.json`; the maps stay files of their own:
+```json
+{ "schemaVersion": "1.0.0", "id": "uuid", "name": "Saltmarsh",
+  "maps": [ { "file": "overview.slothmap" } ],
+  "categories": [ { "id": "uuid", "name": "Town",
+                    "maps": [ { "file": "town/gate.slothmap" } ], "categories": [] } ] }
+```
+- The outermost category is the collection itself.
+- `file` uses `/` and is relative to the collection's folder (`..` allowed); absolute only where no relative path exists. Each map is listed once.
+- Unknown fields are kept.
+
+## 5. Dungeondraft mapping (import, and pack export from the Pack Builder)
 - `.dungeondraft_pack` = Godot PCK archive (header, file table with offsets, data). Contains `pack.json` and textures by category (objects, terrain, walls, paths, portals, lights, materials, patterns) plus tag files. Map the categories 1:1 onto `category` and typed styles. Store the DD pack ID/version as the source.
 - `.dungeondraft_map` = JSON with walls, portals/doors, lights, water and levels → convert to `.mapx` entities. Levels → layers with `elevation`.
 - The Pack Builder writes both `.mapack` and `.dungeondraft_pack` from the same source data.

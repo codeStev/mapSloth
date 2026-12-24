@@ -44,6 +44,7 @@ fn services(root: &std::path::Path) -> Services {
         open_library,
         exporters,
         recovery,
+        collections,
         settings,
         importers,
         tools,
@@ -59,6 +60,7 @@ fn services(root: &std::path::Path) -> Services {
         images,
         open_library,
         recovery,
+        collections,
         tools,
         prefabs,
         services: Vec::new(),
@@ -104,6 +106,10 @@ fn press(w: &TestWindow, id: &str) {
         // The status bar's Wall check.
         "next-wall-issue" => w.next_wall_issue(),
         "fix-overlaps" => w.fix_overlaps(),
+        // The File menu's entries (ADR-0119).
+        "new-collection" => w.command("new-collection"),
+        "add-to-collection" => w.command("add-to-collection"),
+        "save-all" => w.command("save-all"),
         // The command palette's entry, the tree's + menu and the buttons
         // in the level's and the layer's settings.
         "add-level" => w.command("add-level"),

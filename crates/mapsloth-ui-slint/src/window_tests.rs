@@ -24,7 +24,9 @@ use mapsloth_application::{
     print::{bake::PageImages, model::Page},
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
-    testing::{MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository},
+    testing::{
+        MemoryCollectionStore, MemoryPrefabStore, MemoryRecoveryStore, MemorySceneRepository,
+    },
     walls::{WallSnap, add_wall},
 };
 use mapsloth_session::domain::scene::{ContentHash, Scene};
@@ -35,13 +37,17 @@ use mapsloth_session::plugin_api::{
     World,
 };
 use slint::{
-    Model,
+    LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
 use super::*;
-use crate::{generated::PrintState, intents::with_session};
-use mapsloth_session::{Answer, Intent};
+use crate::{
+    generated::{CollectionState, PrintState},
+    intents::with_session,
+    testing::TestWindow,
+};
+use mapsloth_session::{Answer, Intent, scenario::Reply};
 
 pub(crate) use crate::testing::{on_ui_thread, settle};
 
@@ -58,8 +64,9 @@ pub(crate) fn window() -> App {
 }
 
 fn services() -> Services {
+    let repository = Arc::new(MemorySceneRepository::default());
     Services {
-        repository: Arc::new(MemorySceneRepository::default()),
+        repository: repository.clone(),
         ids: Box::new(SequentialIdGenerator::default()),
         viewport: Box::new(NoViewport),
         library: Box::new(EmptyLibrary),
@@ -67,6 +74,7 @@ fn services() -> Services {
         open_library: Arc::new(|| Ok(Box::new(EmptyLibrary) as Box<dyn AssetLibrary + Send>)),
         exporters: vec![Arc::new(NoExporter)],
         recovery: Box::new(MemoryRecoveryStore::default()),
+        collections: Arc::new(MemoryCollectionStore::with_maps(repository)),
         settings: Box::new(NoSettings),
         importers: Vec::new(),
         tools: Vec::new(),
@@ -1061,5 +1069,41 @@ fn the_wheel_opens_with_the_button_chosen_in_the_view_menu() {
         assert!(app.ui.get_wheel_open());
         let kept = settings::collect(&app.ui, &app.state.borrow());
         assert_eq!(kept.layout["toolWheelButton"], "forward");
+    });
+}
+
+#[test]
+fn a_collection_shows_beside_the_map_and_its_rows_switch_maps() {
+    on_ui_thread(|| {
+        let window = TestWindow::new(services()).expect("the window builds");
+        window.script_answers(PathBuf::from("/maps"));
+        window.reply(Reply::SaveAsSuggested);
+        window.command("new-collection");
+        let app = window.app();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        let c = app.ui.global::<CollectionState>();
+        assert!(c.get_open());
+        for name in ["gate", "inn"] {
+            c.invoke_new_map(name.into(), 10, 8);
+        }
+        settle_drawn(app);
+        let rows = |app: &App| -> Vec<(String, bool)> {
+            let rows = app.ui.global::<CollectionState>().get_rows();
+            rows.iter().map(|r| (r.name.into(), r.current)).collect()
+        };
+        let row = |name: &str, current| (name.to_string(), current);
+        let first = row("Campaign", false);
+        assert_eq!(
+            rows(app),
+            [first.clone(), row("gate", false), row("inn", true)]
+        );
+        window.click("gate");
+        assert_eq!(rows(app), [first, row("gate", true), row("inn", false)]);
+        assert_eq!(window.title(), "gate");
+        c.invoke_pick(0);
+        c.invoke_rename("The war".into());
+        settle_drawn(app);
+        assert!(shows(app, "The war"));
+        assert_eq!(window.end_script(), (Vec::new(), Vec::new()));
     });
 }

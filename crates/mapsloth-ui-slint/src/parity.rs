@@ -17,6 +17,21 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::SaveMap => "files.rs",
         Intent::SaveMapAs => "files.rs",
         Intent::Close => "files.rs",
+        Intent::NewCollection => "collection.rs",
+        Intent::OpenCollection => "collection.rs",
+        Intent::CloseCollection => "collection.rs",
+        Intent::PickCollectionRow(..) => "collection.rs",
+        Intent::FoldCollectionRow(..) => "collection.rs",
+        Intent::NewMapInCollection { .. } => "collection.rs",
+        Intent::AddMapsToCollection => "collection.rs",
+        Intent::AddOpenMapToCollection => "collection.rs",
+        Intent::AddCollectionCategory(..) => "collection.rs",
+        Intent::RenameCollectionCategory(..) => "collection.rs",
+        Intent::MoveInCollection(..) => "collection.rs",
+        Intent::StepInCollection(..) => "collection.rs",
+        Intent::RemoveFromCollection => "collection.rs",
+        Intent::LocateCollectionMap => "collection.rs",
+        Intent::SaveAllMaps => "collection.rs",
         Intent::OfferRecoveries => "autosave.rs",
         Intent::AutosaveTick => "autosave.rs",
         Intent::Answer(..) => "intents.rs",
@@ -129,6 +144,7 @@ fn event(event: &Event) -> &'static str {
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",
+        Event::AskMaps { .. } => "files.rs",
         Event::AskPacks { .. } => "files.rs",
         Event::AskImportRestricted { .. } => "files.rs",
         Event::LibraryImported => "files.rs",
@@ -197,6 +213,47 @@ fn layer_row(v: LayerRow) {
         tiles,
     } = v;
     let _ = (id, name, role, count, visible, target, tiles);
+}
+
+/// Every field of [`CollectionView`] the desktop shows.
+fn collection_view(v: CollectionView) {
+    let CollectionView {
+        rows,
+        picked,
+        category_picked,
+        movable,
+        missing,
+        categories,
+        parent,
+        unsaved,
+    } = v;
+    let _ = (
+        rows,
+        picked,
+        category_picked,
+        movable,
+        missing,
+        categories,
+        parent,
+        unsaved,
+    );
+}
+
+/// Every field of [`CollectionRow`] the desktop shows.
+fn collection_row(v: CollectionRow) {
+    let CollectionRow {
+        name,
+        meta,
+        depth,
+        category,
+        folded,
+        current,
+        picked,
+        missing,
+    } = v;
+    let _ = (
+        name, meta, depth, category, folded, current, picked, missing,
+    );
 }
 
 /// Every field of [`LevelRow`] the desktop shows.

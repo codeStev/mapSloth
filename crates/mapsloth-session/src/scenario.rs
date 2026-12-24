@@ -78,6 +78,21 @@ pub const ELEMENTS: &[Element] = &[
         about: "Saves the map (asking where, the first time).",
     },
     Element {
+        id: "new-collection",
+        kind: Kind::Action,
+        about: "Starts a new map collection (asking where).",
+    },
+    Element {
+        id: "add-to-collection",
+        kind: Kind::Action,
+        about: "Adds the open map to the collection (asking where to save it, if it was never saved).",
+    },
+    Element {
+        id: "save-all",
+        kind: Kind::Action,
+        about: "Saves every map with unsaved changes that has a file.",
+    },
+    Element {
         id: "export",
         kind: Kind::Action,
         about: "Exports the map in the first format (asking where).",

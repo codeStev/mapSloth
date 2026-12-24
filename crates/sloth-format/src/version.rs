@@ -18,25 +18,24 @@ fn parse(version: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(v)
 }
 
+/// Checks `schemaVersion`; any 1.x.y is accepted. Returns major and minor.
+pub fn check(doc: &Value) -> Result<(u64, u64), FormatError> {
+    let version = doc
+        .get("schemaVersion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    match parse(version) {
+        Some((1, minor, _)) => Ok((1, minor)),
+        None if version.is_empty() => Err(FormatError::UnsupportedVersion("missing".into())),
+        _ => Err(FormatError::UnsupportedVersion(version.to_string())),
+    }
+}
+
 /// Checks `schemaVersion` and migrates the raw document to the current
 /// schema. Any 1.x.y is accepted: newer minor versions only add fields,
 /// which the DTOs keep losslessly.
 pub fn migrate(mut doc: Value) -> Result<Value, FormatError> {
-    let version = doc
-        .get("schemaVersion")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    let Some((major, mut minor, _)) = parse(&version) else {
-        return Err(FormatError::UnsupportedVersion(if version.is_empty() {
-            "missing".into()
-        } else {
-            version
-        }));
-    };
-    if major != 1 {
-        return Err(FormatError::UnsupportedVersion(version));
-    }
+    let (major, mut minor) = check(&doc)?;
     for &(from_major, from_minor, step) in STEPS {
         if from_major == major && from_minor == minor {
             doc = step(doc);

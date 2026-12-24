@@ -14,6 +14,10 @@ id_type!(
     SceneId
 );
 id_type!(
+    /// Identifies a category within a map collection.
+    CategoryId
+);
+id_type!(
     /// Identifies a layer within a scene.
     LayerId
 );

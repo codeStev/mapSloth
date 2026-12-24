@@ -33,7 +33,7 @@ const val NOT_A_NAME = "A file can't have this name (not empty or very long, no 
 fun SaveDialog(core: Core, request: PathRequest.Save) {
     val extension = request.filter.extensions.first()
     val folder = core.saveFolder(extension)
-    // A print goes with the exports, where Share and Print find it.
+    // Maps and collections; a print goes with the exports, where Share and Print find it.
     val map = folder == core.folder
     var name by remember(request) { mutableStateOf(freeName(folder, request.suggested, extension)) }
     val file: File? = mapFile(folder, name, extension)
@@ -41,7 +41,15 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
     val save = { if (file != null) core.answer(Answer.Path(file.path)) }
     AlertDialog(
         onDismissRequest = { core.answer(Answer.Path(null)) },
-        title = { Text(if (map) "Save the map" else "Save the print") },
+        title = {
+            Text(
+                when {
+                    !map -> "Save the print"
+                    extension == "slothmap" -> "Save the map"
+                    else -> "New collection"
+                },
+            )
+        },
         text = {
             OutlinedTextField(
                 value = name,

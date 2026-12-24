@@ -8,7 +8,7 @@ import app.mapsloth.ui.VIEW
 import uniffi.mapsloth_session.Intent
 
 /** What the panel at the right shows instead of the inspector. */
-enum class RightPanel { LEVELS, CHECKLIST }
+enum class RightPanel { LEVELS, CHECKLIST, COLLECTION }
 
 /**
  * What is open around the map, and the commands the session leaves to the

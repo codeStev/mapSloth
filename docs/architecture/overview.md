@@ -21,14 +21,14 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ │ Light, Fill, Path, Fluid, Portal, Note, Command (apply/invert)    │ │
  │ └───────────────────────────────────────────────────────────────────┘ │
  └───────────────────────────────────────────────────────────────────────┘
- mapsloth-session     the app's behaviour shared by the UIs: intents in, events and view state out (ADR-0098); files, unsaved changes, autosave, tool hosting, the selection, editing, the clipboard, the view, the library (search, filters, recent, dragging assets), stamps, levels and layers, the background jobs (export, print, sending to a VTT, importing packs), the checklist, the command registry, portals, the Wall check, service-plugin hosting and building the map frame; the UI crates depend on it alone (ADL), the parity gate in `cargo xtask check` keeps the UIs using all of it
+ mapsloth-session     the app's behaviour shared by the UIs: intents in, events and view state out (ADR-0098); files, unsaved changes, autosave, tool hosting, the selection, editing, the clipboard, the view, the library (search, filters, recent, dragging assets), stamps, levels and layers, map collections, the background jobs (export, print, sending to a VTT, importing packs), the checklist, the command registry, portals, the Wall check, service-plugin hosting and building the map frame; the UI crates depend on it alone (ADL), the parity gate in `cargo xtask check` keeps the UIs using all of it
  mapsloth-plugin-api  published plugin traits (Tool, Service, Exporter, PrintWriter, VttLink, Importer; AssetSource to come)
  mapsloth-app         the desktop's composition root: its directories, the MCP server, the system password store, the GL viewport (ADR-0100)
  mapsloth-android     Android's composition root: a cdylib exposing the session to the Compose UI through UniFFI (ADR-0101), drawing on the GLSurfaceView's GL thread (ADR-0106)
  mapsloth-scenarios   tests only: the scenario runners for the session and the desktop window, with the real tools and adapters (ADR-0108)
  mapsloth-wiring      the wiring both composition roots share: which adapter stands behind which port, from a platform's directories (ADR-0100)
  mapsloth-image-encoding  encodes baked images as PNG, WebP or JPEG; shared by the exporters, no adapter itself (ADR-0118)
- sloth-format         shared kernel: .slothmap / .slothpack DTOs, migrations, zip I/O
+ sloth-format         shared kernel: .slothmap / .slothpack / .slothcollection DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
 ```
 
@@ -40,6 +40,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 |---|---|
 | `SceneRepository` | `FileSceneRepository` (`mapsloth-adapter-file`) |
 | `RecoveryStore` | `FileRecoveryStore` (`mapsloth-adapter-file`, ADR-0029) |
+| `CollectionStore` | `FileCollectionStore` (`mapsloth-adapter-file`, ADR-0119) |
 | `PrefabStore` | `FilePrefabStore` (`mapsloth-adapter-file`, ADR-0034) |
 | `SettingsStore` (`application::settings`) | `FileSettingsStore` (`mapsloth-adapter-file`) |
 | `AssetLibrary` | `SqliteAssetLibrary` (`mapsloth-adapter-assets`, ADR-0023/0024) |
