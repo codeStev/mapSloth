@@ -181,6 +181,8 @@ MapSloth also tells the assistant how to work with it: the order to build in, wh
 
 Your own themes are JSON files in the `themes` folder next to the settings (see below), in the format of the built-in ones (`crates/sloth-ui/themes` in the source): a `name`, a `base` (`dark` starts from Moss Dark, `light` from Parchment Light) and only the tokens you change (the map's own colours, the `canvas-…` tokens, stay the same in every theme), e.g. `{"name": "Night Ink", "base": "dark", "color": {"tokens": [{"name": "moss", "value": "#7fb8e0"}]}}`. The file name is the theme's id. They show in the menu after the built-in ones on the next start; if one is hard to read in places (too little contrast), the status bar says where.
 
+On Android tablets, **View** in the app bar lists the same themes; your own go into `Documents/MapSloth/Themes`. Density and the shape of panels stay as they are there.
+
 ## Where files live
 | What | Linux | Windows |
 |---|---|---|

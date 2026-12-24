@@ -25,6 +25,8 @@ mapsloth-session = { workspace = true, features = ["uniffi"] }
 mapsloth-wiring.workspace = true
 mapsloth-adapter-file.workspace = true
 mapsloth-render.workspace = true
+# The tokens and themes only, no Slint (ADR-0112).
+sloth-ui.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]

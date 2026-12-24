@@ -3,8 +3,10 @@ package app.mapsloth.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,7 +39,7 @@ val VIEW = listOf(
     ViewSwitch("snap-objects", "Snap to objects", { it.snapObjects }) { it.copy(snapObjects = !it.snapObjects) },
 )
 
-/** What the map shows; stays open while switches are flipped. */
+/** What the map shows, and the theme; stays open while they are changed. */
 @Composable
 fun ViewMenu(core: Core) {
     var open by remember { mutableStateOf(false) }
@@ -50,6 +52,15 @@ fun ViewMenu(core: Core) {
                     onClick = { core.show(switch.flip(core.switches)) },
                     modifier = Modifier.testTag(switch.tag),
                     trailingIcon = { Switch(checked = switch.on(core.switches), onCheckedChange = null) },
+                )
+            }
+            HorizontalDivider()
+            for (theme in core.look.themes) {
+                DropdownMenuItem(
+                    text = { Text(theme.name) },
+                    onClick = { core.look.choose(theme.id) },
+                    modifier = Modifier.testTag("theme:${theme.id}"),
+                    trailingIcon = { RadioButton(selected = theme.chosen, onClick = null) },
                 )
             }
         }

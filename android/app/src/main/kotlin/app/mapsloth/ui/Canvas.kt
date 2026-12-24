@@ -14,5 +14,7 @@ internal object Canvas {
     val card = Color(0xE61D1F22)
     val ink = Color(0xFFECE8E1)
     val onSelect = Color(0xFF101214)
+    val portal = Color(0xFF6CC4E8)
+    val linkLabel = Color(0xFFB8ECFF)
     val casing = Color(0xA60B0D0F)
 }

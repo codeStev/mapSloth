@@ -6,6 +6,7 @@
 
 mod device;
 mod gl;
+mod look;
 
 use std::{
     path::Path,
@@ -14,6 +15,8 @@ use std::{
 
 use device::DeviceSecretStore;
 pub use device::{Device, DeviceError};
+use look::Look;
+pub use look::{ThemeColors, ThemeRow};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event, FilterRow,
@@ -53,9 +56,6 @@ uniffi::use_remote_type!(mapsloth_session::GridKind);
 const SNAP_REACH: f64 = 10.0;
 /// Memory for decoded asset images.
 const IMAGE_CACHE_BYTES: usize = 256 << 20;
-/// The colour around the map (the theme's ground until themes come).
-const BACKDROP: Color = Color::rgb(0x1c, 0x1d, 0x21);
-
 /// Where the app keeps MapSloth's files.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Dirs {
@@ -65,6 +65,8 @@ pub struct Dirs {
     pub config: String,
     /// The asset library's index.
     pub assets: String,
+    /// The user's own theme files (ADR-0112); may be missing.
+    pub themes: String,
 }
 
 /// What the Rust side tells the app from any thread.
@@ -320,6 +322,8 @@ struct State {
     settings: Settings,
     /// Where they are kept.
     settings_store: Box<dyn SettingsStore>,
+    /// The themes and the one shown (ADR-0112).
+    look: Look,
     /// The map area's left edge in the window and its width, once placed.
     map_area: Option<(f64, f64)>,
 }
@@ -351,6 +355,7 @@ impl MapSloth {
         listener: Arc<dyn Listener>,
         device: Arc<dyn Device>,
     ) -> Result<Arc<Self>, StartError> {
+        let (mut look, problems) = Look::new(Path::new(&dirs.themes));
         let dirs = mapsloth_wiring::Dirs {
             data: dirs.data.into(),
             config: dirs.config.into(),
@@ -401,6 +406,7 @@ impl MapSloth {
         // that can't be read leaves the defaults (ADR-0063's settings).
         let settings = settings_store.load().unwrap_or_default();
         session.restore_settings(&settings);
+        look.choose(&settings.theme);
         // A touch UI: tools and the session word their texts for it.
         session.set_touch(true);
         let snap_mode = SnapMode::ALL
@@ -424,10 +430,11 @@ impl MapSloth {
                 viewport: GlViewport::default(),
                 gl_ready: false,
                 view_size: Point::new(1.0, 1.0),
-                trouble: None,
+                trouble: (!problems.is_empty()).then(|| problems.join("; ")),
                 snap_mode,
                 switches,
                 pointed_at: None,
+                look,
                 settings,
                 settings_store,
                 map_area: None,
@@ -756,6 +763,26 @@ impl MapSloth {
         self.state().snap_mode = mode;
     }
 
+    /// The themes to choose from, "Follow the system" first.
+    pub fn themes(&self) -> Vec<ThemeRow> {
+        self.state().look.rows()
+    }
+
+    /// The theme shown; `system_dark` is the system's mode, for
+    /// "Follow the system".
+    pub fn theme(&self, system_dark: bool) -> ThemeColors {
+        self.state().look.show(system_dark)
+    }
+
+    /// Shows the theme `id` (or `system`) from now on (kept with the
+    /// settings).
+    pub fn choose_theme(&self, id: String) {
+        let mut state = self.state();
+        state.look.choose(&id);
+        state.settings.theme = state.look.choice().to_string();
+        state.trouble = state.look.hard_to_read();
+    }
+
     /// What the map shows, and snapping to objects.
     pub fn switches(&self) -> ViewSwitches {
         self.state().switches
@@ -1005,7 +1032,7 @@ impl MapSloth {
             marks: state.session.marks(shown.editor_marks),
             vision_from: state.pointed_at.filter(|_| shown.vision_preview),
             levels_below: shown.levels_below,
-            backdrop: BACKDROP,
+            backdrop: state.look.backdrop(),
         };
         state
             .session
@@ -1101,6 +1128,7 @@ mod tests {
             data: dir("data"),
             config: dir("config"),
             assets: dir("data/assets"),
+            themes: dir("themes"),
         };
         MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default())).unwrap()
     }
@@ -1294,6 +1322,7 @@ mod tests {
             data: root.path().to_string_lossy().into_owned(),
             config: root.path().to_string_lossy().into_owned(),
             assets: file.join("assets").to_string_lossy().into_owned(),
+            themes: String::new(),
         };
         let Err(StartError::Files { reason }) =
             MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default()))
