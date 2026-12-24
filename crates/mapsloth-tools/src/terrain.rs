@@ -674,7 +674,7 @@ impl Tool for TerrainTool {
             _ if !erasing => view
                 .says(
                     "A library click adds a texture · drop one on a texture to replace it",
-                    "Tapping a texture in the Library adds it",
+                    "Tapping a texture in the Library adds it; Replace… swaps the chosen one",
                 )
                 .to_string(),
             None => view
