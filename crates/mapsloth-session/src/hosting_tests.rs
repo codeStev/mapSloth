@@ -9,7 +9,7 @@ use std::{
 use mapsloth_application::{
     document::{self, Document, new_scene},
     doors::{self, DoorLook},
-    portals,
+    notes, portals,
     ports::SequentialIdGenerator,
     walls::{self, WallSnap},
 };
@@ -200,6 +200,27 @@ fn a_portal_on_the_same_map_shows_its_link_and_follows_to_its_target() {
     f.session.selection_mut().set_portal(Some(lone));
     f.send(Intent::PortalFollow);
     assert_eq!(status(&mut f), "This portal isn't linked yet");
+}
+
+#[test]
+fn notes_are_marked_with_their_keys_while_the_marks_show() {
+    let mut f = Fixture::new();
+    assert!(f.session.note_marks(true).is_empty());
+    let editor = f.session.document_mut().editor_mut();
+    let id = notes::place_note(editor, &mut f.ids, Point::new(3.0, 2.0)).unwrap();
+    let marks = f.session.note_marks(true);
+    assert_eq!(marks.len(), 1);
+    assert_eq!(
+        (marks[0].at, marks[0].key.as_str()),
+        (Point::new(3.0, 2.0), "1")
+    );
+    assert!(!marks[0].selected);
+    f.session.selection_mut().set_note(Some(id));
+    assert!(f.session.note_marks(true)[0].selected);
+    assert!(
+        f.session.note_marks(false).is_empty(),
+        "hidden with the marks"
+    );
 }
 
 #[test]

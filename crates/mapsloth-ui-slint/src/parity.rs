@@ -254,6 +254,12 @@ fn filter_row(v: FilterRow) {
     let _ = (depth, key, label, count, expandable, expanded, selected);
 }
 
+/// Every field of [`NoteMark`] the desktop shows.
+fn note_mark(v: NoteMark) {
+    let NoteMark { at, key, selected } = v;
+    let _ = (at, key, selected);
+}
+
 /// Every field of [`PortalMarker`] the desktop shows.
 fn portal_marker(v: PortalMarker) {
     let PortalMarker {
