@@ -30,6 +30,7 @@ Rules:
 - Dependency policy: `cargo install cargo-deny --locked`.
 - `cargo install` puts both tools into `~/.cargo/bin`; that directory must be on your `PATH` (also in non-login shells and IDE terminals), or `cargo xtask check` fails at the pup step with "no such command: `pup`".
 - Before pushing: `cargo xtask check` (fmt, clippy, tests, architecture lints and, with the Android SDK in `ANDROID_HOME`, the Android app's `./gradlew check`: detekt, Android Lint, ArchUnit, tests). `cargo xtask check --full` also runs the violating fixture and `cargo deny check`, i.e. everything CI does.
+- Android test builds: every CI run on a branch has the debug APK under *Artifacts* (`mapsloth-debug-apk`, 14 days). All debug builds are signed with `android/debug.keystore`, so they install over each other. That key is public: install debug APKs only from this repository's CI or your own build. A release APK has another key; uninstall the debug build first.
 
 ## Architecture
 - Read [docs/architecture/overview.md](docs/architecture/overview.md) before changing crate structure.
