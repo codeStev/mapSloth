@@ -785,6 +785,7 @@ async fn ground_is_filled_pathed_painted_and_flooded() {
     let texture = hash().as_str().to_string();
     let fill = json_of(
         &t.add_fill(Parameters(AddFill {
+            rotation: None,
             texture: texture.clone(),
             polygon: None,
             rect: Some([1.0, 1.0, 4.0, 3.0]),
@@ -1515,6 +1516,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
 
     let fill = json_of(
         &t.add_fill(Parameters(AddFill {
+            rotation: None,
             texture,
             polygon: None,
             rect: Some([0.0, 0.0, 2.0, 2.0]),
@@ -1526,6 +1528,8 @@ async fn walls_paths_fills_and_portals_are_edited() {
     );
     json_of(
         &t.edit_fill(Parameters(EditFill {
+            rotation: Some(450.0),
+            shade: Some(0.25),
             id: fill["id"].as_str().unwrap().into(),
             polygon: None,
             rect: Some([1.0, 1.0, 5.0, 5.0]),
@@ -1535,10 +1539,10 @@ async fn walls_paths_fills_and_portals_are_edited() {
         }))
         .await,
     );
-    assert_eq!(
-        listed(&t, "fills").await[0]["polygon"][2],
-        json!([6.0, 6.0])
-    );
+    let edited = listed(&t, "fills").await[0].clone();
+    assert_eq!(edited["polygon"][2], json!([6.0, 6.0]));
+    assert_eq!(edited["rotation"], 90.0);
+    assert_eq!(edited["shade"], 0.25);
 
     let portal = json_of(
         &t.add_portal(Parameters(AddPortal {
@@ -1766,6 +1770,7 @@ async fn layers_are_added_edited_filled_and_removed() {
     );
     let fill = json_of(
         &t.add_fill(Parameters(AddFill {
+            rotation: None,
             texture: hash().as_str().into(),
             polygon: None,
             rect: Some([1.0, 1.0, 2.0, 2.0]),

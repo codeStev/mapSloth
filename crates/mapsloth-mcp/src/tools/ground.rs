@@ -42,7 +42,13 @@ impl MapSlothMcp {
                     None => return fail("the level has no layer"),
                 },
             };
-            match fills::add_fill_on(cx.editor, cx.ids, layer, texture, polygon, scale, tint) {
+            let look = FillLook {
+                texture,
+                scale,
+                rotation: p.rotation.unwrap_or(0.0).rem_euclid(360.0),
+                tint,
+            };
+            match fills::add_fill_on(cx.editor, cx.ids, layer, polygon, look) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
             }
@@ -51,7 +57,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a floor fill: outline (polygon or rect), texture, scale, tint. One undo step."
+        description = "Change a floor fill: outline (polygon or rect), texture, scale, rotation, shade, tint. One undo step."
     )]
     pub(super) async fn edit_fill(&self, Parameters(p): Parameters<EditFill>) -> CallToolResult {
         check!(checked(p.polygon.as_deref(), checked_points));
@@ -99,6 +105,12 @@ impl MapSlothMcp {
                 }
                 if let Some(scale) = p.scale {
                     f.scale = scale.max(0.01);
+                }
+                if let Some(rotation) = p.rotation {
+                    f.rotation = rotation.rem_euclid(360.0);
+                }
+                if let Some(shade) = p.shade {
+                    f.shade = shade.clamp(0.0, 1.0);
                 }
                 if let Some(tint) = tint {
                     f.tint = tint;
