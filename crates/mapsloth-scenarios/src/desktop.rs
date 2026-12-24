@@ -50,7 +50,7 @@ fn services(root: &std::path::Path) -> Services {
         prefabs,
         links,
         printer,
-    } = wire(&crate::dirs(root)).expect("the adapters start");
+    } = wire(&crate::dirs(root), None).expect("the adapters start");
     Services {
         repository,
         ids,

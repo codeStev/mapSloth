@@ -51,6 +51,7 @@ pub(crate) struct Conn {
 /// What the send dialog shows (lists, choices and notes; the fields the
 /// user types come with [`Event::FillSendFields`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VttView {
     /// *Send to*: "File", then each connection.
     pub targets: Vec<String>,
@@ -72,6 +73,7 @@ pub struct VttView {
 
 /// A row of the *Where* tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VttRow {
     /// Its text.
     pub label: String,

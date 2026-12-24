@@ -155,7 +155,7 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
-        core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, folder) {}
+        core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0

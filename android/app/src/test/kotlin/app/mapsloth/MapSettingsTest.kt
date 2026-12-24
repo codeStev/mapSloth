@@ -36,7 +36,7 @@ class MapSettingsTest {
 
     @Before
     fun open() {
-        core = Core(ApplicationProvider.getApplicationContext<Context>().filesDir, tmp.newFolder("maps")) {}
+        core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, tmp.newFolder("maps"))
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
     }

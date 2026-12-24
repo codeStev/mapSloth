@@ -41,7 +41,7 @@ impl Run {
             prefabs,
             links,
             printer,
-        } = wire(&crate::dirs(root)).expect("the adapters start");
+        } = wire(&crate::dirs(root), None).expect("the adapters start");
         let cache = ImageCache::new(Arc::clone(&images), 1, 64 << 20);
         let session = Session::with_new_map(
             SessionPorts {

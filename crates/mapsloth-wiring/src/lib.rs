@@ -13,6 +13,7 @@ use mapsloth_application::{
     ports::{AssetImages, AssetLibrary, IdGenerator, PrefabStore, RecoveryStore, SceneRepository},
     settings::SettingsStore,
 };
+pub use mapsloth_export_foundry::Roots;
 use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
 use mapsloth_export_image::PngExporter;
 use mapsloth_export_pdf::PdfPrintWriter;
@@ -95,8 +96,9 @@ pub fn settings_store(dirs: &Dirs) -> FileSettingsStore {
     FileSettingsStore::new(dirs.settings())
 }
 
-/// Wires every port to its adapter, with the files in `dirs`.
-pub fn wire(dirs: &Dirs) -> Result<Wired, String> {
+/// Wires every port to its adapter, with the files in `dirs`. VTT links
+/// trust `roots`, or whatever the system's verifier does (ADR-0111).
+pub fn wire(dirs: &Dirs, roots: Option<Roots>) -> Result<Wired, String> {
     let assets = dirs.assets.clone();
     let library = SqliteAssetLibrary::open(&assets)
         .map_err(|e| format!("asset library at {}: {e}", assets.display()))?;
@@ -126,7 +128,9 @@ pub fn wire(dirs: &Dirs) -> Result<Wired, String> {
         settings: Box::new(settings_store(dirs)),
         importers: vec![Arc::new(DungeondraftImporter)],
         prefabs: Box::new(FilePrefabStore::new(prefabs)),
-        links: vec![Arc::new(FoundryVttLink)],
+        links: vec![Arc::new(
+            roots.map_or_else(FoundryVttLink::default, FoundryVttLink::with_roots),
+        )],
         printer: Arc::new(PdfPrintWriter),
     })
 }
@@ -147,7 +151,7 @@ mod tests {
     fn everything_is_wired_from_the_platforms_directories() {
         let root = tempfile::tempdir().unwrap();
         let dirs = dirs(root.path());
-        let mut wired = wire(&dirs).unwrap();
+        let mut wired = wire(&dirs, None).unwrap();
         assert_eq!(wired.library.count(&Default::default()).unwrap(), 0);
         assert!((wired.open_library)().is_ok(), "opens again for jobs");
         assert_eq!(
@@ -170,7 +174,7 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let mut dirs = dirs(root.path());
         dirs.assets = file.join("assets");
-        let err = wire(&dirs).err().unwrap();
+        let err = wire(&dirs, None).err().unwrap();
         assert!(err.starts_with("asset library at"), "{err}");
     }
 }

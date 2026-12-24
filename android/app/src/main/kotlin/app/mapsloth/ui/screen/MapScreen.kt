@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
 import app.mapsloth.ui.ChecklistPanel
+import app.mapsloth.ui.ConnectionsDialog
 import app.mapsloth.ui.ExportDialog
 import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
@@ -58,6 +59,7 @@ import app.mapsloth.ui.MenuEntry
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
+import app.mapsloth.ui.SendDialog
 import app.mapsloth.ui.ViewMenu
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
@@ -67,6 +69,13 @@ import uniffi.mapsloth_session.SelectionColor
 import uniffi.mapsloth_session.SnapMode
 import uniffi.mapsloth_session.ToolInfo
 import uniffi.mapsloth_session.ToolKey
+
+/** Sending to a VTT, and the connections over it. */
+@Composable
+private fun VttDialogs(core: Core) {
+    if (core.vtt.sending) SendDialog(core)
+    if (core.vtt.connecting) ConnectionsDialog(core)
+}
 
 /** What the panel at the right shows instead of the inspector. */
 private enum class RightPanel { LEVELS, CHECKLIST }
@@ -95,6 +104,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             onClose = { export = false },
         )
     }
+    VttDialogs(core)
     if (library) LibrarySheet(core) { library = false }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding()) {
         MapBar(
@@ -102,6 +112,9 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             onBack,
             more = listOf(
                 MenuEntry("save-as", "Save as…") { core.send(Intent.SaveMapAs) },
+                MenuEntry("send", "Send to Foundry VTT…") { core.vtt.openSend() },
+                MenuEntry("send-update", "Update in Foundry VTT") { core.updateInVtt() },
+                MenuEntry("connections", "VTT connections…") { core.vtt.openConnections() },
                 MenuEntry("map-settings", "Map settings…") { settings = true },
                 MenuEntry("checklist", "Ready for the VTT?") { right = RightPanel.CHECKLIST },
             ),

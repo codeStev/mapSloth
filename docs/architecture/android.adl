@@ -7,7 +7,7 @@ DEFINE DOMAIN Ui AS app.mapsloth.ui
 DEFINE DOMAIN Bridge AS app.mapsloth.bridge
 DEFINE DOMAIN Platform AS app.mapsloth.platform
 DEFINE DOMAIN App AS app.mapsloth.app
-DEFINE COMPONENT LiveSession AS uniffi.mapsloth_android.MapSloth, uniffi.mapsloth_android.Listener, uniffi.mapsloth_android.Dirs
+DEFINE COMPONENT LiveSession AS uniffi.mapsloth_android.MapSloth, uniffi.mapsloth_android.Listener, uniffi.mapsloth_android.Dirs, uniffi.mapsloth_android.Device
 ASSERT(MapSlothAndroid contains only {Ui, Bridge, Platform, App})
 ASSERT(Ui has NO DEPENDENCY on {Platform, App, LiveSession})
 ASSERT(Bridge has NO DEPENDENCY on {Ui, Platform, App})

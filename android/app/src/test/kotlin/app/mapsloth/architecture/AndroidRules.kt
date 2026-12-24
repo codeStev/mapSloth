@@ -1,4 +1,4 @@
-// ADL: docs/architecture/android.adl sha256=d68350e5df4189602fe115d685267b234c0d467fc06c1b61924970b1167472e4
+// ADL: docs/architecture/android.adl sha256=d156b6e1e792c0e9f309794aec2c0347ac2173ea0b3c9892fc72b76df0622fc2
 package app.mapsloth.architecture
 
 import com.tngtech.archunit.base.DescribedPredicate
@@ -17,7 +17,7 @@ private const val PLATFORM = "app.mapsloth.platform.."
 private const val APP = "app.mapsloth.app.."
 
 /** The objects that call into Rust, with what is nested in them. */
-private val LIVE_SESSION = listOf("MapSloth", "Listener", "Dirs").map { "uniffi.mapsloth_android.$it" }
+private val LIVE_SESSION = listOf("MapSloth", "Listener", "Dirs", "Device").map { "uniffi.mapsloth_android.$it" }
 
 private val liveSession = DescribedPredicate.describe<JavaClass>("the live session") { c ->
     LIVE_SESSION.any { c.name == it || c.name.startsWith("$it$") }

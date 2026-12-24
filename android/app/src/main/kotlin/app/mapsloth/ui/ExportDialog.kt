@@ -34,7 +34,7 @@ import java.io.File
 fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
     LaunchedEffect(core) { core.send(Intent.Check(force = true)) }
     var format by remember { mutableIntStateOf(0) }
-    var resolution by remember { mutableIntStateOf(core.exportResolution()) }
+    var resolution by remember { mutableIntStateOf(core.exportResolution) }
     var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
     val view = remember(core.exporting, format, resolution) { core.exportView(format, resolution) }
     val named = isFileName(name)

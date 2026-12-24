@@ -86,6 +86,44 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ImportRestricted(false)) }) { Text("Cancel") }
             },
         )
+        is Event.AskUpdateScene -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.SendScene(false)) },
+            title = { Text("Update the scene?") },
+            text = {
+                Text(
+                    "“${question.world}” has the scene “${question.name}” from an earlier send. Update it?\n\n" +
+                        "MapSloth replaces its own walls, doors, lights, regions and images; tokens, notes and " +
+                        "what you added in Foundry stay.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.SendScene(true)) }, Modifier.testTag("send-scene")) {
+                    Text("Update")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.SendScene(false)) }) { Text("Cancel") }
+            },
+        )
+        is Event.AskReplaceScene -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.SendScene(false)) },
+            title = { Text("Replace that scene's walls and lights?") },
+            text = {
+                Text(
+                    "MapSloth didn't send the scene picked in “${question.world}”. Updating it with this map " +
+                        "replaces all its walls, doors, lights, regions and levels (and their images); tokens, " +
+                        "notes, tiles and drawings stay.\n\nUpdate it?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { core.answer(Answer.SendScene(true)) }, Modifier.testTag("send-scene")) {
+                    Text("Replace")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { core.answer(Answer.SendScene(false)) }) { Text("Cancel") }
+            },
+        )
         is Event.AskShrinkMap -> AlertDialog(
             onDismissRequest = { core.answer(Answer.ShrinkMap(false)) },
             title = { Text("Remove cells?") },

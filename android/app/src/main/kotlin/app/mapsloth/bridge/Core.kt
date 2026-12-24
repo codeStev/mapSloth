@@ -48,6 +48,10 @@ class Core(
     files: File,
     /** Where maps and packs live (ADR-0097). */
     val folder: File,
+    /** Keeps the connections' API keys. */
+    vault: Vault,
+    /** Whose certificates count when talking to a relay. */
+    roots: Roots,
     /** Hands exports to other apps. */
     private val sharer: Sharer,
 ) {
@@ -208,8 +212,19 @@ class Core(
                 assets = File(files, "assets").path,
             ),
             listener,
+            SystemDevice(vault, roots),
         )
     }
+
+    /** The export resolution set last (an index into the dialog's). */
+    var exportResolution by mutableIntStateOf(0)
+        private set
+
+    /** Sending to a running VTT. */
+    val vtt = Vtt { send(it) }
+
+    /** The session's VTT revision shown. */
+    private var vttShown: ULong? = null
 
     /** Counts up when a map was opened by answering a question (a restore). */
     var opened by mutableIntStateOf(0)
@@ -228,6 +243,7 @@ class Core(
     init {
         tools = session.tools()
         snapMode = session.snapMode()
+        exportResolution = session.exportResolution().toInt()
         refresh()
         main.postDelayed(autosave, autosaveMillis)
         // Copies an earlier run left behind (it ended without saving).
@@ -276,15 +292,28 @@ class Core(
         send(Intent.OpenMap)
     }
 
-    /** The export resolution set last (an index into the dialog's). */
-    fun exportResolution(): Int = session.exportResolution().toInt()
+    /** Exports and sends at the [index]th resolution from now on. */
+    fun chooseResolution(index: Int) {
+        session.setExportResolution(index.toUInt())
+        exportResolution = index
+    }
+
+    /** Sends the map as the send dialog says. */
+    fun sendToVtt() {
+        send(Intent.VttSend(vtt.form.copy(ppc = ppc(exportResolution))))
+    }
+
+    /** Sends the map again where it went last, or opens the dialog. */
+    fun updateInVtt() {
+        send(Intent.VttQuickSend(ppc(exportResolution)))
+    }
 
     /** The export dialog for [format] at the [resolution]th resolution. */
     fun exportView(format: Int, resolution: Int): ExportView = session.exportView(format.toUInt(), ppc(resolution))
 
     /** Exports the map as [name] in [format] at the [resolution]th resolution. */
     fun export(format: Int, resolution: Int, name: String) {
-        session.setExportResolution(resolution.toUInt())
+        chooseResolution(resolution)
         exportName = name
         send(Intent.Export(format.toULong(), ppc(resolution)))
         exportName = null
@@ -351,6 +380,7 @@ class Core(
                 // would otherwise do nothing visible.
                 if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
             }
+            vtt.handle(event) -> {}
             else -> questions.add(event)
         }
     }
@@ -368,6 +398,12 @@ class Core(
         checklist = session.checklist()
         walls = session.wallFindings()
         legend = session.legend()
+        val revision = session.vttRevision()
+        if (revision != vttShown) {
+            vttShown = revision
+            vtt.view = session.vttView()
+            vtt.connections = session.connView()
+        }
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()
