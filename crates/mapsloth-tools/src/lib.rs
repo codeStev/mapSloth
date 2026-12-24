@@ -189,6 +189,27 @@ mod touch_tests {
         "right-click",
     ];
 
+    /// The built-in tools' panels are worded for touch too.
+    #[test]
+    fn touch_panels_name_no_mouse_or_keys() {
+        let mut h = crate::testing::Harness::new();
+        h.touch = true;
+        for tool in super::built_in(Arc::new(MemoryPrefabStore::default()), Arc::new(NoImages)) {
+            // Its texts, ids and values as written: words with a space
+            // after them, so ids don't count.
+            let panel = format!("{:?}", tool.panel(&h.view()));
+            for word in [
+                "lick ", "drop ", "Drop ", "Ctrl", "Esc", "Enter", "Shift", "wheel", "[ and ]",
+            ] {
+                assert!(
+                    !panel.contains(word),
+                    "{}'s panel says “{word}” on touch: {panel}",
+                    tool.name()
+                );
+            }
+        }
+    }
+
     /// Every built-in tool words its touch hint for touch: no clicks, keys
     /// or the wheel.
     #[test]
