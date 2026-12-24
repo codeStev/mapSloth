@@ -28,6 +28,7 @@ import uniffi.mapsloth_session.Command
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
+import uniffi.mapsloth_session.NoteMark
 import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
@@ -106,6 +107,10 @@ class Core(
 
     /** The portals on the map (screen pixels) and the selected one's link. */
     var portals by mutableStateOf<PortalView?>(null)
+        private set
+
+    /** The notes' markers on the map (screen pixels). */
+    var notes by mutableStateOf<List<NoteMark>>(emptyList())
         private set
 
     /** The palette's swatches (the session's, the desktop's too). */
@@ -201,6 +206,9 @@ class Core(
 
     /** The library sheet is open (its state is fetched only then). */
     var libraryOpen by mutableStateOf(false)
+
+    /** The panel slot the library picks an asset for (`null`: the tool in use takes it). */
+    var slot by mutableStateOf<PanelSlot?>(null)
 
     /** The library as the session narrowed it, while the sheet is open. */
     var library by mutableStateOf<LibraryView?>(null)
@@ -331,6 +339,7 @@ class Core(
         session.place(left, width, height)
         overlay = session.overlay()
         portals = session.portals()
+        notes = session.notes()
         redraw()
     }
 
@@ -468,6 +477,7 @@ class Core(
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()
+        notes = session.notes()
         toolWheel = session.toolWheel()
         if (light) return
         if (libraryOpen) {

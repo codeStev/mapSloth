@@ -62,6 +62,7 @@ import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.NewMapDialog
+import app.mapsloth.ui.NoteMarks
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
 import app.mapsloth.ui.PortalLinks
@@ -111,7 +112,12 @@ private fun Dialogs(core: Core, window: MapWindow) {
         )
     }
     if (window.creating) NewMapDialog(core, onClose = { window.creating = false })
-    if (window.library) LibrarySheet(core) { window.library = false }
+    if (window.library || core.slot != null) {
+        LibrarySheet(core) {
+            window.library = false
+            core.slot = null
+        }
+    }
     if (window.commands) CommandPalette(core) { window.commands = false }
     if (core.vtt.sending) SendDialog(core)
     if (core.vtt.connecting) ConnectionsDialog(core)
@@ -165,6 +171,7 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 MapView(core, Modifier.fillMaxSize())
                 PortalMarks(core.portals, Modifier.fillMaxSize())
+                NoteMarks(core.notes, Modifier.fillMaxSize())
                 MapOverlay(core.overlay, Modifier.fillMaxSize())
                 // While the tool wheel is open, nothing lies in its way.
                 val wheel = core.toolWheel

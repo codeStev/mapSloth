@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,10 +42,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
-import uniffi.mapsloth_session.AssetItem
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.ListRow
 import uniffi.mapsloth_session.PanelEvent
@@ -120,8 +117,8 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
             modifier = Modifier.testTag("panel:${w.id}"),
         ) { Text(w.label) }
         is Widget.TextField -> TextFieldView(w, send)
-        is Widget.Assets -> Tiles(core, w.id, w.items, w.empty, send)
-        is Widget.Swatches -> Tiles(core, w.id, w.items, "", send)
+        is Widget.Assets -> PanelTiles(core, TileList(w.id, w.items, w.removable, w.drops), w.empty)
+        is Widget.Swatches -> PanelTiles(core, TileList(w.id, w.items, w.removable, w.drops), "")
         is Widget.Image -> PictureView(w.picture, w.rotation)
         is Widget.Rows -> ListView(w.id, w.rows, w.empty, send)
         is Widget.Row -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -255,67 +252,6 @@ private fun TextFieldView(w: Widget.TextField, send: (PanelEvent) -> Unit) {
         modifier = Modifier.fillMaxWidth().testTag("panel:${w.id}")
             .onFocusChanged { if (!it.isFocused && text != w.value) send(PanelEvent.TextDone(w.id, text)) },
     )
-}
-
-/**
- * Assets or colours as tiles: a tap picks one (`ListPick`, as the
- * desktop's click). Thumbnails come with the library; until then a tile
- * shows its colour or caption.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Tiles(core: Core, id: String, items: List<AssetItem>, empty: String, send: (PanelEvent) -> Unit) {
-    if (items.isEmpty()) {
-        if (empty.isNotEmpty()) {
-            Text(empty, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        }
-        return
-    }
-    FlowRow(
-        Modifier.fillMaxWidth().testTag("panel:$id"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items.forEachIndexed { i, item ->
-            val color = item.color?.let { Color(it.r.toInt(), it.g.toInt(), it.b.toInt(), it.a.toInt()) }
-            val border = if (item.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-            Column(
-                Modifier.width(
-                    64.dp
-                ).clip(RoundedCornerShape(10.dp)).clickable { send(PanelEvent.ListPick(id, i.toULong())) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
-                        .background(color ?: MaterialTheme.colorScheme.surfaceVariant)
-                        .border(if (item.selected) 2.dp else 1.dp, border, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val thumb = item.asset?.let { hash ->
-                        remember(hash, core.thumbnails) { core.thumbnail(hash)?.bitmap() }
-                    }
-                    when {
-                        thumb != null -> Image(thumb, contentDescription = item.caption, Modifier.size(52.dp))
-                        item.adds -> Text("+", style = MaterialTheme.typography.titleLarge)
-                        item.asset == null && color == null -> Text(
-                            item.empty,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 2,
-                        )
-                    }
-                }
-                if (item.caption.isNotEmpty()) {
-                    Text(
-                        item.caption,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
 }
 
 @Composable

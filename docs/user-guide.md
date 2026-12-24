@@ -22,6 +22,8 @@ For tablets with Android 11 or newer and a 64-bit ARM processor, held in landsca
 
 **The screen:** the tools are at the left with the current tool's settings beside them, what is selected is changed at the right, and a card on the map says how the tool works, with **Done**, **Undo point** and **Cancel** where a keyboard has Enter, Backspace and Esc. Levels, library, view settings, saving and exporting are in the app bar; the rest is under **⋮**. With a keyboard attached, the desktop's keys work too.
 
+**Assets in a tool's settings:** a tap in the library gives the tool an asset, as a click does on the desktop. **Replace…** under a texture or image (**Choose from the library…** while it is empty) opens the library for just that entry, where the desktop takes a dropped asset; in Terrain, tap the texture first. **×** on an entry takes it out.
+
 The tools work as described below. Where the tablet differs, the section says so.
 
 ## The window
