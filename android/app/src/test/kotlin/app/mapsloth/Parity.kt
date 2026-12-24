@@ -122,7 +122,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
 /** Where the app answers each event. */
 fun eventHandledIn(event: Event): String = when (event) {
         is Event.AskSaveChanges -> "Screens.kt"
-        is Event.AskPath -> "Core.kt"
+        is Event.AskPath -> "Screens.kt"
         is Event.AskRestore -> "Screens.kt"
         is Event.AskShrinkMap -> "backlog"
         is Event.AskPacks -> "Core.kt"

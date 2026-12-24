@@ -250,10 +250,6 @@ class Core(
                 // would otherwise do nothing visible.
                 if (files.isEmpty()) status = "No packs in Documents/MapSloth yet: copy them there first."
             }
-            event is Event.AskPath && event.v1 is PathRequest.Save -> {
-                val suggested = event.v1.suggested
-                send(Intent.Answer(Answer.Path(File(folder, suggested).path)))
-            }
             else -> questions.add(event)
         }
     }

@@ -103,6 +103,8 @@ class ScenarioTest(private val name: String) {
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
         val core = Core(ApplicationProvider.getApplicationContext(), folder)
         compose.setContent { MapSlothTheme { App(core) } }
+        // `answer save`: the dialog the next step opens takes its suggested name.
+        var saves = 0
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> {
@@ -124,10 +126,13 @@ class ScenarioTest(private val name: String) {
                     }
                     compose.waitForIdle()
                 }
-                // Android saves into its folder under the suggested name and
-                // imports the packs there without asking (Core), so neither
-                // answer needs a reply.
-                is Step.Answer -> check(step.reply in setOf("save", "packs")) { "can't answer `${step.reply}`" }
+                // Android imports the packs in its folder without asking
+                // (Core), so `packs` needs no reply.
+                is Step.Answer -> when (step.reply) {
+                    "save" -> saves++
+                    "packs" -> {}
+                    else -> error("can't answer `${step.reply}`")
+                }
                 is Step.Expect -> {
                     val fits = { shown: String ->
                         when (step.how) {
@@ -149,7 +154,13 @@ class ScenarioTest(private val name: String) {
                 }
             }
             compose.waitForIdle()
+            if (saves > 0 && step !is Step.Answer && core.questions.isNotEmpty()) {
+                compose.onNodeWithTag("save-confirm").performClick()
+                compose.waitForIdle()
+                saves--
+            }
         }
+        assertTrue("$name: $saves answers left over", saves == 0)
         assertTrue("$name: nobody answers ${core.questions.toList()}", core.questions.isEmpty())
     }
 }

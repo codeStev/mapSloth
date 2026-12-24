@@ -51,6 +51,7 @@ import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
+import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.SaveChoice
 
@@ -212,6 +213,11 @@ private fun Questions(core: Core) {
                 }
             },
         )
+        is Event.AskPath -> when (val request = question.v1) {
+            is PathRequest.Save -> SaveDialog(core, request)
+            // Exporting and image folders: phase 4; no question stays open.
+            else -> LaunchedEffect(question) { core.answer(Answer.Path(null)) }
+        }
         is Event.Error -> AlertDialog(
             onDismissRequest = { core.questions.removeFirstOrNull() },
             title = { Text(question.title) },
