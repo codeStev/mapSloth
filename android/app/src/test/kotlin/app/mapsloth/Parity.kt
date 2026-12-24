@@ -30,6 +30,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     is Intent.StepInCollection -> "CollectionPanel.kt"
     Intent.RemoveFromCollection -> "CollectionPanel.kt"
     Intent.LocateCollectionMap -> "CollectionPanel.kt"
+    Intent.PackCollection -> "CollectionPanel.kt"
     Intent.SaveAllMaps -> "CollectionPanel.kt"
     Intent.OfferRecoveries -> "Core.kt"
     Intent.AutosaveTick -> "MainActivity.kt"

@@ -46,7 +46,7 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
                 when {
                     !map -> "Save the print"
                     extension == "slothmap" -> "Save the map"
-                    else -> "New collection"
+                    else -> "Save the collection"
                 },
             )
         },

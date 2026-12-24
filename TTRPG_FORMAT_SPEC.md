@@ -256,6 +256,7 @@ The maps of a campaign in nested categories. A zip with one `collection.json`; t
 ```
 - The outermost category is the collection itself.
 - `file` uses `/` and is relative to the collection's folder (`..` allowed); absolute only where no relative path exists. Each map is listed once.
+- With `"packed": true` the maps are inside the zip, under the names `file` gives (always relative, no `..`, ending in `.slothmap`). An app unpacks such a file into a folder of its own and drops the flag there.
 - Unknown fields are kept.
 
 ## 5. Dungeondraft mapping (import, and pack export from the Pack Builder)

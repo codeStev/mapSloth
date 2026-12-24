@@ -31,6 +31,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::StepInCollection(..) => "collection.rs",
         Intent::RemoveFromCollection => "collection.rs",
         Intent::LocateCollectionMap => "collection.rs",
+        Intent::PackCollection => "collection.rs",
         Intent::SaveAllMaps => "collection.rs",
         Intent::OfferRecoveries => "autosave.rs",
         Intent::AutosaveTick => "autosave.rs",

@@ -75,6 +75,9 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     c.on_save_all(action(ui, state, |ui, s| {
         send(ui, s, Intent::SaveAllMaps);
     }));
+    c.on_pack(action(ui, state, |ui, s| {
+        send(ui, s, Intent::PackCollection);
+    }));
     c.on_pick(with_state(ui, state, |ui, s, row: i32| {
         if let Ok(row) = usize::try_from(row) {
             send(ui, s, Intent::PickCollectionRow(row));

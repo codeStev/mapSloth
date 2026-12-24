@@ -1202,6 +1202,7 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "New collection…"; activated => { file-menu.close(); CollectionState.new(); } }
                                 MenuEntry { text: "Open collection…"; activated => { file-menu.close(); CollectionState.open-file(); } }
                                 if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
+                                if CollectionState.open: MenuEntry { text: "Pack into one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
                                 if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
                                 MenuLine { }
                                 MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }

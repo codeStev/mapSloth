@@ -78,6 +78,18 @@ impl CollectionStore for SharedCollections {
         check(&self.1)?;
         self.0.save(collection, path)
     }
+    fn pack(
+        &self,
+        collection: &Collection,
+        path: &Path,
+        to: &Path,
+    ) -> Result<usize, RepositoryError> {
+        check(&self.1)?;
+        self.0.pack(collection, path, to)
+    }
+    fn unpack(&self, path: &Path) -> Result<Option<PathBuf>, RepositoryError> {
+        self.0.unpack(path)
+    }
     fn exists(&self, path: &Path) -> bool {
         self.0.exists(path)
     }

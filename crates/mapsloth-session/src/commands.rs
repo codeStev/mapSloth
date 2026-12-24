@@ -270,6 +270,12 @@ impl Session {
             ("close", "Close the collection", "", open),
             ("add-open", "Add this map to the collection", "", open),
             ("add-maps", "Add maps to the collection…", "", open),
+            (
+                "pack",
+                "Pack the collection into one file…",
+                "with its maps, to share or back up",
+                open,
+            ),
             ("save-all", "Save all maps", "", unsaved),
         ] {
             let mut command = Command::new(format!("collection:{what}"), label, detail);
@@ -456,6 +462,7 @@ impl Session {
                 "open" => self.open_collection(),
                 "close" => self.close_collection(),
                 "add-open" => self.add_open_map_to_collection(cx),
+                "pack" => self.pack_collection(),
                 "add-maps" => self.add_maps_to_collection(),
                 _ => self.save_all_maps(),
             },

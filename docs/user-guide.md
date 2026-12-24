@@ -120,6 +120,8 @@ A collection keeps the maps of a campaign together, in categories you can nest (
 - **Take out** removes the entry from the collection only; map files are never deleted.
 - A map whose file was moved or renamed shows as *missing*: pick it and **Locate…** it.
 
+**Sharing and backups:** **File › Pack into one file…** (on Android at the bottom of the panel) writes the collection with all its maps as one file. Maps go in as last saved, so **Save all** first. Assets are not in it: whoever opens it needs the same asset packs. Opening a packed file with **Open collection…** unpacks it into a new folder beside it and opens the collection there.
+
 Maps remain ordinary `.slothmap` files. The collection notes where they are relative to itself, so you can move or sync the whole folder. Changes to a collection are saved at once and can't be undone. Portals whose map file has moved find it through the collection.
 
 On Android tablets, **⋮ › Map collection…** opens the panel at the right; while a collection is open, **Maps** in the app bar does too. Collections are saved in `Documents/MapSloth`.

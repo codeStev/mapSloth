@@ -13,8 +13,8 @@ use mapsloth_domain::{
     id::CategoryId,
 };
 use sloth_format::{
-    CategoryDto, CollectionDocument, MapRefDto, SCHEMA_VERSION, read_collection_file,
-    write_collection_file,
+    CategoryDto, CollectionDocument, MapRefDto, SCHEMA_VERSION, pack_collection_file, packed_name,
+    read_collection_file, unpack_collection_file, write_collection_file,
 };
 
 use crate::{
@@ -37,8 +37,42 @@ impl CollectionStore for FileCollectionStore {
         write_collection_file(path, &doc).map_err(error)
     }
 
+    fn pack(
+        &self,
+        collection: &Collection,
+        path: &Path,
+        to: &Path,
+    ) -> Result<usize, RepositoryError> {
+        let mut there = collection.clone();
+        there.retain_maps(|m| m.file.is_file());
+        let left_out = collection.maps().len() - there.maps().len();
+        let mut doc = to_document(&there, folder(path)).map_err(RepositoryError::Invalid)?;
+        let (mut taken, mut maps) = (HashSet::new(), Vec::new());
+        rename(&mut doc.root, &mut |file| {
+            let source = resolved(folder(path), file);
+            *file = packed_name(file, &mut taken);
+            maps.push((file.clone(), source));
+        });
+        pack_collection_file(to, &doc, &maps).map_err(error)?;
+        Ok(left_out)
+    }
+
+    fn unpack(&self, path: &Path) -> Result<Option<PathBuf>, RepositoryError> {
+        unpack_collection_file(path).map_err(error)
+    }
+
     fn exists(&self, path: &Path) -> bool {
         path.exists()
+    }
+}
+
+/// Gives every map in `category` to `rename`.
+fn rename(category: &mut CategoryDto, rename_map: &mut dyn FnMut(&mut String)) {
+    for map in &mut category.maps {
+        rename_map(&mut map.file);
+    }
+    for c in &mut category.categories {
+        rename(c, rename_map);
     }
 }
 
@@ -78,6 +112,7 @@ fn category(dto: &CategoryDto, folder: &Path) -> Result<Category, String> {
 fn to_document(collection: &Collection, folder: &Path) -> Result<CollectionDocument, String> {
     Ok(CollectionDocument {
         schema_version: SCHEMA_VERSION.into(),
+        packed: false,
         root: category_dto(collection.root(), folder)?,
     })
 }
@@ -180,6 +215,43 @@ mod tests {
         assert!(!store.exists(&new.join("maps/gate.slothmap")));
         assert!(store.exists(&new.join("collections")));
         assert_eq!(store.load(&file), Err(RepositoryError::NotFound));
+    }
+
+    #[test]
+    fn a_packed_collection_brings_its_maps_along() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, away) = (root.path().join("home"), root.path().join("away"));
+        std::fs::create_dir_all(home.join("town")).unwrap();
+        std::fs::create_dir_all(&away).unwrap();
+        let maps = [home.join("town/gate.slothmap"), away.join("gate.slothmap")];
+        let mut c = Collection::new(CategoryId(1), "Campaign");
+        c.add_category(CategoryId(2), "City", CategoryId(1));
+        for (i, map) in maps.iter().enumerate() {
+            std::fs::write(map, format!("map {i}")).unwrap();
+            c.add_map(map.clone(), CategoryId(2));
+        }
+        c.add_map(home.join("gone.slothmap"), CategoryId(1));
+        let store = FileCollectionStore;
+        let file = home.join("campaign.slothcollection");
+        store.save(&c, &file).unwrap();
+        assert_eq!(store.unpack(&file), Ok(None), "not packed");
+
+        let to = root.path().join("share.slothcollection");
+        assert_eq!(store.pack(&c, &file, &to), Ok(1), "one is missing");
+        let unpacked = store.unpack(&to).unwrap().unwrap();
+        let folder = root.path().join("share");
+        assert_eq!(unpacked, folder.join("share.slothcollection"));
+        let got = store.load(&unpacked).unwrap();
+        let city = &got.category(CategoryId(2)).unwrap().maps;
+        for (i, name) in ["town/gate.slothmap", "maps/gate.slothmap"]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(city[i].file, folder.join(name));
+            let text = std::fs::read_to_string(&city[i].file).unwrap();
+            assert_eq!(text, format!("map {i}"));
+        }
+        assert_eq!(got.maps().len(), 2);
     }
 
     #[test]

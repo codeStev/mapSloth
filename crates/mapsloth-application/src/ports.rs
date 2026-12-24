@@ -52,6 +52,19 @@ pub trait CollectionStore: Send + Sync {
     /// new content is complete.
     fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError>;
 
+    /// Writes `collection`, kept at `path`, with its maps as one file `to`
+    /// (ADR-0120); how many maps weren't there and were left out.
+    fn pack(
+        &self,
+        collection: &Collection,
+        path: &Path,
+        to: &Path,
+    ) -> Result<usize, RepositoryError>;
+
+    /// Unpacks the packed collection in `path` into a new folder beside it;
+    /// the collection's file there. `None` if it isn't packed.
+    fn unpack(&self, path: &Path) -> Result<Option<PathBuf>, RepositoryError>;
+
     /// Whether there is a file at `path` (a map moved away is missing).
     fn exists(&self, path: &Path) -> bool;
 }

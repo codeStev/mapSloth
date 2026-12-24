@@ -64,6 +64,7 @@ impl SceneRepository for MemorySceneRepository {
 #[derive(Debug, Default)]
 pub struct MemoryCollectionStore {
     collections: Mutex<HashMap<PathBuf, Collection>>,
+    packed: Mutex<HashMap<PathBuf, Collection>>,
     maps: Arc<MemorySceneRepository>,
 }
 
@@ -72,6 +73,7 @@ impl MemoryCollectionStore {
     pub fn with_maps(maps: Arc<MemorySceneRepository>) -> Self {
         Self {
             collections: Mutex::default(),
+            packed: Mutex::default(),
             maps,
         }
     }
@@ -88,6 +90,25 @@ impl CollectionStore for MemoryCollectionStore {
     fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError> {
         locked(&self.collections).insert(path.to_path_buf(), collection.clone());
         Ok(())
+    }
+
+    fn pack(&self, collection: &Collection, _: &Path, to: &Path) -> Result<usize, RepositoryError> {
+        let mut packed = collection.clone();
+        packed.retain_maps(|m| self.exists(&m.file));
+        let left_out = collection.maps().len() - packed.maps().len();
+        locked(&self.packed).insert(to.to_path_buf(), packed);
+        Ok(left_out)
+    }
+
+    fn unpack(&self, path: &Path) -> Result<Option<PathBuf>, RepositoryError> {
+        let Some(collection) = locked(&self.packed).get(path).cloned() else {
+            return Ok(None);
+        };
+        let to = path
+            .with_extension("")
+            .join(path.file_name().unwrap_or_default());
+        self.save(&collection, &to)?;
+        Ok(Some(to))
     }
 
     fn exists(&self, path: &Path) -> bool {
