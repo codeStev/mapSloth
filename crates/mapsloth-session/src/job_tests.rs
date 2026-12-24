@@ -12,7 +12,11 @@ fn status(f: &mut Fixture) -> String {
 
 /// Exports to `<dir>/<name>` (as picked in the file dialog).
 fn export(f: &mut Fixture, dir: &std::path::Path, name: &str) -> Vec<Event> {
-    let asked = f.send(Intent::Export { format: 0, ppc: 50 });
+    let asked = f.send(Intent::Export {
+        format: 0,
+        images: 0,
+        ppc: 50,
+    });
     let [Event::AskPath(PathRequest::Export { suggested, filters })] = asked.as_slice() else {
         panic!("asks where to export: {asked:?}");
     };
@@ -28,7 +32,11 @@ fn an_export_bakes_in_the_background_into_a_folder_of_its_own() {
     assert_eq!(export(&mut f, dir.path(), "cave"), vec![]);
     assert!(f.session.exporting());
     assert_eq!(status(&mut f), "Exporting Note at 50 px per cell…");
-    f.send(Intent::Export { format: 0, ppc: 50 });
+    f.send(Intent::Export {
+        format: 0,
+        images: 0,
+        ppc: 50,
+    });
     assert_eq!(status(&mut f), "An export is still running");
     let news = f.wait_for_jobs(1);
     assert!(!f.session.exporting());

@@ -219,6 +219,8 @@ pub struct StampsView {
 pub struct ExportView {
     /// The formats, by name.
     pub formats: Vec<String>,
+    /// The formats for its images, by name.
+    pub images: Vec<String>,
     /// The resolutions, in pixels per grid cell.
     pub resolutions: Vec<u32>,
     /// What gets written and what reaches the VTT, line by line.
@@ -682,6 +684,7 @@ impl MapSloth {
             .export_summary(format as usize, ppc, library.as_ref());
         ExportView {
             formats: state.session.export_formats(),
+            images: state.session.export_images(),
             resolutions: RESOLUTIONS.to_vec(),
             summary: summary.map(|(lines, _)| lines).unwrap_or_default(),
             running: state.session.exporting(),
@@ -757,6 +760,17 @@ impl MapSloth {
     /// The export resolution from now on (kept with the settings).
     pub fn set_export_resolution(&self, index: u32) {
         self.state().settings.export_resolution = index;
+    }
+
+    /// The image format of file exports set last (an index into
+    /// [`ExportView::images`]).
+    pub fn export_images(&self) -> u32 {
+        self.state().settings.export_images
+    }
+
+    /// The image format from now on (kept with the settings).
+    pub fn set_export_images(&self, index: u32) {
+        self.state().settings.export_images = index;
     }
 
     /// The levels and the current level's layers (ADR-0032, ADR-0043).

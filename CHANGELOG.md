@@ -27,6 +27,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: **Versions** on the start screen lists the releases and the newest test builds, downloads one and hands it to Android's installer.
 - Android: **▶ Play the sound** in the Door tool plays the door's sound, fetched from your Foundry as on the desktop.
 - Android: **Choose packs…** in the library imports asset packs from anywhere Android's file picker reaches (SD card, other apps' storage), without copying them.
+- Exports: choose how the images are written: **PNG**, **WebP** (smaller, no loss) or **JPEG** (smallest). It applies to the Foundry VTT, Universal VTT and image exports.
 - Android: **Network share…** in the library imports asset packs from a Windows (SMB) share. Images already used stay on the tablet; when the server is off, the app says so.
 - Images of a pack that was missing appear after importing it again, without restarting the app.
 - Android: **themes**. **View** offers the desktop's themes (Moss Dark, Parchment Light, Islands Dark, High Contrast or the system's dark or light mode) and your own from `Documents/MapSloth/Themes`.

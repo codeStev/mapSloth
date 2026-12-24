@@ -255,6 +255,8 @@ pub enum Intent {
     Export {
         /// Index into [`Session::export_formats`].
         format: usize,
+        /// Index into [`Session::export_images`].
+        images: usize,
         /// Pixels per grid cell.
         ppc: u32,
     },
@@ -923,7 +925,11 @@ impl Session {
             Intent::SetLayerTiles(on) => self.set_layer_tiles(on),
             Intent::MoveSelectionToLayer => self.move_selection_to_layer(),
             Intent::TargetLayer(id) => self.target_layer_picked(id),
-            Intent::Export { format, ppc } => self.export(format, ppc),
+            Intent::Export {
+                format,
+                images,
+                ppc,
+            } => self.export(format, images, ppc),
             Intent::Poll => self.poll(cx),
             Intent::ImportPacks => self.import_packs(),
             Intent::ImportFolder => self.import_folder(),

@@ -477,8 +477,12 @@ pub struct NewMap {
 #[serde(deny_unknown_fields)]
 pub struct ExportMap {
     /// The file to write; its extension picks the format (list in the
-    /// error when it fits none), e.g. ".dd2vtt" or ".png".
+    /// error when it fits none), e.g. ".dd2vtt", ".png" or ".webp".
     pub path: String,
+    /// How the images are written: "png" (default, read by every VTT),
+    /// "webp" (smaller, no loss) or "jpg" (smallest). A .png, .webp or
+    /// .jpg path says it already.
+    pub images: Option<String>,
     /// Pixels per cell; default 100, at most 256.
     pub pixels_per_cell: Option<u32>,
     /// Replace existing files (the one named or any other the export

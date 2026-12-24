@@ -75,6 +75,7 @@ impl SettingsStore for FileSettingsStore {
             wall_check: flag("wallCheck", d.wall_check),
             tool_panel_open: flag("toolPanelOpen", d.tool_panel_open),
             export_resolution: int("exportResolution", d.export_resolution),
+            export_images: int("exportImages", d.export_images),
             color: v
                 .get("color")
                 .and_then(Value::as_str)
@@ -112,6 +113,7 @@ impl SettingsStore for FileSettingsStore {
             "wallCheck": s.wall_check,
             "toolPanelOpen": s.tool_panel_open,
             "exportResolution": s.export_resolution,
+            "exportImages": s.export_images,
             "color": s.color,
             "browseOpen": s.browse_open,
             "mapOpen": s.map_open,

@@ -10,7 +10,9 @@ use mapsloth_application::{
     tiles, vtt_check,
 };
 use mapsloth_domain::scene::Scene;
-use mapsloth_plugin_api::{Exporter, VttData, existing_export_files, export_path};
+use mapsloth_plugin_api::{
+    Exporter, ImageFormat, VttData, existing_export_files, export_path, exporter_for,
+};
 use std::sync::Arc;
 
 use crate::{Event, FileFilter, PathRequest, Pending, Session};
@@ -164,6 +166,11 @@ impl Session {
             .collect()
     }
 
+    /// The formats an export can write its images in, by name (menu order).
+    pub fn export_images(&self) -> Vec<String> {
+        ImageFormat::ALL.map(|f| f.label().to_string()).to_vec()
+    }
+
     /// Whether an export is running.
     pub fn exporting(&self) -> bool {
         self.exporting
@@ -220,14 +227,21 @@ impl Session {
         (lines, report.issues())
     }
 
-    /// Exports in format `format` at `ppc` pixels per cell: asks for the
+    /// Exports in format `format`, with images in the `images`th format, at
+    /// `ppc` pixels per cell: asks for the
     /// file first (the formats offered, the chosen one first).
-    pub(crate) fn export(&mut self, format: usize, ppc: u32) {
+    pub(crate) fn export(&mut self, format: usize, images: usize, ppc: u32) {
         if self.exporting {
             self.set_status("An export is still running".into());
             return;
         }
-        let mut exporters = self.ports.exporters.clone();
+        let images = ImageFormat::ALL.get(images).copied().unwrap_or_default();
+        let mut exporters: Vec<Arc<dyn Exporter>> = self
+            .ports
+            .exporters
+            .iter()
+            .map(|e| e.with_images(images).unwrap_or_else(|| Arc::clone(e)))
+            .collect();
         if exporters.is_empty() {
             return;
         }
@@ -264,8 +278,7 @@ impl Session {
             .map(str::to_lowercase);
         let known = extension
             .as_deref()
-            .and_then(|ext| pending.exporters.iter().find(|e| e.extension() == ext))
-            .cloned();
+            .and_then(|ext| exporter_for(&pending.exporters, ext));
         let exporter = match known {
             Some(e) => e,
             None => {

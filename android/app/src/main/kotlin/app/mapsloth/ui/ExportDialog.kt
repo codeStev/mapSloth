@@ -36,6 +36,7 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
     LaunchedEffect(core) { core.send(Intent.Check(force = true)) }
     var format by remember { mutableIntStateOf(0) }
     var resolution by remember { mutableIntStateOf(core.exportResolution) }
+    var images by remember { mutableIntStateOf(core.exportImages) }
     var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
     val view = remember(core.exporting, format, resolution) { core.exportView(format, resolution) }
     val named = isFileName(name)
@@ -45,6 +46,11 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
                 OptionMenu(view.formats.getOrElse(format) { "" }, view.formats, "export-format") { format = it }
+                OptionMenu(
+                    "Images: ${view.images.getOrElse(images) { "" }}",
+                    view.images,
+                    "export-images"
+                ) { images = it }
                 val sizes = view.resolutions.map { "$it px per cell" }
                 OptionMenu(sizes.getOrElse(resolution) { "" }, sizes, "export-resolution") { resolution = it }
                 OutlinedTextField(
@@ -67,7 +73,7 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
             Button(
                 onClick = {
                     onClose()
-                    core.export(format, resolution, name.trim())
+                    core.export(format, images, resolution, name.trim())
                 },
                 Modifier.testTag("export-confirm"),
                 enabled = named && !view.running,

@@ -19,6 +19,7 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     ui.set_wall_check(settings.wall_check);
     ui.set_tool_panel_open(settings.tool_panel_open);
     ui.set_export_resolution(settings.export_resolution as i32);
+    ui.set_export_image(settings.export_images as i32);
     ui.set_browse_open(settings.browse_open);
     ui.set_map_open(settings.map_open);
     apply_layout(ui, &settings.layout);
@@ -44,6 +45,7 @@ pub fn collect(ui: &MainWindow, s: &State) -> Settings {
         wall_check: ui.get_wall_check(),
         tool_panel_open: ui.get_tool_panel_open(),
         export_resolution: index(ui.get_export_resolution()),
+        export_images: index(ui.get_export_image()),
         color: String::new(),
         browse_open: ui.get_browse_open(),
         map_open: ui.get_map_open(),
