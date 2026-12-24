@@ -36,6 +36,7 @@ fn main() {
         names.join(", ")
     );
     fs::write(out.join("check.slint"), check).expect("writing check.slint");
+    #[cfg(feature = "components")]
     slint_build::compile(out.join("check.slint"))
         .unwrap_or_else(|e| panic!("sloth-ui components: {e}"));
     println!("cargo::metadata=ui={}", out.display());

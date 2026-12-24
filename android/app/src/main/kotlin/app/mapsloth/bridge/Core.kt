@@ -253,6 +253,7 @@ class Core(
                 data = files.path,
                 config = File(files, "config").path,
                 assets = File(files, "assets").path,
+                themes = File(folder, "Themes").path,
             ),
             listener,
             SystemDevice(vault, roots),
@@ -288,6 +289,9 @@ class Core(
             main.postDelayed(this, autosaveMillis)
         }
     }
+
+    /** The app's theme. */
+    val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
 
     init {
         tools = session.tools()

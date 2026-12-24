@@ -6,11 +6,14 @@
 //! (the single source of the Sloth Suite tokens) and hands the folder to
 //! dependents' build scripts as `DEP_SLOTH_UI_UI`. A dependent passes it to
 //! `slint_build` as library path `sloth-ui` and imports
-//! `@sloth-ui/components.slint`. Nothing here depends on MapSloth
+//! `@sloth-ui/components.slint`. Without the `components` feature only the
+//! tokens and [`themes`] are left, for UIs in other toolkits (ADR-0112).
+//! Nothing here depends on MapSloth
 //! (`suite-ui.adl`), so the crate can move to its own repository unchanged.
 
 #[cfg(test)]
 mod generate;
+pub mod themes;
 
 /// The Sloth Suite tokens (`tokens.json`): the values of the default
 /// theme, Moss Dark, and the names every theme may set.

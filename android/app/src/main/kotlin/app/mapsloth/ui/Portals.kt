@@ -17,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
@@ -32,10 +31,6 @@ import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
 import uniffi.mapsloth_session.PortalMarker
 import uniffi.mapsloth_session.PortalView
-
-/** The canvas tokens `canvas-portal` and `canvas-link-label` (sloth-ui `tokens.json`). */
-private val PORTAL = Color(0xFF6CC4E8)
-private val PORTAL_LABEL = Color(0xFFB8ECFF)
 
 /** How see-through a portal's area is, selected or not. */
 private const val SELECTED_ALPHA = 0.19f
@@ -53,7 +48,7 @@ fun PortalMarks(view: PortalView?, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         view?.markers?.forEach { marker(it, text) }
         view?.links?.forEach { link ->
-            drawLine(PORTAL, at(link.from), at(link.to), LINK_WIDTH * density)
+            drawLine(Canvas.portal, at(link.from), at(link.to), LINK_WIDTH * density)
         }
     }
 }
@@ -64,9 +59,9 @@ private fun DrawScope.marker(marker: PortalMarker, text: TextMeasurer) {
     val a = at(marker.rect.min)
     val b = at(marker.rect.max)
     val size = Size(b.x - a.x, b.y - a.y)
-    drawRect(PORTAL.copy(alpha = if (marker.selected) SELECTED_ALPHA else AREA_ALPHA), a, size)
-    drawRect(PORTAL, a, size, style = Stroke((if (marker.selected) 2f else 1f) * density))
-    val name = text.measure(marker.label, TextStyle(color = PORTAL_LABEL, fontSize = NAME_SIZE), softWrap = false)
+    drawRect(Canvas.portal.copy(alpha = if (marker.selected) SELECTED_ALPHA else AREA_ALPHA), a, size)
+    drawRect(Canvas.portal, a, size, style = Stroke((if (marker.selected) 2f else 1f) * density))
+    val name = text.measure(marker.label, TextStyle(color = Canvas.linkLabel, fontSize = NAME_SIZE), softWrap = false)
     drawText(name, topLeft = a + Offset(NAME_GAP * density, NAME_GAP * density))
 }
 

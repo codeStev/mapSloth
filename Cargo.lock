@@ -3410,6 +3410,7 @@ dependencies = [
  "mapsloth-render",
  "mapsloth-session",
  "mapsloth-wiring",
+ "sloth-ui",
  "tempfile",
  "uniffi",
 ]

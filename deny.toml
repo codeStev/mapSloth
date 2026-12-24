@@ -197,8 +197,9 @@ deny = [
     # covered by the cargo-pup rules instead: Slint's own renderer depends on it.)
     { name = "slint", wrappers = ["mapsloth-ui-slint"] },
     { name = "rfd", wrappers = ["mapsloth-ui-slint"] },
-    # The suite's components are used by the UI adapter only (ADR-0060).
-    { name = "sloth-ui", wrappers = ["mapsloth-ui-slint"] },
+    # The suite's components are used by the UI adapter only (ADR-0060), its
+    # themes by the Android bridge too (ADR-0112).
+    { name = "sloth-ui", wrappers = ["mapsloth-ui-slint", "mapsloth-android"] },
     { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
     # Print PDFs only in their adapter (ADR-0092).
     { name = "pdf-writer", wrappers = ["mapsloth-export-pdf"] },

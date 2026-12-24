@@ -362,7 +362,7 @@ private fun SelectionBar(core: Core, modifier: Modifier) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         for (action in actions) {
-            val ink = if (action === DELETE) Color(0xFFF26B5E) else MaterialTheme.colorScheme.onSurface
+            val ink = if (action === DELETE) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
             Column(
                 Modifier.height(48.dp).clip(RoundedCornerShape(10.dp))
                     .clickable { action.intents.forEach { core.send(it) } }

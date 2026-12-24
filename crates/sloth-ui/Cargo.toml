@@ -12,13 +12,18 @@ repository.workspace = true
 # fonts) to dependents' build scripts as DEP_SLOTH_UI_UI.
 links = "sloth_ui"
 
+[features]
+default = ["components"]
+# The Slint components; without it only the tokens and themes (ADR-0112).
+components = ["dep:slint-build"]
+
+[dependencies]
+serde_json.workspace = true
+
 [build-dependencies]
 serde_json.workspace = true
 # Only to check the components compile; the generated code isn't used.
-slint-build.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+slint-build = { workspace = true, optional = true }
 
 [lints]
 workspace = true
