@@ -89,7 +89,7 @@ fn services(dirs: &Dirs) -> Result<Services, String> {
         prefabs,
         links,
         printer,
-    } = wire(dirs)?;
+    } = wire(dirs, None)?;
     let mcp = McpService::new(Ports {
         images: Arc::clone(&images),
         prefabs: Box::new(FilePrefabStore::new(dirs.prefabs())),

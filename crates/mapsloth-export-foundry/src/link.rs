@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 use ureq::{
     Agent, Body,
     http::Response,
-    tls::{RootCerts, TlsConfig, TlsProvider},
+    tls::{Certificate, RootCerts, TlsConfig, TlsProvider},
 };
 
 use crate::{
@@ -49,8 +49,21 @@ const COLLECTIONS: [(&str, &str); 5] = [
 ];
 
 /// Sends scenes into a Foundry v14 world through the REST API relay.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct FoundryVttLink;
+#[derive(Default, Clone)]
+pub struct FoundryVttLink {
+    roots: Option<Roots>,
+}
+
+/// The certificates (DER) a relay's certificate may lead to, asked for
+/// with each connection (ADR-0111).
+pub type Roots = Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>;
+
+impl FoundryVttLink {
+    /// Trusts `roots` instead of asking the system's verifier.
+    pub fn with_roots(roots: Roots) -> Self {
+        Self { roots: Some(roots) }
+    }
+}
 
 impl VttLink for FoundryVttLink {
     fn id(&self) -> &str {
@@ -66,7 +79,7 @@ impl VttLink for FoundryVttLink {
     }
 
     fn worlds(&self, connection: &Connection) -> Result<Vec<World>, LinkError> {
-        let answer = Relay::new(connection).get("/clients", &[])?;
+        let answer = Relay::new(connection, self.roots.as_ref()).get("/clients", &[])?;
         Ok(answer["clients"]
             .as_array()
             .map(|clients| clients.iter().filter_map(world).collect())
@@ -83,15 +96,17 @@ impl VttLink for FoundryVttLink {
         world: &World,
         id: &str,
     ) -> Result<SceneState, LinkError> {
-        Ok(match Relay::new(connection).scene(world, id)? {
-            None => SceneState::Missing,
-            Some(scene) if sent_by_mapsloth(&scene) => SceneState::Sent,
-            Some(_) => SceneState::Other,
-        })
+        Ok(
+            match Relay::new(connection, self.roots.as_ref()).scene(world, id)? {
+                None => SceneState::Missing,
+                Some(scene) if sent_by_mapsloth(&scene) => SceneState::Sent,
+                Some(_) => SceneState::Other,
+            },
+        )
     }
 
     fn structure(&self, connection: &Connection, world: &World) -> Result<VttStructure, LinkError> {
-        let answer = Relay::new(connection).get(
+        let answer = Relay::new(connection, self.roots.as_ref()).get(
             "/structure",
             &[
                 ("clientId", &world.id),
@@ -114,7 +129,8 @@ impl VttLink for FoundryVttLink {
         if let Some(parent) = parent {
             body["parentFolderId"] = json!(parent.id);
         }
-        let answer = Relay::new(connection).post("/create-folder", world, &body)?;
+        let answer =
+            Relay::new(connection, self.roots.as_ref()).post("/create-folder", world, &body)?;
         let id = answer["data"]["id"]
             .as_str()
             .ok_or_else(|| LinkError::Remote("the relay sent no folder id".into()))?;
@@ -132,7 +148,7 @@ impl VttLink for FoundryVttLink {
         world: &str,
         sound: DoorSound,
     ) -> Result<DoorSoundFiles, LinkError> {
-        let relay = Relay::new(connection);
+        let relay = Relay::new(connection, self.roots.as_ref());
         let (open, close) = door_sound_files(sound);
         // Foundry's own files, fetched by the module in the GM's browser.
         let fetch = |file: &str| {
@@ -174,7 +190,7 @@ impl VttLink for FoundryVttLink {
                 world.title, world.version
             )));
         }
-        let relay = Relay::new(connection);
+        let relay = Relay::new(connection, self.roots.as_ref());
         // Named after the scene (else the map's file).
         let folder = folder_name(if scene.name.trim().is_empty() {
             to.files
@@ -734,10 +750,17 @@ impl<'a> Relay<'a> {
     // rustls deprecates it for lacking post-quantum key exchange, which a
     // relay connection doesn't need.
     #[allow(deprecated)]
-    fn new(connection: &'a Connection) -> Self {
+    fn new(connection: &'a Connection, roots: Option<&Roots>) -> Self {
+        let certs = roots.map_or(RootCerts::PlatformVerifier, |roots| {
+            roots()
+                .iter()
+                .map(|der| Certificate::from_der(der).to_owned())
+                .collect::<Vec<_>>()
+                .into()
+        });
         let tls = TlsConfig::builder()
             .provider(TlsProvider::Rustls)
-            .root_certs(RootCerts::PlatformVerifier)
+            .root_certs(certs)
             .unversioned_rustls_crypto_provider(Arc::new(ring::default_provider()))
             .build();
         let agent = Agent::config_builder()
@@ -960,7 +983,7 @@ mod tests {
                 .trim()
                 .to_string(),
         };
-        let files = FoundryVttLink
+        let files = FoundryVttLink::default()
             .door_sound(
                 &connection,
                 &env("MAPSLOTH_RELAY_CLIENT"),
@@ -1267,7 +1290,7 @@ mod tests {
                 .trim()
                 .to_string(),
         };
-        let link = FoundryVttLink;
+        let link = FoundryVttLink::default();
         let world = link
             .worlds(&connection)
             .unwrap()
@@ -1327,7 +1350,7 @@ mod tests {
             smaller_images: false,
             options: SceneOptions::default(),
         };
-        let relay = Relay::new(&connection);
+        let relay = Relay::new(&connection, None);
         let tiles = || relay.scene(&world, &id).unwrap().unwrap()["tiles"].clone();
         let send = |art: &SeparateArt| {
             link.send(&connection, &to, &scene, &levels, art, &mut |_| {})
@@ -1439,7 +1462,7 @@ mod tests {
                 .trim()
                 .to_string(),
         };
-        let link = FoundryVttLink;
+        let link = FoundryVttLink::default();
         let world = link
             .worlds(&connection)
             .unwrap()
@@ -1522,7 +1545,7 @@ mod tests {
             foreground: None,
         }];
         let id = doc_id(scene.id.0);
-        let relay = Relay::new(&connection);
+        let relay = Relay::new(&connection, None);
         let ids = |s: &Value, c: &str| -> Vec<String> {
             s[c].as_array()
                 .unwrap()

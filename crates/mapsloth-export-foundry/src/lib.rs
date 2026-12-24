@@ -18,7 +18,7 @@ use std::{
 };
 
 use image::{ImageFormat, RgbaImage};
-pub use link::FoundryVttLink;
+pub use link::{FoundryVttLink, Roots};
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt, animated, export_levels},
     ports::DecodedImage,

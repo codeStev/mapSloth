@@ -326,7 +326,7 @@ impl MapSloth {
             prefabs,
             links,
             printer,
-        } = wire(&dirs).map_err(|reason| StartError::Files { reason })?;
+        } = wire(&dirs, None).map_err(|reason| StartError::Files { reason })?;
         let cache = ImageCache::new(Arc::clone(&images), 2, IMAGE_CACHE_BYTES);
         let woken = Arc::clone(&listener);
         cache.set_wake(move || woken.images_ready());
