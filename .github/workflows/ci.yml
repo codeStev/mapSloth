@@ -103,22 +103,24 @@ jobs:
           retention-days: 14
 
   test-build:
-    # Offers develop's APK in the Android app's *Versions* (ADR-0115), once
-    # everything else is green.
+    # Offers the APK of develop and of feature branches in the Android app's
+    # *Versions* (ADR-0115, ADR-0121), once everything else is green.
     name: publish the test build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/feature/'))
     needs: [check, android, pup, deny]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    concurrency: test-build
+    # One group per branch: a waiting job is dropped when another one of its
+    # group comes, which should only be a newer build of the same branch.
+    concurrency: test-build-${{ github.ref }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: mapsloth-debug-apk
           path: dist
-      - run: packaging/publish-test-build.sh dist/app-debug.apk "$GITHUB_SHA"
+      - run: packaging/publish-test-build.sh dist/app-debug.apk "$GITHUB_SHA" "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
 

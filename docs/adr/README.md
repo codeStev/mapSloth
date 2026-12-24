@@ -132,4 +132,5 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0118](0118-image-formats-for-file-exports.md) | Image formats for file exports | Proposed |
 | [0119](0119-map-collections.md) | Map collections | Proposed |
 | [0120](0120-packed-collections.md) | Packed collections | Proposed |
+| [0121](0121-test-builds-of-feature-branches.md) | Test builds of feature branches | Proposed |
 | [0122](0122-locked-layers.md) | Locked layers | Proposed |

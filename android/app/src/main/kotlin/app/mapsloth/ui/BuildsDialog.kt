@@ -73,7 +73,7 @@ private fun BuildRow(builds: Builds, build: Build, onInstall: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (build.test) "Test build ${build.commit}" else "MapSloth ${build.version}")
+                Text(title(build))
                 val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                     .format(Date.from(Instant.parse(build.published)))
                 Text(
@@ -91,6 +91,13 @@ private fun BuildRow(builds: Builds, build: Build, onInstall: () -> Unit) {
         }
         if (builds.loading == build) LinearProgressIndicator({ builds.progress }, Modifier.fillMaxWidth())
     }
+}
+
+/** What [build] is: a release, or a test build and the feature branch it tries out. */
+private fun title(build: Build): String = when {
+    !build.test -> "MapSloth ${build.version}"
+    build.branch == null -> "Test build ${build.commit}"
+    else -> "Test build ${build.commit}: ${build.branch}"
 }
 
 /** Why Android would refuse [build], and what helps. */
