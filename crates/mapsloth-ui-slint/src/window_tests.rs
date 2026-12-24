@@ -1059,7 +1059,7 @@ fn the_wheel_opens_with_the_button_chosen_in_the_view_menu() {
         assert!(!app.ui.get_wheel_open());
         press(Button::Forward);
         assert!(app.ui.get_wheel_open());
-        let kept = crate::settings::collect(&app.ui, &app.state.borrow());
+        let kept = settings::collect(&app.ui, &app.state.borrow());
         assert_eq!(kept.layout["toolWheelButton"], "forward");
     });
 }
