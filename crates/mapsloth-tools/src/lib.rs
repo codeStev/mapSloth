@@ -165,6 +165,8 @@ mod touch_tests {
     };
     use mapsloth_domain::scene::ContentHash;
 
+    use crate::testing::Harness;
+
     struct NoImages;
 
     impl AssetImages for NoImages {
@@ -192,7 +194,7 @@ mod touch_tests {
     /// The built-in tools' panels are worded for touch too.
     #[test]
     fn touch_panels_name_no_mouse_or_keys() {
-        let mut h = crate::testing::Harness::new();
+        let mut h = Harness::new();
         h.touch = true;
         for tool in super::built_in(Arc::new(MemoryPrefabStore::default()), Arc::new(NoImages)) {
             // Its texts, ids and values as written: words with a space
