@@ -357,7 +357,8 @@ impl Session {
                 missing.sort();
                 missing.dedup();
                 let missing = missing.len();
-                Ok::<_, String>(if missing == 0 {
+                let files = existing_export_files(exporter.as_ref(), &scene, &path);
+                let message = if missing == 0 {
                     format!("Exported to {}", path.display())
                 } else {
                     format!(
@@ -365,12 +366,16 @@ impl Session {
                         path.display(),
                         if missing == 1 { "" } else { "s" }
                     )
-                })
+                };
+                Ok::<_, String>((message, files))
             })();
             report.send(move |session| {
                 session.exporting = false;
                 match result {
-                    Ok(message) => session.set_status(message),
+                    Ok((message, files)) => {
+                        session.set_status(message);
+                        session.events.push_back(Event::Exported { files });
+                    }
                     Err(e) => {
                         session.fail("Export failed", e.clone());
                         session.set_status(format!("Export failed: {e}"));

@@ -90,6 +90,10 @@ pub(crate) fn scripted_answer(event: &Event) -> Option<Option<Answer>> {
     SCRIPTED.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut()?;
+        // News, not a question.
+        if matches!(event, Event::Exported { .. }) {
+            return Some(None);
+        }
         let answer = s
             .replies
             .front()
@@ -202,6 +206,12 @@ impl TestWindow {
     /// 3 to the front (the Edit menu's order).
     pub fn arrange_selection(&self, how: i32) {
         self.app.ui.invoke_arrange_selection(how);
+        settle();
+    }
+
+    /// Exports the map, as the export dialog's button does.
+    pub fn export(&self) {
+        self.app.ui.invoke_export_map();
         settle();
     }
 

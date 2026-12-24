@@ -30,7 +30,7 @@ fn an_export_bakes_in_the_background_into_a_folder_of_its_own() {
     assert_eq!(status(&mut f), "Exporting Note at 50 px per cell…");
     f.send(Intent::Export { format: 0, ppc: 50 });
     assert_eq!(status(&mut f), "An export is still running");
-    f.wait_for_jobs(1);
+    let news = f.wait_for_jobs(1);
     assert!(!f.session.exporting());
     let written: PathBuf = dir.path().join("cave").join("cave.note");
     assert_eq!(status(&mut f), format!("Exported to {}", written.display()));
@@ -42,6 +42,10 @@ fn an_export_bakes_in_the_background_into_a_folder_of_its_own() {
         f.repository_has(&written.with_extension("slothmap")),
         "the map goes along (ADR-0096)"
     );
+    let [Event::Exported { files }] = news.as_slice() else {
+        panic!("says it's done: {news:?}");
+    };
+    assert_eq!(files, &[written], "what there is to share");
 }
 
 #[test]

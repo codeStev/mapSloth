@@ -565,6 +565,11 @@ pub enum Event {
         /// Their names, relative to the folder.
         files: Vec<String>,
     },
+    /// An export finished: what it wrote (the status line says where).
+    Exported {
+        /// The files, all in the export's own folder.
+        files: Vec<PathBuf>,
+    },
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].
     AskRemoveTerrain {
