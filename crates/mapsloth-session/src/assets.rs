@@ -50,9 +50,11 @@ impl Assets {
         crate::asset_name(self.library.borrow().as_ref(), hash)
     }
 
-    /// Forgets cached sizes (after an import, assets may have become known).
+    /// Forgets cached sizes and failed images (after an import, assets may
+    /// have become known or readable).
     pub fn forget_sizes(&self) {
         self.sizes.borrow_mut().clear();
+        self.images.borrow_mut().retry_failed();
     }
 
     fn info(&self, hash: &ContentHash) -> AssetInfo {

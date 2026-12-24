@@ -74,9 +74,15 @@ jobs:
           # downloaded all of it each time, until Maven Central refused (429).
           # Pull requests read develop's.
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Start a Samba server for the network share tests (ADR-0117)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends samba
+          sudo android/test-samba.sh
       - name: Check, test and build the debug APK
         working-directory: android
         env:
+          MAPSLOTH_TEST_SMB: 127.0.0.1:4450
           # In the version name, so the app knows its own build (ADR-0115).
           MAPSLOTH_COMMIT: ${{ github.sha }}
         # The runner's NDK path is a shell variable, not in the `env` context;

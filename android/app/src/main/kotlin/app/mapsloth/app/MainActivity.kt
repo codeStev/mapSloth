@@ -16,6 +16,7 @@ import app.mapsloth.bridge.Ports
 import app.mapsloth.platform.ContentPackFiles
 import app.mapsloth.platform.GitHubBuildSource
 import app.mapsloth.platform.KeystoreVault
+import app.mapsloth.platform.SmbShareClient
 import app.mapsloth.platform.SystemPrinter
 import app.mapsloth.platform.SystemRoots
 import app.mapsloth.platform.SystemSharer
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
                 KeystoreVault(this),
                 SystemRoots(),
                 ContentPackFiles(this),
+                SmbShareClient(),
                 Outputs(SystemPrinter(this), SystemSharer(this), SystemSoundPlayer()),
                 GitHubBuildSource(this),
             ),

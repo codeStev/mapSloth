@@ -8,6 +8,8 @@ class Ports(
     val roots: Roots,
     /** Packs only other apps can read. */
     val files: PackFiles,
+    /** Packs on network shares. */
+    val shares: ShareClient,
     /** Printing, sharing, sounds. */
     val outputs: Outputs,
     /** Other builds of the app to install. */

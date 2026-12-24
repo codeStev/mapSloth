@@ -12,6 +12,7 @@ robolectric = "4.18.1"
 junit = "4.13.2"
 archunit = "1.5.1"
 detekt = "1.23.8"
+smbj = "0.15.0"
 
 [libraries]
 compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
@@ -22,6 +23,8 @@ compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
 # FileProvider for the share sheet, and Kotlin helpers.
 core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core" }
+# Asset packs from a network share (ADR-0117).
+smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 # Tests on the JVM (ADR-0099's Compose runner): Robolectric, Compose's test rule.
 compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }

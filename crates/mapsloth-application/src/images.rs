@@ -24,7 +24,8 @@ pub enum ImageState {
     Ready(Arc<DecodedImage>),
     /// Requested; [`ImageCache::poll`] picks it up when done.
     Pending,
-    /// Decoding failed (e.g. the pack is missing); not retried.
+    /// Decoding failed (e.g. the pack is missing); tried again only after
+    /// [`ImageCache::retry_failed`].
     Failed(AssetError),
 }
 
@@ -142,6 +143,12 @@ impl ImageCache {
         }
         self.evict();
         any
+    }
+
+    /// Forgets what failed, so it is tried again when next asked for (e.g.
+    /// a missing pack was imported from its new place).
+    pub fn retry_failed(&mut self) {
+        self.failed.clear();
     }
 
     /// Bytes of cached pixels.
@@ -302,6 +309,9 @@ mod tests {
         ));
         cache.get(&missing, 8);
         assert_eq!(source.calls.load(Ordering::SeqCst), 1);
+        cache.retry_failed();
+        wait_ready(&mut cache, &missing, 8);
+        assert_eq!(source.calls.load(Ordering::SeqCst), 2, "tried again");
     }
 
     #[test]

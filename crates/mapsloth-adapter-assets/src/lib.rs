@@ -4,6 +4,7 @@
 //! hash, size, names, tags and where its bytes are; nothing is copied
 //! (ADR-0009, ADR-0023).
 
+mod cache;
 mod files;
 mod index;
 mod pck;
@@ -15,6 +16,7 @@ use std::{
     sync::{Mutex, PoisonError, mpsc},
 };
 
+use cache::ImageStore;
 pub use files::{Files, RemoteFiles};
 use mapsloth_application::ports::{
     AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
@@ -28,6 +30,7 @@ use sha2::{Digest, Sha256};
 pub struct SqliteAssetLibrary {
     conn: Connection,
     files: Files,
+    kept: ImageStore,
 }
 
 impl SqliteAssetLibrary {
@@ -48,7 +51,11 @@ impl SqliteAssetLibrary {
                 sources::dungeondraft_tag_sets(&files, Path::new(&source)).unwrap_or_default();
             index::store_tag_sets(&mut conn, &id, &sets)?;
         }
-        Ok(Self { conn, files })
+        Ok(Self {
+            conn,
+            files,
+            kept: ImageStore::new(dir.join("cache")),
+        })
     }
 }
 
@@ -206,7 +213,12 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 
     fn read(&self, hash: &ContentHash) -> Result<Vec<u8>, AssetError> {
-        read_asset(&self.files, &index::locations(&self.conn, hash)?, hash)
+        read_asset(
+            &self.files,
+            &self.kept,
+            &index::locations(&self.conn, hash)?,
+            hash,
+        )
     }
 
     fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError> {
@@ -214,26 +226,45 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 }
 
-/// Reads `hash` from the first of its locations that still exists.
+/// Reads `hash` from the first of its locations that can be read; from a
+/// remote file only once, then from `kept`.
 fn read_asset(
     files: &Files,
+    kept: &ImageStore,
     locations: &[(String, sources::Location)],
     hash: &ContentHash,
 ) -> Result<Vec<u8>, AssetError> {
-    let mut missing = None;
+    let remote = |l: &sources::Location| files::address(&l.file).is_some();
+    if locations.iter().any(|(_, l)| remote(l))
+        && let Some(bytes) = kept.get(hash)
+    {
+        return Ok(bytes);
+    }
+    let (mut missing, mut unreadable) = (None, None);
     for (pack, location) in locations {
         match location.read(files) {
-            Ok(bytes) => return Ok(bytes),
+            Ok(bytes) => {
+                if remote(location) {
+                    kept.put(hash, &bytes);
+                }
+                return Ok(bytes);
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 missing.get_or_insert(AssetError::SourceMissing {
                     pack: pack.clone(),
                     path: location.file.clone(),
                 });
             }
-            Err(e) => return Err(AssetError::Io(format!("{}: {e}", location.file.display()))),
+            // A share may be offline while another copy is at hand.
+            Err(e) => {
+                unreadable
+                    .get_or_insert(AssetError::Io(format!("{}: {e}", location.file.display())));
+            }
         }
     }
-    Err(missing.unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
+    Err(unreadable
+        .or(missing)
+        .unwrap_or_else(|| AssetError::UnknownAsset(hash.clone())))
 }
 
 /// Longest side of an asset image that is decoded at all, the bake's
@@ -257,6 +288,7 @@ fn decode(bytes: &[u8]) -> image::ImageResult<image::DynamicImage> {
 pub struct AssetImageDecoder {
     conn: Mutex<Connection>,
     files: Files,
+    kept: ImageStore,
 }
 
 impl AssetImageDecoder {
@@ -269,6 +301,7 @@ impl AssetImageDecoder {
     pub fn open_with(dir: &Path, files: Files) -> Result<Self, AssetError> {
         Ok(Self {
             files,
+            kept: ImageStore::new(dir.join("cache")),
             conn: Mutex::new(index::open(&dir.join("index.sqlite"))?),
         })
     }
@@ -281,7 +314,7 @@ impl AssetImages for AssetImageDecoder {
         let conn = self.conn.lock().unwrap_or_else(PoisonError::into_inner);
         let locations = index::locations(&conn, hash)?;
         drop(conn);
-        let bytes = read_asset(&self.files, &locations, hash)?;
+        let bytes = read_asset(&self.files, &self.kept, &locations, hash)?;
         let mut image =
             decode(&bytes).map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
         if image.width().max(image.height()) > max_side {

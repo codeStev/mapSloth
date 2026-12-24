@@ -257,6 +257,13 @@ class Core(
         }
     }
 
+    /** Asset packs on network shares (ADR-0117). */
+    val shares: NetworkShares = NetworkShares(ports.shares, ports.vault, { packs.import(it) }) {
+        main.post { status = it }
+    }
+
+    private val packFiles = AllPackFiles(shares, ports.files)
+
     private val session: MapSloth = run {
         MapSloth(
             Dirs(
@@ -266,7 +273,7 @@ class Core(
                 themes = File(folder, "Themes").path,
             ),
             listener,
-            SystemDevice(ports.vault, ports.roots, ports.files),
+            SystemDevice(ports.vault, ports.roots, packFiles),
         )
     }
 
@@ -278,7 +285,7 @@ class Core(
     val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), ppc(exportResolution)) }
 
     /** Which packs an import takes. */
-    val packs = PackPicker(folder, ports.files) { send(Intent.ImportPacks) }
+    val packs: PackPicker = PackPicker(folder, packFiles) { send(Intent.ImportPacks) }
 
     private val sounds =
         DoorSounds({ session.doorSound(it) }, ports.outputs.sounds, say = { main.post { status = it } })
