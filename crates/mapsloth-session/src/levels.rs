@@ -7,7 +7,7 @@ use mapsloth_application::{layers, levels, ports::IdGenerator, tiles};
 use mapsloth_domain::{
     command::SetLayerCommand,
     id::{LayerId, LevelId},
-    scene::{DistanceUnit, Layer, LayerKind},
+    scene::{DistanceUnit, Layer, LayerKind, Scene},
 };
 
 use crate::{Event, Pending, Session};
@@ -108,16 +108,26 @@ fn number(v: f64) -> String {
     format!("{rounded}")
 }
 
-/// What a layer holds, e.g. "12 objects", "3 floors", "4 objects · 1 floor".
-fn count(objects: usize, floors: usize) -> String {
+/// What layer `id` holds, e.g. "12 objects", "4 objects · 1 floor · 2 paths".
+fn count(scene: &Scene, id: LayerId) -> String {
     let part = |n: usize, one: &str, many: &str| match n {
         0 => None,
         1 => Some(format!("1 {one}")),
         n => Some(format!("{n} {many}")),
     };
     [
-        part(objects, "object", "objects"),
-        part(floors, "floor", "floors"),
+        part(
+            scene.objects.iter().filter(|o| o.layer == id).count(),
+            "object",
+            "objects",
+        ),
+        part(
+            scene.fills.iter().filter(|f| f.layer == id).count(),
+            "floor",
+            "floors",
+        ),
+        part(scene.paths_on(Some(id)).count(), "path", "paths"),
+        part(scene.fluids_on(Some(id)).count(), "liquid", "liquids"),
     ]
     .into_iter()
     .flatten()
@@ -152,10 +162,7 @@ impl Session {
                     LayerKind::Gm => "only the GM sees it",
                 }
                 .into(),
-                count: count(
-                    scene.objects.iter().filter(|o| o.layer == l.id).count(),
-                    scene.fills.iter().filter(|f| f.layer == l.id).count(),
-                ),
+                count: count(scene, l.id),
                 visible: l.visible,
                 locked: l.locked,
                 target: Some(l.id) == target,
@@ -519,15 +526,17 @@ impl Session {
         };
         let objects = self.selection.ids().to_vec();
         let fills: Vec<_> = self.selection.fill().into_iter().collect();
-        if objects.is_empty() && fills.is_empty() {
-            self.set_status("Select objects or a floor first".into());
+        let paths: Vec<_> = self.selection.path().into_iter().collect();
+        if objects.is_empty() && fills.is_empty() && paths.is_empty() {
+            self.set_status("Select objects, a floor or a path first".into());
             return;
         }
-        let status = match layers::move_to_layer(self.document.editor_mut(), &objects, &fills, id) {
-            Ok(0) => format!("Already on {name}"),
-            Ok(n) => format!("Moved {n} to {name}"),
-            Err(e) => format!("Could not move to the layer: {e}"),
-        };
+        let status =
+            match layers::move_to_layer(self.document.editor_mut(), &objects, &fills, &paths, id) {
+                Ok(0) => format!("Already on {name}"),
+                Ok(n) => format!("Moved {n} to {name}"),
+                Err(e) => format!("Could not move to the layer: {e}"),
+            };
         self.set_status(status);
     }
 

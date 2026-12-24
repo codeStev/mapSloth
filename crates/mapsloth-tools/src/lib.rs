@@ -6,6 +6,7 @@ mod breaking;
 mod brush;
 mod door;
 mod fill;
+mod layer_menu;
 mod light;
 mod liquid;
 mod note;

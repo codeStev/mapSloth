@@ -3,8 +3,11 @@
 use mapsloth_application::terrain;
 use mapsloth_domain::{
     color::Appearance,
+    command::AddPathCommand,
     geometry::Point,
-    id::ObjectId,
+    id::{ObjectId, PathId},
+    opaque::Opaque,
+    path::Path,
     scene::{ContentHash, LayerKind},
     terrain::Surface,
 };
@@ -157,7 +160,7 @@ fn the_target_layer_s_role_tiles_and_opacity_change() {
 fn the_selection_moves_onto_the_target_layer() {
     let mut f = Fixture::new();
     f.send(Intent::MoveSelectionToLayer);
-    assert_eq!(status(&mut f), "Select objects or a floor first");
+    assert_eq!(status(&mut f), "Select objects, a floor or a path first");
     let id = place(&mut f);
     f.session.selection_mut().set([id]);
     f.send(Intent::MoveSelectionToLayer);
@@ -168,6 +171,28 @@ fn the_selection_moves_onto_the_target_layer() {
     f.send(Intent::MoveSelectionToLayer);
     assert_eq!(status(&mut f), "Moved 1 to Overhead");
     assert_eq!(f.session.layer_rows()[1].count, "1 object");
+    let road = Path {
+        id: PathId(77),
+        layer: None,
+        points: vec![Point::new(1.0, 1.0), Point::new(5.0, 1.0)],
+        width: 1.0,
+        texture: ContentHash::parse(&format!("sha256-{}", "7".repeat(64))).unwrap(),
+        closed: false,
+        smooth: true,
+        fade: 0.3,
+        opaque: Opaque::default(),
+    };
+    let add = AddPathCommand {
+        path: road,
+        at: None,
+    };
+    f.session.document_mut().editor_mut().execute(&add).unwrap();
+    f.session.selection_mut().set_path(Some(PathId(77)));
+    f.send(Intent::MoveSelectionToLayer);
+    assert_eq!(status(&mut f), "Moved 1 to Overhead");
+    assert_eq!(f.session.layer_rows()[1].count, "1 object · 1 path");
+    f.send(Intent::ToggleLayerLocked(overhead));
+    assert_eq!(f.session.selection().path(), None, "locked: let go");
 }
 
 #[test]
