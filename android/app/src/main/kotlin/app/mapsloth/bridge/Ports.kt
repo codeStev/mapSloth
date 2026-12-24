@@ -10,6 +10,8 @@ class Ports(
     val printer: Printer,
     /** Hands exports to other apps. */
     val sharer: Sharer,
+    /** Plays door sounds. */
+    val sounds: SoundPlayer,
     /** Other builds of the app to install. */
     val builds: BuildSource,
 )

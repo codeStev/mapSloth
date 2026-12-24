@@ -32,11 +32,12 @@ use mapsloth_session::{
     asset_locations, darkness_index,
     domain::{
         color::Color,
+        door::DoorSound,
         geometry::{Point, Rect},
         scene::{ContentHash, GridKind, LayerKind},
     },
     map_cards, map_picture,
-    plugin_api::{Handled, Shape},
+    plugin_api::{DoorSoundFiles, Handled, Shape},
     print_pieces, print_result_sizes, stamp_thumbnail,
 };
 use mapsloth_wiring::{Roots, Wired, wire};
@@ -51,6 +52,7 @@ uniffi::use_remote_type!(mapsloth_session::SelectionColor);
 uniffi::use_remote_type!(mapsloth_session::Color);
 uniffi::use_remote_type!(mapsloth_session::LayerKind);
 uniffi::use_remote_type!(mapsloth_session::GridKind);
+uniffi::use_remote_type!(mapsloth_session::DoorSound);
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -97,6 +99,38 @@ impl std::fmt::Display for StartError {
 }
 
 impl std::error::Error for StartError {}
+
+/// A door sound's audio, as the VTT plays it (Ogg Vorbis files).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct DoorSoundAudio {
+    /// The door opening.
+    pub open: Vec<u8>,
+    /// The door closing.
+    pub close: Vec<u8>,
+}
+
+/// Why a door sound can't be played.
+#[derive(Debug, uniffi::Error)]
+pub enum SoundError {
+    /// There is no VTT to fetch it from.
+    NoSource,
+    /// The VTT didn't give it.
+    Failed {
+        /// What went wrong.
+        reason: String,
+    },
+}
+
+impl std::fmt::Display for SoundError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoSource => f.write_str("There is no VTT to fetch it from"),
+            Self::Failed { reason } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for SoundError {}
 
 /// Why a folder couldn't be listed.
 #[derive(Debug, uniffi::Error)]
@@ -565,6 +599,20 @@ impl MapSloth {
             height: image.height,
             rgba: image.rgba,
         })
+    }
+
+    /// The audio of door sound `sound`, fetched from the world sent to last
+    /// (ADR-0086; any thread, not the main one: it waits for the network).
+    /// The session stays free meanwhile.
+    pub fn door_sound(&self, sound: DoorSound) -> Result<DoorSoundAudio, SoundError> {
+        let source = self.state().session.vtt_sound_source();
+        let (link, connection, world) = source.ok_or(SoundError::NoSource)?;
+        let DoorSoundFiles { open, close } =
+            link.door_sound(&connection, &world, sound)
+                .map_err(|e| SoundError::Failed {
+                    reason: e.to_string(),
+                })?;
+        Ok(DoorSoundAudio { open, close })
     }
 
     /// The status line, if the session has a new one.
@@ -1305,6 +1353,16 @@ mod tests {
         assert_eq!(app.vtt_view().targets, ["File", "Home"]);
         app.send(Intent::ConnForgetKey);
         assert_eq!(app.conn_view().kept, "");
+    }
+
+    #[test]
+    fn door_sounds_need_a_vtt() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        assert!(matches!(
+            app.door_sound(DoorSound::Jail),
+            Err(SoundError::NoSource)
+        ));
     }
 
     #[test]
