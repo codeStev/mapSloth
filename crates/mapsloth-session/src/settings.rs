@@ -13,9 +13,9 @@ pub const RECENT_ASSETS: &str = "libraryRecentAssets";
 
 /// The library's switch "For this tool" in the settings' layout (`true`
 /// or `false`).
-pub const LIBRARY_FOR_TOOL: &str = "libraryForTool";
+const LIBRARY_FOR_TOOL: &str = "libraryForTool";
 /// The library's switch "Recent" in the settings' layout.
-pub const LIBRARY_RECENT: &str = "libraryRecent";
+const LIBRARY_RECENT: &str = "libraryRecent";
 
 impl Session {
     /// Takes over the session's share of `settings`.

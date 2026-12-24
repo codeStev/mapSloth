@@ -248,7 +248,7 @@ private suspend fun AwaitPointerEventScope.fingerFirst(
 private fun pointer(tool: ToolInfo?): PointerIcon = when (tool?.cursor) {
     Cursor.CROSSHAIR -> PointerIcon.Crosshair
     Cursor.GRAB -> PointerIcon.Hand
-    else -> PointerIcon.Default
+    Cursor.DEFAULT, null -> PointerIcon.Default
 }
 
 /** A notch of the mouse wheel in the desktop's units, and its zoom per unit. */

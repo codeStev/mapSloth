@@ -37,6 +37,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
+- Android: a new search in the library shows its results from the top, and importing waits until a running import is done.
 - Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.
 - Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.

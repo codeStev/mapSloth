@@ -4,8 +4,6 @@ use std::collections::BTreeMap;
 
 use mapsloth_session::app::Settings;
 
-use mapsloth_session::{LIBRARY_FOR_TOOL, LIBRARY_RECENT};
-
 use crate::{MainWindow, State, print, services, stamps, theme};
 
 fn index(v: i32) -> u32 {
@@ -27,6 +25,8 @@ pub fn apply(ui: &MainWindow, s: &mut State, settings: &Settings) {
     stamps::refresh_if_shown(ui, s);
     // The session's share: tools, colour, library switches and recent assets, VTT connections.
     s.session.restore_settings(settings);
+    ui.set_library_for_tool(s.session.library_for_tool());
+    ui.set_library_recent(s.session.library_recent());
     print::restore_settings(ui, s.session.print_form());
     s.autosave_seconds = settings.autosave_seconds;
     theme::set_density(ui, s, settings.density == theme::COMPACT);
@@ -85,8 +85,6 @@ fn apply_layout(ui: &MainWindow, layout: &BTreeMap<String, String>) {
     if let Some(t) = width(THUMB_SIZE, 48.0, 140.0) {
         ui.set_thumb_size(t);
     }
-    ui.set_library_for_tool(layout.get(LIBRARY_FOR_TOOL).is_some_and(|v| v == "true"));
-    ui.set_library_recent(layout.get(LIBRARY_RECENT).is_some_and(|v| v == "true"));
     ui.set_library_tab(i32::from(
         layout.get(LIBRARY_TAB).is_some_and(|v| v == "stamps"),
     ));

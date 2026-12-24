@@ -116,7 +116,7 @@ pub use print::{
     print_pieces, print_result_sizes,
 };
 pub use services::ServiceRow;
-pub use settings::{LIBRARY_FOR_TOOL, LIBRARY_RECENT, RECENT_ASSETS};
+pub use settings::RECENT_ASSETS;
 pub use stamps::{FileRow, Stamp, asset_locations, asset_name};
 pub use tools::{PLACE_TOOL, PointerInput, SELECT_TOOL, ToolInfo, ToolPanel, drops, typed_value};
 pub use vtt::{ConnForm, ConnView, SendForm, VttRow, VttView};
