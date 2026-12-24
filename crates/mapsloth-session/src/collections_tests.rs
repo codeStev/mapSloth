@@ -283,7 +283,10 @@ fn a_new_map_never_replaces_a_file() {
         size: Point::new(5.0, 5.0),
     };
     f.send(named("gate"));
-    assert!(status(&mut f).starts_with("There is a map /maps/gate.slothmap already"));
+    // Joined as the session does: with `\` on Windows.
+    let gate = Path::new("/maps").join("gate.slothmap");
+    let there = format!("There is a map {} already", gate.display());
+    assert!(status(&mut f).starts_with(&there));
     f.send(named("../gate"));
     assert!(status(&mut f).contains("can't be a file's name"));
     assert_eq!(f.stored("/maps/gate.slothmap").size, Point::new(40.0, 30.0));
