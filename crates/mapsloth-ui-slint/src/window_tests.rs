@@ -1035,3 +1035,31 @@ fn the_palette_shows_the_session_s_swatches_and_the_assets_own_colours() {
         assert_eq!(shown, expected, "the same swatches as Android");
     });
 }
+
+#[test]
+fn the_wheel_opens_with_the_button_chosen_in_the_view_menu() {
+    use slint::platform::PointerEventButton as Button;
+    on_ui_thread(|| {
+        let (app, _) = window_with_tools();
+        app.state.borrow_mut().map_size = Point::new(1000.0, 700.0);
+        let press = |button| {
+            app.ui.invoke_map_press(button, 500.0, 350.0, false, false);
+            app.ui
+                .invoke_map_release(button, 500.0, 350.0, false, false);
+            settle_drawn(&app);
+        };
+        press(Button::Forward);
+        assert!(!app.ui.get_wheel_open());
+        press(Button::Back);
+        assert!(app.ui.get_wheel_open(), "Back by default");
+        press(Button::Back);
+        assert!(!app.ui.get_wheel_open(), "again closes it");
+        app.ui.set_wheel_button(1);
+        press(Button::Back);
+        assert!(!app.ui.get_wheel_open());
+        press(Button::Forward);
+        assert!(app.ui.get_wheel_open());
+        let kept = crate::settings::collect(&app.ui, &app.state.borrow());
+        assert_eq!(kept.layout["toolWheelButton"], "forward");
+    });
+}

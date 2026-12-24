@@ -109,3 +109,8 @@ export struct PaletteColor { hex: string, fill: color }
 // A row of the send dialog's *Where* tree (ADR-0076): a folder (or the
 // top level) or a scene; `meta` marks the map's own scene.
 export struct VttRow { label: string, depth: int, folder: bool, meta: string }
+
+// The tool wheel (ADR-0105): its entries' middles and its own, in logical
+// pixels of the map area.
+export struct WheelEntry { x: float, y: float, label: string, icon: string, enabled: bool, chosen: bool }
+export struct WheelView { x: float, y: float, radius: float, tool: string, icon: string, entries: [WheelEntry] }

@@ -1,0 +1,60 @@
+// The tool wheel (ADR-0105): the tools used last, undo and redo around the
+// current tool. Drawn only: the map gets the pointer, the session picks.
+import { Icon, Tokens } from "@sloth-ui/components.slint";
+import { WheelEntry, WheelView } from "types.slint";
+
+component WheelSpot inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <color> ink;
+    width: 64px;
+    height: 64px;
+    border-radius: self.width / 2;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        HorizontalLayout {
+            alignment: center;
+            if root.icon != "": Icon { icon: root.icon; size: 20px; color: root.ink; }
+        }
+        Text {
+            text: root.label;
+            color: root.ink;
+            font-size: 11px;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+export component WheelOverlay {
+    in property <WheelView> wheel;
+    Rectangle {
+        x: root.wheel.x * 1px - self.width / 2;
+        y: root.wheel.y * 1px - self.height / 2;
+        width: root.wheel.radius * 2px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Tokens.canvas-card;
+        border-width: 1px;
+        border-color: Tokens.canvas-casing;
+    }
+    WheelSpot {
+        x: root.wheel.x * 1px - self.width / 2;
+        y: root.wheel.y * 1px - self.height / 2;
+        label: root.wheel.tool;
+        icon: root.wheel.icon;
+        ink: Tokens.canvas-ink;
+        border-width: 1px;
+        border-color: Tokens.canvas-ink.with-alpha(0.4);
+    }
+    for e in root.wheel.entries: WheelSpot {
+        x: e.x * 1px - self.width / 2;
+        y: e.y * 1px - self.height / 2;
+        label: e.label;
+        icon: e.icon;
+        ink: e.chosen ? Tokens.canvas-on-select : Tokens.canvas-ink;
+        background: e.chosen ? Tokens.canvas-select : transparent;
+        opacity: e.enabled ? 1 : 0.4;
+    }
+}

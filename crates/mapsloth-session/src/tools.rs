@@ -82,6 +82,8 @@ pub(crate) struct Tools {
     list: Vec<Box<dyn Tool>>,
     /// The tool that got the last `activate`.
     active: Option<usize>,
+    /// The tools left before it, the last one first (their ids).
+    recent: Vec<String>,
     /// The map the tools last worked on.
     generation: Option<u64>,
     /// The last pointer was a finger (pick distances a finger's size).
@@ -97,6 +99,7 @@ impl Tools {
             finger: false,
             touch: false,
             active: None,
+            recent: Vec::new(),
             generation: None,
         }
     }
@@ -197,6 +200,11 @@ impl Session {
     /// The active tool.
     pub fn active_tool(&self) -> Option<ToolInfo> {
         self.tools.active.map(|i| self.info(i))
+    }
+
+    /// The tools used before the active one, the last one first (their ids).
+    pub(crate) fn recent_tools(&self) -> &[String] {
+        &self.tools.recent
     }
 
     /// Whether the Select tool is active.
@@ -443,6 +451,9 @@ impl Session {
         }
         if let Some(old) = self.tools.active.take() {
             self.run(old, cx, |tool, tcx| tool.deactivate(tcx));
+            let left = self.tools.list[old].id().to_string();
+            self.tools.recent.retain(|id| *id != left);
+            self.tools.recent.insert(0, left);
         }
         if let Some(i) = new {
             self.run(i, cx, |tool, tcx| tool.activate(tcx));
@@ -561,7 +572,7 @@ impl Session {
         self.run(index, cx, |tool, tcx| tool.key(tcx, key))
     }
 
-    pub(crate) fn tool_wheel(
+    pub(crate) fn mouse_wheel(
         &mut self,
         delta: f64,
         modifiers: Modifiers,

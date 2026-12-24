@@ -26,6 +26,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::Pointer(..) => "hosted.rs",
         Intent::ToolKey(..) => "hosted.rs",
         Intent::ToolWheel { .. } => "hosted.rs",
+        Intent::ToggleToolWheel(..) => "input.rs",
         Intent::Settle => "hosted.rs",
         Intent::PickColor(..) => "edit.rs",
         Intent::RecolorSelection(..) => "edit.rs",
@@ -422,4 +423,30 @@ fn wall_issues(v: WallIssues) {
         current,
     } = v;
     let _ = (overlaps, narrow, summary, current);
+}
+
+/// Every field of [`ToolWheel`] the desktop shows.
+fn tool_wheel(v: ToolWheel) {
+    let ToolWheel {
+        middle,
+        radius,
+        tool,
+        tool_icon,
+        entries,
+    } = v;
+    let _ = (middle, radius, tool, tool_icon, entries);
+}
+
+/// Every field of [`WheelEntry`] the desktop shows; `command` is what
+/// picking it runs (the scenarios name it).
+fn wheel_entry(v: WheelEntry) {
+    let WheelEntry {
+        command,
+        label,
+        icon,
+        at,
+        enabled,
+        chosen,
+    } = v;
+    let _ = (command, label, icon, at, enabled, chosen);
 }

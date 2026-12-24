@@ -39,6 +39,7 @@ mod theme;
 mod vsync;
 mod vtt;
 mod wall;
+mod wheel;
 #[cfg(test)]
 mod window_tests;
 
@@ -157,6 +158,8 @@ struct State {
     hover: Option<(Point, bool)>,
     /// Where the vision preview looks from (the last cursor position on the map).
     vision_from: Option<Point>,
+    /// The tool wheel as last shown (ADR-0105).
+    wheel_shown: RefCell<Option<mapsloth_session::ToolWheel>>,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
     status: String,
@@ -318,6 +321,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hosted: hosted::Hosted::default(),
         located: RefCell::new(None),
         vision_from: None,
+        wheel_shown: RefCell::new(None),
         shown_layers: Cell::new(None),
         shown_size: Cell::new(None),
         hover: None,
@@ -469,6 +473,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     note::show(ui, state);
     portal::show(ui, state);
     legend::show(ui, state);
+    wheel::show(ui, state);
     layers::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
