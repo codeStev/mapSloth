@@ -21,8 +21,18 @@ Rules:
 
 ## Releasing
 1. Branch `release/X.Y.Z` from `develop`, set `version` in the workspace `Cargo.toml` to `X.Y.Z`, move the *Unreleased* entries of [CHANGELOG.md](CHANGELOG.md) under the version and finish fixes there.
-2. Optional: run the **release** workflow by hand on the branch (Actions → release → Run workflow) to get the AppImage and the Windows zip as artifacts and try them. Locally, `packaging/linux/build-appimage.sh` builds the AppImage into `target/dist`.
-3. Merge into `main` (`--no-ff`), tag `vX.Y.Z` and push the tag: the release workflow checks the tag against the version, builds both packages and publishes the GitHub release with `SHA256SUMS` (0.x as pre-releases, ADR-0037). Merge back into `develop`.
+2. Optional: run the **release** workflow by hand on the branch (Actions → release → Run workflow) to get the AppImage, the Windows zip and the APK as artifacts and try them. Locally, `packaging/linux/build-appimage.sh` builds the AppImage into `target/dist`.
+3. Merge into `main` (`--no-ff`), tag `vX.Y.Z` and push the tag: the release workflow checks the tag against the version, builds the packages and publishes the GitHub release with `SHA256SUMS` (0.x as pre-releases, ADR-0037). Merge back into `develop`.
+
+### The Android signing key
+The APK is signed with a key only the project owner has (ADR-0102). Android updates an installed app only with the same key, so back up the file and its password outside GitHub.
+
+1. Create it once: `keytool -genkeypair -keystore mapsloth-release.jks -storetype PKCS12 -alias mapsloth -keyalg RSA -keysize 4096 -validity 10000`. The alias must be `mapsloth`.
+2. Add two repository secrets (Settings › Secrets and variables › Actions): `ANDROID_KEYSTORE_BASE64` (the output of `base64 -w0 mapsloth-release.jks`) and `ANDROID_KEYSTORE_PASSWORD`.
+
+Without them, a tag's release fails; a run by hand builds an unsigned APK, which can't be installed.
+
+Locally: `packaging/android-licenses.sh` (needs cargo-about), then in `android/` `MAPSLOTH_KEYSTORE=<file> MAPSLOTH_KEYSTORE_PASSWORD=… ./gradlew assembleRelease`. The version comes from the workspace `Cargo.toml`.
 
 ## Setup
 - Stable Rust (see `rust-version` in `Cargo.toml`).
