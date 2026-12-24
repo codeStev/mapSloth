@@ -129,7 +129,12 @@ impl MapSlothMcp {
                 return fail("a path needs at least two points");
             }
             let width = p.width.unwrap_or(1.5);
-            match paths::add_path(cx.editor, cx.ids, points_of(&p.points), width, texture) {
+            let layer = match ground_or_layer(cx.editor.scene(), p.layer.as_deref()) {
+                Ok(layer) => layer,
+                Err(e) => return fail(e),
+            };
+            let points = points_of(&p.points);
+            match paths::add_path(cx.editor, cx.ids, points, width, texture, layer) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
                 Err(e) => fail(e.to_string()),
             }
@@ -138,7 +143,7 @@ impl MapSlothMcp {
     }
 
     #[tool(
-        description = "Change a path: points, width, texture, smoothness, edge softness, loop. One undo step."
+        description = "Change a path: points, width, texture, smoothness, edge softness, loop, layer. One undo step."
     )]
     pub(super) async fn edit_path(&self, Parameters(p): Parameters<EditPath>) -> CallToolResult {
         check!(checked(p.points.as_deref(), checked_points));
@@ -161,7 +166,17 @@ impl MapSlothMcp {
             if p.points.as_ref().is_some_and(|points| points.len() < 2) {
                 return fail("a path needs at least two points");
             }
+            let layer = match p.layer.as_deref() {
+                None => None,
+                name => match ground_or_layer(cx.editor.scene(), name) {
+                    Ok(layer) => Some(layer),
+                    Err(e) => return fail(e),
+                },
+            };
             let result = paths::edit_path(cx.editor, id, |path| {
+                if let Some(layer) = layer {
+                    path.layer = layer;
+                }
                 if let Some(points) = &p.points {
                     path.points = points_of(points);
                 }
@@ -396,6 +411,10 @@ impl MapSlothMcp {
                 Ok(dabs) => dabs,
                 Err(e) => return fail(e),
             };
+            let layer = match ground_or_layer(cx.editor.scene(), p.layer.as_deref()) {
+                Ok(layer) => layer,
+                Err(e) => return fail(e),
+            };
             cx.editor.begin_transaction(if erase {
                 "erase liquid"
             } else {
@@ -404,12 +423,13 @@ impl MapSlothMcp {
             let mut result = Ok(());
             match kind {
                 Some(kind) => {
-                    let mut field = FluidField::of_kind(cx.editor.scene(), &kind);
+                    let mut field = FluidField::of_kind(cx.editor.scene(), &kind, layer);
                     for &at in &dabs {
                         let brush = LiquidBrush {
                             center: at,
                             radius,
                             kind: kind.clone(),
+                            layer,
                             erase,
                         };
                         result = fluids::paint(cx.editor, cx.ids, &mut field, &brush);
@@ -419,7 +439,7 @@ impl MapSlothMcp {
                     }
                 }
                 None => {
-                    let mut eraser = LiquidEraser::of(cx.editor.scene());
+                    let mut eraser = LiquidEraser::of(cx.editor.scene(), layer);
                     for &at in &dabs {
                         result = fluids::erase(cx.editor, cx.ids, &mut eraser, at, radius);
                         if result.is_err() {
@@ -434,6 +454,19 @@ impl MapSlothMcp {
             )
         })
         .await
+    }
+}
+
+/// The layer named `name` for a path or liquid; "ground" or none: the
+/// ground (`None`), unless a layer is called that.
+fn ground_or_layer(scene: &Scene, name: Option<&str>) -> Result<Option<LayerId>, String> {
+    let Some(name) = name else {
+        return Ok(None);
+    };
+    match layer_named(scene, name) {
+        Some(id) => Ok(Some(id)),
+        None if name.trim().eq_ignore_ascii_case("ground") => Ok(None),
+        None => Err(format!("no layer named {name}")),
     }
 }
 

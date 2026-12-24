@@ -35,7 +35,8 @@ for incidental detail (rocks, grass, debris), duplicate_objects for repeats.
 VTT does). Look after each stage and fix what you see before going on.
 
 Layers are drawn bottom to top: the Floor layers at the bottom are the ground, then paths, liquids \
-and the grid, then the other layers; wall art lies just below the first Overhead or GM layer, so \
+and the grid, then the other layers (a path or liquid can go on a layer instead: a carpet runner \
+over a floor, a pool on a roof); wall art lies just below the first Overhead or GM layer, so \
 roofs and treetops go on Overhead (hide it with set_layer to work under it). New objects go on the \
 app's object layer unless you name a layer.
 
