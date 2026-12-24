@@ -7,6 +7,7 @@ mod assets;
 mod autosave;
 mod browse;
 mod checklist;
+mod collection;
 mod color_wheel;
 mod commands;
 mod door;
@@ -182,6 +183,8 @@ struct State {
     sounds: sound::Sounds,
     /// Print mode (ADR-0093).
     print: print::PrintMode,
+    /// The map collection shown (ADR-0119).
+    collection: collection::Collection,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -341,6 +344,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         vtt: vtt::Vtt::default(),
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
+        collection: collection::Collection::default(),
     }));
 
     if let Some(path) = open {
@@ -369,6 +373,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     door::connect(&ui, &state);
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
+    collection::connect(&ui, &state);
     portal::connect(&ui, &state);
     print::connect(&ui, &state);
     hosted::connect(&ui, &state);
@@ -476,6 +481,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     legend::show(ui, state);
     wheel::show(ui, state);
     layers::show(ui, state);
+    collection::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
     ui.set_darkness_index(edit::shown_darkness(state));

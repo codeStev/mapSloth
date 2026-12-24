@@ -91,6 +91,9 @@ class ScenarioTest(private val name: String) {
         /** Elements in the levels panel. */
         private val IN_LEVELS = setOf("add-level", "remove-level", "add-layer", "remove-layer")
 
+        /** Elements in the collection panel. */
+        private val IN_COLLECTION = setOf("new-collection", "add-to-collection", "save-all")
+
         /** Elements on Wall check's card. */
         private val IN_WALL_CHECK = setOf("next-wall-issue", "fix-overlaps")
 
@@ -120,6 +123,13 @@ class ScenarioTest(private val name: String) {
         if (id in IN_LEVELS) {
             if (compose.onAllNodesWithTag("levels-panel").fetchSemanticsNodes().isEmpty()) {
                 compose.onNodeWithTag("levels").performClick()
+            }
+            compose.onNodeWithTag(id).performScrollTo()
+        }
+        if (id in IN_COLLECTION) {
+            if (compose.onAllNodesWithTag("collection-panel-shown").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("more").performClick()
+                compose.onNodeWithTag("collection-panel").performClick()
             }
             compose.onNodeWithTag(id).performScrollTo()
         }

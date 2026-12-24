@@ -60,25 +60,38 @@ impl SceneRepository for MemorySceneRepository {
     }
 }
 
-/// Collections in memory, by path.
+/// Collections in memory, by path; the maps there are the repository's.
 #[derive(Debug, Default)]
-pub struct MemoryCollectionStore(Mutex<HashMap<PathBuf, Collection>>);
+pub struct MemoryCollectionStore {
+    collections: Mutex<HashMap<PathBuf, Collection>>,
+    maps: Arc<MemorySceneRepository>,
+}
+
+impl MemoryCollectionStore {
+    /// No collections; maps exist if they are in `maps`.
+    pub fn with_maps(maps: Arc<MemorySceneRepository>) -> Self {
+        Self {
+            collections: Mutex::default(),
+            maps,
+        }
+    }
+}
 
 impl CollectionStore for MemoryCollectionStore {
     fn load(&self, path: &Path) -> Result<Collection, RepositoryError> {
-        locked(&self.0)
+        locked(&self.collections)
             .get(path)
             .cloned()
             .ok_or(RepositoryError::NotFound)
     }
 
     fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError> {
-        locked(&self.0).insert(path.to_path_buf(), collection.clone());
+        locked(&self.collections).insert(path.to_path_buf(), collection.clone());
         Ok(())
     }
 
     fn exists(&self, path: &Path) -> bool {
-        locked(&self.0).contains_key(path)
+        locked(&self.collections).contains_key(path) || self.maps.load(path).is_ok()
     }
 }
 

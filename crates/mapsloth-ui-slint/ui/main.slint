@@ -9,8 +9,10 @@ import { ColorPalette } from "palette.slint";
 import { WheelOverlay } from "wheel.slint";
 import { Palette } from "std-widgets.slint";
 import { PrintPanel, PrintPreview, PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText } from "print.slint";
+import { CollectionPanel, CollectionRow, CollectionState } from "collection.slint";
 
 // The Rust side builds these (`generated::…`).
+export { CollectionRow, CollectionState }
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
 export { Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
@@ -208,6 +210,9 @@ export component MainWindow inherits Window {
         else if name == "open" { root.open-map(); }
         else if name == "save" { root.save-map(); }
         else if name == "save-as" { root.save-map-as(); }
+        else if name == "save-all" { CollectionState.save-all(); }
+        else if name == "new-collection" { CollectionState.new(); }
+        else if name == "add-to-collection" { CollectionState.add-open(); }
         else if name == "export" { root.open-export(); }
         else if name == "print" { PrintState.enter(); }
         else if name == "vtt-update" { root.vtt-quick-send(); }
@@ -1077,6 +1082,12 @@ export component MainWindow inherits Window {
                     Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
                     SpinBox { minimum: 1; maximum: 1000; value <=> root.new-map-height; }
                 }
+                // Named: a map of the open collection, saved beside it.
+                if CollectionState.open: HorizontalLayout {
+                    spacing: Tokens.dense(6px);
+                    Text { text: "In the collection as"; color: Tokens.ink; vertical-alignment: center; }
+                    LineEdit { horizontal-stretch: 1; placeholder-text: "empty: on its own"; text <=> CollectionState.new-name; }
+                }
                 HorizontalLayout {
                     spacing: Tokens.dense(6px);
                     alignment: end;
@@ -1086,7 +1097,12 @@ export component MainWindow inherits Window {
                         primary: true;
                         clicked => {
                             new-map-popup.close();
-                            root.new-map(root.new-map-width, root.new-map-height);
+                            if (CollectionState.open && CollectionState.new-name != "") {
+                                CollectionState.new-map(CollectionState.new-name, root.new-map-width, root.new-map-height);
+                                CollectionState.new-name = "";
+                            } else {
+                                root.new-map(root.new-map-width, root.new-map-height);
+                            }
                             keys.focus();
                         }
                     }
@@ -1181,6 +1197,12 @@ export component MainWindow inherits Window {
                                 MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); root.open-map(); } }
                                 MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); root.save-map(); } }
                                 MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); root.save-map-as(); } }
+                                MenuEntry { text: "Save all"; enabled: CollectionState.unsaved > 0; activated => { file-menu.close(); CollectionState.save-all(); } }
+                                MenuLine { }
+                                MenuEntry { text: "New collection…"; activated => { file-menu.close(); CollectionState.new(); } }
+                                MenuEntry { text: "Open collection…"; activated => { file-menu.close(); CollectionState.open-file(); } }
+                                if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
+                                if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
                                 MenuLine { }
                                 MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }
                                 MenuEntry { text: "Export…"; activated => { file-menu.close(); root.open-export(); } }
@@ -2183,6 +2205,11 @@ export component MainWindow inherits Window {
                       VerticalLayout {
                         padding: Tokens.dense(6px);
                         spacing: Tokens.dense(6px);
+                        // The maps of the open collection (ADR-0119).
+                        if CollectionState.open: CollectionPanel {
+                            new-map => { new-map-popup.show(); }
+                            done => { keys.focus(); }
+                        }
                         // Levels and layers (ADR-0059): a tree, top level first; the
                         // current level's layers below it. Folds away (`map-open`).
                         HorizontalLayout {

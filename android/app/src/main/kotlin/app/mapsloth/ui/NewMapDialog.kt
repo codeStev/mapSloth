@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.isFileName
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
 
@@ -32,8 +33,10 @@ private fun cells(typed: String): Int? = typed.trim().toIntOrNull()?.takeIf { it
 fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
     var width by remember { mutableStateOf(core.mapInfo?.width?.toString().orEmpty()) }
     var height by remember { mutableStateOf(core.mapInfo?.height?.toString().orEmpty()) }
+    var name by remember { mutableStateOf("") }
     val x = cells(width)
     val y = cells(height)
+    val named = core.collection != null && name.isNotBlank()
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("New map") },
@@ -47,6 +50,7 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
                     Side("Width", width, x == null, Modifier.weight(1f).testTag("new-map-width")) { width = it }
                     Side("Height", height, y == null, Modifier.weight(1f).testTag("new-map-height")) { height = it }
                 }
+                if (core.collection != null) CollectionName(name) { name = it }
             }
         },
         confirmButton = {
@@ -54,15 +58,31 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
                 onClick = {
                     if (x != null && y != null) {
                         onClose()
-                        core.send(Intent.NewMap(Point(x.toDouble(), y.toDouble())))
+                        val size = Point(x.toDouble(), y.toDouble())
+                        core.send(if (named) Intent.NewMapInCollection(name, size) else Intent.NewMap(size))
                         onCreate()
                     }
                 },
                 Modifier.testTag("create-map"),
-                enabled = x != null && y != null,
+                enabled = x != null && y != null && (!named || isFileName(name)),
             ) { Text("Create") }
         },
         dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
+/** What a map of the open collection is called, saved beside it; none: a map on its own. */
+@Composable
+private fun CollectionName(typed: String, onType: (String) -> Unit) {
+    val wrong = typed.isNotBlank() && !isFileName(typed)
+    OutlinedTextField(
+        value = typed,
+        onValueChange = onType,
+        label = { Text("In the collection as") },
+        supportingText = { Text(if (wrong) NOT_A_NAME else "Empty: a map on its own") },
+        isError = wrong,
+        singleLine = true,
+        modifier = Modifier.testTag("new-map-name"),
     )
 }
 

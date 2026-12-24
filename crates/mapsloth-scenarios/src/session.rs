@@ -95,6 +95,9 @@ fn intents(id: &str) -> Vec<Intent> {
             images: 0,
             ppc: 100,
         }],
+        "new-collection" => vec![Intent::NewCollection],
+        "add-to-collection" => vec![Intent::AddOpenMapToCollection],
+        "save-all" => vec![Intent::SaveAllMaps],
         "undo" => vec![Intent::Undo],
         "redo" => vec![Intent::Redo],
         "tool-wheel" => vec![Intent::ToggleToolWheel(Point::new(
@@ -129,6 +132,7 @@ fn asks(event: &Event) -> bool {
             | Event::AskRestore { .. }
             | Event::AskShrinkMap { .. }
             | Event::AskPacks { .. }
+            | Event::AskMaps { .. }
             | Event::AskImportRestricted { .. }
             | Event::AskUpdateScene { .. }
             | Event::AskReplaceScene { .. }

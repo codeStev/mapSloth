@@ -1,0 +1,12 @@
+# A new map goes into a collection and is saved with all the others.
+press new-map
+answer save
+press new-collection
+expect status starts "New collection in"
+answer save
+press add-to-collection
+expect status "Added 1 map to the collection"
+expect title "Untitled map"
+press add-level
+press save-all
+expect status "Saved 1 map"

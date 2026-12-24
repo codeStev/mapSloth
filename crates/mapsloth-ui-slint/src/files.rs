@@ -68,6 +68,13 @@ pub fn show(event: Event) -> Option<Answer> {
             }
             Some(Answer::Path(dialog.pick_file()))
         }
+        Event::AskMaps { filter } => Some(Answer::Paths(
+            FileDialog::new()
+                .set_title("Add maps to the collection")
+                .add_filter(&filter.name, &filter.extensions)
+                .pick_files()
+                .unwrap_or_default(),
+        )),
         Event::AskPacks { filter } => Some(Answer::Paths(
             FileDialog::new()
                 .set_title("Import Dungeondraft packs")

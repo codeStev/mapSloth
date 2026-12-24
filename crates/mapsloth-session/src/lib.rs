@@ -68,8 +68,8 @@ pub mod app {
         marks::{Entry as LegendEntry, Section as LegendSection, Swatch},
         ports::{
             ASSET_PIXELS_PER_CELL, AssetError, AssetFacets, AssetImages, AssetLibrary,
-            AssetLocation, AssetLookup, AssetQuery, AssetSummary, DecodedImage, IdGenerator, Marks,
-            NoAssets, PrefabStore, RecoveryStore, SceneRepository, Viewport,
+            AssetLocation, AssetLookup, AssetQuery, AssetSummary, CollectionStore, DecodedImage,
+            IdGenerator, Marks, NoAssets, PrefabStore, RecoveryStore, SceneRepository, Viewport,
         },
         secrets::{Kept, MemorySecretStore, Secret, SecretError, SecretStore},
         selection::{Selection, SelectionColor},

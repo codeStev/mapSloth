@@ -67,24 +67,19 @@ impl SceneRepository for SharedRepository {
     }
 }
 
-/// A collection store the test keeps looking into; the files there are
-/// the repository's maps and the collections.
-pub(crate) struct SharedCollections(
-    Arc<MemorySceneRepository>,
-    pub(crate) MemoryCollectionStore,
-    Broken,
-);
+/// A collection store the test keeps looking into.
+pub(crate) struct SharedCollections(MemoryCollectionStore, Broken);
 
 impl CollectionStore for SharedCollections {
     fn load(&self, path: &Path) -> Result<Collection, RepositoryError> {
-        self.1.load(path)
+        self.0.load(path)
     }
     fn save(&self, collection: &Collection, path: &Path) -> Result<(), RepositoryError> {
-        check(&self.2)?;
-        self.1.save(collection, path)
+        check(&self.1)?;
+        self.0.save(collection, path)
     }
     fn exists(&self, path: &Path) -> bool {
-        self.1.exists(path) || self.0.load(path).is_ok()
+        self.0.exists(path)
     }
 }
 
@@ -426,11 +421,11 @@ impl Fixture {
 
     fn with_parts(tools: Vec<Box<dyn Tool>>, services: Vec<Box<dyn Service>>) -> Self {
         let mut ids = SequentialIdGenerator::default();
-        let (repository, recovery) = (Arc::default(), Arc::default());
+        let repository = Arc::<MemorySceneRepository>::default();
+        let recovery = Arc::<MemoryRecoveryStore>::default();
         let broken = Broken::default();
         let collections = Arc::new(SharedCollections(
-            Arc::clone(&repository),
-            MemoryCollectionStore::default(),
+            MemoryCollectionStore::with_maps(Arc::clone(&repository)),
             Arc::clone(&broken),
         ));
         let prefabs = MemoryPrefabStore::default();

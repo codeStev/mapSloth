@@ -1,0 +1,151 @@
+// The map collection in the right dock (ADR-0119): the maps of a campaign
+// in nested categories. The session keeps it; `src/collection.rs` fills this.
+
+import { Button, IconButton, MenuSurface, ScrollArea, SectionTitle, Select, TextField, Tokens, TreeRow } from "@sloth-ui/components.slint";
+import { MenuEntry, MenuLine } from "widgets.slint";
+
+export struct CollectionRow {
+    name: string,
+    // How many maps, or "unsaved" or "missing".
+    meta: string,
+    depth: int,
+    category: bool,
+    folded: bool,
+    // The map shown.
+    current: bool,
+    picked: bool,
+    missing: bool,
+}
+
+export global CollectionState {
+    // A collection is open.
+    in property <bool> open;
+    in property <[CollectionRow]> rows;
+    // The picked category's or map's name.
+    in-out property <string> picked;
+    in property <bool> category-picked;
+    in property <bool> movable;
+    in property <bool> missing;
+    // Every category; the one the picked entry is in.
+    in property <[string]> categories;
+    in-out property <int> parent;
+    in property <int> unsaved;
+    // The New map dialog's name for a map of the collection.
+    in-out property <string> new-name;
+    callback new();
+    callback open-file();
+    callback close();
+    callback pick(int);
+    callback fold(int);
+    callback new-map(string, int, int);
+    callback add-maps();
+    callback add-open();
+    callback add-category(string);
+    callback rename(string);
+    callback move-to(int);
+    callback step(int);
+    callback remove();
+    callback locate();
+    callback save-all();
+}
+
+export component CollectionPanel inherits VerticalLayout {
+    // Opens the New map dialog.
+    callback new-map();
+    // Something was done: the keys go back to the map.
+    callback done();
+    spacing: Tokens.dense(6px);
+    HorizontalLayout {
+        height: Tokens.dense(28px);
+        spacing: Tokens.dense(6px);
+        SectionTitle { text: "COLLECTION"; vertical-alignment: center; }
+        Text {
+            text: CollectionState.unsaved == 0 ? "" : CollectionState.unsaved + " unsaved";
+            color: Tokens.ink-muted;
+            font-size: 11px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if CollectionState.unsaved > 0: Button {
+            y: (parent.height - self.height) / 2;
+            text: "Save all";
+            clicked => { CollectionState.save-all(); root.done(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: add.width;
+                height: add.height;
+                add := IconButton { glyph: "+"; label: "Add to the collection"; clicked => { menu.show(); } }
+                menu := PopupWindow {
+                    x: parent.width - 260px;
+                    y: parent.height + 2px;
+                    width: 260px;
+                    MenuSurface {
+                        MenuEntry { text: "New map…"; activated => { menu.close(); root.new-map(); } }
+                        MenuEntry { text: "The open map"; activated => { menu.close(); CollectionState.add-open(); root.done(); } }
+                        MenuEntry { text: "Maps from files…"; activated => { menu.close(); CollectionState.add-maps(); root.done(); } }
+                        MenuLine { }
+                        MenuEntry { text: "Category"; activated => { menu.close(); CollectionState.add-category("New category"); root.done(); } }
+                    }
+                }
+            }
+        }
+    }
+    scroll := ScrollArea {
+        // Grows with its rows, then scrolls: the levels below need room too.
+        preferred-height: min(tree.preferred-height, 260px);
+        min-height: min(tree.preferred-height, 84px);
+        max-height: tree.preferred-height;
+        tree := VerticalLayout {
+            width: scroll.visible-width;
+            spacing: Tokens.dense(2px);
+            for row[i] in CollectionState.rows: TreeRow {
+                caret: !row.category ? "" : row.folded ? "closed" : "open";
+                text: row.name;
+                meta: row.meta;
+                depth: row.depth;
+                current: row.current;
+                selected: row.picked;
+                opacity: row.missing ? 0.6 : 1;
+                accessible-role: button;
+                accessible-label: row.name;
+                accessible-action-default => { CollectionState.pick(i); }
+                TouchArea { clicked => { CollectionState.pick(i); root.done(); } }
+                // The caret alone folds.
+                if row.category: TouchArea {
+                    x: 0;
+                    width: 24px + row.depth * 20px;
+                    clicked => { CollectionState.fold(i); root.done(); }
+                }
+            }
+        }
+    }
+    // What the picked entry can do.
+    if CollectionState.category-picked: TextField {
+        property <bool> dirty;
+        text <=> CollectionState.picked;
+        placeholder-text: "Name";
+        edited => { self.dirty = true; }
+        accepted(text) => { self.dirty = false; CollectionState.rename(text); root.done(); }
+        changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; CollectionState.rename(self.text); } }
+    }
+    if CollectionState.movable: HorizontalLayout {
+        spacing: Tokens.dense(6px);
+        Text { text: "In"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; }
+        Select {
+            horizontal-stretch: 1;
+            model: CollectionState.categories;
+            current-index <=> CollectionState.parent;
+            selected => { CollectionState.move-to(self.current-index); root.done(); }
+        }
+    }
+    if CollectionState.movable: HorizontalLayout {
+        spacing: Tokens.dense(6px);
+        Button { text: "Up"; clicked => { CollectionState.step(1); root.done(); } }
+        Button { text: "Down"; clicked => { CollectionState.step(-1); root.done(); } }
+        if CollectionState.missing: Button { text: "Locate…"; clicked => { CollectionState.locate(); root.done(); } }
+        Button { text: "Take out"; kind: "danger"; clicked => { CollectionState.remove(); root.done(); } }
+    }
+    Rectangle { height: 1px; background: Tokens.line; }
+}

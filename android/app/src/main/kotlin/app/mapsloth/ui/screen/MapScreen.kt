@@ -55,6 +55,7 @@ import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AppIcons
 import app.mapsloth.ui.AssetFiles
 import app.mapsloth.ui.ChecklistPanel
+import app.mapsloth.ui.CollectionPanel
 import app.mapsloth.ui.CommandPalette
 import app.mapsloth.ui.ConnectionsDialog
 import app.mapsloth.ui.ExportDialog
@@ -195,6 +196,13 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             val shown = Modifier.width(360.dp).fillMaxHeight()
             if (window.right == RightPanel.LEVELS) {
                 LevelsPanel(core, { window.right = null }, shown.testTag("levels-panel"))
+            } else if (window.right == RightPanel.COLLECTION) {
+                CollectionPanel(
+                    core,
+                    onNewMap = { window.creating = true },
+                    onClose = { window.right = null },
+                    shown.testTag("collection-panel-shown"),
+                )
             } else if (window.right == RightPanel.CHECKLIST) {
                 ChecklistPanel(core, { window.right = null }, shown.testTag("checklist-panel"))
             } else if (parts != null && parts.selected.isNotEmpty()) {
@@ -249,6 +257,14 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
             Modifier.testTag("levels"),
         ) {
             Text(core.levels?.level?.name.orEmpty(), Modifier.testTag("level"), maxLines = 1)
+        }
+        if (core.collection != null) {
+            OutlinedButton(
+                onClick = {
+                    window.right = if (window.right == RightPanel.COLLECTION) null else RightPanel.COLLECTION
+                },
+                Modifier.testTag("collection"),
+            ) { Text("Maps") }
         }
         OutlinedButton(onClick = { window.library = true }, Modifier.testTag("library")) { Text("Library") }
         ViewMenu(core)
