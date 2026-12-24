@@ -189,10 +189,18 @@ private fun AssetFilters(
             }
         }
         val importing = library?.importing == true
-        OutlinedButton(onClick = { core.send(Intent.ImportPacks) }, Modifier.testTag("import-packs"), enabled = !importing) {
+        OutlinedButton(
+            onClick = { core.send(Intent.ImportPacks) },
+            Modifier.testTag("import-packs"),
+            enabled = !importing,
+        ) {
             Text("Import packs")
         }
-        OutlinedButton(onClick = { core.send(Intent.ImportFolder) }, Modifier.testTag("import-folder"), enabled = !importing) {
+        OutlinedButton(
+            onClick = { core.send(Intent.ImportFolder) },
+            Modifier.testTag("import-folder"),
+            enabled = !importing,
+        ) {
             Text("Import images…")
         }
         val count = library?.assets?.size ?: 0
