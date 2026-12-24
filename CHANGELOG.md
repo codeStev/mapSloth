@@ -23,6 +23,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: **⋮ › Find a command…** is the desktop's command palette (tools, commands, stamps and assets by name). With a **keyboard** attached the desktop's shortcuts work, with a **mouse** the wheel zooms (Shift or Alt with it turns what is put down) and the other buttons move the view.
 - **Locked layers**: the lock beside a layer's eye keeps what is on it from being picked or changed; clicks go through to what lies below. Saved with the map, on the desktop and Android; the assistant can lock layers too (MCP `edit_layer`).
 - **Paths and liquids on layers**: the Path and Liquid tools have a **Layer** menu, so a road can cross a river as a bridge, a carpet runner lie on a floor or a pool on a roof. New ones still go on the ground unless you pick a layer; a selected path can be moved to another layer.
+- **Turned floor textures**: the Fill tool's **Turn texture** turns planks or roof tiles; a selected floor can also be made darker (**Shade**) without losing its colours.
+- **Dungeondraft roofs** keep their colours on the shaded side, have their tiles turned along the ridge and get their ridge and edge strips.
 - **Tool wheel**: the mouse's Back button (**View › Tool wheel button** picks another), or the S Pen's side button while hovering on Android, opens a wheel around the pointer with the six tools used last, undo and redo.
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: test builds install as an app of their own, **MapSloth Test** with a red icon, beside the released one; both use the maps and packs in `Documents/MapSloth`.
