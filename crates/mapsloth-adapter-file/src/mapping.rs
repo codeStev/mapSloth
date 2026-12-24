@@ -300,8 +300,13 @@ fn flat_to_domain(mut doc: MapDocument) -> Result<Scene> {
         })
         .collect::<Result<Vec<_>>>()?;
     let terrain = doc.terrain.as_ref().map(terrain).transpose()?;
-    let fluids = doc.fluids.iter().map(fluid).collect::<Result<Vec<_>>>()?;
-    let paths = doc.paths.iter().map(path).collect::<Result<Vec<_>>>()?;
+    let mut fluids = doc.fluids.iter().map(fluid).collect::<Result<Vec<_>>>()?;
+    let mut paths = doc.paths.iter().map(path).collect::<Result<Vec<_>>>()?;
+    // On a layer that isn't there they wouldn't show: back to the ground.
+    let on = fluids.iter_mut().map(|f| &mut f.layer);
+    for layer in on.chain(paths.iter_mut().map(|p| &mut p.layer)) {
+        *layer = layer.filter(|id| layers.iter().any(|l| l.id == *id));
+    }
     let portals = doc.portals.iter().map(portal).collect::<Result<Vec<_>>>()?;
     let (width, height) = (doc.bounds.width, doc.bounds.height);
     if !(1.0..=MAX_MAP_CELLS).contains(&width) || !(1.0..=MAX_MAP_CELLS).contains(&height) {
@@ -722,9 +727,15 @@ fn note(n: &NoteDto) -> Result<Note> {
     })
 }
 
+/// The layer a path or liquid is on (none: the ground).
+fn on_layer(layer: Option<&str>) -> Result<Option<LayerId>> {
+    layer.map(|l| id(l, "layer").map(LayerId)).transpose()
+}
+
 fn fluid(f: &FluidDto) -> Result<Fluid> {
     Ok(Fluid {
         id: FluidId(id(&f.id, "fluid")?),
+        layer: on_layer(f.layer.as_deref())?,
         kind: match f.kind.as_str() {
             "water" => FluidKind::Water,
             "lava" => FluidKind::Lava,
@@ -748,6 +759,7 @@ fn fluid(f: &FluidDto) -> Result<Fluid> {
 fn path(p: &PathDto) -> Result<Path> {
     Ok(Path {
         id: PathId(id(&p.id, "path")?),
+        layer: on_layer(p.layer.as_deref())?,
         points: points_of(&p.points),
         width: p.width,
         texture: ContentHash::parse(&p.texture)
@@ -961,6 +973,7 @@ fn fluid_dto(f: &Fluid) -> Result<FluidDto> {
     let ring = |r: &[Point]| r.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
     Ok(FluidDto {
         id: uuid(f.id.0),
+        layer: f.layer.map(|l| uuid(l.0)),
         polygon: ring(&f.polygon),
         holes: f.holes.iter().map(|h| ring(h)).collect(),
         kind: match &f.kind {
@@ -990,6 +1003,7 @@ fn fluid_dto(f: &Fluid) -> Result<FluidDto> {
 fn path_dto(p: &Path) -> Result<PathDto> {
     Ok(PathDto {
         id: uuid(p.id.0),
+        layer: p.layer.map(|l| uuid(l.0)),
         points: p.points.iter().map(|q| [q.x, q.y]).collect(),
         width: p.width,
         texture: p.texture.as_str().to_string(),

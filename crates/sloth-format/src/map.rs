@@ -344,6 +344,10 @@ fn full() -> String {
 pub struct FluidDto {
     /// Stable id (UUID).
     pub id: String,
+    /// The layer it is on (id); absent: the ground, above the leading
+    /// `raster` layers (ADR-0123).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
     /// Outline in grid units.
     pub polygon: Vec<[f64; 2]>,
     /// Islands inside the outline.
@@ -493,6 +497,10 @@ fn ten() -> f64 {
 pub struct PathDto {
     /// Stable id (UUID).
     pub id: String,
+    /// The layer it is on (id); absent: the ground, above the leading
+    /// `raster` layers (ADR-0123).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
     /// Control points in grid units.
     pub points: Vec<[f64; 2]>,
     /// Width in grid units.
