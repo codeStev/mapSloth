@@ -275,7 +275,7 @@ private fun Opacity(opacity: Double, revision: ULong, onDone: (Double) -> Unit) 
  * Done leaves it). [revision]: a refused value makes way for [value].
  */
 @Composable
-private fun CommitField(
+internal fun CommitField(
     label: String,
     value: String,
     revision: ULong,
@@ -305,7 +305,7 @@ private fun RemoveButton(label: String, enabled: Boolean, modifier: Modifier, on
 }
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
 }
 

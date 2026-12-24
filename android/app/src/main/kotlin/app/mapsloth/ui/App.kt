@@ -8,13 +8,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.screen.MapScreen
+import app.mapsloth.ui.screen.PrintScreen
 import app.mapsloth.ui.screen.StartScreen
 
-/** The start screen, or the open map. */
+/** The start screen, or the open map (in print mode: its print). */
 @Composable
 fun App(core: Core) {
     var onMap by remember { mutableStateOf(false) }
-    if (onMap) {
+    val print = core.print.view
+    if (onMap && print?.active == true) {
+        PrintScreen(core, print)
+    } else if (onMap) {
         MapScreen(core, onBack = { onMap = false })
     } else {
         StartScreen(core, onOpen = { onMap = true })

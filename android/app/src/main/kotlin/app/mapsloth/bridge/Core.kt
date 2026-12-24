@@ -38,6 +38,9 @@ import uniffi.mapsloth_session.ViewSwitches
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/** A map file's extension. */
+private const val MAP = "slothmap"
+
 /**
  * The Rust session (ADR-0098) and what the Compose UI shows of it. Intents
  * go in on the main thread; questions come back as events and wait in
@@ -52,6 +55,8 @@ class Core(
     vault: Vault,
     /** Whose certificates count when talking to a relay. */
     roots: Roots,
+    /** Hands PDFs to a printer. */
+    private val printer: Printer,
     /** Hands exports to other apps. */
     private val sharer: Sharer,
 ) {
@@ -189,6 +194,9 @@ class Core(
     /** Where exports go, each into a folder of its own. */
     private val exports = File(folder, "Exports")
 
+    /** Where a file with [extension] is saved: maps in the shared folder, prints with the exports. */
+    fun saveFolder(extension: String): File = if (extension == MAP) folder else exports
+
     /** An export is running. */
     var exporting by mutableStateOf(false)
         private set
@@ -222,6 +230,12 @@ class Core(
 
     /** Sending to a running VTT. */
     val vtt = Vtt { send(it) }
+
+    /** Print mode. */
+    val print = Print(session.printForm(), session.printPosters(), session.printPapers()) { send(it) }
+
+    /** The session's print revision shown. */
+    private var printShown: ULong? = null
 
     /** The session's VTT revision shown. */
     private var vttShown: ULong? = null
@@ -324,12 +338,17 @@ class Core(
 
     private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
 
+    /** Hands [pdf] to a printer. */
+    fun print(pdf: File) = printer.print(pdf)
+
     /** Hands [files] to other apps. */
     fun share(files: List<File>) = sharer.share(files)
 
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {
         val question = questions.removeFirstOrNull()
+        // Rust writes the file, not the folder it goes into.
+        if (answer is Answer.Path) answer.v1?.let { File(it).parentFile?.mkdirs() }
         send(Intent.Answer(answer))
         // A restored copy is the open map now: show it.
         if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
@@ -398,9 +417,14 @@ class Core(
         checklist = session.checklist()
         walls = session.wallFindings()
         legend = session.legend()
-        val revision = session.vttRevision()
-        if (revision != vttShown) {
-            vttShown = revision
+        val prints = session.printRevision()
+        if (prints != printShown) {
+            printShown = prints
+            print.view = session.printView()
+        }
+        val sends = session.vttRevision()
+        if (sends != vttShown) {
+            vttShown = sends
             vtt.view = session.vttView()
             vtt.connections = session.connView()
         }
