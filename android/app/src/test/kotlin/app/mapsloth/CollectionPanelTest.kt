@@ -51,7 +51,7 @@ class CollectionPanelTest {
         compose.onNodeWithTag("more").performClick()
         compose.onNodeWithTag("collection-panel").performClick()
         press("new-collection")
-        compose.onNodeWithText("New collection").assertExists()
+        compose.onNodeWithText("Save the collection").assertExists()
         compose.onNodeWithTag("save-confirm").performClick()
         compose.waitForIdle()
         assertTrue(File(folder, "Campaign.slothcollection").exists())
@@ -107,6 +107,21 @@ class CollectionPanelTest {
         assertEquals(listOf("0 Campaign 2 maps", "1 Wilds 1 map", "2 cave", "1 tower"), rows())
         press("fold:Wilds")
         assertEquals(3, rows().size)
+    }
+
+    @Test
+    fun aPackedCollectionUnpacksIntoAFolderOfItsOwn() {
+        newMap("gate")
+        press("pack-collection")
+        compose.onNodeWithTag("save-confirm").performClick()
+        compose.waitForIdle()
+        press("open-collection")
+        val packed = "pick-collection:Campaign (packed)"
+        compose.waitUntil { compose.onAllNodesWithTag(packed).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(packed).performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("0 Campaign 1 map", "1 gate"), rows())
+        assertTrue(File(folder, "Campaign (packed)/gate.slothmap").exists())
     }
 
     @Test

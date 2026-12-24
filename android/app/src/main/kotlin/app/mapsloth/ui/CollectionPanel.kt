@@ -190,6 +190,7 @@ private fun Whole(view: CollectionView, send: (Intent) -> Unit) {
     Wide(save, tag = "save-all", enabled = unsaved > 0) {
         send(Intent.SaveAllMaps)
     }
+    Wide("Pack into one file…", tag = "pack-collection") { send(Intent.PackCollection) }
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
     TextButton({ send(Intent.CloseCollection) }, Modifier.testTag("close-collection")) { Text("Close the collection") }

@@ -339,17 +339,92 @@ impl Session {
         );
     }
 
+    /// Opens the collection in `path`; a packed one is unpacked beside it
+    /// first.
     pub(crate) fn open_collection_picked(&mut self, path: &Path) {
-        match self.ports.collections.load(path) {
-            Ok(collection) => {
-                self.set_status(format!("Opened the collection {}", path.display()));
-                self.set_collection(path.to_path_buf(), collection);
+        let store = &self.ports.collections;
+        let opened = store.unpack(path).and_then(|unpacked| {
+            let file = unpacked.clone().unwrap_or_else(|| path.to_path_buf());
+            Ok((store.load(&file)?, file, unpacked.is_some()))
+        });
+        match opened {
+            Ok((collection, file, unpacked)) => {
+                let folder = file.parent().unwrap_or(&file).display();
+                self.set_status(if unpacked {
+                    format!("Unpacked the collection into {folder}")
+                } else {
+                    format!("Opened the collection {}", file.display())
+                });
+                self.set_collection(file, collection);
             }
             Err(e) => self.fail(
                 "Could not open the collection",
                 format!("{}: {e}", path.display()),
             ),
         }
+    }
+
+    pub(crate) fn pack_collection(&mut self) {
+        let Some(path) = self.collection_path() else {
+            return;
+        };
+        let request = PathRequest::Save {
+            suggested: format!("{} (packed).{EXTENSION}", stem(path)),
+            filter: Self::collection_filter(),
+        };
+        self.ask(Event::AskPath(request), Pending::PackCollection);
+    }
+
+    pub(crate) fn pack_collection_picked(&mut self, mut to: PathBuf) {
+        let Some(open) = &self.collections.open else {
+            return;
+        };
+        if to.extension().is_none() {
+            to.set_extension(EXTENSION);
+        }
+        if to == open.path {
+            self.fail(
+                "Could not pack the collection",
+                "That is the collection itself: choose another name for the packed file.".into(),
+            );
+            return;
+        }
+        let all = open.collection.maps().len();
+        match self
+            .ports
+            .collections
+            .pack(&open.collection, &open.path, &to)
+        {
+            Ok(left_out) => {
+                let mut status = format!(
+                    "Packed {} into {}",
+                    maps_text(all.saturating_sub(left_out)),
+                    to.display()
+                );
+                if left_out > 0 {
+                    status += &format!(" – {} missing", maps_text(left_out));
+                }
+                let unsaved = self.unsaved_in_collection();
+                if unsaved > 0 {
+                    status += &format!(" – {} as last saved", maps_text(unsaved));
+                }
+                self.set_status(status);
+            }
+            Err(e) => self.fail(
+                "Could not pack the collection",
+                format!("{}: {e}", to.display()),
+            ),
+        }
+    }
+
+    /// How many of the collection's maps have unsaved changes.
+    fn unsaved_in_collection(&self) -> usize {
+        let aside = self.collections.aside.iter().map(|a| &a.document);
+        let maps = self.collection_maps();
+        aside
+            .chain([&self.document])
+            .filter(|d| d.is_dirty() && d.path().is_some_and(|p| maps.iter().any(|m| m == p)))
+            .count()
     }
 
     /// Opens the collection the last run had open, if it is still there.

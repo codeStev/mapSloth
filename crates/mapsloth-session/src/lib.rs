@@ -181,6 +181,9 @@ pub enum Intent {
     LocateCollectionMap,
     /// Save every map with unsaved changes that has a file.
     SaveAllMaps,
+    /// Writes the collection with its maps as one file, asking where
+    /// (ADR-0120).
+    PackCollection,
     /// Offer the recovery copies left by an earlier run, one after another.
     OfferRecoveries,
     /// The autosave timer fired (ADR-0029).
@@ -771,6 +774,8 @@ enum Pending {
     NewCollection,
     /// The collection to open.
     OpenCollection,
+    /// Where the packed collection goes.
+    PackCollection,
     /// The maps to add to the collection.
     CollectionMaps,
     /// Where this missing map is now.
@@ -949,6 +954,7 @@ impl Session {
             Intent::RemoveFromCollection => self.remove_from_collection(),
             Intent::LocateCollectionMap => self.locate_collection_map(),
             Intent::SaveAllMaps => self.save_all_maps(),
+            Intent::PackCollection => self.pack_collection(),
             Intent::OfferRecoveries => self.offer_recoveries(),
             Intent::AutosaveTick => self.autosave_tick(),
             Intent::Answer(answer) => self.answer(answer, cx),
@@ -1152,6 +1158,9 @@ impl Session {
             }
             (Pending::NewCollection, Answer::Path(Some(path))) => {
                 self.new_collection_picked(path, cx.ids);
+            }
+            (Pending::PackCollection, Answer::Path(Some(path))) => {
+                self.pack_collection_picked(path);
             }
             (Pending::OpenCollection, Answer::Path(Some(path))) => {
                 self.open_collection_picked(&path);

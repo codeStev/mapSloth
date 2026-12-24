@@ -390,3 +390,31 @@ fn a_portal_finds_its_map_in_the_collection_after_it_moved() {
     let target = &f.session.document().scene().portal(door).unwrap().target;
     assert!(matches!(target, Target::Elsewhere { .. }));
 }
+
+#[test]
+fn a_packed_collection_is_opened_unpacked() {
+    let mut f = campaign(&["gate", "inn"]);
+    pick(&mut f, "gate");
+    f.send(Intent::AddLevel { below: false });
+    let pack = |f: &mut Fixture, to: &str| {
+        let asked = f.send(Intent::PackCollection);
+        let [Event::AskPath(PathRequest::Save { suggested, .. })] = asked.as_slice() else {
+            panic!("asks where to: {asked:?}");
+        };
+        assert_eq!(suggested, "campaign (packed).slothcollection");
+        f.send(Intent::Answer(Answer::Path(Some(to.into()))))
+    };
+    let refused = pack(&mut f, FILE);
+    assert!(matches!(refused.as_slice(), [Event::Error { .. }]));
+    assert_eq!(pack(&mut f, "/share/trip"), vec![]);
+    assert_eq!(
+        status(&mut f),
+        "Packed 2 maps into /share/trip.slothcollection – 1 map as last saved"
+    );
+
+    f.send(Intent::OpenCollection);
+    let packed = Some("/share/trip.slothcollection".into());
+    assert_eq!(f.send(Intent::Answer(Answer::Path(packed))), vec![]);
+    assert_eq!(status(&mut f), "Unpacked the collection into /share/trip");
+    assert_eq!(rows(&f).len(), 3);
+}

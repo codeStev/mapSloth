@@ -9,6 +9,7 @@ pub mod collection;
 pub mod container;
 pub mod error;
 pub mod map;
+pub mod packed;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod version;
@@ -24,4 +25,5 @@ pub use map::{
     LightDto, MapDocument, NoteDto, ObjectDto, PaintDto, PathDto, PortalDto, PortalEndDto,
     TerrainDto, WallDto,
 };
+pub use packed::{pack_collection_file, packed_name, unpack_collection_file};
 pub use version::SCHEMA_VERSION;

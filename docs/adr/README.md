@@ -131,3 +131,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0117](0117-asset-packs-from-network-shares.md) | Asset packs from network shares on Android | Proposed |
 | [0118](0118-image-formats-for-file-exports.md) | Image formats for file exports | Proposed |
 | [0119](0119-map-collections.md) | Map collections | Proposed |
+| [0120](0120-packed-collections.md) | Packed collections | Proposed |
