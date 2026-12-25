@@ -633,6 +633,8 @@ pub struct DrawWall {
     /// How thick it is drawn, in cells (default: as thick as its texture
     /// is high).
     pub thickness: Option<f64>,
+    /// Whether it casts a soft shadow where it is drawn (default: no).
+    pub shadow: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]

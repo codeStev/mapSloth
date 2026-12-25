@@ -526,6 +526,7 @@ async fn a_room_gets_a_door_and_a_light() {
             blocks: None,
             texture: None,
             thickness: None,
+            shadow: None,
         }))
         .await,
     );
@@ -1036,6 +1037,7 @@ async fn notes_lights_and_doors_are_edited() {
             blocks: None,
             texture: None,
             thickness: None,
+            shadow: None,
         }))
         .await,
     );
@@ -1416,6 +1418,7 @@ async fn wall_mounted_assets_hang_on_walls() {
             blocks: None,
             texture: None,
             thickness: None,
+            shadow: None,
         }))
         .await,
     );
@@ -1463,6 +1466,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: None,
             thickness: None,
+            shadow: None,
         }))
         .await,
     );
@@ -1473,6 +1477,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: Some("terrain".into()),
             texture: None,
             thickness: None,
+            shadow: None,
             one_way: Some("left".into()),
             proximity: Some("near".into()),
             proximity_distance: Some(3.0),
@@ -1497,6 +1502,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: Some(texture.clone()),
             thickness: Some(0.4),
+            shadow: Some(true),
             one_way: None,
             proximity: None,
             proximity_distance: None,
@@ -1504,6 +1510,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
         .await,
     );
     assert_eq!(listed(&t, "walls").await[0]["thickness"], 0.4);
+    assert_eq!(listed(&t, "walls").await[0]["shadow"], true);
     json_of(
         &t.edit_wall(Parameters(EditWall {
             id: wall["id"].as_str().unwrap().into(),
@@ -1511,6 +1518,7 @@ async fn walls_paths_fills_and_portals_are_edited() {
             blocks: None,
             texture: None,
             thickness: Some(0.0),
+            shadow: Some(true),
             one_way: None,
             proximity: None,
             proximity_distance: None,
@@ -2330,6 +2338,7 @@ async fn overlapping_walls_are_found_and_fixed() {
                 blocks: None,
                 texture: None,
                 thickness: None,
+                shadow: None,
             }))
             .await,
         );
@@ -2474,6 +2483,7 @@ async fn walls_and_other_elements_are_selected() {
             blocks: None,
             texture: None,
             thickness: None,
+            shadow: None,
         }))
         .await,
     );

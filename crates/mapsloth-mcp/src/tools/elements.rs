@@ -23,6 +23,7 @@ impl MapSlothMcp {
                             "blocks": blocking_name(w.blocks),
                             "texture": w.style.as_ref().map(ContentHash::as_str),
                             "thickness": walls::drawn_thickness(cx.assets, w),
+                            "shadow": w.shadow,
                             "one_way": w.one_way.map(|s| match s {
                                 OneWay::Left => "left",
                                 OneWay::Right => "right",
@@ -180,6 +181,7 @@ impl MapSlothMcp {
             let look = WallLook {
                 style,
                 thickness: p.thickness,
+                shadow: p.shadow.unwrap_or(false),
             };
             match walls::add_styled_wall(cx.editor, cx.ids, &snaps, blocks, look) {
                 Ok(id) => ok(json!({ "id": id_text(id.0) })),
@@ -234,6 +236,9 @@ impl MapSlothMcp {
             if let (Some(t), true) = (p.thickness, result.is_ok()) {
                 // 0 (or less): back to the texture's thickness.
                 result = walls::set_thickness(cx.editor, id, Some(t).filter(|t| *t > 0.0));
+            }
+            if let (Some(on), true) = (p.shadow, result.is_ok()) {
+                result = walls::set_shadow(cx.editor, id, on);
             }
             let changes_senses =
                 p.one_way.is_some() || p.proximity.is_some() || p.proximity_distance.is_some();
