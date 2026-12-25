@@ -91,6 +91,7 @@ fn services(dirs: &Dirs) -> Result<Services, String> {
         prefabs,
         links,
         printer,
+        packager,
     } = wire(dirs, None, Files::default())?;
     let mcp = McpService::new(Ports {
         images: Arc::clone(&images),
@@ -119,6 +120,7 @@ fn services(dirs: &Dirs) -> Result<Services, String> {
         links,
         secrets: Some(Arc::new(SystemSecretStore::new(dirs.config.clone()))),
         printer,
+        packager,
     })
 }
 

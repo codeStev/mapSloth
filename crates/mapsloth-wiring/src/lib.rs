@@ -19,12 +19,12 @@ use mapsloth_application::{
     settings::SettingsStore,
 };
 pub use mapsloth_export_foundry::Roots;
-use mapsloth_export_foundry::{FoundryExporter, FoundryVttLink};
+use mapsloth_export_foundry::{FoundryExporter, FoundryMapPackager, FoundryVttLink};
 use mapsloth_export_image::ImageExporter;
 use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
-use mapsloth_plugin_api::{Exporter, Importer, PrintWriter, Tool, VttLink};
+use mapsloth_plugin_api::{Exporter, Importer, MapPackager, PrintWriter, Tool, VttLink};
 use mapsloth_session::OpenLibrary;
 use uuid::Uuid;
 
@@ -97,6 +97,8 @@ pub struct Wired {
     pub links: Vec<Arc<dyn VttLink>>,
     /// Writes printed posters.
     pub printer: Arc<dyn PrintWriter>,
+    /// Writes map collections for a VTT (ADR-0132).
+    pub packager: Arc<dyn MapPackager>,
 }
 
 /// The settings store in `dirs` (also read before anything else is wired,
@@ -145,6 +147,7 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
             roots.map_or_else(FoundryVttLink::default, FoundryVttLink::with_roots),
         )],
         printer: Arc::new(PdfPrintWriter),
+        packager: Arc::new(FoundryMapPackager::default()),
     })
 }
 

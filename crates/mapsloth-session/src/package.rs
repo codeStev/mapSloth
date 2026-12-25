@@ -1,0 +1,179 @@
+//! The open collection as one file a VTT installs (ADR-0132): its maps
+//! are baked and written one after the other on a background job, as they
+//! are now, unsaved changes included.
+
+use std::{path::PathBuf, sync::Arc};
+
+use mapsloth_application::{bake::LibraryLookup, ports::SceneRepository};
+use mapsloth_domain::{
+    collection::{Category, Collection},
+    scene::Scene,
+};
+use mapsloth_plugin_api::{ImageFormat, MapPackager, MapSource, PackageInfo, PackageJob};
+
+use crate::{
+    Event, FileFilter, PathRequest, Pending, Session, collections::maps_text, export::left_out,
+};
+
+/// A packaging waiting for the file to write.
+#[derive(Clone)]
+pub(crate) struct PendingPackage {
+    packager: Arc<dyn MapPackager>,
+    ppc: u32,
+}
+
+/// A map for the job: what is open, or a file to read.
+enum Source {
+    Open(Box<Scene>),
+    File(PathBuf),
+}
+
+impl Source {
+    /// The map under the name the collection shows.
+    fn load(self, maps: &dyn SceneRepository, name: &str) -> Result<Scene, String> {
+        let mut scene = match self {
+            Self::Open(scene) => *scene,
+            Self::File(path) => maps.load(&path).map_err(|e| e.to_string())?,
+        };
+        scene.name = name.into();
+        Ok(scene)
+    }
+}
+
+/// Every map of `collection` with the categories it is in, in the order
+/// shown.
+fn placed(collection: &Collection) -> Vec<(Vec<String>, PathBuf, String)> {
+    fn visit(c: &Category, above: &[String], out: &mut Vec<(Vec<String>, PathBuf, String)>) {
+        for inner in &c.categories {
+            let mut path = above.to_vec();
+            path.push(inner.name.clone());
+            visit(inner, &path, out);
+        }
+        let maps = c.maps.iter();
+        out.extend(maps.map(|m| (above.to_vec(), m.file.clone(), m.name())));
+    }
+    let mut out = Vec::new();
+    visit(collection.root(), &[], &mut out);
+    out
+}
+
+impl Session {
+    /// Packages the collection with images in the `images`th format at
+    /// `ppc` pixels per cell: asks for the file first.
+    pub(crate) fn package_collection(&mut self, images: usize, ppc: u32) {
+        let Some(collection) = self.open_collection_ref() else {
+            return;
+        };
+        if self.exporting {
+            self.set_status("An export is still running".into());
+            return;
+        }
+        if collection.maps().is_empty() {
+            self.set_status("The collection has no maps yet".into());
+            return;
+        }
+        let packager = Arc::clone(&self.ports.packager);
+        let request = PathRequest::Save {
+            suggested: format!("{}.{}", collection.root().name, packager.extension()),
+            filter: FileFilter {
+                name: packager.name().into(),
+                extensions: vec![packager.extension().into()],
+            },
+        };
+        let images = ImageFormat::ALL.get(images).copied().unwrap_or_default();
+        let packager = packager.with_images(images);
+        self.ask(
+            Event::AskPath(request),
+            Pending::PackageCollection(PendingPackage { packager, ppc }),
+        );
+    }
+
+    /// Bakes and writes on a job.
+    pub(crate) fn package_path_picked(&mut self, pending: PendingPackage, mut path: PathBuf) {
+        let Some(collection) = self.open_collection_ref() else {
+            return;
+        };
+        let PendingPackage { packager, ppc } = pending;
+        if path.extension().is_none() {
+            path.set_extension(packager.extension());
+        }
+        let root = collection.root();
+        let about = PackageInfo {
+            id: root.id.0,
+            name: root.name.clone(),
+        };
+        let all = placed(collection);
+        let count = all.len();
+        let sources: Vec<_> = all
+            .into_iter()
+            .filter(|(_, file, _)| self.ports.collections.exists(file))
+            .map(|(categories, file, name)| {
+                let source = match self.open_document(&file) {
+                    Some(document) => Source::Open(Box::new(document.scene().clone())),
+                    None => Source::File(file),
+                };
+                (categories, name, source)
+            })
+            .collect();
+        let gone = count - sources.len();
+        let open_library = Arc::clone(&self.ports.open_library);
+        let images = Arc::clone(&self.ports.images);
+        let maps = Arc::clone(&self.ports.repository);
+        self.exporting = true;
+        self.set_status(format!(
+            "Packaging {} at {ppc} px per cell…",
+            maps_text(sources.len())
+        ));
+        self.spawn(move |report| {
+            let total = sources.len();
+            let maps = maps.as_ref();
+            let sources = sources
+                .into_iter()
+                .map(|(categories, name, source)| MapSource {
+                    categories,
+                    name: name.clone(),
+                    load: Box::new(move || source.load(maps, &name)),
+                })
+                .collect();
+            let result = open_library()
+                .map_err(|e| e.to_string())
+                .and_then(|library| {
+                    let job = PackageJob {
+                        packager: packager.as_ref(),
+                        assets: &LibraryLookup::new(library.as_ref()),
+                        images: images.as_ref(),
+                        pixels_per_cell: ppc,
+                    };
+                    job.run(&about, &path, sources, &mut |done, name| {
+                        let text = format!("Packaging map {} of {total}: {name}…", done + 1);
+                        report.send(move |session| session.set_status(text));
+                    })
+                    .map_err(|e| e.to_string())
+                });
+            report.send(move |session| {
+                session.exporting = false;
+                match result {
+                    Ok(done) => {
+                        let gone = match gone {
+                            0 => String::new(),
+                            n => format!(" – {} missing", maps_text(n)),
+                        };
+                        session.set_status(format!(
+                            "Packaged {} into {}{gone}{}",
+                            maps_text(done.maps),
+                            path.display(),
+                            left_out(done.missing)
+                        ));
+                        session
+                            .events
+                            .push_back(Event::Exported { files: vec![path] });
+                    }
+                    Err(e) => {
+                        session.fail("Packaging failed", e.clone());
+                        session.set_status(format!("Packaging failed: {e}"));
+                    }
+                }
+            });
+        });
+    }
+}

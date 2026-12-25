@@ -40,6 +40,7 @@ use mapsloth_plugin_api::{
 
 use super::*;
 use crate::pack_tests::NotePackBuilder;
+use crate::package_tests::NoteMapPackager;
 
 /// Whether writing fails (a full disk).
 type Broken = Arc<AtomicBool>;
@@ -465,6 +466,7 @@ impl Fixture {
             open_library: Arc::new(|| Ok(Box::new(PackLibrary) as Box<dyn AssetLibrary + Send>)),
             images: Arc::new(Grey),
             printer: Arc::new(PagePrinter),
+            packager: Arc::new(NoteMapPackager::default()),
             links: vec![link.clone() as Arc<dyn VttLink>],
             secrets: secrets.clone(),
             services,
