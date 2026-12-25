@@ -9,7 +9,7 @@ pub mod preview;
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -156,6 +156,27 @@ pub struct PrintPreview {
     pub joined_back: Vec<Composed>,
     /// Every sheet.
     pub sheets: Vec<Composed>,
+}
+
+/// A print written for a printer: its pages are laid out for the paper,
+/// to be printed at their actual size.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PrintFile {
+    /// The PDF.
+    pub file: PathBuf,
+    /// The paper, upright, in mm.
+    pub paper: Paper,
+    /// Printed on both sides, front and back pages alternating.
+    pub two_sided: bool,
+    /// Turned over its short edge rather than its long one.
+    pub short_edge: bool,
+}
+
+/// What a written print says and tells the UI.
+struct Written {
+    message: String,
+    event: Event,
 }
 
 /// The poster sizes after *Suggested*, by name.
@@ -843,6 +864,61 @@ impl Session {
         if path.extension().is_none() {
             path.set_extension(self.ports.printer.extension());
         }
+        self.write_print(path, |path, _, missing| Written {
+            message: format!("Saved the print to {}{missing}", path.display()),
+            event: Event::Exported { files: vec![path] },
+        });
+    }
+
+    /// Writes the print into `folder`, for a printer.
+    pub(crate) fn print_now(&mut self, form: PrintForm, folder: &Path) {
+        if self.print.saving {
+            return;
+        }
+        self.take_print_form(form);
+        if let Err(e) = std::fs::create_dir_all(folder) {
+            self.fail("Printing failed", format!("{}: {e}", folder.display()));
+            return;
+        }
+        // The printer's queue shows the file's name.
+        let name: String = self
+            .document
+            .scene()
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || " -_".contains(c) {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .take(80)
+            .collect();
+        let name = match name.trim() {
+            "" => "Poster",
+            name => name,
+        };
+        let path = folder.join(format!("{name}.{}", self.ports.printer.extension()));
+        let sheets = asked(&self.print.form).settings;
+        self.write_print(path, move |file, two_sided, missing| Written {
+            message: format!("The print is ready{missing}"),
+            event: Event::PrintReady(PrintFile {
+                file,
+                paper: sheets.sheets.piece.portrait(),
+                two_sided,
+                short_edge: sheets.flip == Flip::ShortEdge,
+            }),
+        });
+    }
+
+    /// Writes the print to `path` on a job. `done` gets the path, whether
+    /// it is printed on both sides and a note on missing assets.
+    fn write_print(
+        &mut self,
+        path: PathBuf,
+        done: impl FnOnce(PathBuf, bool, &str) -> Written + Send + 'static,
+    ) {
         let work = self.work();
         let printer = Arc::clone(&self.ports.printer);
         self.print.saving = true;
@@ -862,26 +938,28 @@ impl Session {
                         },
                     )
                     .map_err(|e| e.to_string())?;
-                Ok(baker.missing().len())
+                Ok((baker.missing().len(), plan.duplex()))
             });
-            let message = match &result {
-                Ok(0) => format!("Saved the print to {}", path.display()),
-                Ok(n) => format!(
-                    "Saved the print to {} ({n} missing asset{} left out)",
-                    path.display(),
-                    if *n == 1 { "" } else { "s" }
-                ),
-                Err(e) => format!("Printing failed: {e}"),
-            };
-            let written = path.clone();
-            let failed = result.err();
+            let result = result.map(|(missing, two_sided)| {
+                let missing = match missing {
+                    0 => String::new(),
+                    1 => " (1 missing asset left out)".into(),
+                    n => format!(" ({n} missing assets left out)"),
+                };
+                done(path, two_sided, &missing)
+            });
             report.send(move |session| {
-                match failed {
-                    Some(e) => session.fail("Printing failed", e),
-                    None => session.events.push_back(Event::Exported {
-                        files: vec![written],
-                    }),
-                }
+                let message = match result {
+                    Ok(written) => {
+                        session.events.push_back(written.event);
+                        written.message
+                    }
+                    Err(e) => {
+                        let message = format!("Printing failed: {e}");
+                        session.fail("Printing failed", e);
+                        message
+                    }
+                };
                 session.print.saving = false;
                 session.print.revision += 1;
                 session.set_status(message);

@@ -199,6 +199,7 @@ pub fn show(event: Event) -> Option<Answer> {
         // The user picked the file; the status line says it's written.
         Event::Exported { .. }
         | Event::PreviewSound(_)
+        | Event::PrintReady(_)
         | Event::LibraryImported
         | Event::FillSendFields { .. }
         | Event::FillConnFields { .. }

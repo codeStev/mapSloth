@@ -791,3 +791,24 @@ mod scale {
         assert_eq!(cell_text(7.35), "7.35");
     }
 }
+
+#[test]
+fn one_sided_pages_of_a_double_sided_print_get_a_blank_back() {
+    // Two posters, only the first with a back.
+    let job = job(
+        &[level(0, 10.0, 8.0), level(1, 10.0, 8.0)],
+        &[level(2, 10.0, 8.0)],
+        Grouping::Separately,
+    );
+    let plan = plan(&job, &duplex_settings()).unwrap();
+    assert!(plan.duplex() && !plan.posters[1].duplex());
+    let pages = plan.pages();
+    assert_eq!(pages.len() % 2, 0);
+    let backs: Vec<PageKind> = pages.iter().skip(1).step_by(2).map(|p| p.kind).collect();
+    assert!(backs.iter().all(|k| matches!(
+        k,
+        PageKind::DuplexTest | PageKind::Back(_) | PageKind::Blank
+    )));
+    let blank = backs.iter().filter(|k| **k == PageKind::Blank).count();
+    assert_eq!(blank, plan.posters[1].pages.len());
+}

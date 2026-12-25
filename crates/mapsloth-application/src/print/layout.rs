@@ -499,13 +499,36 @@ pub struct PrintPlan {
 }
 
 impl PrintPlan {
-    /// Every page, in printing order.
+    /// Whether any poster is printed on both sides.
+    pub fn duplex(&self) -> bool {
+        self.posters.iter().any(PrintLayout::duplex)
+    }
+
+    /// Every page, in printing order. In a double-sided print, one-sided
+    /// pages (overlays, a poster without a back) get a blank back, so
+    /// front and back alternate throughout.
     pub fn pages(&self) -> Vec<Page> {
-        self.posters
-            .iter()
-            .flat_map(|p| p.pages.clone())
-            .chain(self.overlays.iter().cloned())
-            .collect()
+        let backs = self.duplex();
+        let one_sided = |page: &Page| {
+            let blank = backs.then(|| Page {
+                paper: page.paper,
+                kind: PageKind::Blank,
+                upside_down: false,
+                offset: PointMm::default(),
+                items: Vec::new(),
+            });
+            std::iter::once(page.clone()).chain(blank)
+        };
+        let mut pages = Vec::new();
+        for poster in &self.posters {
+            if poster.duplex() {
+                pages.extend(poster.pages.iter().cloned());
+            } else {
+                pages.extend(poster.pages.iter().flat_map(one_sided));
+            }
+        }
+        pages.extend(self.overlays.iter().flat_map(one_sided));
+        pages
     }
 
     /// How many sheets are printed, covers not counted.

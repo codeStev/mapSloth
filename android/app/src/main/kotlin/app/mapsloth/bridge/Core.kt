@@ -299,7 +299,12 @@ class Core(
         DoorSounds({ session.doorSound(it) }, ports.outputs.sounds, say = { main.post { status = it } })
 
     /** Print mode. */
-    val print = Print(session.printForm(), session.printPosters(), session.printPapers()) { send(it) }
+    val print = Print(
+        session.printForm(),
+        session.printPosters(),
+        session.printPapers(),
+        File(files, "print")
+    ) { send(it) }
 
     /** The session's print revision shown. */
     private var printShown: ULong? = null
@@ -432,7 +437,7 @@ class Core(
     private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
 
     /** Hands [pdf] to a printer. */
-    fun print(pdf: File) = ports.outputs.printer.print(pdf)
+    fun print(pdf: File) = ports.outputs.printer.print(pdf, null)
 
     /** Hands [files] to other apps. */
     fun share(files: List<File>) = ports.outputs.sharer.share(files)
@@ -511,6 +516,7 @@ class Core(
             }
             event is Event.WindowCommand -> window(event.v1)
             event is Event.PreviewSound -> sounds.preview(event.v1)
+            event is Event.PrintReady -> ports.outputs.printer.print(File(event.v1.file), event.v1.printPaper())
             vtt.handle(event) -> {}
             else -> questions.add(event)
         }

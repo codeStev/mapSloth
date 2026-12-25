@@ -29,6 +29,7 @@ mod note;
 mod parity;
 mod portal;
 mod print;
+mod printers;
 mod render;
 mod services;
 mod settings;

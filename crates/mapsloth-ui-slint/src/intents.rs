@@ -8,7 +8,7 @@ use mapsloth_session::plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, State, browse, files, sound, vtt};
+use crate::{MainWindow, State, browse, files, printers, sound, vtt};
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -71,6 +71,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
         while let Some(event) = s.session.next_event() {
             match event {
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
+                Event::PrintReady(file) => printers::print(ui, file),
                 Event::LibraryImported => s.assets.forget_sizes(),
                 event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),

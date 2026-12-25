@@ -15,7 +15,7 @@ use crate::{
     MainWindow, Shared, State, action,
     generated::{PreviewPage, PreviewPlace, PreviewStroke, PreviewText, PrintLevelRow, PrintState},
     intents::send,
-    settings, with_state,
+    printers, settings, with_state,
 };
 
 /// What print mode last showed.
@@ -181,6 +181,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
     p.on_enter(action(ui, state, |ui, s| {
         ui.set_tool_panel_open(true);
+        printers::look_up(ui);
         send(ui, s, Intent::EnterPrint(form(ui)));
     }));
     p.on_leave(action(ui, state, |ui, s| {
@@ -222,6 +223,13 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
     p.on_drop_other(action(ui, state, |ui, s| {
         send(ui, s, Intent::DropPrintMap);
+    }));
+    p.on_print(action(ui, state, |ui, s| {
+        let (form, folder) = (form(ui), printers::folder());
+        send(ui, s, Intent::PrintNow { form, folder });
+    }));
+    p.on_told(with_state(ui, state, |_, s, message: SharedString| {
+        s.status = message.into();
     }));
     p.on_save(action(ui, state, |ui, s| {
         send(ui, s, Intent::SavePrint(form(ui)));

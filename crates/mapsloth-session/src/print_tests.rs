@@ -261,6 +261,35 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
 }
 
 #[test]
+fn a_print_is_written_for_the_printer() {
+    let mut f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("print");
+    f.send(Intent::EnterPrint(form()));
+    f.send(Intent::PrintNow {
+        form: PrintForm { flip: 1, ..form() },
+        folder: folder.clone(),
+    });
+    assert!(f.session.print_saving());
+    let mut news = Vec::new();
+    for _ in 0..1000 {
+        news.extend(f.send(Intent::Poll));
+        if !f.session.print_saving() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let [Event::PrintReady(print)] = news.as_slice() else {
+        panic!("ready to print: {news:?}");
+    };
+    assert_eq!(print.file, folder.join("Untitled map.pdf"));
+    assert!(print.file.exists());
+    assert_eq!((print.paper.width, print.paper.height), (210.0, 297.0));
+    assert!(!print.two_sided && print.short_edge);
+    assert_eq!(status(&mut f), "The print is ready");
+}
+
+#[test]
 fn a_failed_print_is_reported() {
     let mut f = Fixture::new();
     let dir = tempfile::tempdir().unwrap();

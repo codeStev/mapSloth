@@ -110,6 +110,12 @@ export global PrintState {
     callback arrange();
     callback pick-other();
     callback drop-other();
+    // Print on `printer` of `printers` (the first: the PDF viewer).
+    in property <[string]> printers: ["PDF viewer"];
+    in-out property <int> printer;
+    callback print();
+    // A print was handed over, or not.
+    callback told(string);
     callback save();
 }
 
@@ -310,13 +316,25 @@ export component PrintPanel inherits Rectangle {
             }
             HorizontalLayout {
                 spacing: Tokens.dense(8px);
+                Select {
+                    model: PrintState.printers;
+                    current-index <=> PrintState.printer;
+                }
+                Button {
+                    text: "Print";
+                    primary: true;
+                    enabled: PrintState.error == "" && !PrintState.saving && PrintState.summary.length > 0;
+                    clicked => { PrintState.print(); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
                 Button {
                     text: "Back to map";
                     clicked => { PrintState.leave(); root.focus-map(); }
                 }
                 Button {
-                    text: PrintState.saving ? "Saving…" : "Save PDF…";
-                    primary: true;
+                    text: PrintState.saving ? "Writing…" : "Save PDF…";
                     enabled: PrintState.error == "" && !PrintState.saving && PrintState.summary.length > 0;
                     clicked => { PrintState.save(); }
                 }

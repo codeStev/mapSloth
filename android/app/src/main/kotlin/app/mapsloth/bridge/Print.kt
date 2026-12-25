@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import uniffi.mapsloth_android.PrintView
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.PrintFile
 import uniffi.mapsloth_session.PrintForm
+import java.io.File
 
 /**
  * Print mode (ADR-0093): its settings and what the session makes of them.
@@ -16,6 +18,8 @@ class Print(
     /** The poster sizes and the printer's papers to choose from (the last: custom). */
     val posters: List<String>,
     val papers: List<String>,
+    /** Where PDFs wait for the printer. */
+    private val folder: File,
     private val send: (Intent) -> Unit,
 ) {
     /** The levels, the preview and what runs. */
@@ -45,6 +49,12 @@ class Print(
     /** Arranges the levels automatically again. */
     fun arrange() = send(Intent.ArrangePrintLevels)
 
+    /** Writes the PDF and opens the print dialog with it. */
+    fun now() = send(Intent.PrintNow(form, folder.path))
+
     /** Asks where the PDF goes, then writes it. */
     fun save() = send(Intent.SavePrint(form))
 }
+
+/** What the print's pages are laid out for. */
+fun PrintFile.printPaper() = PrintPaper(paper.width, paper.height, twoSided, shortEdge)
