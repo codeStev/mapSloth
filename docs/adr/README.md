@@ -141,3 +141,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0127](0127-printing-directly.md) | Printing directly | Proposed |
 | [0128](0128-assistants-write-prints-but-do-not-print.md) | Assistants write prints but do not print | Proposed |
 | [0129](0129-browsing-network-shares.md) | Browsing network shares | Proposed |
+| [0130](0130-android-phones-in-landscape.md) | Android phones, held sideways | Proposed |

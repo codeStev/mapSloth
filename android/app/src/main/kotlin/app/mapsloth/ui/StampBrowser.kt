@@ -1,5 +1,6 @@
 package app.mapsloth.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,9 +8,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,24 +34,32 @@ import uniffi.mapsloth_session.Stamp
 fun StampBrowser(core: Core, close: () -> Unit) {
     LaunchedEffect(Unit) { core.send(Intent.RefreshStamps) }
     val stamps = core.stamps
-    SearchField("Search stamps", "stamp-search") { core.send(Intent.SearchStamps(it)) }
-    Row(
-        Modifier.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        OutlinedButton({
-            core.send(Intent.OpenPrefabTool)
-            close()
-        }, Modifier.testTag("stamp-tool")) { Text("Stamp tool") }
-        Text(
-            stamps?.let(::about).orEmpty(),
-            Modifier.testTag("stamp-count"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
+    val search = @Composable { modifier: Modifier ->
+        SearchField("Search stamps", "stamp-search", modifier) { core.send(Intent.SearchStamps(it)) }
     }
-    LibraryPalette(core)
+    if (lowScreen()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LibraryTabs(core)
+            search(Modifier.weight(1f))
+            TextButton(close, Modifier.testTag("library-close")) { Text("Close") }
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LibraryPalette(core)
+            StampTool(core, stamps, close)
+        }
+    } else {
+        search(Modifier)
+        Row(
+            Modifier.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) { StampTool(core, stamps, close) }
+        LibraryPalette(core)
+    }
     LazyVerticalGrid(
         GridCells.Adaptive(128.dp),
         Modifier.fillMaxSize().testTag("stamp-grid"),
@@ -62,6 +73,21 @@ fun StampBrowser(core: Core, close: () -> Unit) {
             }
         }
     }
+}
+
+/** The way to the Stamp tool, and how many stamps there are. */
+@Composable
+private fun StampTool(core: Core, stamps: StampsView?, close: () -> Unit) {
+    OutlinedButton({
+        core.send(Intent.OpenPrefabTool)
+        close()
+    }, Modifier.testTag("stamp-tool")) { Text("Stamp tool") }
+    Text(
+        stamps?.let(::about).orEmpty(),
+        Modifier.testTag("stamp-count"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 /** How many stamps there are, or how to make the first. */

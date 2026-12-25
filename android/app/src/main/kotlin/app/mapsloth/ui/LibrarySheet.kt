@@ -6,9 +6,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -49,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import app.mapsloth.bridge.Core
@@ -58,20 +62,17 @@ import uniffi.mapsloth_session.AssetSummary
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.PanelEvent
 import uniffi.mapsloth_session.Pixels
-import uniffi.mapsloth_session.ToolInfo
 import java.nio.ByteBuffer
 
 /**
- * The library as a bottom sheet (the design's "Tablet · Library sheet"):
- * the Assets tab with search, filters, thumbnails and importing what is in
- * `Documents/MapSloth`, and the Stamps tab. A tap picks an asset or a stamp
- * (the session switches to the tool that uses it, ADR-0055) and closes the
- * sheet.
+ * The library over the map (the design's "Tablet · Library sheet"; on a
+ * phone it has the whole screen, ADR-0130): the Assets tab with search,
+ * filters, thumbnails and importing, and the Stamps tab. A tap picks an
+ * asset or a stamp (the session switches to the tool that uses it,
+ * ADR-0055) and closes the library.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibrarySheet(core: Core, onClose: () -> Unit) {
-    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     LaunchedEffect(Unit) {
         core.libraryOpen = true
     }
@@ -79,23 +80,42 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
         core.libraryOpen = false
         onClose()
     }
+    // For a panel's slot, only assets will do.
+    val stamps = core.slot == null && core.shelf.stampsTab
+    if (lowScreen()) {
+        RoomyWindow(close, Modifier.testTag("library-sheet")) {
+            if (stamps) StampBrowser(core, close) else LowAssetBrowser(core, close)
+        }
+    } else {
+        Sheet(close) {
+            LibraryTabs(core)
+            if (stamps) StampBrowser(core, close) else AssetBrowser(core, close)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Sheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
     ModalBottomSheet(onDismissRequest = close, sheetState = state, modifier = Modifier.testTag("library-sheet")) {
-        Column(Modifier.fillMaxWidth().height(560.dp).padding(horizontal = 24.dp)) {
-            if (core.slot != null) {
-                // For a panel's slot, only assets will do.
-                Text(
-                    "Tap the asset to use",
-                    Modifier.padding(bottom = 8.dp).testTag("library-slot"),
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                AssetBrowser(core, close)
-            } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Tab("Assets", !core.shelf.stampsTab, "library-assets") { core.shelf.stampsTab = false }
-                    Tab("Stamps", core.shelf.stampsTab, "library-stamps") { core.shelf.stampsTab = true }
-                }
-                if (core.shelf.stampsTab) StampBrowser(core, close) else AssetBrowser(core, close)
-            }
+        Column(Modifier.fillMaxWidth().height(560.dp).padding(horizontal = 24.dp), content = content)
+    }
+}
+
+/** Assets or Stamps; while an asset is picked for a panel's slot, what to do. */
+@Composable
+internal fun LibraryTabs(core: Core) {
+    if (core.slot != null) {
+        Text(
+            "Tap the asset to use",
+            Modifier.padding(bottom = 8.dp).testTag("library-slot"),
+            style = MaterialTheme.typography.titleMedium,
+        )
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Tab("Assets", !core.shelf.stampsTab, "library-assets") { core.shelf.stampsTab = false }
+            Tab("Stamps", core.shelf.stampsTab, "library-stamps") { core.shelf.stampsTab = true }
         }
     }
 }
@@ -107,7 +127,7 @@ private fun Tab(name: String, shown: Boolean, tag: String, onShow: () -> Unit) {
 
 /** A search field over the library. */
 @Composable
-internal fun SearchField(hint: String, tag: String, onSearch: (String) -> Unit) {
+internal fun SearchField(hint: String, tag: String, modifier: Modifier = Modifier, onSearch: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     // A first search shows everything there is.
     LaunchedEffect(Unit) { onSearch("") }
@@ -120,7 +140,7 @@ internal fun SearchField(hint: String, tag: String, onSearch: (String) -> Unit) 
         placeholder = { Text(hint) },
         singleLine = true,
         shape = RoundedCornerShape(24.dp),
-        modifier = Modifier.fillMaxWidth().testTag(tag),
+        modifier = modifier.fillMaxWidth().testTag(tag),
     )
 }
 
@@ -140,100 +160,129 @@ internal fun LibraryPalette(core: Core) {
 /** The Assets tab: search, the filters, importing, and the assets found. */
 @Composable
 private fun AssetBrowser(core: Core, close: () -> Unit) {
-    val library = core.library
     var browsing by remember { mutableStateOf(false) }
     SearchField("Search the library", "library-search") { core.send(Intent.SearchAssets(it)) }
-    AssetFilters(core, core.activeTool, library, browsing) { browsing = !browsing }
-    LibraryPalette(core)
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (browsing) BrowseTree(core, library?.browse.orEmpty(), Modifier.width(280.dp).fillMaxHeight())
-        AssetGrid(core, library, close)
-    }
-}
-
-/** What narrows the library, and importing. */
-@Composable
-private fun AssetFilters(
-    core: Core,
-    tool: ToolInfo?,
-    library: LibraryView?,
-    browsing: Boolean,
-    onBrowse: () -> Unit,
-) {
-    val filters = library?.filters.orEmpty()
     FlowRow(
         Modifier.padding(vertical = 8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val category = tool?.assetCategory.orEmpty()
-        FilterChip(
-            selected = library?.forTool == true,
-            onClick = { core.send(Intent.LibraryForTool(library?.forTool != true)) },
-            label = { Text(if (category.isEmpty()) "For this tool" else "For this tool: $category") },
-            modifier = Modifier.testTag("library-for-tool"),
-        )
-        FilterChip(
-            selected = library?.recent == true,
-            onClick = { core.send(Intent.LibraryRecent(library?.recent != true)) },
-            label = { Text("Recent") },
-            modifier = Modifier.testTag("library-recent"),
-        )
-        FilterChip(
-            selected = browsing,
-            onClick = onBrowse,
-            label = { Text("Browse") },
-            modifier = Modifier.testTag("library-browse"),
-        )
-        if (filters.isNotEmpty()) {
-            TextButton({ core.send(Intent.ClearFilters) }, Modifier.testTag("library-clear")) {
-                Text("Clear: $filters", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        AssetFilters(core, browsing) { browsing = !browsing }
+        imports(core).forEach { entry ->
+            OutlinedButton(entry.onClick, Modifier.testTag(entry.tag), enabled = entry.enabled) { Text(entry.label) }
         }
-        val importing = library?.importing == true
-        OutlinedButton(
-            onClick = { core.send(Intent.ImportPacks) },
-            Modifier.testTag("import-packs"),
-            enabled = !importing,
-        ) {
-            Text("Import packs")
-        }
-        val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
-            core.packs.import(uris.map { it.toString() })
-        }
-        OutlinedButton(
-            // Packs have no type of their own: all files show.
-            onClick = { picker.launch(arrayOf("*/*")) },
-            Modifier.testTag("choose-packs"),
-            enabled = !importing,
-        ) {
-            Text("Choose packs…")
-        }
-        var sharing by remember { mutableStateOf(false) }
-        OutlinedButton({ sharing = true }, Modifier.testTag("network-shares")) { Text("Network share…") }
-        if (sharing) SharesDialog(core.shares, importing) { sharing = false }
-        OutlinedButton(
-            onClick = { core.send(Intent.ImportFolder) },
-            Modifier.testTag("import-folder"),
-            enabled = !importing,
-        ) {
-            Text("Import images…")
-        }
-        val count = library?.assets?.size ?: 0
-        Text(
-            if (count == 1) "1 asset" else "$count assets",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        ValueSlider(
-            core.shelf.thumbnailSize.toDouble(),
-            Shelf.SIZES.start.toDouble(),
-            Shelf.SIZES.endInclusive.toDouble(),
-            { core.shelf.thumbnailSize = it.toFloat() },
-            Modifier.width(120.dp).testTag("thumbnail-size")
-                .semantics { contentDescription = "Thumbnail size" },
-        )
+        ThumbnailSize(core)
     }
+    LibraryPalette(core)
+    FoundAssets(core, if (browsing) 280.dp else 0.dp, close)
+}
+
+/** The Assets tab on a phone: all but the assets in two lines, the second one scrolling sideways. */
+@Composable
+private fun LowAssetBrowser(core: Core, close: () -> Unit) {
+    var browsing by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LibraryTabs(core)
+        SearchField("Search the library", "library-search", Modifier.weight(1f)) { core.send(Intent.SearchAssets(it)) }
+        ImportMenu(imports(core))
+        TextButton(close, Modifier.testTag("library-close")) { Text("Close") }
+    }
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AssetFilters(core, browsing) { browsing = !browsing }
+        LibraryPalette(core)
+        ThumbnailSize(core)
+    }
+    FoundAssets(core, if (browsing) 240.dp else 0.dp, close)
+}
+
+/** The assets found, beside the categories to browse where these have a [width]. */
+@Composable
+private fun FoundAssets(core: Core, width: Dp, close: () -> Unit) {
+    val library = core.library
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (width > 0.dp) BrowseTree(core, library?.browse.orEmpty(), Modifier.width(width).fillMaxHeight())
+        AssetGrid(core, library, close)
+    }
+}
+
+/** What narrows the library. */
+@Composable
+private fun AssetFilters(core: Core, browsing: Boolean, onBrowse: () -> Unit) {
+    val library = core.library
+    val category = core.activeTool?.assetCategory.orEmpty()
+    FilterChip(
+        selected = library?.forTool == true,
+        onClick = { core.send(Intent.LibraryForTool(library?.forTool != true)) },
+        label = { Text(if (category.isEmpty()) "For this tool" else "For this tool: $category") },
+        modifier = Modifier.testTag("library-for-tool"),
+    )
+    FilterChip(
+        selected = library?.recent == true,
+        onClick = { core.send(Intent.LibraryRecent(library?.recent != true)) },
+        label = { Text("Recent") },
+        modifier = Modifier.testTag("library-recent"),
+    )
+    FilterChip(
+        selected = browsing,
+        onClick = onBrowse,
+        label = { Text("Browse") },
+        modifier = Modifier.testTag("library-browse"),
+    )
+    val filters = library?.filters.orEmpty()
+    if (filters.isNotEmpty()) {
+        TextButton({ core.send(Intent.ClearFilters) }, Modifier.testTag("library-clear")) {
+            Text("Clear: $filters", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The ways to import assets, with the dialogs they open. */
+@Composable
+private fun imports(core: Core): List<MenuEntry> {
+    val importing = core.library?.importing == true
+    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
+        core.packs.import(uris.map { it.toString() })
+    }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) SharesDialog(core.shares, importing) { sharing = false }
+    return listOf(
+        MenuEntry(tag = "import-packs", "Import packs", !importing) { core.send(Intent.ImportPacks) },
+        // Packs have no type of their own: all files show.
+        MenuEntry("choose-packs", "Choose packs…", !importing) { picker.launch(arrayOf("*/*")) },
+        MenuEntry("network-shares", "Network share…") { sharing = true },
+        MenuEntry("import-folder", "Import images…", !importing) { core.send(Intent.ImportFolder) },
+    )
+}
+
+@Composable
+private fun ImportMenu(entries: List<MenuEntry>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton({ open = true }, Modifier.testTag("library-import")) { Text("Import ▾") }
+        MenuEntries(entries, open) { open = false }
+    }
+}
+
+/** How many assets there are, and how large they show. */
+@Composable
+private fun ThumbnailSize(core: Core) {
+    val count = core.library?.assets?.size ?: 0
+    Text(
+        if (count == 1) "1 asset" else "$count assets",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+    ValueSlider(
+        core.shelf.thumbnailSize.toDouble(),
+        Shelf.SIZES.start.toDouble(),
+        Shelf.SIZES.endInclusive.toDouble(),
+        { core.shelf.thumbnailSize = it.toFloat() },
+        Modifier.width(120.dp).testTag("thumbnail-size").semantics { contentDescription = "Thumbnail size" },
+    )
 }
 
 @Composable

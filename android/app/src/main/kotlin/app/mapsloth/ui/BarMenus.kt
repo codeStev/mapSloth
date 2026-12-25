@@ -67,7 +67,7 @@ fun ViewMenu(core: Core) {
     }
 }
 
-/** An entry of [MoreMenu]. */
+/** An entry of a menu, or a button. */
 class MenuEntry(val tag: String, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /** What the bar has no room for, behind the three dots. */
@@ -78,18 +78,24 @@ fun MoreMenu(entries: List<MenuEntry>) {
         IconButton(onClick = { open = true }, Modifier.testTag("more")) {
             Icon(pathIcon(AppIcons.MORE), contentDescription = "More")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (entry in entries) {
-                DropdownMenuItem(
-                    text = { Text(entry.label) },
-                    onClick = {
-                        open = false
-                        entry.onClick()
-                    },
-                    modifier = Modifier.testTag(entry.tag),
-                    enabled = entry.enabled,
-                )
-            }
+        MenuEntries(entries, open) { open = false }
+    }
+}
+
+/** The menu with [entries], while it is [open]. */
+@Composable
+internal fun MenuEntries(entries: List<MenuEntry>, open: Boolean, onClose: () -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose) {
+        for (entry in entries) {
+            DropdownMenuItem(
+                text = { Text(entry.label) },
+                onClick = {
+                    onClose()
+                    entry.onClick()
+                },
+                modifier = Modifier.testTag(entry.tag),
+                enabled = entry.enabled,
+            )
         }
     }
 }
