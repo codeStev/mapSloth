@@ -3,12 +3,14 @@ package app.mapsloth.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Build
+import app.mapsloth.bridge.BuildKind
 import app.mapsloth.bridge.Builds
 import app.mapsloth.bridge.Fit
 import kotlinx.coroutines.launch
@@ -45,10 +48,11 @@ fun BuildsDialog(builds: Builds, onClose: () -> Unit) {
                         "Both use the maps and packs in Documents/MapSloth.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                val found = builds.found
+                KindTabs(builds)
+                val found = builds.found?.filter { it.kind == builds.kind }
                 val note = builds.problem ?: when {
                     found == null -> "Looking for versions…"
-                    found.isEmpty() -> "There are no versions for Android yet."
+                    found.isEmpty() -> "There are none for Android yet."
                     else -> null
                 }
                 note?.let { Text(it, Modifier.testTag("builds-note")) }
@@ -64,6 +68,27 @@ fun BuildsDialog(builds: Builds, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose, Modifier.testTag("close-builds")) { Text("Close") } },
     )
+}
+
+private val KIND_NAMES = mapOf(
+    BuildKind.RELEASE to "Releases",
+    BuildKind.DEVELOP to "Develop",
+    BuildKind.PULL_REQUEST to "Pull requests",
+)
+
+/** Which builds to list. */
+@Composable
+private fun KindTabs(builds: Builds) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KIND_NAMES.forEach { (kind, name) ->
+            FilterChip(
+                selected = kind == builds.kind,
+                onClick = { builds.show(kind) },
+                label = { Text(name) },
+                modifier = Modifier.testTag("builds-${kind.name.lowercase()}"),
+            )
+        }
+    }
 }
 
 /** One build: what it is, whether it can be installed, and its button. */
@@ -93,11 +118,11 @@ private fun BuildRow(builds: Builds, build: Build, onInstall: () -> Unit) {
     }
 }
 
-/** What [build] is: a release, or a test build and the feature branch it tries out. */
+/** What [build] is: a release, `develop` at a commit, or the feature branch it tries out. */
 private fun title(build: Build): String = when {
     !build.test -> "MapSloth ${build.version}"
-    build.branch == null -> "Test build ${build.commit}"
-    else -> "Test build ${build.commit}: ${build.branch}"
+    build.branch == null -> "Develop ${build.commit}"
+    else -> "${build.branch} (${build.commit})"
 }
 
 /** Why Android would refuse [build], and what helps. */

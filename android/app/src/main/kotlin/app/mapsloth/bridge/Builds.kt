@@ -24,6 +24,18 @@ enum class Fit {
     OTHER_KEY,
 }
 
+/** What a build was made from. */
+enum class BuildKind {
+    /** A version tag. */
+    RELEASE,
+
+    /** `develop`: what the next release will be. */
+    DEVELOP,
+
+    /** A feature branch, which becomes a pull request (ADR-0121). */
+    PULL_REQUEST,
+}
+
 /** An APK that can be downloaded (ADR-0115). */
 data class Build(
     /** Its file, which no other build shares. */
@@ -42,7 +54,13 @@ data class Build(
     /** The file's SHA-256, in hex. */
     val sha256: String,
     val fit: Fit,
-)
+) {
+    val kind: BuildKind = when {
+        !test -> BuildKind.RELEASE
+        branch == null -> BuildKind.DEVELOP
+        else -> BuildKind.PULL_REQUEST
+    }
+}
 
 /** Where MapSloth's builds come from, and Android's installer. */
 interface BuildSource {
@@ -75,6 +93,23 @@ class Builds(private val source: BuildSource, private val io: CoroutineDispatche
     /** What went wrong last. */
     var problem by mutableStateOf<String?>(null)
         private set
+
+    /** The kind of builds the user looks at (`null`: not chosen yet). */
+    private var chosen by mutableStateOf<BuildKind?>(null)
+
+    /** The kind of builds shown: first that of the installed one, else the first there is. */
+    val kind: BuildKind
+        get() {
+            val builds = found.orEmpty()
+            return chosen ?: builds.find { it.fit == Fit.INSTALLED }?.kind
+                ?: BuildKind.entries.find { kind -> builds.any { it.kind == kind } }
+                ?: BuildKind.RELEASE
+        }
+
+    /** Shows the builds of [kind]. */
+    fun show(kind: BuildKind) {
+        chosen = kind
+    }
 
     /** Looks for builds. */
     suspend fun refresh() {

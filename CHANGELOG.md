@@ -33,7 +33,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Tool wheel**: the mouse's Back button (**View › Tool wheel button** picks another), or the S Pen's side button while hovering on Android, opens a wheel around the pointer with the six tools used last, undo and redo.
 - Android: releases come with a signed **APK**; **About** on the start screen shows the version and the licences.
 - Android: test builds install as an app of their own, **MapSloth Test** with a red icon, beside the released one; both use the maps and packs in `Documents/MapSloth`.
-- Android: **Versions** on the start screen lists the releases and the newest test builds (also of features still being worked on), downloads one and hands it to Android's installer.
+- Android: **Versions** on the start screen lists the releases, the newest builds of `develop` and those of pull requests, each in a tab of its own, downloads one and hands it to Android's installer.
 - Android: **▶ Play the sound** in the Door tool plays the door's sound, fetched from your Foundry as on the desktop.
 - Android: **Choose packs…** in the library imports asset packs from anywhere Android's file picker reaches (SD card, other apps' storage), without copying them.
 - Exports: choose how the images are written: **PNG**, **WebP** (smaller, no loss) or **JPEG** (smallest). It applies to the Foundry VTT, Universal VTT and image exports.
