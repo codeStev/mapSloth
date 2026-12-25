@@ -6,16 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,37 +36,41 @@ import java.util.Date
 fun BuildsDialog(builds: Builds, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { builds.refresh() }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Versions") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    RoomyDialog("Versions", "close-builds", onClose) {
+        KindTabs(builds)
+        val found = builds.found?.filter { it.kind == builds.kind }
+        val note = builds.problem ?: when {
+            found == null -> "Looking for versions…"
+            found.isEmpty() -> NONE.getValue(builds.kind)
+            else -> null
+        }
+        note?.let { Text(it, Modifier.padding(vertical = 8.dp).testTag("builds-note")) }
+        LazyColumn(
+            Modifier.weight(1f).testTag("builds"),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(found.orEmpty(), key = { it.file }) { build ->
+                BuildRow(builds, build) { scope.launch { builds.install(build) } }
+            }
+            item {
                 Text(
                     "Releases install as MapSloth, test builds beside it as MapSloth Test. " +
                         "Both use the maps and packs in Documents/MapSloth.",
+                    Modifier.padding(vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
-                KindTabs(builds)
-                val found = builds.found?.filter { it.kind == builds.kind }
-                val note = builds.problem ?: when {
-                    found == null -> "Looking for versions…"
-                    found.isEmpty() -> "There are none for Android yet."
-                    else -> null
-                }
-                note?.let { Text(it, Modifier.testTag("builds-note")) }
-                LazyColumn(
-                    Modifier.heightIn(max = 400.dp).testTag("builds"),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(found.orEmpty(), key = { it.file }) { build ->
-                        BuildRow(builds, build) { scope.launch { builds.install(build) } }
-                    }
-                }
             }
-        },
-        confirmButton = { TextButton(onClose, Modifier.testTag("close-builds")) { Text("Close") } },
-    )
+        }
+    }
 }
+
+/** Why there are no builds of a kind. */
+private val NONE = mapOf(
+    BuildKind.RELEASE to "There is no release for Android yet.",
+    BuildKind.DEVELOP to "There are no builds of develop.",
+    BuildKind.PULL_REQUEST to
+        "No feature is being tried out right now. Once one is finished, its build goes and Develop has it.",
+)
 
 private val KIND_NAMES = mapOf(
     BuildKind.RELEASE to "Releases",

@@ -1,20 +1,24 @@
 package app.mapsloth
 
 import android.app.Activity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.mapsloth.bridge.Build
 import app.mapsloth.bridge.BuildSource
+import app.mapsloth.bridge.Builds
 import app.mapsloth.bridge.Fit
 import app.mapsloth.platform.GitHubBuildSource
 import app.mapsloth.platform.InstalledApp
 import app.mapsloth.platform.fitOver
 import app.mapsloth.platform.publishedBuilds
 import app.mapsloth.ui.App
+import app.mapsloth.ui.BuildsDialog
 import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -156,5 +160,21 @@ class BuildsTest {
         assertEquals("0.3.0-null.apk", installed.single().name)
         compose.onNodeWithTag("close-builds").performClick()
         compose.onNodeWithTag("builds").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w780dp-h318dp-land-mdpi")
+    fun aPhoneShowsSeveralVersionsAndSaysWhyThereAreNone() {
+        val source = object : BuildSource by NoBuilds {
+            override fun list() = listOf("aaaaaaa", "bbbbbbb", "ccccccc").map { build("0.2.0", it) }
+        }
+        val builds = Builds(source)
+        compose.setContent { MapSlothTheme { BuildsDialog(builds) {} } }
+        compose.waitUntil { builds.found != null }
+        for (commit in listOf("aaaaaaa", "bbbbbbb", "ccccccc")) {
+            compose.onNodeWithTag("install-0.2.0-$commit.apk").assertIsDisplayed()
+        }
+        compose.onNodeWithTag("builds-pull_request").performClick()
+        compose.onNodeWithTag("builds-note").assertTextContains("No feature is being tried out", substring = true)
     }
 }

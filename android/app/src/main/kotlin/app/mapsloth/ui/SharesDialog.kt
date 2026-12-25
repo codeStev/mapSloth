@@ -3,32 +3,24 @@ package app.mapsloth.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,10 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import app.mapsloth.bridge.KnownServer
 import app.mapsloth.bridge.NetworkShares
 import app.mapsloth.bridge.ShareEntry
@@ -71,53 +60,11 @@ fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit)
     }
 }
 
-/**
- * A dialog with as much room as there is: all of a phone, a large card on a
- * tablet. The [content] gets everything below the one line of the bar.
- */
-@Composable
-private fun RoomyDialog(
-    title: String,
-    close: () -> Unit,
-    onBack: (() -> Unit)?,
-    actions: @Composable RowScope.() -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val low = lowScreen()
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            if (low) Modifier.fillMaxSize() else Modifier.padding(32.dp).widthIn(max = 840.dp).fillMaxSize(),
-            shape = RoundedCornerShape(if (low) 0.dp else 28.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) {
-                        IconButton(onBack, Modifier.testTag("share-up")) {
-                            Icon(pathIcon(AppIcons.BACK), contentDescription = "Up")
-                        }
-                    }
-                    Text(
-                        title,
-                        Modifier.weight(1f).padding(horizontal = 8.dp).testTag("shares-title"),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        // The end of a path says where one is.
-                        overflow = TextOverflow.StartEllipsis,
-                    )
-                    TextButton(close, Modifier.testTag("shares-close")) { Text("Close") }
-                    actions()
-                }
-                content()
-            }
-        }
-    }
-}
-
 /** The servers known, and the fields for another one. */
 @Composable
 private fun ServersDialog(shares: NetworkShares, importing: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    RoomyDialog("Network shares", close, onBack = null, actions = {}) {
+    RoomyDialog("Network shares", "shares-close", close) {
         Note(shares)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             shares.all.forEach { known ->
@@ -245,6 +192,7 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
     }
     RoomyDialog(
         listOf(folder.server.host, folder.path).filter { it.isNotEmpty() }.joinToString("/"),
+        "shares-close",
         close,
         up,
         actions = {
