@@ -47,7 +47,7 @@ export component MenuBar inherits Rectangle {
             file-menu := PopupWindow {
                 x: 0;
                 y: parent.height;
-                width: 240px;
+                width: 260px;
                 MenuSurface {
                     MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); root.new-map(); } }
                     MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); DocumentState.open(); } }

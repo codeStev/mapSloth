@@ -1,6 +1,7 @@
 package app.mapsloth
 
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -25,10 +26,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
 import java.io.File
+import java.util.zip.ZipFile
 
 /** The map collection (ADR-0119) on a tablet, with real files. */
 @RunWith(RobolectricTestRunner::class)
@@ -123,6 +126,30 @@ class CollectionPanelTest {
         assertEquals(listOf("0 Campaign 1 map", "1 gate"), rows())
         assertTrue(File(folder, "Campaign (packed)/gate.slothmap").exists())
     }
+
+    /** A new map with an unsaved level goes along (ADR-0132). */
+    private fun theCollectionIsPackaged() {
+        newMap("gate")
+        core.send(Intent.AddLevel(below = false))
+        press("package-collection")
+        compose.onNodeWithText("Save the Foundry module").assertExists()
+        compose.onNodeWithTag("save-confirm").performClick()
+        val file = File(folder, "Exports/Campaign.zip")
+        compose.waitUntil(20_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            core.status.startsWith("Packaged 1 map into")
+        }
+        val names = ZipFile(file).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+        assertTrue("$names", names.contains("mapsloth-campaign/module.json"))
+        assertTrue("$names", names.count { it.startsWith("mapsloth-campaign/scenes/gate/") } > 1)
+    }
+
+    @Test
+    fun aCollectionIsPackagedForFoundryOnATablet() = theCollectionIsPackaged()
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun aCollectionIsPackagedForFoundryOnAPhone() = theCollectionIsPackaged()
 
     @Test
     fun aCollectionIsClosedAndOpenedAgain() {
