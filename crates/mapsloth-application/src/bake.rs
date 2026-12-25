@@ -990,11 +990,14 @@ fn draw_wall_shadows(canvas: &mut Canvas, walls: &[WallArt], ppc: f64) {
     let mut dark: BTreeMap<(u32, u32), f32> = BTreeMap::new();
     for piece in walls {
         let fade = piece.shadow_fade() as f32;
-        for_each_pixel(canvas, &piece.shadow_strip(), ppc, |_, at, _, across| {
-            let alpha = walls::SHADOW * edge_fade(across, fade);
-            let darkest = dark.entry(at).or_default();
-            *darkest = darkest.max(alpha);
-        });
+        // Triangle by triangle: a wall's shadow may fall on its own.
+        for triangle in piece.shadow_strip().chunks(3) {
+            for_each_pixel(canvas, triangle, ppc, |_, at, _, across| {
+                let alpha = walls::SHADOW * edge_fade(across, fade);
+                let darkest = dark.entry(at).or_default();
+                *darkest = darkest.max(alpha);
+            });
+        }
     }
     for ((x, y), alpha) in dark {
         canvas.blend(x, y, [0.0, 0.0, 0.0, alpha]);

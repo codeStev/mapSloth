@@ -508,6 +508,24 @@ pub struct Shadow {
     pub points: Vec<Point>,
     /// Whether it ends round at its start and end (at doors it is cut).
     pub round: [bool; 2],
+    /// It goes around: the wall ends where it starts (that point is in
+    /// `points` once), without an end.
+    pub closed: bool,
+}
+
+impl Shadow {
+    fn of(mut points: Vec<Point>, round: [bool; 2]) -> Self {
+        let n = points.len();
+        let closed = round == [true; 2] && n > 3 && points[0].distance(points[n - 1]) <= SAME;
+        if closed {
+            points.pop();
+        }
+        Self {
+            points,
+            round: round.map(|r| r && !closed),
+            closed,
+        }
+    }
 }
 
 impl WallArt {
@@ -515,7 +533,12 @@ impl WallArt {
     /// before any wall's art: [`SHADOW`] dark where `across` is halfway,
     /// fading to its edges like a path with [`WallArt::shadow_fade`].
     pub fn shadow_strip(&self) -> Vec<StripVertex> {
-        let Some(Shadow { points, round }) = &self.shadow else {
+        let Some(Shadow {
+            points,
+            round,
+            closed,
+        }) = &self.shadow
+        else {
             return Vec::new();
         };
         let n = points.len();
@@ -525,6 +548,7 @@ impl WallArt {
         let path = Path {
             points: points.clone(),
             width: self.shadow_width(),
+            closed: *closed,
             ..self.path.clone()
         };
         let mut out = paths::strip(&path);
@@ -734,10 +758,9 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
             };
             let n = points.len();
             let mut ends = Vec::new();
-            let shadow = wall.shadow.then(|| Shadow {
-                points: points.clone(),
-                round: [free_start, free_end],
-            });
+            let shadow = wall
+                .shadow
+                .then(|| Shadow::of(points.clone(), [free_start, free_end]));
             for (free, i, next) in [(free_start, 0, 1), (free_end, n - 1, n - 2)] {
                 if !free {
                     continue;
@@ -1117,6 +1140,26 @@ mod tests {
         assert!((far(|v| v.position.x) - 5.8).abs() < 1e-9);
         set_shadow(doc.editor_mut(), id, false).unwrap();
         assert!(shadow(&doc).is_empty());
+    }
+
+    #[test]
+    fn the_shadow_of_a_closed_wall_goes_around_without_ends() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let around = [(1.0, 1.0), (5.0, 1.0), (5.0, 4.0), (1.0, 4.0), (1.0, 1.0)];
+        let id = styled(&mut doc, &mut ids, &around.map(|(x, y)| grid(x, y)));
+        let scene = doc.scene();
+        let pieces = art(scene, &Ended, scene.wall(id).unwrap());
+        let shadow = pieces[0].shadow.as_ref().unwrap();
+        assert!(shadow.closed && shadow.points.len() == 4);
+        // The corner it starts at is mitred like the others.
+        let strip = pieces[0].shadow_strip();
+        let far = |p: Point| {
+            strip
+                .iter()
+                .any(|v| v.across != 0.5 && v.position.distance(p) < 1e-9)
+        };
+        assert!(far(Point::new(0.2, 0.2)) && far(Point::new(5.8, 4.8)));
     }
 
     #[test]
