@@ -14,8 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -112,22 +110,18 @@ private fun LayerItem(layer: LayerRow, send: (Intent) -> Unit) {
             .testTag("layer:${layer.name}").semantics { selected = layer.target },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = { send(Intent.ToggleLayerVisible(layer.id)) }) {
-            Icon(
-                pathIcon(if (layer.visible) AppIcons.SHOWN else AppIcons.HIDDEN),
-                contentDescription = if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}",
-            )
-        }
-        IconButton(
-            onClick = { send(Intent.ToggleLayerLocked(layer.id)) },
+        NamedIconButton(
+            if (layer.visible) "Hide ${layer.name}" else "Show ${layer.name}",
+            if (layer.visible) AppIcons.SHOWN else AppIcons.HIDDEN,
+            { send(Intent.ToggleLayerVisible(layer.id)) },
+        )
+        NamedIconButton(
+            if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}",
+            if (layer.locked) AppIcons.LOCKED else AppIcons.UNLOCKED,
+            { send(Intent.ToggleLayerLocked(layer.id)) },
             Modifier.testTag("layer-lock:${layer.name}"),
-        ) {
-            Icon(
-                pathIcon(if (layer.locked) AppIcons.LOCKED else AppIcons.UNLOCKED),
-                contentDescription = if (layer.locked) "Unlock ${layer.name}" else "Lock ${layer.name}",
-                tint = if (layer.locked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+            tint = if (layer.locked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(layer.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // What it is for, what it holds, how it goes to Foundry.

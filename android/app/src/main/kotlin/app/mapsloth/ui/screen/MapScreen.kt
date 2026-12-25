@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -80,6 +79,7 @@ import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
 import app.mapsloth.ui.MoreAndViewMenu
 import app.mapsloth.ui.MoreMenu
+import app.mapsloth.ui.NamedIconButton
 import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.NoteMarks
 import app.mapsloth.ui.PaletteRow
@@ -355,9 +355,7 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(onClick = onBack, Modifier.testTag("back")) {
-            Icon(pathIcon(AppIcons.BACK), contentDescription = "Back to your maps")
-        }
+        NamedIconButton("Back to your maps", AppIcons.BACK, onBack, Modifier.testTag("back"))
         Text(
             core.title,
             Modifier.testTag("title").weight(1f).padding(start = 4.dp),
@@ -365,12 +363,8 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        IconButton(onClick = { core.send(Intent.Undo) }, Modifier.testTag("undo"), enabled = core.canUndo) {
-            Icon(pathIcon(AppIcons.UNDO), contentDescription = "Undo")
-        }
-        IconButton(onClick = { core.send(Intent.Redo) }, Modifier.testTag("redo"), enabled = core.canRedo) {
-            Icon(pathIcon(AppIcons.REDO), contentDescription = "Redo")
-        }
+        NamedIconButton("Undo", AppIcons.UNDO, { core.send(Intent.Undo) }, Modifier.testTag("undo"), core.canUndo)
+        NamedIconButton("Redo", AppIcons.REDO, { core.send(Intent.Redo) }, Modifier.testTag("redo"), core.canRedo)
         OutlinedButton(
             onClick = { window.right = if (window.right == RightPanel.LEVELS) null else RightPanel.LEVELS },
             Modifier.testTag("levels"),
@@ -462,7 +456,7 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
             }
         }
         if (low) {
-            HoverName(title(tool), touch)
+            HoverName(title(tool), touch, beside = true)
             return@Column
         }
         Spacer(Modifier.height(4.dp))
@@ -513,13 +507,13 @@ private fun HintPill(core: Core, modifier: Modifier) {
         }
         if (low && whole) return@Row
         if (low && hint.isNotEmpty()) {
-            IconButton(onClick = { whole = true }, Modifier.testTag("hint")) {
-                Icon(
-                    pathIcon(AppIcons.HELP),
-                    contentDescription = "How this tool works",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            NamedIconButton(
+                "How this tool works",
+                AppIcons.HELP,
+                { whole = true },
+                Modifier.testTag("hint"),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
         }
         val snap = when (core.snapMode) {
             SnapMode.OFF -> "Snap: off"
@@ -530,9 +524,13 @@ private fun HintPill(core: Core, modifier: Modifier) {
         // Grid snapping for moving and drawing; new assets go where they
         // are put (ADR-0097: a switch, as a tablet has no Ctrl).
         TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap, maxLines = 1) }
-        IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
-            Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map", tint = MaterialTheme.colorScheme.onSurface)
-        }
+        NamedIconButton(
+            "Fit the map",
+            AppIcons.FIT,
+            { core.send(Intent.FitView) },
+            Modifier.testTag("fit"),
+            tint = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 

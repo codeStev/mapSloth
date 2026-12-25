@@ -111,6 +111,48 @@ export component Button inherits Rectangle {
     }
 }
 
+// The icon-only button under the pointer: what `HoverName` shows, and where
+// in the window it is.
+export global Hovered {
+    in-out property <string> name;
+    in-out property <length> center;
+    in-out property <length> top;
+    in-out property <length> bottom;
+}
+
+// The hovered button's name off its icon. Put it last in the window, as
+// large as that: it never takes clicks.
+export component HoverName inherits Rectangle {
+    if Hovered.name != "": Rectangle {
+        x: clamp(Hovered.center - self.width / 2, 4px, max(4px, root.width - self.width - 4px));
+        y: Hovered.bottom + 4px + self.height <= root.height ? Hovered.bottom + 4px : Hovered.top - self.height - 4px;
+        width: name.preferred-width + 16px;
+        height: name.preferred-height + 8px;
+        background: Tokens.panel;
+        border-width: 1px;
+        border-color: Tokens.edge;
+        border-radius: Tokens.radius-md;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Tokens.shadow;
+        name := Text { x: 8px; y: 4px; text: Hovered.name; color: Tokens.ink; font-size: 12px; }
+    }
+}
+
+// Tells `HoverName` of the pointer over an icon-only button; as large as that.
+export component HoverArea inherits TouchArea {
+    in property <string> name;
+    changed has-hover => {
+        if self.has-hover {
+            Hovered.center = self.absolute-position.x + self.width / 2;
+            Hovered.top = self.absolute-position.y;
+            Hovered.bottom = self.absolute-position.y + self.height;
+            Hovered.name = root.name;
+        } else if Hovered.name == root.name {
+            Hovered.name = "";
+        }
+    }
+}
+
 export component IconButton inherits Rectangle {
     in property <string> icon;
     in property <string> glyph;
@@ -137,7 +179,8 @@ export component IconButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    // What was clicked may be gone or called otherwise then.
+    ta := HoverArea { name: root.label; clicked => { Hovered.name = ""; root.clicked(); } }
 }
 
 export component ToolButton inherits Rectangle {

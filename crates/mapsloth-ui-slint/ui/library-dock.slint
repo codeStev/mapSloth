@@ -119,7 +119,7 @@ export component LibraryDock inherits Rectangle {
                     alignment: center;
                     IconButton {
                         glyph: LayoutState.bottom-folded ? "▴" : "▾";
-                        label: "Fold";
+                        label: LayoutState.bottom-folded ? "Unfold the library" : "Fold the library";
                         clicked => { LayoutState.bottom-folded = !LayoutState.bottom-folded; root.done(); }
                     }
                 }

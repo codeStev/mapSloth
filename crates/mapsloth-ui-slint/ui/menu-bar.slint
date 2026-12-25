@@ -1,7 +1,7 @@
 // The menu bar (ADR-0059): the menus, the map's name, undo, redo and Export.
 // View and map settings live in the menus and the status bar.
 
-import { Button, Icon, KeyCap, MenuBarItem, MenuSurface, SectionTitle, Tokens } from "@sloth-ui/components.slint";
+import { Button, HoverArea, Icon, KeyCap, MenuBarItem, MenuSurface, SectionTitle, Tokens } from "@sloth-ui/components.slint";
 import { ChecklistState } from "checklist.slint";
 import { CollectionState } from "collection.slint";
 import { ExportState } from "export-dialog.slint";
@@ -208,7 +208,7 @@ export component MenuBar inherits Rectangle {
                 accessible-role: button;
                 accessible-label: "Undo (Ctrl+Z)";
                 Icon { icon: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"; size: 16px; }
-                undo-ta := TouchArea { enabled: DocumentState.can-undo; clicked => { DocumentState.undo(); root.done(); } }
+                undo-ta := HoverArea { name: "Undo (Ctrl+Z)"; enabled: DocumentState.can-undo; clicked => { DocumentState.undo(); root.done(); } }
             }
         }
         VerticalLayout {
@@ -222,7 +222,7 @@ export component MenuBar inherits Rectangle {
                 accessible-role: button;
                 accessible-label: "Redo (Ctrl+Y)";
                 Icon { icon: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"; size: 16px; }
-                redo-ta := TouchArea { enabled: DocumentState.can-redo; clicked => { DocumentState.redo(); root.done(); } }
+                redo-ta := HoverArea { name: "Redo (Ctrl+Y)"; enabled: DocumentState.can-redo; clicked => { DocumentState.redo(); root.done(); } }
             }
         }
         Rectangle { width: 6px; }
