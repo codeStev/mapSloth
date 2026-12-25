@@ -108,6 +108,15 @@ fn both_kinds_of_packs_import_alike() {
             let hash = hash.unwrap_or_else(|| panic!("{name}: {path}"));
             assert!(!library.read(&hash).unwrap().is_empty());
         }
+        let find = |path: &str| library.find(&draft.id, path).unwrap().unwrap();
+        let wall = find("textures/walls/Stone.png");
+        let end = find("textures/walls/Stone_end.png");
+        assert_eq!(
+            library.wall_end(&wall).unwrap(),
+            Some(end.clone()),
+            "{name}"
+        );
+        assert_eq!(library.wall_end(&end).unwrap(), None);
         let found = library.search(&all()).unwrap();
         let asset = |category: &str| found.iter().find(|a| a.category == category).unwrap();
         assert!(asset("patterns").tintable, "{name}");

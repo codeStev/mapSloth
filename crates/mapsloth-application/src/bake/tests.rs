@@ -189,6 +189,7 @@ fn upper_levels_see_the_levels_below_but_not_the_cellar() {
         levels: vec![LevelId(7)],
         style: None,
         thickness: None,
+        shadow: false,
         one_way: None,
         proximity: None,
         opaque: Opaque::default(),
@@ -407,6 +408,7 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
         levels: Vec::new(),
         style: Some(hash(1)),
         thickness: None,
+        shadow: false,
         one_way: None,
         proximity: None,
         opaque: Opaque::default(),
@@ -438,6 +440,16 @@ fn walls_with_a_style_are_drawn_above_objects_with_their_door_gaps() {
     assert_eq!(pixel(&b, 25, 10), BACKGROUND, "the door gap stays open");
     assert_ne!(pixel(&b, 35, 10), BACKGROUND, "wall again after the door");
     assert_eq!(pixel(&b, 25, 2), BACKGROUND, "nothing beside the wall");
+    // A shadow falls beside it, darkest at the wall (ADR-0133).
+    s.walls[0].shadow = true;
+    let options = BakeOptions {
+        pixels_per_cell: 10,
+    };
+    let shaded = bake(&s, &f, &f, options).unwrap();
+    assert_eq!(pixel(&shaded, 5, 10), on_wall, "not on the wall");
+    let [near, far] = [16, 17].map(|y| pixel(&shaded, 5, y)[1]);
+    assert!(near < far && far < BACKGROUND[1], "{near} {far}");
+    s.walls[0].shadow = false;
     // With an image, the door fills its gap (ADR-0066).
     s.doors[0].art = Some(hash(2));
     let b = bake(

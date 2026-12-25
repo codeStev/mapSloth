@@ -104,7 +104,7 @@ fn level() -> Value {
               "mirror": false, "texture": "res://packs/XX/textures/objects/Gone.webp", "layer": 100 }
         ],
         "walls": [{
-            "points": "PoolVector2Array( 0, 0, 1024, 0, 1024, 1024 )", "loop": false,
+            "points": "PoolVector2Array( 0, 0, 1024, 0, 1024, 1024 )", "loop": false, "shadow": true,
             "texture": "res://packs/FA1/textures/walls/Stone.png",
             "portals": [
                 { "position": "Vector2( 512, 0 )", "texture": "res://packs/FA1/textures/portals/Door.webp",
@@ -201,6 +201,7 @@ fn walls_get_their_doors_and_windows() {
     assert_eq!(scene.doors[1].kind, DoorKind::Window);
     assert_eq!(scene.doors[1].segment, 1);
     assert_eq!(wall.style, Some(hash(6)), "drawn with its texture");
+    assert!(wall.shadow);
     // The portals' textures are the doors' images (ADR-0066), not objects.
     assert_eq!(scene.doors[0].art, Some(hash(2)));
     assert_eq!(scene.doors[1].art, Some(hash(3)));

@@ -4,7 +4,7 @@
 //! scale, mirroring, tint, recolored masks and layer opacity.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fmt,
     sync::Arc,
 };
@@ -32,7 +32,7 @@ use crate::{
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
     terrain,
     tiles::{self, Tile, TileImage},
-    walls,
+    walls::{self, WallArt},
 };
 
 /// Largest side of a baked image, in pixels (what VTTs and GPUs accept).
@@ -219,6 +219,7 @@ impl Images<'_> {
 pub struct LibraryLookup<'a> {
     library: &'a dyn AssetLibrary,
     cache: std::cell::RefCell<HashMap<ContentHash, (Point, bool, bool)>>,
+    wall_ends: std::cell::RefCell<HashMap<ContentHash, Option<ContentHash>>>,
 }
 
 impl<'a> LibraryLookup<'a> {
@@ -227,6 +228,7 @@ impl<'a> LibraryLookup<'a> {
         Self {
             library,
             cache: Default::default(),
+            wall_ends: Default::default(),
         }
     }
 
@@ -265,6 +267,12 @@ impl AssetLookup for LibraryLookup<'_> {
 
     fn wall_mounted(&self, hash: &ContentHash) -> bool {
         self.info(hash).2
+    }
+
+    fn wall_end(&self, hash: &ContentHash) -> Option<ContentHash> {
+        let find = || self.library.wall_end(hash).ok().flatten();
+        let mut ends = self.wall_ends.borrow_mut();
+        ends.entry(hash.clone()).or_insert_with(find).clone()
     }
 }
 
@@ -740,6 +748,7 @@ fn draw_scene(
     // Door and portal images go with the wall art (ADR-0066).
     let art = art::placed(scene, assets, true, None);
     let draw_wall_art = |canvas: &mut Canvas, images: &mut Images| {
+        draw_wall_shadows(canvas, &walls, ppc);
         for piece in &walls {
             draw_strip(
                 canvas,
@@ -751,7 +760,7 @@ fn draw_scene(
                 1.0,
             );
         }
-        for object in &art {
+        for object in walls.iter().flat_map(|w| &w.ends).chain(&art) {
             draw_object(canvas, object, assets, images, ppc, 1.0);
         }
     };
@@ -961,27 +970,63 @@ fn draw_strip(
         return;
     };
     let fade = path.fade.clamp(0.01, 1.0) as f32;
-    // Where triangles meet, a pixel is drawn once.
+    for_each_pixel(canvas, strip, ppc, |canvas, at, along, across| {
+        let alpha = opacity * edge_fade(across, fade);
+        let u = (along / tile).rem_euclid(1.0);
+        let color = sample(&texture, u, across, true);
+        canvas.blend(at.0, at.1, color.map(|c| c * alpha));
+    });
+}
+
+/// How much of a strip shows at `across` (0 to 1) when it fades out over
+/// `fade` of its half width.
+fn edge_fade(across: f64, fade: f32) -> f32 {
+    smoothstep(0.0, fade, (across.min(1.0 - across) * 2.0) as f32)
+}
+
+/// The walls' soft shadows (ADR-0133). Where several fall on a pixel, the
+/// darkest counts: joined walls cast one shadow.
+fn draw_wall_shadows(canvas: &mut Canvas, walls: &[WallArt], ppc: f64) {
+    let mut dark: BTreeMap<(u32, u32), f32> = BTreeMap::new();
+    for piece in walls {
+        let fade = piece.shadow_fade() as f32;
+        // Triangle by triangle: a wall's shadow may fall on its own.
+        for triangle in piece.shadow_strip().chunks(3) {
+            for_each_pixel(canvas, triangle, ppc, |_, at, _, across| {
+                let alpha = walls::SHADOW * edge_fade(across, fade);
+                let darkest = dark.entry(at).or_default();
+                *darkest = darkest.max(alpha);
+            });
+        }
+    }
+    for ((x, y), alpha) in dark {
+        canvas.blend(x, y, [0.0, 0.0, 0.0, alpha]);
+    }
+}
+
+/// Calls `draw` for every pixel `strip` (triangles) covers, with where it
+/// is along and across the strip; once where triangles meet.
+fn for_each_pixel(
+    canvas: &mut Canvas,
+    strip: &[StripVertex],
+    ppc: f64,
+    mut draw: impl FnMut(&mut Canvas, (u32, u32), f64, f64),
+) {
     let mut drawn = HashSet::new();
     let edge = |a: Point, b: Point, p: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    let pixels = |low: f64, high: f64, end: u32| {
+        let low = (low * ppc).floor().max(0.0) as u32;
+        low..(high * ppc).ceil().min(f64::from(end)).max(0.0) as u32
+    };
     for t in strip.as_chunks::<3>().0 {
         let [a, b, c] = [t[0].position, t[1].position, t[2].position];
         let area = edge(a, b, c);
         if area.abs() < 1e-12 {
             continue;
         }
-        let x0 = (a.x.min(b.x).min(c.x) * ppc).floor().max(0.0) as u32;
-        let x1 = ((a.x.max(b.x).max(c.x) * ppc)
-            .ceil()
-            .min(canvas.width as f64))
-        .max(0.0) as u32;
-        let y0 = (a.y.min(b.y).min(c.y) * ppc).floor().max(0.0) as u32;
-        let y1 = ((a.y.max(b.y).max(c.y) * ppc)
-            .ceil()
-            .min(canvas.height as f64))
-        .max(0.0) as u32;
-        for y in y0..y1 {
-            for x in x0..x1 {
+        let xs = pixels(a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x), canvas.width);
+        for y in pixels(a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y), canvas.height) {
+            for x in xs.clone() {
                 let p = Point::new((x as f64 + 0.5) / ppc, (y as f64 + 0.5) / ppc);
                 let (wa, wb) = (edge(b, c, p) / area, edge(c, a, p) / area);
                 let wc = 1.0 - wa - wb;
@@ -989,22 +1034,8 @@ fn draw_strip(
                     continue;
                 }
                 let along = wa * t[0].along + wb * t[1].along + wc * t[2].along;
-                let across =
-                    (wa * t[0].across + wb * t[1].across + wc * t[2].across).clamp(0.0, 1.0);
-                let alpha =
-                    opacity * smoothstep(0.0, fade, (across.min(1.0 - across) * 2.0) as f32);
-                let u = (along / tile).rem_euclid(1.0);
-                let col = sample(&texture, u, across, true);
-                canvas.blend(
-                    x,
-                    y,
-                    [
-                        col[0] * alpha,
-                        col[1] * alpha,
-                        col[2] * alpha,
-                        col[3] * alpha,
-                    ],
-                );
+                let across = wa * t[0].across + wb * t[1].across + wc * t[2].across;
+                draw(canvas, (x, y), along, across.clamp(0.0, 1.0));
             }
         }
     }

@@ -195,6 +195,11 @@ out vec4 o;
 void main() {
     float edge = min(v_coord.y, 1.0 - v_coord.y) * 2.0;
     float a = v_opacity * smoothstep(0.0, v_fade, edge);
+    // A wall's shadow (ADR-0133).
+    if (v_layer < -1.5) {
+        o = vec4(0.0, 0.0, 0.0, a);
+        return;
+    }
     if (v_layer < 0.0) {
         o = vec4(0.45, 0.36, 0.25, 1.0) * 0.7 * a;
         return;

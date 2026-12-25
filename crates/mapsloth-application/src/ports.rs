@@ -507,6 +507,12 @@ pub trait AssetLibrary: Send {
     /// Where the asset is stored on disk: one entry per pack it is in
     /// (the same image may come with several), none if it isn't imported.
     fn locations(&self, hash: &ContentHash) -> Result<Vec<AssetLocation>, AssetError>;
+
+    /// The end piece a pack has for wall texture `hash` (ADR-0133): the
+    /// image beside it called `<its name>_end`.
+    fn wall_end(&self, _hash: &ContentHash) -> Result<Option<ContentHash>, AssetError> {
+        Ok(None)
+    }
 }
 
 /// Decoded pixels: RGBA with straight alpha, row by row.
@@ -552,6 +558,19 @@ pub trait AssetLookup {
     /// Whether the asset hangs on walls (snaps flush to them).
     fn wall_mounted(&self, _hash: &ContentHash) -> bool {
         false
+    }
+
+    /// The end piece of wall texture `hash`, if its pack has one
+    /// (ADR-0133).
+    fn wall_end(&self, _hash: &ContentHash) -> Option<ContentHash> {
+        None
+    }
+
+    /// The asset's pixels like [`AssetLookup::texture`], but up to
+    /// `max_side` pixels a side: for textures repeated over the map, whose
+    /// details [`AssetLookup::texture`] would lose.
+    fn detailed_texture(&self, hash: &ContentHash, _max_side: u32) -> Option<Arc<DecodedImage>> {
+        self.texture(hash)
     }
 
     /// Whether the asset is a grey texture meant to be tinted.

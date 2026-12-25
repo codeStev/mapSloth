@@ -652,6 +652,7 @@ fn walls(scene: &mut Scene, level: &Value, ids: &mut dyn IdGenerator, assets: &m
             levels: Vec::new(),
             style,
             thickness: None,
+            shadow: w.get("shadow").and_then(Value::as_bool).unwrap_or(false),
             one_way: None,
             proximity: None,
             opaque: Opaque::default(),

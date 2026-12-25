@@ -33,6 +33,8 @@ pub struct Assets {
     pub images: RefCell<ImageCache>,
     /// What the map needs to know per asset.
     sizes: RefCell<HashMap<ContentHash, AssetInfo>>,
+    /// The end pieces of wall textures (ADR-0133).
+    wall_ends: RefCell<HashMap<ContentHash, Option<ContentHash>>>,
 }
 
 impl Assets {
@@ -42,6 +44,7 @@ impl Assets {
             library: RefCell::new(library),
             images: RefCell::new(images),
             sizes: RefCell::default(),
+            wall_ends: RefCell::default(),
         }
     }
 
@@ -54,6 +57,7 @@ impl Assets {
     /// have become known or readable).
     pub fn forget_sizes(&self) {
         self.sizes.borrow_mut().clear();
+        self.wall_ends.borrow_mut().clear();
         self.images.borrow_mut().retry_failed();
     }
 
@@ -113,6 +117,24 @@ impl AssetLookup for Assets {
             ImageState::Ready(image) => Some(image),
             _ => None,
         }
+    }
+
+    fn detailed_texture(&self, hash: &ContentHash, max_side: u32) -> Option<Arc<DecodedImage>> {
+        match self.images.borrow_mut().get(hash, max_side) {
+            ImageState::Ready(image) => Some(image),
+            _ => None,
+        }
+    }
+
+    fn wall_end(&self, hash: &ContentHash) -> Option<ContentHash> {
+        if let Some(end) = self.wall_ends.borrow().get(hash) {
+            return end.clone();
+        }
+        let end = self.library.borrow().wall_end(hash).ok().flatten();
+        self.wall_ends
+            .borrow_mut()
+            .insert(hash.clone(), end.clone());
+        end
     }
 }
 

@@ -356,6 +356,8 @@ pub struct EditWall {
     pub texture: Option<String>,
     /// How thick it is drawn, in cells; 0 = as thick as its texture is high.
     pub thickness: Option<f64>,
+    /// Whether it casts a soft shadow where it is drawn.
+    pub shadow: Option<bool>,
     /// Block only what comes from one side: "left" or "right" as seen on
     /// the map walking from its first point to its last, "both" (default).
     pub one_way: Option<String>,

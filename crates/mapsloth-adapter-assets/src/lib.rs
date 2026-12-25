@@ -202,6 +202,10 @@ impl AssetLibrary for SqliteAssetLibrary {
         index::find(&self.conn, pack, path)
     }
 
+    fn wall_end(&self, hash: &ContentHash) -> Result<Option<ContentHash>, AssetError> {
+        index::wall_end(&self.conn, hash)
+    }
+
     fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError> {
         let single = source.is_file() || files::address(source).is_some();
         if single && !sources::is_slothpack(source) {

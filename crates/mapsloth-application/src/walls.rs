@@ -2,17 +2,19 @@
 //! together: points join existing wall vertices or land on wall segments
 //! (which then get a vertex there), and joined vertices move together.
 
+use std::f64::consts::PI;
+
 use mapsloth_domain::{
     command::{
         AddWallCommand, Command, CommandError, CompositeCommand, RemoveDoorCommand,
         RemoveWallCommand, SetDoorCommand, SetWallCommand,
     },
     door::{Door, DoorState},
-    geometry::Point,
+    geometry::{Point, Transform},
     id::{PathId, WallId},
     opaque::Opaque,
     path::Path,
-    scene::{ContentHash, Scene},
+    scene::{ContentHash, PlacedObject, Scene},
     wall::{Blocking, Proximity, Wall, closest_on_segment},
 };
 
@@ -104,6 +106,13 @@ pub fn add_wall(
     add_styled_wall(editor, ids, points, blocks, WallLook::default())
 }
 
+/// How far a wall's shadow reaches beside it, in grid units (ADR-0133).
+const SHADOW_REACH: f64 = 0.3;
+/// How dark a wall's shadow is at the wall, 0 to 1.
+pub const SHADOW: f32 = 0.45;
+/// Triangles of a shadow's round end.
+const SHADOW_ROUND: usize = 12;
+
 /// How a wall is drawn: its wall texture (ADR-0042; `None`: not drawn) and
 /// thickness in grid units (ADR-0048; `None`: as thick as the texture is
 /// high).
@@ -113,6 +122,8 @@ pub struct WallLook {
     pub style: Option<ContentHash>,
     /// The thickness.
     pub thickness: Option<f64>,
+    /// Whether it casts a shadow (ADR-0133).
+    pub shadow: bool,
 }
 
 /// A usable thickness: finite and above zero, else `None` (the texture's).
@@ -128,7 +139,11 @@ pub fn add_styled_wall(
     blocks: Blocking,
     look: WallLook,
 ) -> Result<WallId, CommandError> {
-    let WallLook { style, thickness } = look;
+    let WallLook {
+        style,
+        thickness,
+        shadow,
+    } = look;
     let thickness = valid_thickness(thickness);
     let id = WallId(ids.next_id());
     let level = editor.scene().level.id;
@@ -184,6 +199,7 @@ pub fn add_styled_wall(
             levels: vec![level],
             style,
             thickness,
+            shadow,
             one_way: None,
             proximity: None,
             opaque: Opaque::default(),
@@ -351,6 +367,32 @@ pub fn set_thickness(
     editor.execute(&SetWallCommand { wall })
 }
 
+/// Whether wall `id` casts a shadow (ADR-0133). One undo step; nothing if
+/// it didn't change.
+pub fn set_shadow(editor: &mut SceneEditor, id: WallId, on: bool) -> Result<(), CommandError> {
+    let mut wall = editor
+        .scene()
+        .wall(id)
+        .cloned()
+        .ok_or(CommandError::UnknownWall(id))?;
+    if wall.shadow == on {
+        return Ok(());
+    }
+    wall.shadow = on;
+    editor.execute(&SetWallCommand { wall })
+}
+
+/// The look of the last wall drawn with a texture on the current level: what
+/// a new wall there looks like by default (ADR-0133).
+pub fn level_look(scene: &Scene) -> Option<WallLook> {
+    let wall = scene.level_walls().rfind(|w| w.style.is_some())?;
+    Some(WallLook {
+        style: wall.style.clone(),
+        thickness: wall.thickness,
+        shadow: wall.shadow,
+    })
+}
+
 /// Changes which side wall `id` blocks from (`one_way`; `None`: both) and
 /// whether it passes sight and light depending on the source's distance
 /// (`proximity`; `None`: never), ADR-0083: `edit` sets them, with the
@@ -451,9 +493,81 @@ pub struct WallArt {
     pub path: Path,
     /// Ragged start and end: the seed of their jagged edge.
     pub ragged: [Option<breach::Ragged>; 2],
+    /// The texture's end piece at ends that meet no other wall, if its pack
+    /// has one (ADR-0133); drawn over the strip.
+    pub ends: Vec<PlacedObject>,
+    /// The shadow it casts, if it does.
+    pub shadow: Option<Shadow>,
+}
+
+/// Where a piece of a wall casts its shadow (ADR-0133).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shadow {
+    /// The wall's own points: joined ends aren't closed as the art's are,
+    /// or the shadows of two walls would show each other's corners.
+    pub points: Vec<Point>,
+    /// Whether it ends round at its start and end (at doors it is cut).
+    pub round: [bool; 2],
+    /// It goes around: the wall ends where it starts (that point is in
+    /// `points` once), without an end.
+    pub closed: bool,
+}
+
+impl Shadow {
+    fn of(mut points: Vec<Point>, round: [bool; 2]) -> Self {
+        let n = points.len();
+        let closed = round == [true; 2] && n > 3 && points[0].distance(points[n - 1]) <= SAME;
+        if closed {
+            points.pop();
+        }
+        Self {
+            points,
+            round: round.map(|r| r && !closed),
+            closed,
+        }
+    }
 }
 
 impl WallArt {
+    /// Triangles of its shadow (ADR-0133; none if it casts none), drawn
+    /// before any wall's art: [`SHADOW`] dark where `across` is halfway,
+    /// fading to its edges like a path with [`WallArt::shadow_fade`].
+    pub fn shadow_strip(&self) -> Vec<StripVertex> {
+        let Some(Shadow {
+            points,
+            round,
+            closed,
+        }) = &self.shadow
+        else {
+            return Vec::new();
+        };
+        let n = points.len();
+        if n < 2 {
+            return Vec::new();
+        }
+        let path = Path {
+            points: points.clone(),
+            width: self.shadow_width(),
+            closed: *closed,
+            ..self.path.clone()
+        };
+        let mut out = paths::strip(&path);
+        let ends = [(points[0], points[1]), (points[n - 1], points[n - 2])];
+        for ((end, from), _) in ends.into_iter().zip(round).filter(|(_, round)| **round) {
+            round_end(&mut out, end, from, path.width / 2.0);
+        }
+        out
+    }
+
+    /// The share of the shadow's half width it fades over.
+    pub fn shadow_fade(&self) -> f64 {
+        2.0 * SHADOW_REACH / self.shadow_width()
+    }
+
+    fn shadow_width(&self) -> f64 {
+        self.path.width + 2.0 * SHADOW_REACH
+    }
+
     /// Triangles covering the strip ([`paths::strip`]), its ragged ends
     /// cut back, crumbled and with rubble in front ([`breach`]).
     pub fn strip(&self) -> Vec<StripVertex> {
@@ -518,6 +632,71 @@ impl WallArt {
     }
 }
 
+/// Closes a shadow's strip, which comes from `from`, with half a disc
+/// around `end`: its middle as dark as the strip's, its rim faded out.
+fn round_end(out: &mut Vec<StripVertex>, end: Point, from: Point, radius: f64) {
+    let away = (end.y - from.y).atan2(end.x - from.x);
+    let vertex = |position: Point, across: f64| StripVertex {
+        position,
+        along: 0.0,
+        across,
+    };
+    let rim = |i: usize| {
+        let turn = away + PI * (i as f64 / SHADOW_ROUND as f64 - 0.5);
+        Point::new(end.x + radius * turn.cos(), end.y + radius * turn.sin())
+    };
+    for i in 0..SHADOW_ROUND {
+        out.extend([
+            vertex(end, 0.5),
+            vertex(rim(i), 0.0),
+            vertex(rim(i + 1), 0.0),
+        ]);
+    }
+}
+
+/// Whether end `p` of `wall` meets a wall of its level (or its own other
+/// end).
+fn meets_a_wall(scene: &Scene, wall: &Wall, p: Point) -> bool {
+    let closed = wall.points.len() > 2
+        && wall.points[0].distance(wall.points[wall.points.len() - 1]) <= SAME;
+    closed
+        || scene
+            .level_walls()
+            .filter(|w| w.id != wall.id && w.style.is_some())
+            .any(|w| {
+                w.segments()
+                    .any(|(a, b)| closest_on_segment(p, a, b).1 <= SAME)
+            })
+}
+
+/// The end piece `texture` beyond a wall's end at `end` (which comes from
+/// `from`), as high as the wall is thick. The image's left side joins the
+/// wall, and its top is where the wall texture's is: strips have it on the
+/// right of the way they go ([`paths::strip`]), so the image is turned half
+/// way round, and mirrored at the wall's end but not at its `start`.
+fn end_piece(
+    assets: &dyn AssetLookup,
+    texture: ContentHash,
+    (end, from): (Point, Point),
+    thickness: f64,
+    start: bool,
+) -> PlacedObject {
+    let base = assets.base_size(&texture);
+    let scale = thickness / base.y.max(0.01);
+    let long = base.x * scale;
+    let l = end.distance(from).max(1e-9);
+    let (dx, dy) = ((end.x - from.x) / l, (end.y - from.y) / l);
+    // The wall's own direction, against the way out at its start.
+    let along = if start { (-dx, -dy) } else { (dx, dy) };
+    let transform = Transform {
+        position: Point::new(end.x + dx * long / 2.0, end.y + dy * long / 2.0),
+        rotation: along.1.atan2(along.0).to_degrees() + 180.0,
+        scale: Point::new(scale, scale),
+        mirror: !start,
+    };
+    art::object(&texture, transform)
+}
+
 /// The strips wall `wall` is drawn with, as paths of its texture (ADR-0042):
 /// cut at doors (also doors of walls lying on it), as thick as
 /// [`drawn_thickness`], with free ends extended by half that so meeting
@@ -562,6 +741,7 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
     }
     pieces.push((current, free_start, true, [ragged_start, None]));
     let half = thickness / 2.0;
+    let end_texture = assets.wall_end(texture);
     pieces
         .into_iter()
         .filter_map(|(mut points, free_start, free_end, ragged)| {
@@ -577,11 +757,22 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
                 )
             };
             let n = points.len();
-            if free_start {
-                points[0] = extend(points[0], points[1]);
-            }
-            if free_end {
-                points[n - 1] = extend(points[n - 1], points[n - 2]);
+            let mut ends = Vec::new();
+            let shadow = wall
+                .shadow
+                .then(|| Shadow::of(points.clone(), [free_start, free_end]));
+            for (free, i, next) in [(free_start, 0, 1), (free_end, n - 1, n - 2)] {
+                if !free {
+                    continue;
+                }
+                let (end, from) = (points[i], points[next]);
+                match &end_texture {
+                    Some(t) if !meets_a_wall(scene, wall, end) => {
+                        let start = i == 0;
+                        ends.push(end_piece(assets, t.clone(), (end, from), thickness, start));
+                    }
+                    _ => points[i] = extend(end, from),
+                }
             }
             Some(WallArt {
                 path: Path {
@@ -596,6 +787,8 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
                     opaque: Opaque::default(),
                 },
                 ragged,
+                ends,
+                shadow,
             })
         })
         .collect()
@@ -866,5 +1059,119 @@ mod tests {
             None,
             "invalid: the texture's"
         );
+    }
+
+    /// Half-cell textures with an end piece half as long as it is high.
+    struct Ended;
+
+    fn texture(c: char) -> ContentHash {
+        ContentHash::parse(&format!("sha256-{}", c.to_string().repeat(64))).unwrap()
+    }
+
+    impl AssetLookup for Ended {
+        fn base_size(&self, h: &ContentHash) -> Point {
+            Point::new(if *h == texture('e') { 0.25 } else { 8.0 }, 0.5)
+        }
+        fn texture(&self, _: &ContentHash) -> Option<Arc<DecodedImage>> {
+            None
+        }
+        fn colorable(&self, _: &ContentHash) -> bool {
+            false
+        }
+        fn wall_end(&self, _: &ContentHash) -> Option<ContentHash> {
+            Some(texture('e'))
+        }
+    }
+
+    fn styled(doc: &mut Document, ids: &mut SequentialIdGenerator, points: &[WallSnap]) -> WallId {
+        let look = WallLook {
+            style: Some(texture('7')),
+            thickness: Some(1.0),
+            shadow: true,
+        };
+        add_styled_wall(doc.editor_mut(), ids, points, Blocking::WALL, look).unwrap()
+    }
+
+    #[test]
+    fn a_free_end_gets_the_packs_end_piece_and_a_joined_one_closes() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let id = styled(&mut doc, &mut ids, &[grid(1.0, 1.0), grid(5.0, 1.0)]);
+        let scene = doc.scene();
+        let pieces = art(scene, &Ended, scene.wall(id).unwrap());
+        assert_eq!(pieces[0].path.points, scene.wall(id).unwrap().points);
+        let [start, end] = pieces[0].ends.as_slice() else {
+            panic!("both ends: {:?}", pieces[0].ends);
+        };
+        // Twice as thick as the texture is high: the end piece grows along.
+        assert_eq!(start.transform.position, Point::new(0.75, 1.0));
+        assert_eq!(end.transform.position, Point::new(5.25, 1.0));
+        assert_eq!(end.transform.scale, Point::new(2.0, 2.0));
+        assert_eq!(
+            (start.transform.rotation, end.transform.rotation),
+            (180.0, 180.0)
+        );
+        assert!(!start.transform.mirror && end.transform.mirror);
+
+        // Another wall goes on there: no end piece, the corner closes.
+        styled(&mut doc, &mut ids, &[grid(5.0, 1.0), grid(5.0, 4.0)]);
+        let scene = doc.scene();
+        let pieces = art(scene, &Ended, scene.wall(id).unwrap());
+        assert_eq!(pieces[0].ends.len(), 1);
+        assert_eq!(pieces[0].path.points[1], Point::new(5.5, 1.0));
+        // Its shadow keeps to the wall's own points.
+        let shadow = pieces[0].shadow.as_ref().unwrap();
+        assert_eq!(shadow.points, scene.wall(id).unwrap().points);
+        assert_eq!(shadow.round, [true, true]);
+    }
+
+    #[test]
+    fn a_shadow_is_wider_than_its_wall_and_round_at_free_ends() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let id = styled(&mut doc, &mut ids, &[grid(1.0, 1.0), grid(5.0, 1.0)]);
+        let shadow = |doc: &Document| {
+            let scene = doc.scene();
+            art(scene, &Ended, scene.wall(id).unwrap())[0].shadow_strip()
+        };
+        let strip = shadow(&doc);
+        let far = |f: fn(&StripVertex) -> f64| strip.iter().map(f).fold(f64::MIN, f64::max);
+        assert!((far(|v| v.position.y) - 1.8).abs() < 1e-9);
+        assert!((far(|v| v.position.x) - 5.8).abs() < 1e-9);
+        set_shadow(doc.editor_mut(), id, false).unwrap();
+        assert!(shadow(&doc).is_empty());
+    }
+
+    #[test]
+    fn the_shadow_of_a_closed_wall_goes_around_without_ends() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let around = [(1.0, 1.0), (5.0, 1.0), (5.0, 4.0), (1.0, 4.0), (1.0, 1.0)];
+        let id = styled(&mut doc, &mut ids, &around.map(|(x, y)| grid(x, y)));
+        let scene = doc.scene();
+        let pieces = art(scene, &Ended, scene.wall(id).unwrap());
+        let shadow = pieces[0].shadow.as_ref().unwrap();
+        assert!(shadow.closed && shadow.points.len() == 4);
+        // The corner it starts at is mitred like the others.
+        let strip = pieces[0].shadow_strip();
+        let far = |p: Point| {
+            strip
+                .iter()
+                .any(|v| v.across != 0.5 && v.position.distance(p) < 1e-9)
+        };
+        assert!(far(Point::new(0.2, 0.2)) && far(Point::new(5.8, 4.8)));
+    }
+
+    #[test]
+    fn a_level_looks_like_its_last_drawn_wall() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        assert_eq!(level_look(doc.scene()), None);
+        styled(&mut doc, &mut ids, &[grid(1.0, 1.0), grid(5.0, 1.0)]);
+        let logical = [grid(1.0, 5.0), grid(5.0, 5.0)];
+        add_wall(doc.editor_mut(), &mut ids, &logical, Blocking::WALL).unwrap();
+        let look = level_look(doc.scene()).unwrap();
+        assert_eq!(look.style, Some(texture('7')));
+        assert!(look.shadow);
     }
 }

@@ -690,6 +690,7 @@ mod tests {
             levels: doc.scene().walls[0].levels.clone(),
             style: None,
             thickness: None,
+            shadow: false,
             one_way: None,
             proximity: None,
             opaque: Opaque::default(),

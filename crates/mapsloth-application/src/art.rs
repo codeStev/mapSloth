@@ -94,7 +94,7 @@ pub fn placed(
 }
 
 /// An image as an object (not part of the map: no id, no layer).
-fn object(asset: &ContentHash, transform: Transform) -> PlacedObject {
+pub(crate) fn object(asset: &ContentHash, transform: Transform) -> PlacedObject {
     PlacedObject {
         id: ObjectId(0),
         layer: LayerId(0),
@@ -519,6 +519,7 @@ mod tests {
             blocks: Blocking::default(),
             style: None,
             thickness: None,
+            shadow: false,
             levels: Vec::new(),
             one_way: None,
             proximity: None,
@@ -563,6 +564,7 @@ mod tests {
             blocks: Blocking::default(),
             style: None,
             thickness: None,
+            shadow: false,
             levels: Vec::new(),
             one_way: None,
             proximity: None,

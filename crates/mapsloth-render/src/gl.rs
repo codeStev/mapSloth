@@ -275,23 +275,21 @@ const PATH_ATTRIBUTES: [(u32, i32, i32); 7] = [
     (6, 1, 40),
 ];
 
-/// Pads `image` to a full slot and splits off its colorable mask: pure-red
+/// Pads `image` to full slots and splits off its colorable mask: pure-red
 /// pixels (green = blue = 0, red > 0; the Dungeondraft convention) become
 /// gray with their red value as shading and get mask 255.
 /// Returns (RGBA, mask).
 pub fn split_masks(image: &DecodedImage) -> (Vec<u8>, Vec<u8>) {
-    let (w, h) = (
-        image.width.min(TILE) as usize,
-        image.height.min(TILE) as usize,
-    );
-    let tile = TILE as usize;
-    let mut rgba = vec![0u8; tile * tile * 4];
-    let mut mask = vec![0u8; tile * tile];
+    let (w, h) = (image.width as usize, image.height as usize);
+    let (across, down) = atlas::block(image.width, image.height);
+    let (row, rows) = ((across * TILE) as usize, (down * TILE) as usize);
+    let mut rgba = vec![0u8; row * rows * 4];
+    let mut mask = vec![0u8; row * rows];
     for y in 0..h {
         for x in 0..w {
-            let src = (y * image.width as usize + x) * 4;
+            let src = (y * w + x) * 4;
             let px = &image.rgba[src..src + 4];
-            let dst = y * tile + x;
+            let dst = y * row + x;
             if px[0] > 0 && px[1] == 0 && px[2] == 0 {
                 rgba[dst * 4..dst * 4 + 4].copy_from_slice(&[px[0], px[0], px[0], px[3]]);
                 mask[dst] = 255;
@@ -897,7 +895,7 @@ impl Gpu {
         self.selection_count = (data.len() / FLOATS_PER_OBJECT) as i32;
     }
 
-    /// Uploads `image` (at most [`TILE`] per side) into `slot`, padded with
+    /// Uploads `image` into the slots from `slot` on, padded with
     /// transparency so no pixels of a previous occupant remain.
     ///
     /// # Safety
@@ -905,9 +903,10 @@ impl Gpu {
     pub unsafe fn upload_tile(&mut self, slot: u32, image: &DecodedImage) {
         let (x, y, layer) = atlas::origin(slot);
         let (rgba, mask) = split_masks(image);
+        let (across, down) = atlas::block(image.width, image.height);
         let gl = &self.gl;
         // SAFETY: the GL context is current (this function's contract); `split_masks` pads
-        // both images to the `TILE × TILE` texels GL reads.
+        // both images to the slots GL reads.
         unsafe {
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             for (texture, format, data) in [
@@ -921,8 +920,8 @@ impl Gpu {
                     x as i32,
                     y as i32,
                     layer as i32,
-                    TILE as i32,
-                    TILE as i32,
+                    (across * TILE) as i32,
+                    (down * TILE) as i32,
                     1,
                     format,
                     glow::UNSIGNED_BYTE,

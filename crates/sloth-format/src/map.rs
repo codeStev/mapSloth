@@ -192,6 +192,9 @@ pub struct WallDto {
     /// texture is high).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness: Option<f64>,
+    /// Whether it casts a soft shadow where it is drawn (absent: no).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shadow: bool,
     /// Other fields (e.g. `oneWay`, `height`).
     #[serde(flatten)]
     pub extra: Extra,
