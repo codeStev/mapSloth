@@ -78,16 +78,19 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
     }
     val close = {
         core.libraryOpen = false
+        core.importSeen()
         onClose()
     }
     // For a panel's slot, only assets will do.
     val stamps = core.slot == null && core.shelf.stampsTab
     if (lowScreen()) {
         RoomyWindow(close, Modifier.testTag("library-sheet")) {
+            core.importing?.let { ImportProgress(it) }
             if (stamps) StampBrowser(core, close) else LowAssetBrowser(core, close)
         }
     } else {
         Sheet(close) {
+            core.importing?.let { ImportProgress(it) }
             LibraryTabs(core)
             if (stamps) StampBrowser(core, close) else AssetBrowser(core, close)
         }
@@ -243,12 +246,12 @@ private fun AssetFilters(core: Core, browsing: Boolean, onBrowse: () -> Unit) {
 /** The ways to import assets, with the dialogs they open. */
 @Composable
 private fun imports(core: Core): List<MenuEntry> {
-    val importing = core.library?.importing == true
+    val importing = core.importing?.running == true
     val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
         core.packs.import(uris.map { it.toString() })
     }
     var sharing by remember { mutableStateOf(false) }
-    if (sharing) SharesDialog(core.shares, importing) { sharing = false }
+    if (sharing) SharesDialog(core.shares, core.importing?.takeIf { it.running }) { sharing = false }
     return listOf(
         MenuEntry(tag = "import-packs", "Import packs", !importing) { core.send(Intent.ImportPacks) },
         // Packs have no type of their own: all files show.

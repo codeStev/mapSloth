@@ -66,6 +66,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: on a phone, a tool's settings, the inspector and the levels lie over the map, one at a time, and a touch of the map folds the settings away; beside the map they left almost nothing of it.
 - Android: lower bars on a phone: the tools without their names, **View**, **Save** and **Export…** under **⋮**, and the status on the map for a few seconds instead of a line of its own.
 - Android: exporting, map settings, sending to Foundry, VTT connections, lists to pick from and printing have the whole screen on a phone; the print settings fold away from the preview.
+- The library shows how far an import is, with a bar, and on Android what came in; before, only the status line told, which the library covers there. Progress moves for packs on a slow network share too, and the app no longer stands still while it looks at the packs first.
 
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.

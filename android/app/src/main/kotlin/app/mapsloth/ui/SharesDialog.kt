@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -44,10 +45,11 @@ import app.mapsloth.bridge.NetworkShares
 import app.mapsloth.bridge.ShareEntry
 import app.mapsloth.bridge.ShareFolder
 import kotlinx.coroutines.launch
+import uniffi.mapsloth_session.ImportView
 
 /** *Network shares* (ADR-0117, ADR-0129): where packs come from besides the tablet. */
 @Composable
-fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit) {
+fun SharesDialog(shares: NetworkShares, importing: ImportView?, onClose: () -> Unit) {
     val close = {
         shares.leave()
         onClose()
@@ -62,18 +64,19 @@ fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit)
 
 /** The servers known, and the fields for another one. */
 @Composable
-private fun ServersDialog(shares: NetworkShares, importing: Boolean, close: () -> Unit) {
+private fun ServersDialog(shares: NetworkShares, importing: ImportView?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     RoomyDialog("Network shares", "shares-close", close) {
+        importing?.let { ImportProgress(it) }
         Note(shares)
         Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
             shares.all.forEach { known ->
                 ServerRow(
                     known,
                     ready = !shares.busy,
-                    importing = importing,
+                    importing = importing != null,
                     onBrowse = { scope.launch { shares.browse(known.server) } },
-                    // Importing shows in the status line: the dialog is done once it starts.
+                    // The library shows how far it is: the dialog is done once it starts.
                     onRefresh = { scope.launch { if (shares.refresh(known)) close() } },
                     onRemove = { shares.remove(known) },
                 )
@@ -91,8 +94,9 @@ private fun ServersDialog(shares: NetworkShares, importing: Boolean, close: () -
 
 @Composable
 private fun Note(shares: NetworkShares) {
-    val note = if (shares.busy) "Asking the server…" else shares.note
-    note?.let { Text(it, Modifier.testTag("share-note")) }
+    val note = shares.note ?: if (shares.busy) "Asking the server…" else return
+    Text(note, Modifier.testTag("share-note"))
+    if (shares.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -184,7 +188,7 @@ private fun NewServer(
 
 /** What is in [folder]: folders open with a tap, folders and packs are ticked for importing. */
 @Composable
-private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: Boolean, close: () -> Unit) {
+private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: ImportView?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val up = {
         if (folder.path.isEmpty()) shares.leave() else scope.launch { shares.up() }
@@ -198,13 +202,14 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
         actions = {
             val count = shares.picked.size
             Button(
-                // Importing shows in the status line: the dialog is done once it starts.
+                // The library shows how far it is: the dialog is done once it starts.
                 { scope.launch { if (shares.importPicked()) close() } },
                 Modifier.testTag("share-import"),
-                enabled = count > 0 && !shares.busy && !importing,
+                enabled = count > 0 && !shares.busy && importing == null,
             ) { Text(if (count == 0) "Import" else "Import ($count)") }
         },
     ) {
+        importing?.let { ImportProgress(it) }
         Note(shares)
         // Each folder shows from its top.
         key(folder.path) {

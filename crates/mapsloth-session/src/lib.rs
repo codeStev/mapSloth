@@ -82,6 +82,7 @@ pub mod app {
 pub use drawing::{FrameInputs, stamp_thumbnail};
 pub use editing::{DARKNESS, PALETTE, darkness_index};
 pub use export::RESOLUTIONS;
+pub use import::ImportView;
 pub use jobs::Changed;
 pub use levels::{
     LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, TargetLayer, unit_label,
@@ -870,7 +871,7 @@ pub struct Session {
     /// The library search's thread.
     search: search::Search,
     exporting: bool,
-    importing: bool,
+    import: Option<ImportView>,
     print: print::PrintMode,
     vtt: vtt::Vtt,
     checklist: checklist::Checklist,
@@ -919,7 +920,7 @@ impl Session {
             jobs,
             search: search::Search::default(),
             exporting: false,
-            importing: false,
+            import: None,
             print: print::PrintMode::default(),
             vtt,
             checklist: checklist::Checklist::default(),
@@ -1221,10 +1222,10 @@ impl Session {
                 self.export_replace_answered(pending, replace);
             }
             (Pending::ImportPaths, Answer::Paths(paths)) => {
-                self.import_picked(paths, cx.library);
+                self.import_picked(paths);
             }
             (Pending::ImportFolder, Answer::Path(Some(folder))) => {
-                self.import_picked(vec![folder], cx.library);
+                self.import_picked(vec![folder]);
             }
             (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
                 self.import_restricted_answered(paths, import);

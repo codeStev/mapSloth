@@ -448,7 +448,11 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    library_state.set_importing(state.session.importing());
+    // The result is in the status line.
+    let import = state.session.import_view().filter(|i| i.running);
+    library_state.set_importing(import.is_some());
+    library_state.set_import_text(import.map(|i| i.text.as_str()).unwrap_or_default().into());
+    library_state.set_import_share(import.and_then(|i| i.share).unwrap_or_default());
     ui.global::<PaletteState>().set_current(
         state
             .session

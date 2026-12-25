@@ -499,6 +499,11 @@ fn a_background_job_s_result_reaches_the_window() {
             });
             assert!(s.session.importing());
         }
+        assert!(app.ui.global::<LibraryState>().get_importing());
+        assert_eq!(
+            app.ui.global::<LibraryState>().get_import_text().as_str(),
+            "Looking at 1 source…"
+        );
         // The job's change signal reaches the UI thread, which polls.
         settle_until(|| !app.state.borrow().session.importing());
         assert!(

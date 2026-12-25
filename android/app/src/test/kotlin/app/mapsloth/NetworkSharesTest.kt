@@ -269,7 +269,7 @@ class NetworkSharesTest {
         for (file in packs + "$folder/c.zip") File(files, file).writeText("0123456789")
         val shares = NetworkShares(FakeServer(files), MemoryVault(), {}, Dispatchers.Unconfined) {}
         runBlocking { shares.connect("192.168.178.20/$folder", "", "me", "secret") }
-        compose.setContent { MapSlothTheme { SharesDialog(shares, importing = false) {} } }
+        compose.setContent { MapSlothTheme { SharesDialog(shares, importing = null) {} } }
         packs.forEach { compose.onNodeWithTag("share-entry:$it").assertIsDisplayed() }
         press("share-entry:${packs[2]}")
         compose.onNodeWithTag("share-entries").performScrollToNode(hasTestTag("share-entry:$folder/c.zip"))

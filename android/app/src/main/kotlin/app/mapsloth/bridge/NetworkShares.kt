@@ -54,7 +54,7 @@ class NetworkShares(
     var busy by mutableStateOf(false)
         private set
 
-    /** How the last question went, if there is something to say. */
+    /** What is being done, or how the last question went, if there is something to say. */
     var note by mutableStateOf<String?>(null)
         private set
 
@@ -116,7 +116,7 @@ class NetworkShares(
     /** The library skips the packs it has. */
     private suspend fun import(server: Server, places: List<String>): Boolean {
         var packs = emptyList<String>()
-        asking {
+        asking("Looking for packs…") {
             packs = withContext(io) { places.flatMap { packsAt(server, it) } }.distinct()
             offline.remove(server.host)
             if (packs.isEmpty()) {
@@ -158,13 +158,14 @@ class NetworkShares(
         names.ifEmpty { throw e }.map { ShareEntry(it, it, folder = true) }
     }
 
-    /** Runs [ask] unless a server is being asked already; what goes wrong is the [note]. */
-    private suspend fun asking(ask: suspend () -> Unit) {
+    /** Runs [ask] unless a server is being asked already; meanwhile the [note] is [doing], then what went wrong. */
+    private suspend fun asking(doing: String? = null, ask: suspend () -> Unit) {
         if (busy) return
         busy = true
-        note = null
+        note = doing
         try {
             ask()
+            if (note == doing) note = null
         } catch (e: IOException) {
             note = e.message
         } catch (e: GeneralSecurityException) {

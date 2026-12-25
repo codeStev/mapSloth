@@ -36,6 +36,8 @@ export global LibraryState {
     in property <string> asset-count;
     in property <string> selected-asset;
     in property <bool> importing;
+    in property <string> import-text;
+    in property <float> import-share;
     // Scroll position of the asset list (0 = top).
     in-out property <length> asset-scroll;
     callback search-assets(string);
@@ -152,6 +154,8 @@ export component LibraryDock inherits Rectangle {
                 count: LibraryState.asset-count;
                 selected: LibraryState.selected-asset;
                 importing: LibraryState.importing;
+                import-text: LibraryState.import-text;
+                import-share: LibraryState.import-share;
                 scroll <=> LibraryState.asset-scroll;
                 browse-open <=> LibraryState.browse-open;
                 filter-rows: LibraryState.filter-rows;

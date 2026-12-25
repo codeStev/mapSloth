@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -87,6 +88,7 @@ class PhoneLayoutTest {
         while (core.library?.assets?.size != 1 && System.currentTimeMillis() < until) settle()
         compose.onNodeWithText("Library").performClick()
         settle()
+        compose.onNodeWithTag("import-text").assertTextEquals("Imported 1 source, 1 new assets")
         compose.onNodeWithTag("asset:${core.library!!.assets.single().hash}").assertIsDisplayed()
         press("library-import")
         compose.onNodeWithTag("network-shares").assertIsDisplayed().performClick()
@@ -96,6 +98,9 @@ class PhoneLayoutTest {
         compose.onNodeWithTag("stamp-search").assertIsDisplayed()
         press("library-close")
         assertEquals(false, core.libraryOpen)
+        compose.onNodeWithText("Library").performClick()
+        settle()
+        compose.onNodeWithTag("import-text").assertDoesNotExist()
     }
 
     @Test
