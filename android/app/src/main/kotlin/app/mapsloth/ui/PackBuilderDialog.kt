@@ -62,7 +62,7 @@ fun PackBuilderDialog(core: Core) {
     val pack = core.pack ?: return
     val focus = LocalFocusManager.current
     // A field applies once it is left: a button doesn't take the focus.
-    val send = { intent: Intent ->
+    val send: (Intent) -> Unit = { intent ->
         focus.clearFocus()
         core.send(intent)
     }
