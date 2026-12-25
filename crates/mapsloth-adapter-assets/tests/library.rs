@@ -178,11 +178,13 @@ fn imports_a_dungeondraft_pack() {
 #[derive(Default)]
 struct Addresses {
     files: Mutex<HashMap<String, Vec<u8>>>,
-    reads: AtomicUsize,
+    /// How often it was asked anything.
+    requests: AtomicUsize,
 }
 
 impl RemoteFiles for Addresses {
     fn size(&self, address: &str) -> std::io::Result<u64> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
         let files = self.files.lock().unwrap();
         let file = files
             .get(address)
@@ -191,9 +193,15 @@ impl RemoteFiles for Addresses {
     }
 
     fn read(&self, address: &str, offset: u64, length: u32) -> std::io::Result<Vec<u8>> {
-        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.requests.fetch_add(1, Ordering::SeqCst);
+        let files = self.files.lock().unwrap();
+        let file = files
+            .get(address)
+            .ok_or(std::io::Error::from(std::io::ErrorKind::NotFound))?;
         let start = offset as usize;
-        Ok(self.files.lock().unwrap()[address][start..start + length as usize].to_vec())
+        file.get(start..start + length as usize)
+            .map(<[u8]>::to_vec)
+            .ok_or(std::io::Error::from(std::io::ErrorKind::UnexpectedEof))
     }
 }
 
@@ -219,14 +227,15 @@ fn a_pack_known_only_by_an_address_is_read_in_place() {
     let mut lib = SqliteAssetLibrary::open_with(&store, files.clone()).unwrap();
     let source = Path::new(address);
     assert_eq!(lib.denies_third_party(source).unwrap(), None);
-    let before = remote.reads.load(Ordering::SeqCst);
+    let before = remote.requests.load(Ordering::SeqCst);
     let report = lib.import(source, &mut no_progress()).unwrap();
     assert_eq!(
         (report.pack.name.as_str(), report.new_assets),
         ("Test AAAA1111", 1)
     );
-    let reads = remote.reads.load(Ordering::SeqCst) - before;
-    assert!(reads <= 4, "the file table in one block: {reads} reads");
+    let requests = remote.requests.load(Ordering::SeqCst) - before;
+    // The file's size, its table, pack.json, the tags and the image.
+    assert_eq!(requests, 5);
     assert!(
         lib.import(source, &mut no_progress())
             .unwrap()
@@ -252,6 +261,44 @@ fn a_pack_known_only_by_an_address_is_read_in_place() {
         elsewhere.read(&hash),
         Err(AssetError::SourceMissing { .. })
     ));
+}
+
+#[test]
+fn the_images_of_a_remote_pack_are_read_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let images: Vec<_> = (1..=200)
+        .map(|n| (format!("textures/objects/Crate_{n}.png"), png(n, 3, 7)))
+        .collect();
+    let textures: Vec<_> = images
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.clone()))
+        .collect();
+    let pack = dd_pack(
+        dir.path(),
+        "a.dungeondraft_pack",
+        "AAAA1111",
+        "1",
+        &textures,
+    );
+    let address = "content://picked/1#/a.dungeondraft_pack";
+    let remote = Arc::new(Addresses::default());
+    let bytes = std::fs::read(&pack).unwrap();
+    remote.files.lock().unwrap().insert(address.into(), bytes);
+
+    let files = Files::with_remote(Arc::clone(&remote) as Arc<dyn RemoteFiles>);
+    let mut lib = SqliteAssetLibrary::open_with(&dir.path().join("store"), files).unwrap();
+    let mut told = Vec::new();
+    let report = lib
+        .import(Path::new(address), &mut |done, _| told.push(done))
+        .unwrap();
+    assert_eq!(report.new_assets, 200);
+    assert_eq!(told.last(), Some(&200));
+    // As many as for a single image.
+    assert_eq!(remote.requests.load(Ordering::SeqCst), 5);
+    // Each image is known by its own bytes.
+    for (_, bytes) in &images {
+        assert_eq!(lib.read(&hash_of(bytes)).unwrap(), *bytes);
+    }
 }
 
 #[test]
