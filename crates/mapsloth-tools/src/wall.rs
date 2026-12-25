@@ -10,7 +10,8 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     geometry::Point,
-    scene::ContentHash,
+    id::LevelId,
+    scene::{ContentHash, Scene},
     wall::{Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use mapsloth_plugin_api::{
@@ -44,12 +45,24 @@ pub struct WallTool {
     click: Option<Click>,
     /// The cursor over the map and the modifiers held there.
     cursor: Option<(Point, Modifiers)>,
-    /// The wall texture new walls are drawn with (`None`: logical only).
-    texture: Option<ContentHash>,
-    /// How thick new walls are drawn (`None`: as thick as the texture).
-    thickness: Option<f64>,
+    /// How new walls are drawn (no texture: logical only).
+    look: WallLook,
+    /// The level `look` was chosen on; on another one new walls look like
+    /// the ones there (ADR-0133).
+    level: Option<LevelId>,
     /// The thickness slider is moving a selected wall (an open transaction).
     thickening: bool,
+}
+
+/// The shadow menu's entries: off, on.
+const SHADOWS: [&str; 2] = ["No shadow", "Soft shadow"];
+
+fn shadow_menu(id: &str, on: bool) -> Widget {
+    Widget::Menu {
+        id: id.into(),
+        options: SHADOWS.map(String::from).to_vec(),
+        selected: usize::from(on),
+    }
 }
 
 /// Range of the Thickness slider, in grid cells.
@@ -64,6 +77,21 @@ fn wall_point(view: &ToolView, world: Point, modifiers: Modifiers) -> WallSnap {
 }
 
 impl WallTool {
+    /// How new walls on the current level of `scene` are drawn.
+    fn look(&self, scene: &Scene) -> WallLook {
+        if self.level == Some(scene.level.id) {
+            return self.look.clone();
+        }
+        walls::level_look(scene).unwrap_or_else(|| self.look.clone())
+    }
+
+    /// Changes how new walls on the current level are drawn.
+    fn set_look(&mut self, scene: &Scene, edit: impl FnOnce(&mut WallLook)) {
+        self.look = self.look(scene);
+        self.level = Some(scene.level.id);
+        edit(&mut self.look);
+    }
+
     /// Turns the points drawn so far into a wall; it stays selected, so the
     /// panel's Selected wall section edits it.
     fn finish(&mut self, cx: &mut ToolContext) {
@@ -73,10 +101,7 @@ impl WallTool {
             return;
         }
         let blocks = PRESETS[self.preset].0;
-        let look = WallLook {
-            style: self.texture.clone(),
-            thickness: self.thickness,
-        };
+        let look = self.look(cx.editor.scene());
         let message = match walls::add_styled_wall(cx.editor, cx.ids, &points, blocks, look) {
             Ok(id) => {
                 cx.selection.set_wall(Some(id));
@@ -94,7 +119,7 @@ impl WallTool {
         } else {
             "New walls are logical only (not drawn)"
         });
-        self.texture = texture;
+        self.set_look(cx.editor.scene(), |look| look.style = texture);
     }
 
     /// Draws the selected wall with `texture`.
@@ -400,6 +425,7 @@ impl Tool for WallTool {
 
     fn panel(&self, view: &ToolView) -> Panel {
         let height = |t: &Option<ContentHash>| t.as_ref().map(|t| view.assets.base_size(t).y);
+        let look = self.look(view.scene);
         let widgets = vec![
             Widget::Caption("New walls".into()),
             Widget::Menu {
@@ -407,7 +433,7 @@ impl Tool for WallTool {
                 options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
                 selected: self.preset,
             },
-            slot("texture", "Texture", self.texture.clone(), NO_TEXTURE),
+            slot("texture", "Texture", look.style.clone(), NO_TEXTURE),
             Widget::Hint(
                 view.says("Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high.", "Tap a wall texture in the Library (category \"walls\"); walls are drawn with it, as thick as it is high.")
                     .into(),
@@ -420,14 +446,15 @@ impl Tool for WallTool {
             Widget::Button {
                 id: "none".into(),
                 label: "No texture (logical only)".into(),
-                enabled: self.texture.is_some(),
+                enabled: look.style.is_some(),
             },
-            thickness_widget(view, "thickness", self.thickness, height(&self.texture)),
+            thickness_widget(view, "thickness", look.thickness, height(&look.style)),
             Widget::Button {
                 id: "texture-thickness".into(),
                 label: "As thick as the texture".into(),
-                enabled: self.thickness.is_some(),
+                enabled: look.thickness.is_some(),
             },
+            shadow_menu("shadow", look.shadow),
         ];
         let mut panel = Panel::new(widgets);
         if let Some(wall) = view.selection.wall().and_then(|id| view.scene.wall(id)) {
@@ -459,6 +486,7 @@ impl Tool for WallTool {
                     label: "As thick as the texture".into(),
                     enabled: wall.thickness.is_some(),
                 },
+                shadow_menu("sel-shadow", wall.shadow),
             ]);
             panel.widgets.extend(sense_widgets(view, wall));
         }
@@ -497,7 +525,8 @@ impl Tool for WallTool {
             PanelEvent::Button { id } if id == "none" => self.set_texture(cx, None),
             PanelEvent::Button { id } if id == "sel-none" => Self::set_selected_texture(cx, None),
             PanelEvent::Slider { id, value } if id == "thickness" => {
-                self.thickness = Some(value.clamp(THICKNESS.0, THICKNESS_LIMIT));
+                let thickness = value.clamp(THICKNESS.0, THICKNESS_LIMIT);
+                self.set_look(cx.editor.scene(), |look| look.thickness = Some(thickness));
             }
             PanelEvent::Slider { id, value } if id == "sel-thickness" => {
                 self.set_selected_thickness(cx, *value);
@@ -536,7 +565,19 @@ impl Tool for WallTool {
                     }
                 });
             }
-            PanelEvent::Button { id } if id == "texture-thickness" => self.thickness = None,
+            PanelEvent::Button { id } if id == "texture-thickness" => {
+                self.set_look(cx.editor.scene(), |look| look.thickness = None);
+            }
+            PanelEvent::Menu { id, index } if id == "shadow" => {
+                self.set_look(cx.editor.scene(), |look| look.shadow = *index == 1);
+            }
+            PanelEvent::Menu { id, index } if id == "sel-shadow" => {
+                if let Some(wall) = cx.selection.wall()
+                    && let Err(e) = walls::set_shadow(cx.editor, wall, *index == 1)
+                {
+                    cx.say(format!("Could not change the wall: {e}"));
+                }
+            }
             PanelEvent::Button { id } if id == "sel-texture-thickness" => {
                 if let Some(wall) = cx.selection.wall()
                     && let Err(e) = walls::set_thickness(cx.editor, wall, None)
@@ -555,12 +596,13 @@ impl Tool for WallTool {
 
     fn settings(&self) -> ToolSettings {
         let mut settings: ToolSettings = [("blocks".to_string(), self.preset.to_string())].into();
-        if let Some(texture) = &self.texture {
+        if let Some(texture) = &self.look.style {
             settings.insert("texture".into(), texture.as_str().into());
         }
-        if let Some(t) = self.thickness {
+        if let Some(t) = self.look.thickness {
             settings.insert("thickness".into(), t.to_string());
         }
+        settings.insert("shadow".into(), self.look.shadow.to_string());
         settings
     }
 
@@ -568,8 +610,9 @@ impl Tool for WallTool {
         if let Some(i) = brush::option(&PRESETS, settings, "blocks") {
             self.preset = i;
         }
-        self.texture = settings.get("texture").and_then(|t| ContentHash::parse(t));
-        self.thickness = settings
+        self.look.style = settings.get("texture").and_then(|t| ContentHash::parse(t));
+        self.look.shadow = settings.get("shadow").is_some_and(|s| s == "true");
+        self.look.thickness = settings
             .get("thickness")
             .and_then(|t| t.parse::<f64>().ok())
             .filter(|t| t.is_finite())
@@ -678,7 +721,7 @@ mod tests {
             },
         );
         assert_eq!(h.scene().wall(wall.id).unwrap().thickness, None);
-        assert_eq!(tool.thickness, Some(0.6));
+        assert_eq!(tool.look.thickness, Some(0.6));
     }
 
     #[test]
@@ -694,7 +737,7 @@ mod tests {
         // A picked texture goes to new walls, not the selected one.
         tool.panel_event(&mut h.cx(), &PanelEvent::Button { id: "none".into() });
         assert_eq!(h.scene().wall(wall.id).unwrap().style, Some(stone()));
-        assert_eq!(tool.texture, None);
+        assert_eq!(tool.look.style, None);
         // The selected wall's own buttons change it.
         tool.panel_event(
             &mut h.cx(),
@@ -706,7 +749,47 @@ mod tests {
         tool.asset_picked(&mut h.cx(), &stone());
         let mut again = WallTool::default();
         again.restore(&tool.settings());
-        assert_eq!(again.texture, Some(stone()), "remembered");
+        assert_eq!(again.look.style, Some(stone()), "remembered");
+    }
+
+    #[test]
+    fn new_walls_look_like_the_ones_on_their_level() {
+        let mut h = Harness::new();
+        let mut tool = WallTool::default();
+        tool.asset_picked(&mut h.cx(), &stone());
+        let menu = |id: &str| PanelEvent::Menu {
+            id: id.into(),
+            index: 1,
+        };
+        h.panel_event(&mut tool, menu("shadow"));
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        let wall = h.scene().level_walls().next().unwrap().clone();
+        assert!(wall.shadow);
+        // Another tool, set to something else, on this level: like its walls.
+        let mut other = WallTool::default();
+        assert_eq!(other.look(h.scene()).style, Some(stone()));
+        assert!(other.look(h.scene()).shadow);
+        // What is chosen here counts from then on.
+        other.panel_event(&mut h.cx(), &PanelEvent::Button { id: "none".into() });
+        assert_eq!(other.look(h.scene()).style, None);
+        assert!(other.look(h.scene()).shadow, "the rest stays");
+    }
+
+    #[test]
+    fn a_selected_walls_shadow_is_switched() {
+        let mut h = Harness::new();
+        let mut tool = WallTool::default();
+        for (x, y) in [(2.0, 2.0), (8.0, 2.0), (8.0, 2.0)] {
+            h.click(&mut tool, x, y);
+        }
+        for on in [true, false] {
+            let index = usize::from(on);
+            let id = "sel-shadow".into();
+            h.panel_event(&mut tool, PanelEvent::Menu { id, index });
+            assert_eq!(h.scene().level_walls().next().unwrap().shadow, on);
+        }
     }
 
     #[test]
