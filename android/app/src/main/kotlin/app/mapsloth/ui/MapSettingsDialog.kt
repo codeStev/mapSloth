@@ -2,12 +2,8 @@ package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,33 +34,32 @@ private const val MOST_CELLS = 1000
 @Composable
 fun MapSettingsDialog(core: Core, onClose: () -> Unit) {
     val info = core.mapInfo ?: return
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Map settings") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                Text("${info.width} × ${info.height} cells", Modifier.testTag("map-size"))
-                Resize { side, cells -> core.send(Intent.ResizeMap(side, cells)) }
-                Caption(
-                    "At the left and top, everything moves along. Removing cells deletes nothing; MapSloth asks " +
-                        "first if something would end up outside.",
-                )
-                Caption("GRID")
-                OptionMenu(
-                    core.grids.firstOrNull { it.kind == info.grid }?.name.orEmpty(),
-                    core.grids.map { it.name },
-                    "grid",
-                ) { core.send(Intent.SetGridKind(core.grids[it].kind)) }
-                Caption("DARKNESS")
-                OptionMenu(
-                    core.darknesses.getOrNull(info.darkness.toInt())?.name.orEmpty(),
-                    core.darknesses.map { it.name },
-                    "darkness",
-                ) { core.send(Intent.SetDarkness(core.darknesses[it].darkness)) }
-            }
+    FormDialog(
+        "Map settings",
+        onClose,
+        confirm = { TextButton(onClick = onClose, Modifier.testTag("map-settings-close")) { Text("Close") } },
+        beside = {
+            Caption("GRID")
+            OptionMenu(
+                core.grids.firstOrNull { it.kind == info.grid }?.name.orEmpty(),
+                core.grids.map { it.name },
+                "grid",
+            ) { core.send(Intent.SetGridKind(core.grids[it].kind)) }
+            Caption("DARKNESS")
+            OptionMenu(
+                core.darknesses.getOrNull(info.darkness.toInt())?.name.orEmpty(),
+                core.darknesses.map { it.name },
+                "darkness",
+            ) { core.send(Intent.SetDarkness(core.darknesses[it].darkness)) }
         },
-        confirmButton = { TextButton(onClick = onClose, Modifier.testTag("map-settings-close")) { Text("Close") } },
-    )
+    ) {
+        Text("${info.width} × ${info.height} cells", Modifier.testTag("map-size"))
+        Resize { side, cells -> core.send(Intent.ResizeMap(side, cells)) }
+        Caption(
+            "At the left and top, everything moves along. Removing cells deletes nothing; MapSloth asks " +
+                "first if something would end up outside.",
+        )
+    }
 }
 
 /** Adds or removes cells at a side. */

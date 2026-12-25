@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,28 +54,38 @@ fun CommandPalette(core: Core, onClose: () -> Unit) {
         onClose()
         core.send(Intent.RunPaletteRow(index.toULong()))
     }
+    val content = @Composable {
+        OutlinedTextField(
+            value = text,
+            onValueChange = {
+                text = it
+                core.send(Intent.PaletteSearch(it))
+            },
+            placeholder = { Text("Find a tool, command, stamp or asset") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { if (core.found.isNotEmpty()) run(0) }),
+            trailingIcon = if (lowScreen()) {
+                { TextButton(onClose, Modifier.testTag("command-close")) { Text("Close") } }
+            } else {
+                null
+            },
+            modifier = Modifier.fillMaxWidth().focusRequester(field).testTag("command-search"),
+        )
+        if (core.found.isEmpty()) {
+            Text("Nothing found", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        LazyColumn(Modifier.heightIn(max = 420.dp)) {
+            itemsIndexed(core.found) { index, row -> FoundRow(row, index) { run(index) } }
+        }
+    }
+    if (lowScreen()) {
+        RoomyWindow(onClose, Modifier.testTag("command-palette")) { content() }
+        return
+    }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = RoundedCornerShape(20.dp), modifier = Modifier.width(520.dp).testTag("command-palette")) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = {
-                        text = it
-                        core.send(Intent.PaletteSearch(it))
-                    },
-                    placeholder = { Text("Find a tool, command, stamp or asset") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { if (core.found.isNotEmpty()) run(0) }),
-                    modifier = Modifier.fillMaxWidth().focusRequester(field).testTag("command-search"),
-                )
-                if (core.found.isEmpty()) {
-                    Text("Nothing found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    itemsIndexed(core.found) { index, row -> FoundRow(row, index) { run(index) } }
-                }
-            }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
 }

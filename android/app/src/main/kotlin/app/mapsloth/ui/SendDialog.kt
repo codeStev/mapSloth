@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,44 +34,43 @@ import uniffi.mapsloth_session.VttView
 fun SendDialog(core: Core, onCheck: () -> Unit) {
     val vtt = core.vtt
     val view = vtt.view ?: return
-    AlertDialog(
-        onDismissRequest = vtt::closeSend,
-        title = { Text("Send to Foundry VTT") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                // The first target is a file: that's the export dialog here.
-                val targets = view.targets.drop(1)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(Modifier.weight(1f)) {
-                        OptionMenu(targets.getOrElse(vtt.target - 1) { "" }, targets, "send-target") { vtt.aim(it + 1) }
-                    }
-                    TextButton(vtt::openConnections, Modifier.testTag("send-connections")) { Text("Connections…") }
-                }
-                World(core, view)
-                Where(core, view)
-                Fields(core)
-                remember(view, core.exports.resolution) { vtt.summary() }?.let { summary ->
-                    summary.lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                    Issues(summary.issues.toInt(), "send-check", onCheck)
-                }
-                if (view.plan.isNotEmpty()) Text(view.plan, Modifier.testTag("send-plan"))
-                if (view.note.isNotEmpty()) {
-                    Text(view.note, Modifier.testTag("send-note"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        },
-        confirmButton = {
+    FormDialog(
+        "Send to Foundry VTT",
+        vtt::closeSend,
+        confirm = {
             Button(
                 onClick = core::sendToVtt,
                 Modifier.testTag("send-confirm"),
                 enabled = view.world != null && !view.busy && !core.exporting,
             ) { Text("Send") }
         },
-        dismissButton = { TextButton(vtt::closeSend) { Text("Cancel") } },
-    )
+        dismiss = { TextButton(vtt::closeSend) { Text("Cancel") } },
+        beside = {
+            Fields(core)
+            remember(view, core.exports.resolution) { vtt.summary() }?.let { summary ->
+                summary.lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                Issues(summary.issues.toInt(), "send-check", onCheck)
+            }
+            if (view.plan.isNotEmpty()) Text(view.plan, Modifier.testTag("send-plan"))
+            if (view.note.isNotEmpty()) {
+                Text(view.note, Modifier.testTag("send-note"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    ) {
+        // The first target is a file: that's the export dialog here.
+        val targets = view.targets.drop(1)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(Modifier.weight(1f)) {
+                OptionMenu(targets.getOrElse(vtt.target - 1) { "" }, targets, "send-target") { vtt.aim(it + 1) }
+            }
+            TextButton(vtt::openConnections, Modifier.testTag("send-connections")) { Text("Connections…") }
+        }
+        World(core, view)
+        Where(core, view)
+    }
 }
 
 /** The world, and listing them again. */

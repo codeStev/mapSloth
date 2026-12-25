@@ -6,10 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,37 +53,35 @@ fun PickFileDialog(core: Core, request: PathRequest.Open) {
 fun PickMapsDialog(core: Core, extension: String) {
     val found by produceState<List<Pickable>?>(null) { value = withContext(Dispatchers.IO) { files(core, extension) } }
     var picked by remember { mutableStateOf(emptySet<String>()) }
-    AlertDialog(
-        onDismissRequest = { core.answer(Answer.Paths(emptyList())) },
-        title = { Text("Add maps to the collection") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (found?.isEmpty() == true) Text("No maps in Documents/MapSloth yet.")
-                found?.forEach { map ->
-                    val on = map.path in picked
-                    Row(
-                        Modifier.fillMaxWidth().testTag("pick-maps:${map.name}")
-                            .toggleable(on, role = Role.Checkbox) {
-                                picked = if (on) picked - map.path else picked + map.path
-                            }
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Checkbox(checked = on, onCheckedChange = null)
-                        Text(map.name)
-                    }
-                }
-            }
-        },
-        confirmButton = {
+    FormDialog(
+        "Add maps to the collection",
+        { core.answer(Answer.Paths(emptyList())) },
+        confirm = {
             TextButton(
                 { core.answer(Answer.Paths(found.orEmpty().map { it.path }.filter { it in picked })) },
                 Modifier.testTag("pick-maps-add"),
                 enabled = picked.isNotEmpty(),
             ) { Text("Add") }
         },
-        dismissButton = { TextButton({ core.answer(Answer.Paths(emptyList())) }) { Text("Cancel") } },
-    )
+        dismiss = { TextButton({ core.answer(Answer.Paths(emptyList())) }) { Text("Cancel") } },
+        gap = 0.dp,
+    ) {
+        if (found?.isEmpty() == true) Text("No maps in Documents/MapSloth yet.")
+        found?.forEach { map ->
+            val on = map.path in picked
+            Row(
+                Modifier.fillMaxWidth().testTag("pick-maps:${map.name}")
+                    .toggleable(on, role = Role.Checkbox) {
+                        picked = if (on) picked - map.path else picked + map.path
+                    }
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked = on, onCheckedChange = null)
+                Text(map.name)
+            }
+        }
+    }
 }
 
 /** Asks for a folder of images in the shared folder. */
@@ -104,30 +99,28 @@ fun PickFolderDialog(core: Core) = PickDialog(
 @Composable
 private fun PickDialog(core: Core, title: String, none: String, tag: String, find: () -> List<Pickable>) {
     val found by produceState<List<Pickable>?>(null) { value = withContext(Dispatchers.IO) { find() } }
-    AlertDialog(
-        onDismissRequest = { core.answer(Answer.Path(null)) },
-        title = { Text(title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (found?.isEmpty() == true) Text(none)
-                found?.forEach { item ->
-                    Column(
-                        Modifier.fillMaxWidth().testTag("$tag:${item.name}")
-                            .clickable { core.answer(Answer.Path(item.path)) }
-                            .padding(vertical = 12.dp),
-                    ) {
-                        Text(item.name)
-                        if (item.about.isNotEmpty()) {
-                            Text(
-                                item.about,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
+    FormDialog(
+        title,
+        { core.answer(Answer.Path(null)) },
+        confirm = { TextButton({ core.answer(Answer.Path(null)) }) { Text("Cancel") } },
+        gap = 0.dp,
+    ) {
+        if (found?.isEmpty() == true) Text(none)
+        found?.forEach { item ->
+            Column(
+                Modifier.fillMaxWidth().testTag("$tag:${item.name}")
+                    .clickable { core.answer(Answer.Path(item.path)) }
+                    .padding(vertical = 12.dp),
+            ) {
+                Text(item.name)
+                if (item.about.isNotEmpty()) {
+                    Text(
+                        item.about,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton({ core.answer(Answer.Path(null)) }) { Text("Cancel") } },
-    )
+        }
+    }
 }

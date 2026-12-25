@@ -48,20 +48,27 @@ fun PrintPanel(core: Core, view: PrintView, modifier: Modifier = Modifier) {
             Look(print)
             if (view.preview?.duplex == true) BothSides(print)
         }
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(panelPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (view.error.isNotEmpty()) {
                 Text(view.error, Modifier.testTag("print-error"), color = MaterialTheme.colorScheme.error)
             }
             view.preview?.summary.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(print::leave, Modifier.testTag("print-leave")) { Text("Back to map") }
-                val ready = view.preview != null && !view.saving
-                OutlinedButton(print::save, Modifier.testTag("print-save"), enabled = ready) {
-                    Text(if (view.saving) "Writing…" else "Save PDF…")
-                }
-                Button(print::now, Modifier.testTag("print-now"), enabled = ready) { Text("Print…") }
-            }
+            // On a phone they are in the bar.
+            if (!lowScreen()) PrintActions(print, view)
         }
+    }
+}
+
+/** Leaves print mode, saves the PDF or prints it. */
+@Composable
+internal fun PrintActions(print: Print, view: PrintView) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(print::leave, Modifier.testTag("print-leave")) { Text("Back to map") }
+        val ready = view.preview != null && !view.saving
+        OutlinedButton(print::save, Modifier.testTag("print-save"), enabled = ready) {
+            Text(if (view.saving) "Writing…" else "Save PDF…")
+        }
+        Button(print::now, Modifier.testTag("print-now"), enabled = ready) { Text("Print…") }
     }
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import app.mapsloth.bridge.Print
 import uniffi.mapsloth_android.PrintView
 import uniffi.mapsloth_session.Composed
@@ -73,7 +75,7 @@ fun PrintPreviewArea(print: Print, view: PrintView, modifier: Modifier = Modifie
     val shown = if (wanted in choices) wanted else Shown.JOINED
     Column(modifier.background(MaterialTheme.colorScheme.background)) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = if (lowScreen()) 0.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -95,14 +97,19 @@ fun PrintPreviewArea(print: Print, view: PrintView, modifier: Modifier = Modifie
         val pages = view.preview?.let { pages(it, shown) }.orEmpty()
         // One poster fills the area; sheets and several posters share it.
         val columns = if (pages.size == 1) GridCells.Fixed(1) else GridCells.Adaptive(260.dp)
-        LazyVerticalGrid(
-            columns,
-            Modifier.fillMaxSize().testTag("print-pages"),
-            contentPadding = PaddingValues(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            items(pages) { Page(print, it) }
+        val low = lowScreen()
+        BoxWithConstraints {
+            // On a phone a single poster is seen whole, between its title and the edge.
+            val highest = if (low && pages.size == 1) maxHeight - 40.dp else Dp.Unspecified
+            LazyVerticalGrid(
+                columns,
+                Modifier.fillMaxSize().testTag("print-pages"),
+                contentPadding = PaddingValues(if (low) 8.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                items(pages) { Page(print, it, highest) }
+            }
         }
     }
 }
@@ -113,9 +120,9 @@ private fun pages(preview: PrintPreview, shown: Shown): List<Composed> = when (s
     Shown.SHEETS -> preview.sheets
 }
 
-/** One page: its map parts, lines and texts, from millimetres to its size on screen. */
+/** One page, no higher than [highest]: its map parts, lines and texts, from millimetres to its size on screen. */
 @Composable
-private fun Page(print: Print, page: Composed) {
+private fun Page(print: Print, page: Composed, highest: Dp) {
     val measurer = rememberTextMeasurer()
     val bitmap = remember(page) { page.image.bitmap() }
     val strokes = remember(page) {
@@ -123,7 +130,9 @@ private fun Page(print: Print, page: Composed) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(page.title, style = MaterialTheme.typography.labelMedium)
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio((page.paper.width / page.paper.height).toFloat())) {
+        val ratio = (page.paper.width / page.paper.height).toFloat()
+        val widest = if (highest.isSpecified) highest * ratio else Dp.Unspecified
+        BoxWithConstraints(Modifier.widthIn(max = widest).fillMaxWidth().aspectRatio(ratio)) {
             val mm = maxWidth / page.paper.width.toFloat()
             Canvas(Modifier.fillMaxSize().background(Color.White)) {
                 drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))

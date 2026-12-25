@@ -1,15 +1,11 @@
 package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,42 +31,41 @@ import uniffi.mapsloth_session.Intent
 fun ConnectionsDialog(core: Core) {
     val vtt = core.vtt
     val view = vtt.connections ?: return
-    AlertDialog(
-        onDismissRequest = vtt::closeConnections,
-        title = { Text("VTT connections") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                val index = view.index?.toInt()
-                if (index != null) {
-                    OptionMenu(view.names.getOrElse(index) { "" }, view.names, "conn-names") {
-                        core.send(Intent.ConnPicked(it.toULong(), vtt.connection))
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ core.send(Intent.ConnAdd(vtt.connection)) }, Modifier.testTag("conn-add")) {
-                        Text("Add")
-                    }
-                    if (index != null) {
-                        OutlinedButton({ core.send(Intent.ConnRemove) }, Modifier.testTag("conn-remove")) {
-                            Text("Remove")
-                        }
-                    }
-                }
-                if (index != null) Fields(core, view)
-                if (view.note.isNotEmpty()) Text(view.note, Modifier.testTag("conn-note"))
-            }
-        },
-        confirmButton = {
+    val index = view.index?.toInt()
+    FormDialog(
+        "VTT connections",
+        vtt::closeConnections,
+        confirm = {
             TextButton(vtt::closeConnections, Modifier.testTag("conn-close")) { Text("Done") }
         },
-        dismissButton = {
+        dismiss = {
             TextButton(
                 onClick = { core.send(Intent.ConnCheck(vtt.connection)) },
                 Modifier.testTag("conn-check"),
                 enabled = view.index != null && !view.busy,
             ) { Text("Check connection") }
         },
-    )
+        beside = {
+            if (index != null) Fields(core, view)
+        },
+    ) {
+        if (index != null) {
+            OptionMenu(view.names.getOrElse(index) { "" }, view.names, "conn-names") {
+                core.send(Intent.ConnPicked(it.toULong(), vtt.connection))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ core.send(Intent.ConnAdd(vtt.connection)) }, Modifier.testTag("conn-add")) {
+                Text("Add")
+            }
+            if (index != null) {
+                OutlinedButton({ core.send(Intent.ConnRemove) }, Modifier.testTag("conn-remove")) {
+                    Text("Remove")
+                }
+            }
+        }
+        if (view.note.isNotEmpty()) Text(view.note, Modifier.testTag("conn-note"))
+    }
 }
 
 /** The connection shown: its name, address, key and image size. */
