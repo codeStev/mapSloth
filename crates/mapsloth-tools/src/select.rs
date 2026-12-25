@@ -24,8 +24,8 @@ use mapsloth_plugin_api::{
 };
 
 use crate::{
-    door, half_cell_point, light::LIGHT_REACH, note::NOTE_REACH, place::WALL_MOUNT_REACH, unit,
-    wall::WALL_REACH,
+    cancel, door, half_cell_point, light::LIGHT_REACH, note::NOTE_REACH, place::WALL_MOUNT_REACH,
+    unit, wall::WALL_REACH,
 };
 
 /// The largest scale factor that may be typed for an object.
@@ -743,12 +743,7 @@ impl Tool for SelectTool {
         self.gesture = None;
         self.rect = None;
         self.guides.clear();
-        let message = match cx.editor.rollback_transaction() {
-            Ok(()) => "Cancelled".to_string(),
-            Err(e) => format!("Could not cancel: {e}"),
-        };
-        cx.say(message);
-        Handled::Yes
+        cancel(cx)
     }
 
     // One selected object: its position, turn and scale as numbers

@@ -18,9 +18,11 @@ use mapsloth_domain::{
     scene::{ContentHash, Scene},
 };
 use mapsloth_plugin_api::{
-    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
-    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
+    Tool, ToolContext, ToolKey, ToolView, Widget,
 };
+
+use crate::{no_texture_yet, slot};
 
 /// How close (logical pixels) a click must be to the first point to close
 /// the polygon.
@@ -128,24 +130,6 @@ fn menu_layer(cx: &ToolContext, index: usize) -> Option<LayerId> {
         .checked_sub(index + 1)
         .and_then(|i| layers.get(i))
         .map(|l| l.id)
-}
-
-/// The texture slot widget showing `texture`.
-fn texture_slot(id: &str, texture: Option<ContentHash>, empty: &str) -> Widget {
-    Widget::Assets {
-        id: id.into(),
-        items: vec![AssetItem {
-            asset: texture,
-            caption: "Texture".into(),
-            empty: empty.into(),
-            selected: false,
-            color: None,
-            adds: false,
-        }],
-        empty: String::new(),
-        removable: false,
-        drops: Drops::Items,
-    }
 }
 
 impl FillTool {
@@ -370,13 +354,11 @@ impl Tool for FillTool {
         let target = fill_layer(view.scene, self.layer);
         let widgets = vec![
             Widget::Caption("New fills".into()),
-            texture_slot(
+            slot(
                 "texture",
+                "Texture",
                 self.texture.clone(),
-                view.says(
-                    "Empty – drop or click a texture",
-                    "Empty – tap a texture in the Library",
-                ),
+                no_texture_yet(view),
             ),
             Widget::Hint(
                 view.says(
@@ -403,7 +385,7 @@ impl Tool for FillTool {
         if let Some(fill) = view.selection.fill().and_then(|id| view.scene.fill(id)) {
             panel.select([
                 Widget::Caption("Selected fill".into()),
-                texture_slot("sel-texture", Some(fill.texture.clone()), ""),
+                slot("sel-texture", "Texture", Some(fill.texture.clone()), ""),
                 Widget::Button {
                     id: "sel-use".into(),
                     label: "Use picked asset".into(),

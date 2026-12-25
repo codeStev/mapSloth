@@ -14,11 +14,14 @@ use mapsloth_domain::{
     wall::{Blocking, OneWay, Proximity, ProximityMode, Wall},
 };
 use mapsloth_plugin_api::{
-    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
-    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
+    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::{brush, unit};
+use crate::{brush, slot, unit};
+
+/// What an empty wall texture slot says.
+const NO_TEXTURE: &str = "None – logical walls only";
 
 /// How close (logical pixels) points snap to walls and clicks hit them.
 pub const WALL_REACH: f64 = 8.0;
@@ -189,24 +192,6 @@ fn thickness_widget(
                 ""
             }
         ),
-    }
-}
-
-/// The texture slot widget showing `texture`.
-fn texture_slot(id: &str, texture: Option<ContentHash>) -> Widget {
-    Widget::Assets {
-        id: id.into(),
-        items: vec![AssetItem {
-            asset: texture,
-            caption: "Texture".into(),
-            empty: "None – logical walls only".into(),
-            selected: false,
-            color: None,
-            adds: false,
-        }],
-        empty: String::new(),
-        removable: false,
-        drops: Drops::Items,
     }
 }
 
@@ -422,7 +407,7 @@ impl Tool for WallTool {
                 options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
                 selected: self.preset,
             },
-            texture_slot("texture", self.texture.clone()),
+            slot("texture", "Texture", self.texture.clone(), NO_TEXTURE),
             Widget::Hint(
                 view.says("Click a wall texture (category \"walls\") or drop one here; walls are drawn with it, as thick as it is high.", "Tap a wall texture in the Library (category \"walls\"); walls are drawn with it, as thick as it is high.")
                     .into(),
@@ -457,7 +442,7 @@ impl Tool for WallTool {
                     options: PRESETS.iter().map(|p| p.1.to_string()).collect(),
                     selected: index,
                 },
-                texture_slot("sel-texture", wall.style.clone()),
+                slot("sel-texture", "Texture", wall.style.clone(), NO_TEXTURE),
                 Widget::Button {
                     id: "sel-use".into(),
                     label: "Use picked asset".into(),

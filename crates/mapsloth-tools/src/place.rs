@@ -16,8 +16,10 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
-    PointerPhase, Shape, Tool, ToolContext, ToolView, Widget,
+    Shape, Tool, ToolContext, ToolView, Widget,
 };
+
+use crate::putting::{clicked, turned, wheel_turn};
 
 /// How far (logical pixels) beyond its back edge a wall-mounted asset
 /// looks for a wall to hang on.
@@ -71,13 +73,7 @@ impl PlaceTool {
     }
 
     fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
-        let turned = (self.rotation + degrees).rem_euclid(360.0);
-        // Land exactly on whole degrees after many small turns.
-        self.rotation = if (turned - turned.round()).abs() < 1e-6 {
-            turned.round() % 360.0
-        } else {
-            turned
-        };
+        self.rotation = turned(self.rotation, degrees);
         cx.say(format!("New objects turned {:.0}°", self.rotation));
     }
 
@@ -155,14 +151,12 @@ impl Tool for PlaceTool {
     }
 
     fn wheel(&mut self, cx: &mut ToolContext, delta: f64, modifiers: Modifiers) -> Handled {
-        if modifiers.shift {
-            self.turn(cx, if delta > 0.0 { 90.0 } else { -90.0 });
-            Handled::Yes
-        } else if modifiers.alt {
-            self.turn(cx, delta / 24.0);
-            Handled::Yes
-        } else {
-            Handled::No
+        match wheel_turn(delta, modifiers) {
+            Some(degrees) => {
+                self.turn(cx, degrees);
+                Handled::Yes
+            }
+            None => Handled::No,
         }
     }
 
@@ -205,19 +199,8 @@ impl Tool for PlaceTool {
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.cursor = Some((event.world, event.modifiers));
-        match event.phase {
-            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
-            PointerPhase::Drag => {
-                if let Some(click) = &mut self.click {
-                    click.moved(event.screen);
-                }
-            }
-            PointerPhase::Release => {
-                if self.click.take().is_some_and(|c| !c.dragged()) {
-                    self.place(cx, event);
-                }
-            }
-            PointerPhase::Hover => {}
+        if clicked(&mut self.click, event) {
+            self.place(cx, event);
         }
     }
 
@@ -287,6 +270,8 @@ impl Tool for PlaceTool {
 #[cfg(test)]
 mod tests {
     use mapsloth_domain::{color::Color, geometry::Point, scene::ContentHash};
+
+    use mapsloth_plugin_api::PointerPhase;
 
     use super::*;
     use crate::testing::Harness;

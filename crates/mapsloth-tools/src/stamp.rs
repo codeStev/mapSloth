@@ -12,9 +12,11 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{color::Color, geometry::Point, id::SceneId, scene::Scene};
 use mapsloth_plugin_api::{
-    AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent,
-    PointerPhase, Shape, Tool, ToolContext, ToolKey, ToolView, Widget,
+    AssetItem, Click, Drops, Handled, Modifiers, Panel, PanelEvent, Picture, PointerEvent, Shape,
+    Tool, ToolContext, ToolKey, ToolView, Widget,
 };
+
+use crate::putting::{clicked, turned, wheel_turn};
 
 /// Largest side of a preview image in pixels.
 const PREVIEW_SIDE: f64 = 1024.0;
@@ -308,13 +310,7 @@ impl StampTool {
     }
 
     fn turn(&mut self, cx: &mut ToolContext, degrees: f64) {
-        let turned = (self.rotation + degrees).rem_euclid(360.0);
-        // Land exactly on whole degrees near 0/90/180/270 after many small turns.
-        self.rotation = if (turned - turned.round()).abs() < 1e-6 {
-            turned.round() % 360.0
-        } else {
-            turned
-        };
+        self.rotation = turned(self.rotation, degrees);
         cx.say(format!("Stamps turned {:.0}°", self.rotation));
     }
 
@@ -390,32 +386,19 @@ impl Tool for StampTool {
     }
 
     fn wheel(&mut self, cx: &mut ToolContext, delta: f64, modifiers: Modifiers) -> Handled {
-        if modifiers.shift {
-            self.turn(cx, if delta > 0.0 { 90.0 } else { -90.0 });
-            Handled::Yes
-        } else if modifiers.alt {
-            self.turn(cx, delta / 24.0);
-            Handled::Yes
-        } else {
-            Handled::No
+        match wheel_turn(delta, modifiers) {
+            Some(degrees) => {
+                self.turn(cx, degrees);
+                Handled::Yes
+            }
+            None => Handled::No,
         }
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         self.cursor = Some((event.world, event.modifiers));
-        match event.phase {
-            PointerPhase::Press => self.click = Some(Click::press(event.screen)),
-            PointerPhase::Drag => {
-                if let Some(click) = &mut self.click {
-                    click.moved(event.screen);
-                }
-            }
-            PointerPhase::Release => {
-                if self.click.take().is_some_and(|c| !c.dragged()) {
-                    self.place(cx, event);
-                }
-            }
-            PointerPhase::Hover => {}
+        if clicked(&mut self.click, event) {
+            self.place(cx, event);
         }
     }
 

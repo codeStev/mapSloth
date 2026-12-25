@@ -15,7 +15,7 @@ use mapsloth_plugin_api::{
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::{half_cell_point, unit};
+use crate::{cancel, half_cell_point, unit};
 
 /// How close (logical pixels) a press must be to a light to grab it.
 pub const LIGHT_REACH: f64 = 10.0;
@@ -412,12 +412,7 @@ impl Tool for LightTool {
         self.gesture = None;
         self.scale_base = None;
         self.scale = 0.0;
-        let message = match cx.editor.rollback_transaction() {
-            Ok(()) => "Cancelled".to_string(),
-            Err(e) => format!("Could not cancel: {e}"),
-        };
-        cx.say(message);
-        Handled::Yes
+        cancel(cx)
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

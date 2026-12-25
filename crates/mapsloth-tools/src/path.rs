@@ -13,14 +13,14 @@ use mapsloth_domain::{
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
-    AssetItem, Click, Cursor, Drops, Handled, Modifiers, Panel, PanelEvent, PointerEvent,
-    PointerPhase, Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Modifiers, Panel, PanelEvent, PointerEvent, PointerPhase, Shape, Style,
+    Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
 use crate::{
     brush,
     layer_menu::{self, ChosenLayer},
-    unit,
+    no_texture_yet, slot, unit,
 };
 
 /// Widths of the former width menu, in grid cells (older settings).
@@ -472,28 +472,6 @@ fn width_widget(view: &ToolView, id: &str, width: f64) -> Widget {
     }
 }
 
-/// The texture slot widget showing `texture`.
-fn texture_slot(id: &str, texture: Option<ContentHash>, touch: bool) -> Widget {
-    Widget::Assets {
-        id: id.into(),
-        items: vec![AssetItem {
-            asset: texture,
-            caption: "Texture".into(),
-            empty: if touch {
-                "Empty – tap a texture in the Library".into()
-            } else {
-                "Empty – drop or click a texture".into()
-            },
-            selected: false,
-            color: None,
-            adds: false,
-        }],
-        empty: String::new(),
-        removable: false,
-        drops: Drops::Items,
-    }
-}
-
 impl Tool for PathTool {
     fn drafting(&self) -> bool {
         !self.draft.is_empty()
@@ -661,7 +639,12 @@ impl Tool for PathTool {
     fn panel(&self, view: &ToolView) -> Panel {
         let widgets = vec![
             Widget::Caption("New paths".into()),
-            texture_slot("texture", self.texture.clone(), view.touch),
+            slot(
+                "texture",
+                "Texture",
+                self.texture.clone(),
+                no_texture_yet(view),
+            ),
             Widget::Hint(
                 view.says(
                     "Click an asset while the Path tool is on, or drop one here.",
@@ -682,7 +665,12 @@ impl Tool for PathTool {
         if let Some(path) = view.selection.path().and_then(|id| view.scene.path(id)) {
             panel.select([
                 Widget::Caption("Selected path".into()),
-                texture_slot("sel-texture", Some(path.texture.clone()), view.touch),
+                slot(
+                    "sel-texture",
+                    "Texture",
+                    Some(path.texture.clone()),
+                    no_texture_yet(view),
+                ),
                 Widget::Button {
                     id: "sel-use".into(),
                     label: "Use picked asset".into(),
