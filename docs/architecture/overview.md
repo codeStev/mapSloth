@@ -47,6 +47,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `SecretStore` (`application::secrets`) | `SystemSecretStore` (`mapsloth-adapter-file`, ADR-0078); on Android `DeviceSecretStore` (`mapsloth-android`), sealed with a Keystore key (ADR-0111) |
 | `AssetLibrary` | `SqliteAssetLibrary` (`mapsloth-adapter-assets`, ADR-0023/0024) |
 | `AssetImages` | `AssetImageDecoder` (`mapsloth-adapter-assets`, ADR-0025) |
+| `PackBuilder` (`application::pack_builder`) | `FilePackBuilder` (`mapsloth-adapter-assets`, ADR-0131) |
 | `AssetLookup` | the UI's asset cache; `LibraryLookup` for baking |
 | `Viewport` | `GlViewport` (`mapsloth-render`) |
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-wiring`); `SequentialIdGenerator` in tests |

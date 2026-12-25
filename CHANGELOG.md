@@ -46,6 +46,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: **notes** show on the map with their keys.
 - Android: lists in the tools' settings can be changed as on the desktop: **×** takes out a terrain texture, a Scatter asset, a part of a stamp or a portal's image, and **Replace…** (**Choose from the library…** while empty) puts another asset into the chosen entry.
 - Android, as on the desktop: hold an asset in the library to see where it is stored (the inspector's **File** row says it for the selection); **To front** and **To back** for selected objects; a slider for the size of the library's thumbnails; the send dialog says what gets sent and what needs a look first; the legend folds; Ctrl+V pastes where the mouse or pen is. A tap on the tool's hint or the status line shows all of a long one, and the start screen says how to fill an empty library.
+- **Pack builder** (File › Pack builder…; Android: **⋮ › Pack builder…**): make asset packs from your own images and folders, with names, categories, tags, tag sets, *Colorable*, *Hangs on walls* and a licence. Saved as `.slothpack`, which comes straight into your library and can be opened again to go on, or as `.dungeondraft_pack` for Dungeondraft. `.slothpack` files import like Dungeondraft packs, also from network shares.
 
 ### Changed
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
