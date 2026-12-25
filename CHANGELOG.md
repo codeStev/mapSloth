@@ -25,6 +25,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Arranging a print by hand**: drag the levels in the *Joined* print preview, or turn them; they are drawn onto sheet edges and into line with each other. **Arrange automatically** goes back.
 - **Print** in print mode prints directly: on Linux on the printer you choose, at actual size and on the right paper; elsewhere it opens the PDF viewer. On Android it opens the print dialog with paper and duplex set.
 - Double-sided prints with overlays keep each overlay sheet on its own paper (blank backs).
+- The assistant can write the map as a poster PDF (MCP `print_map`); printing it stays up to you.
 - **Locked layers**: the lock beside a layer's eye keeps what is on it from being picked or changed; clicks go through to what lies below. Saved with the map, on the desktop and Android; the assistant can lock layers too (MCP `edit_layer`).
 - **Paths and liquids on layers**: the Path and Liquid tools have a **Layer** menu, so a road can cross a river as a bridge, a carpet runner lie on a floor or a pool on a roof. New ones still go on the ground unless you pick a layer; a selected path can be moved to another layer.
 - **Turned floor textures**: the Fill tool's **Turn texture** turns planks or roof tiles; a selected floor can also be made darker (**Shade**) without losing its colours.
