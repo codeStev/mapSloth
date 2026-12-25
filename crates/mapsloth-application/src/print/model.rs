@@ -277,6 +277,8 @@ pub enum PageKind {
     Cover,
     /// The cover page's back: the duplex test.
     DuplexTest,
+    /// Nothing: the back of a one-sided page in a double-sided print.
+    Blank,
     /// The front of the sheet with this index in the sheet grid.
     Front(usize),
     /// The back of the sheet with this index in the sheet grid.
