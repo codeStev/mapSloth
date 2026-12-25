@@ -8,6 +8,11 @@ use std::{
     sync::Arc,
 };
 
+/// An open file.
+pub trait ReadSeek: Read + Seek {}
+
+impl<T: Read + Seek> ReadSeek for T {}
+
 /// Files a platform reads itself. An address has a scheme (`content://`)
 /// and ends in `/` and the file's name, so it shows like a path.
 pub trait RemoteFiles: Send + Sync {
@@ -72,8 +77,8 @@ impl Files {
         Ok(bytes)
     }
 
-    /// `file` for reading from its start, and its length.
-    pub fn open(&self, file: &Path) -> Result<(Box<dyn Read>, u64)> {
+    /// `file` for reading from its start (or anywhere), and its length.
+    pub fn open(&self, file: &Path) -> Result<(Box<dyn ReadSeek>, u64)> {
         if let Some(address) = address(file) {
             let remote = Arc::clone(self.remote()?);
             let size = remote.size(address)?;
@@ -120,5 +125,64 @@ impl Read for Blocks {
         buf[..count].copy_from_slice(&self.block[self.used..self.used + count]);
         self.used += count;
         Ok(count)
+    }
+}
+
+impl Seek for Blocks {
+    fn seek(&mut self, to: SeekFrom) -> Result<u64> {
+        let start = self.next - self.block.len() as u64;
+        let target = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.size.checked_add_signed(by),
+            SeekFrom::Current(by) => (start + self.used as u64).checked_add_signed(by),
+        }
+        .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "before the file's start"))?;
+        // Within the block read already, nothing is read again.
+        if (start..=self.next).contains(&target) {
+            self.used = (target - start) as usize;
+        } else {
+            self.block.clear();
+            self.used = 0;
+            self.next = target.min(self.size);
+        }
+        Ok(target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One file, `0123456789` over and over.
+    struct Digits(u64);
+
+    impl RemoteFiles for Digits {
+        fn size(&self, _: &str) -> Result<u64> {
+            Ok(self.0)
+        }
+        fn read(&self, _: &str, offset: u64, length: u32) -> Result<Vec<u8>> {
+            Ok((offset..offset + u64::from(length))
+                .map(|n| b'0' + (n % 10) as u8)
+                .collect())
+        }
+    }
+
+    #[test]
+    fn a_remote_file_can_be_read_from_anywhere() {
+        let size = 2 * BLOCK as u64 + 5;
+        let files = Files::with_remote(Arc::new(Digits(size)));
+        let (mut file, _) = files.open(Path::new("content://a/b")).unwrap();
+        let mut at = |to| {
+            file.seek(to).unwrap();
+            let mut buf = [0; 3];
+            file.read_exact(&mut buf).unwrap();
+            String::from_utf8(buf.to_vec()).unwrap()
+        };
+        assert_eq!(at(SeekFrom::Start(4)), "456");
+        assert_eq!(at(SeekFrom::Current(-2)), "567");
+        assert_eq!(at(SeekFrom::Start(300_001)), "123");
+        assert_eq!(at(SeekFrom::End(-3)), "012");
+        assert_eq!(at(SeekFrom::Start(0)), "012");
+        assert!(file.seek(SeekFrom::Current(-9)).is_err());
     }
 }

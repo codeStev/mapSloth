@@ -5,12 +5,13 @@
 
 use std::{path::PathBuf, sync::Arc};
 
-use mapsloth_adapter_assets::{AssetImageDecoder, SqliteAssetLibrary};
+use mapsloth_adapter_assets::{AssetImageDecoder, FilePackBuilder, SqliteAssetLibrary};
 pub use mapsloth_adapter_assets::{Files, RemoteFiles};
 use mapsloth_adapter_file::{
     FileCollectionStore, FilePrefabStore, FileRecoveryStore, FileSceneRepository, FileSettingsStore,
 };
 use mapsloth_application::{
+    pack_builder::PackBuilder,
     ports::{
         AssetImages, AssetLibrary, CollectionStore, IdGenerator, PrefabStore, RecoveryStore,
         SceneRepository,
@@ -82,6 +83,8 @@ pub struct Wired {
     pub recovery: Box<dyn RecoveryStore>,
     /// Keeps map collections.
     pub collections: Arc<dyn CollectionStore>,
+    /// Builds asset packs.
+    pub packs: Arc<dyn PackBuilder>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that open as new maps.
@@ -134,6 +137,7 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
         exporters,
         recovery: Box::new(FileRecoveryStore::new(dirs.recovery())),
         collections: Arc::new(FileCollectionStore),
+        packs: Arc::new(FilePackBuilder),
         settings: Box::new(settings_store(dirs)),
         importers: vec![Arc::new(DungeondraftImporter)],
         prefabs: Box::new(FilePrefabStore::new(prefabs)),

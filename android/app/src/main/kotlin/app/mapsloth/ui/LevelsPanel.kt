@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -252,6 +253,23 @@ private fun Opacity(opacity: Double, revision: ULong, onDone: (Double) -> Unit) 
 }
 
 /**
+ * What is typed into a [CommitField] and not applied yet. Leaving a field
+ * is told late, after what a tap did: a tap that changes what the field is
+ * about applies it first.
+ */
+internal class Typed {
+    var waiting: (() -> Unit)? = null
+
+    fun apply() {
+        waiting?.invoke()
+        waiting = null
+    }
+}
+
+/** Notes what is typed into the fields below, for a UI that applies it before a tap. */
+internal val LocalTyped = staticCompositionLocalOf<Typed?> { null }
+
+/**
  * A field showing [value] that applies once it is left (the keyboard's
  * Done leaves it). [revision]: a refused value makes way for [value].
  */
@@ -267,14 +285,22 @@ internal fun CommitField(
 ) {
     var text by remember(value, revision) { mutableStateOf(value) }
     val focus = LocalFocusManager.current
+    val typed = LocalTyped.current
+    val commit = {
+        typed?.waiting = null
+        if (text != value) onCommit(text)
+    }
     OutlinedTextField(
         value = text,
-        onValueChange = { text = it },
+        onValueChange = {
+            text = it
+            typed?.waiting = commit
+        },
         label = { Text(label) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-        modifier = modifier.testTag(tag).onFocusChanged { if (!it.isFocused && text != value) onCommit(text) },
+        modifier = modifier.testTag(tag).onFocusChanged { if (!it.isFocused) commit() },
     )
 }
 

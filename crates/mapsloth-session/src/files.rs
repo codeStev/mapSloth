@@ -14,7 +14,7 @@ use mapsloth_application::{
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::{DocumentError, Importer};
 
-use crate::{After, Context, Event, FileFilter, PathRequest, Pending, Session};
+use crate::{After, Context, Event, FileFilter, PathRequest, Pending, Session, pack};
 
 /// MapSloth's own map files.
 pub(crate) const MAP_EXTENSION: &str = "slothmap";
@@ -87,6 +87,8 @@ impl Session {
                 // each is shown and asked about.
                 if self.show_unsaved_aside() {
                     self.confirm(After::Close, cx);
+                } else if self.pack_unsaved() {
+                    self.leave_pack(pack::Then::Close, cx);
                 } else {
                     self.close_allowed = true;
                 }

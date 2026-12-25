@@ -173,7 +173,7 @@ pub const DARKNESS_NAMES: [&str; DARKNESS.len()] = ["Daylight", "Dusk", "Night",
 
 /// Commands the window does itself (dialogs, view switches): label, key
 /// and name.
-const WINDOW: [(&str, &str, &str); 20] = [
+const WINDOW: [(&str, &str, &str); 21] = [
     ("New map…", "Ctrl+N", "new-map"),
     ("Open…", "Ctrl+O", "open"),
     ("Save", "Ctrl+S", "save"),
@@ -181,6 +181,7 @@ const WINDOW: [(&str, &str, &str); 20] = [
     ("Export…", "", "export"),
     ("Update in Foundry VTT", "Ctrl+Shift+U", "vtt-update"),
     ("VTT connections…", "relay and API key", "vtt-connections"),
+    ("Pack builder…", "own asset packs", "pack-builder"),
     ("Ready for the VTT?", "checklist", "check"),
     ("Undo", "Ctrl+Z", "undo"),
     ("Redo", "Ctrl+Y", "redo"),

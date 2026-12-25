@@ -76,16 +76,23 @@ pub fn show(event: Event) -> Option<Answer> {
                 .pick_files()
                 .unwrap_or_default(),
         )),
+        Event::AskImages { filter } => Some(Answer::Paths(
+            FileDialog::new()
+                .set_title("Add images to the pack")
+                .add_filter(&filter.name, &filter.extensions)
+                .pick_files()
+                .unwrap_or_default(),
+        )),
         Event::AskPacks { filter } => Some(Answer::Paths(
             FileDialog::new()
-                .set_title("Import Dungeondraft packs")
+                .set_title("Import asset packs")
                 .add_filter(&filter.name, &filter.extensions)
                 .pick_files()
                 .unwrap_or_default(),
         )),
         Event::AskPath(PathRequest::Folder) => Some(Answer::Path(
             FileDialog::new()
-                .set_title("Import a folder of images")
+                .set_title("Choose a folder of images")
                 .pick_folder(),
         )),
         Event::AskImportRestricted { packs } => {

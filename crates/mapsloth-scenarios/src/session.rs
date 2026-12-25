@@ -36,6 +36,7 @@ impl Run {
             exporters,
             recovery,
             collections,
+            packs,
             settings: _,
             importers,
             tools,
@@ -49,6 +50,7 @@ impl Run {
                 repository,
                 recovery,
                 collections,
+                packs,
                 importers,
                 tools,
                 prefabs,
@@ -132,6 +134,7 @@ fn asks(event: &Event) -> bool {
             | Event::AskRestore { .. }
             | Event::AskShrinkMap { .. }
             | Event::AskPacks { .. }
+            | Event::AskImages { .. }
             | Event::AskMaps { .. }
             | Event::AskImportRestricted { .. }
             | Event::AskUpdateScene { .. }

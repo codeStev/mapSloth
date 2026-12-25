@@ -3385,6 +3385,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sloth-format",
  "tempfile",
 ]
 

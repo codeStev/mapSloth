@@ -21,6 +21,8 @@ export component MenuBar inherits Rectangle {
     callback export();
     // File › VTT connections….
     callback connections();
+    // File › Pack builder….
+    callback pack-builder();
     // Opens the command palette.
     callback palette();
     // Opens the checklist.
@@ -58,6 +60,8 @@ export component MenuBar inherits Rectangle {
                     if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
                     if CollectionState.open: MenuEntry { text: "Pack into one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
                     if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
+                    MenuLine { }
+                    MenuEntry { text: "Pack builder…"; activated => { file-menu.close(); root.pack-builder(); } }
                     MenuLine { }
                     MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }
                     MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export(); } }

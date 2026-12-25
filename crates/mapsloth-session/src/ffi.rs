@@ -9,6 +9,7 @@ use std::{path::PathBuf, sync::Arc};
 use mapsloth_application::{
     arrange::Arrange,
     map_size::Side,
+    pack_builder::PackFormat,
     ports::{AssetFacets, AssetQuery, AssetSummary, DecodedImage, FacetCount, TagSet},
     print::{model::PointMm, paper::Paper},
     selection::SelectionColor,
@@ -409,6 +410,13 @@ pub struct AssetItem {
     pub selected: bool,
     pub color: Option<Color>,
     pub adds: bool,
+}
+
+/// The pack builder's files.
+#[uniffi::remote(Enum)]
+pub enum PackFormat {
+    Sloth,
+    Dungeondraft,
 }
 
 /// Grid snapping, as the UI sets it (the desktop's status bar, Android's

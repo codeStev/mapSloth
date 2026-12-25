@@ -35,6 +35,7 @@ mod levels;
 mod library;
 mod maps;
 mod marks;
+mod pack;
 mod portals;
 mod print;
 pub mod scenario;
@@ -67,6 +68,7 @@ pub mod app {
         camera::Camera,
         images::{ImageCache, ImageState},
         marks::{Entry as LegendEntry, Section as LegendSection, Swatch},
+        pack_builder::PackBuilder,
         ports::{
             ASSET_PIXELS_PER_CELL, AssetError, AssetFacets, AssetImages, AssetLibrary,
             AssetLocation, AssetLookup, AssetQuery, AssetSummary, CollectionStore, DecodedImage,
@@ -89,8 +91,7 @@ pub use levels::{
 };
 pub use library::{FilterRow, Filters};
 pub use maps::{MapCard, map_cards, map_picture};
-use mapsloth_application::secrets::SecretStore;
-pub use mapsloth_application::{arrange::Arrange, map_size::Side};
+pub use mapsloth_application::{arrange::Arrange, map_size::Side, pack_builder::PackFormat};
 use mapsloth_application::{
     autosave::Autosave,
     camera::Camera,
@@ -102,6 +103,7 @@ use mapsloth_application::{
     selection::Selection,
     snap::{Guide, SnapSettings},
 };
+use mapsloth_application::{pack_builder::PackBuilder, secrets::SecretStore};
 use mapsloth_domain::{
     color::Color,
     door::DoorSound,
@@ -114,6 +116,7 @@ use mapsloth_plugin_api::{
     VttLink,
 };
 pub use marks::NoteMark;
+pub use pack::{PackEdit, PackForm, PackPicked, PackRow, PackTagSet, PackView};
 pub use portals::{PortalLink, PortalMarker, PortalView};
 pub use print::{
     PrintFile, PrintForm, PrintPreview, PrintRow,
@@ -314,6 +317,45 @@ pub enum Intent {
     ImportPacks,
     /// Import a folder of images into the library (asks for it).
     ImportFolder,
+    /// The pack builder was opened (ADR-0131).
+    OpenPackBuilder,
+    /// Starts another pack (asks about unsaved changes).
+    NewPack,
+    /// Opens a `.slothpack` in the builder (asks for it, and about unsaved
+    /// changes).
+    OpenPack,
+    /// Adds images to the pack (asks for them).
+    AddPackImages,
+    /// Adds the images of a folder to the pack (asks for it).
+    AddPackFolder,
+    /// Image `row` of the pack was clicked.
+    PickPackImage {
+        /// Its row.
+        row: usize,
+        /// It joins the picked ones (or leaves them) instead of being the
+        /// only one.
+        more: bool,
+    },
+    /// Picks every image of the pack (`true`) or none.
+    PickPackImages(bool),
+    /// What the pack says about itself.
+    SetPackForm(PackForm),
+    /// Changes the picked images.
+    EditPackImages(PackEdit),
+    /// Gives a tag set of the pack its tags, with commas (none: it goes).
+    SetPackTagSet {
+        /// The tag set's name.
+        name: String,
+        /// Its tags.
+        tags: String,
+    },
+    /// Writes the pack (asks where, unless its `.slothpack` is known).
+    SavePack {
+        /// The kind of file.
+        format: PackFormat,
+        /// The library imports it, too.
+        import: bool,
+    },
     /// Turn print mode on, with what the print panel asks for.
     EnterPrint(PrintForm),
     /// Back from print mode to the map.
@@ -526,7 +568,7 @@ pub enum Answer {
     RemoveTerrain(bool),
     /// To [`Event::AskReplaceFiles`]: replace them (`true`).
     ReplaceFiles(bool),
-    /// To [`Event::AskPacks`] and [`Event::AskMaps`]: the files picked (none: cancelled).
+    /// To [`Event::AskPacks`], [`Event::AskImages`] and [`Event::AskMaps`]: the files picked (none: cancelled).
     Paths(Vec<PathBuf>),
     /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
     ImportRestricted(bool),
@@ -579,6 +621,12 @@ pub enum Event {
     /// [`Answer::Paths`].
     AskPacks {
         /// The kind of file.
+        filter: FileFilter,
+    },
+    /// Ask for images to add to the pack being built; answer with
+    /// [`Answer::Paths`].
+    AskImages {
+        /// The kinds of image.
         filter: FileFilter,
     },
     /// Ask for maps to add to the collection (several files of this kind);
@@ -726,6 +774,8 @@ pub struct SessionPorts {
     pub recovery: Box<dyn RecoveryStore>,
     /// Keeps map collections (ADR-0119).
     pub collections: Arc<dyn CollectionStore>,
+    /// Builds asset packs (ADR-0131).
+    pub packs: Arc<dyn PackBuilder>,
     /// Maps of other tools that open as new maps.
     pub importers: Vec<Arc<dyn Importer>>,
     /// The editing tools (ADR-0036).
@@ -820,6 +870,16 @@ enum Pending {
     ExportPath(export::PendingExport),
     /// Whether to replace the files the export would write.
     ExportReplace(export::PendingExport),
+    /// Whether to save the pack's changes, then go on.
+    PackChanges(pack::Then),
+    /// The pack to build on.
+    PackOpen,
+    /// The images to add to the pack.
+    PackImages,
+    /// The folder whose images to add to the pack.
+    PackFolder,
+    /// Where the pack goes, and whether the library imports it.
+    PackPath(PackFormat, bool),
     /// The packs to import.
     ImportPaths,
     /// The folder to import.
@@ -872,6 +932,8 @@ pub struct Session {
     search: search::Search,
     exporting: bool,
     import: Option<ImportView>,
+    /// The pack builder.
+    bench: pack::Bench,
     print: print::PrintMode,
     vtt: vtt::Vtt,
     checklist: checklist::Checklist,
@@ -921,6 +983,7 @@ impl Session {
             search: search::Search::default(),
             exporting: false,
             import: None,
+            bench: pack::Bench::default(),
             print: print::PrintMode::default(),
             vtt,
             checklist: checklist::Checklist::default(),
@@ -1050,6 +1113,17 @@ impl Session {
             Intent::Poll => self.poll(cx),
             Intent::ImportPacks => self.import_packs(),
             Intent::ImportFolder => self.import_folder(),
+            Intent::OpenPackBuilder => self.open_pack_builder(cx.ids),
+            Intent::NewPack => self.leave_pack(pack::Then::New, cx),
+            Intent::OpenPack => self.leave_pack(pack::Then::Open, cx),
+            Intent::AddPackImages => self.add_pack_images(),
+            Intent::AddPackFolder => self.add_pack_folder(),
+            Intent::PickPackImage { row, more } => self.pick_pack_row(row, more),
+            Intent::PickPackImages(all) => self.pick_pack_rows(all),
+            Intent::SetPackForm(form) => self.set_pack_form(form),
+            Intent::EditPackImages(edit) => self.edit_pack_images(edit),
+            Intent::SetPackTagSet { name, tags } => self.set_pack_tag_set(&name, &tags),
+            Intent::SavePack { format, import } => self.save_pack(format, import),
             Intent::EnterPrint(form) => self.enter_print(form),
             Intent::LeavePrint => self.leave_print(),
             Intent::PrintChanged(form) => self.print_changed(form),
@@ -1221,6 +1295,18 @@ impl Session {
             (Pending::ExportReplace(pending), Answer::ReplaceFiles(replace)) => {
                 self.export_replace_answered(pending, replace);
             }
+            (Pending::PackChanges(then), Answer::SaveChanges(choice)) => {
+                self.pack_changes_answered(then, choice, cx);
+            }
+            (Pending::PackOpen, Answer::Path(Some(path))) => self.pack_open_picked(path),
+            (Pending::PackImages, Answer::Paths(paths)) => self.pack_images_picked(paths),
+            (Pending::PackFolder, Answer::Path(Some(folder))) => {
+                self.pack_images_picked(vec![folder]);
+            }
+            (Pending::PackPath(format, import), Answer::Path(Some(path))) => {
+                self.pack_path_picked(path, format, import);
+            }
+            (Pending::PackPath(..), _) => self.pack_not_saved(),
             (Pending::ImportPaths, Answer::Paths(paths)) => {
                 self.import_picked(paths);
             }
@@ -1262,6 +1348,8 @@ mod job_tests;
 mod levels_tests;
 #[cfg(test)]
 mod library_tests;
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]

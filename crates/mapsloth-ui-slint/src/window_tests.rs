@@ -6,15 +6,18 @@
 //! (`testing::on_ui_thread`); the tests themselves stay separate.
 
 use std::{
+    fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
+    time::{Duration, Instant},
 };
 
 use i_slint_backend_testing::ElementHandle;
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     document::new_scene,
+    pack_builder::{PackAsset, PackBuilder, PackDraft, PackFormat},
     ports::PrefabStore,
     ports::{
         AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
@@ -47,7 +50,7 @@ use crate::{
     generated::{
         ChecklistState, CollectionState, CommandState, ConnectionState, DocumentState, EditState,
         ExportState, Hovered, InspectorState, LayoutState, LevelState, LibraryState, MapState,
-        PaletteState, PrintState, StatusState, ToolState, ViewState,
+        PackState, PaletteState, PrintState, StatusState, ToolState, ViewState,
     },
     intents::with_session,
     testing::TestWindow,
@@ -89,6 +92,39 @@ fn services() -> Services {
         links: vec![Arc::new(FakeVtt)],
         secrets: Some(Arc::new(MemorySecretStore::default())),
         printer: Arc::new(NoPrintWriter),
+        packs: Arc::new(FakePackBuilder),
+    }
+}
+
+/// Takes every file for an image and writes nothing.
+struct FakePackBuilder;
+
+impl PackBuilder for FakePackBuilder {
+    fn images(&self, path: &Path) -> Result<Vec<PackAsset>, AssetError> {
+        let name = path.file_stem().unwrap_or_default();
+        Ok(vec![PackAsset {
+            file: path.into(),
+            offset: None,
+            size: 1,
+            name: name.to_string_lossy().into(),
+            category: "objects".into(),
+            tags: vec!["Town".into()],
+        }])
+    }
+    fn open(&self, _: &Path) -> Result<PackDraft, AssetError> {
+        Err(AssetError::Invalid("no pack".into()))
+    }
+    fn write(
+        &self,
+        _: &PackDraft,
+        _: &Path,
+        _: PackFormat,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), AssetError> {
+        Ok(())
+    }
+    fn picture(&self, _: &PackAsset, _: u32) -> Result<DecodedImage, AssetError> {
+        Err(AssetError::Invalid("no picture".into()))
     }
 }
 
@@ -1404,6 +1440,49 @@ fn a_collection_shows_beside_the_map_and_its_rows_switch_maps() {
         c.invoke_rename("The war".into());
         settle_drawn(app);
         assert!(shows(app, "The war"));
+        assert_eq!(window.end_script(), (Vec::new(), Vec::new()));
+    });
+}
+
+#[test]
+fn the_pack_builder_names_and_tags_what_is_picked() {
+    on_ui_thread(|| {
+        let window = TestWindow::new(services()).expect("the window builds");
+        let app = window.app();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        window.command("pack-builder");
+        settle_drawn(app);
+        assert!(shows(app, "Pack builder"));
+        let p = app.ui.global::<PackState>();
+        let art = tempfile::tempdir().expect("a folder");
+        for name in ["Barrel.png", "Crate.png"] {
+            fs::write(art.path().join(name), "").expect("a file");
+        }
+        window.script_answers(art.path().into());
+        window.reply(Reply::Packs);
+        window.click("Add images…");
+        let started = Instant::now();
+        while p.get_rows().row_count() < 2 && started.elapsed().as_secs() < 10 {
+            thread::sleep(Duration::from_millis(5));
+            settle_drawn(app);
+        }
+        assert_eq!(p.get_rows().row_count(), 2, "{}", p.get_note());
+        window.click("Barrel");
+        assert_eq!((p.get_picked(), p.get_picked_name()), (1, "Barrel".into()));
+        assert!(shows(app, "PICKED IMAGE"));
+        // Typed, then the next image picked: what was typed counts.
+        p.set_picked_tags("Town, Wood".into());
+        window.click("Crate");
+        let rows = p.get_rows();
+        let meta = |i| rows.row_data(i).expect("a row").meta;
+        assert!(meta(0).contains("Wood"), "{}", meta(0));
+        assert!(!meta(1).contains("Wood"), "{}", meta(1));
+        p.invoke_pick(0, true);
+        settle_drawn(app);
+        assert_eq!((p.get_picked(), p.get_picked_tags()), (2, "Town".into()));
+        p.invoke_set_colorable(true);
+        assert!(meta(0).contains("Colorable") && meta(1).contains("Colorable"));
+        assert!(p.get_unsaved());
         assert_eq!(window.end_script(), (Vec::new(), Vec::new()));
     });
 }

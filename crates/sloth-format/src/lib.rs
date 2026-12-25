@@ -9,6 +9,7 @@ pub mod collection;
 pub mod container;
 pub mod error;
 pub mod map;
+pub mod pack;
 pub mod packed;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -24,6 +25,10 @@ pub use map::{
     BlocksDto, BoundsDto, DoorDto, FillDto, FlowDto, FluidDto, GridDto, LayerDto, LevelDto,
     LightDto, MapDocument, NoteDto, ObjectDto, PaintDto, PathDto, PortalDto, PortalEndDto,
     TerrainDto, WallDto,
+};
+pub use pack::{
+    PackAllowsDto, PackAssetDto, PackAuthorDto, PackDocument, PackEntry, PackLicenseDto,
+    PackOriginDto, read_pack, write_pack_file,
 };
 pub use packed::{pack_collection_file, packed_name, unpack_collection_file};
 pub use version::SCHEMA_VERSION;

@@ -15,6 +15,7 @@ import { AssetPlaceCard, LibraryDock, LibraryState } from "library-dock.slint";
 import { MapArea, MapState } from "map-area.slint";
 import { MapSizeDialog, NewMapDialog } from "map-dialogs.slint";
 import { MenuBar } from "menu-bar.slint";
+import { PackBuilderDialog, PackRow, PackState, PackTagSet } from "pack-builder.slint";
 import { PaletteState } from "palette.slint";
 import { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText } from "print.slint";
 import { PortalState, RightDock, RightStrip } from "right-dock.slint";
@@ -26,6 +27,7 @@ import { WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, Level
 
 // The Rust side builds these (`generated::…`).
 export { CollectionRow, CollectionState }
+export { PackRow, PackState, PackTagSet }
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
 export { ChecklistState, CommandState, ConnectionState, DocumentState, EditState, ExportState, InspectorState, LayoutState, LevelState, LibraryState, MapState, PaletteState, PortalState, StatusState, ToolState, ViewState }
 export { Hovered, Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
@@ -97,6 +99,7 @@ export component MainWindow inherits Window {
         else if name == "print" { PrintState.enter(); }
         else if name == "vtt-update" { ExportState.vtt-quick-send(); }
         else if name == "vtt-connections" { root.open-connections(false); }
+        else if name == "pack-builder" { root.open-pack-builder(); }
         else if name == "check" { root.open-checklist(); }
         else if name == "undo" { DocumentState.undo(); }
         else if name == "redo" { DocumentState.redo(); }
@@ -124,6 +127,10 @@ export component MainWindow inherits Window {
         // starts empty and takes the focus itself.
         CommandState.opened();
         command-palette.show();
+    }
+    function open-pack-builder() {
+        PackState.opened();
+        pack-builder.show();
     }
     function open-checklist() {
         ChecklistState.opened();
@@ -202,6 +209,13 @@ export component MainWindow inherits Window {
         y: 90px;
         finish => { root.close-connections(); keys.focus(); }
     }
+    pack-builder := PackBuilderDialog {
+        x: (root.width - self.width) / 2;
+        y: 40px;
+        room-width: root.width;
+        room-height: root.height;
+        done => { keys.focus(); }
+    }
     export-dialog := ExportDialog {
         x: (root.width - self.width) / 2;
         y: 90px;
@@ -237,6 +251,7 @@ export component MainWindow inherits Window {
                 map-size => { map-size-dialog.show(); }
                 export => { root.open-export(); }
                 connections => { root.open-connections(false); }
+                pack-builder => { root.open-pack-builder(); }
                 palette => { root.open-palette(); }
                 check => { root.open-checklist(); }
                 send-to(target) => { root.open-send(target); }

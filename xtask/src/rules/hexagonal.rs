@@ -1,6 +1,6 @@
-// ADL: docs/architecture/hexagonal.adl sha256=f70bcae4e37f7863afb4c78d49d233887c4800432c1cb5ea474d760e4b2aac7c
+// ADL: docs/architecture/hexagonal.adl sha256=52ed4b51b838f152b7119854690217ef16a6a65a1d23ad5eec3f535596997767
 //! Hexagonal dependency rule (ADR-0002, ADR-0005, ADR-0098), one composition root
-//! per platform (ADR-0100); the exporters share an encoder (ADR-0118).
+//! per platform (ADR-0100); the exporters share an encoder (ADR-0118); own asset packs are files of the suite too (ADR-0131).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -175,7 +175,15 @@ pub fn rules(r: &mut Rules) {
         |b, name, adapter| deny(b, sev, name, adapter, krates(&["mapsloth_session"])),
     );
     r.assert(
-        "ASSERT(only FileAdapter DEPENDS ON SlothFormat)",
-        |b, name| only(b, sev, name, &["mapsloth_adapter_file"], &["sloth_format"]),
+        "ASSERT(only {FileAdapter, AssetAdapter} DEPENDS ON SlothFormat)",
+        |b, name| {
+            only(
+                b,
+                sev,
+                name,
+                &["mapsloth_adapter_file", "mapsloth_adapter_assets"],
+                &["sloth_format"],
+            )
+        },
     );
 }

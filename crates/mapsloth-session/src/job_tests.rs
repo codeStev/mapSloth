@@ -142,7 +142,7 @@ fn packs_are_imported_one_after_another_with_progress() {
     let [Event::AskPacks { filter }] = asked.as_slice() else {
         panic!("asks for packs: {asked:?}");
     };
-    assert_eq!(filter.extensions, ["dungeondraft_pack"]);
+    assert_eq!(filter.extensions, ["dungeondraft_pack", "slothpack"]);
     let packs = vec![
         PathBuf::from("/p/a.dungeondraft_pack"),
         PathBuf::from("/p/broken.dungeondraft_pack"),

@@ -9,7 +9,7 @@ import app.mapsloth.bridge.ShareEntry
 object NoShares : ShareClient {
     override fun list(server: Server, path: String): List<ShareEntry> = throw OfflineException("no network")
 
-    override fun find(server: Server, path: String, extension: String): List<String> =
+    override fun find(server: Server, path: String, extensions: List<String>): List<String> =
         throw OfflineException("no network")
 
     override fun size(server: Server, path: String): Long = throw OfflineException("no network")

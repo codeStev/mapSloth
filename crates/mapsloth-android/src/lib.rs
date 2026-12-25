@@ -21,9 +21,9 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, CollectionView, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event,
     FilterRow, FrameInputs, GRIDS, ImportView, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
-    LevelFields, LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView,
-    PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer,
-    ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
+    LevelFields, LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PackView, PaletteRow, Pixels,
+    PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp,
+    TargetLayer, ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
         LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
@@ -454,6 +454,7 @@ impl MapSloth {
             exporters,
             recovery,
             collections,
+            packs,
             settings: settings_store,
             importers,
             tools,
@@ -472,6 +473,7 @@ impl MapSloth {
                 repository,
                 recovery,
                 collections,
+                packs,
                 importers,
                 tools,
                 prefabs,
@@ -789,6 +791,22 @@ impl MapSloth {
             layer: s.target_layer(),
             can_remove_layer: s.can_remove_layer(),
         }
+    }
+
+    /// The pack being built (ADR-0131).
+    pub fn pack(&self) -> Option<PackView> {
+        self.state().session.pack_view().cloned()
+    }
+
+    /// The first image picked in the pack builder.
+    pub fn pack_picture(&self) -> Option<Pixels> {
+        let state = self.state();
+        let image = &state.session.pack_picture()?.0;
+        Some(Pixels {
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba.clone(),
+        })
     }
 
     /// The open map collection (ADR-0119).

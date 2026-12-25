@@ -141,6 +141,16 @@ On Android tablets, **Library** in the app bar opens it over the map: the **Asse
 ## Importing Dungeondraft maps
 **File › Open…** also accepts `.dungeondraft_map` files. They open as a new, unsaved map; save it as a `.slothmap`. Every Dungeondraft level becomes a level (named by its label) with its own art and its walls and lights. Dungeondraft levels have no height: the one named like the ground (*Ground*, *Street*, …; else the first one not named like a cellar) is the ground, levels named like *Underground*, *Cellar* or *Dungeon* go below it, the others above it; an upper level's terrain is left out if it is unpainted or a copy of the ground's. Taken over: Dungeondraft's layers (with their names and order), objects (with their colors) and floor patterns on their layers, walls with their textures, doors (with their images) and windows, roofs (on a *Roofs* layer between "Above Walls" and "Above Roofs", shaded by the sun, with their tiles turned along the ridge; the ridge and edge strips become paths on that layer; hip roofs get straight ends), terrain, water and lights. The status bar lists what wasn't: caves, texts, paths, Dungeondraft's built-in assets, and assets whose packs aren't imported yet (import them first, then open the map again).
 
+## Making asset packs
+**File › Pack builder…** (Android: **⋮ › Pack builder…**) makes a pack from your own images, to use them with names and tags and to pass them on.
+
+1. **Add images… / Add folder…** PNG, WebP and JPEG, folders with everything in them. Categories and tags are guessed from the folders (`walls/`, `patterns/`, `Furniture/` …). On Android they come from `Documents/MapSloth`.
+2. **Pick and change them:** a click picks an image, the boxes pick several. Name, category (what tools use it for) and tags apply to all picked ones. **Colorable** images take a palette colour, those that **hang on walls** snap to them.
+3. **The pack:** its name, version, author and licence, and what the licence allows. This tells people what they may do; nothing enforces it. **Tag sets** group tags to browse by.
+4. **Save** writes a `.slothpack`. With **Add it to my library** (Android: always, unless you pick **Save, not into my library**) its images are in the library right away. **Open…** goes on with a saved pack. **Save for Dungeondraft…** writes a `.dungeondraft_pack`; that format has no room for the licence.
+
+Others import a `.slothpack` with **Import packs…**, like a Dungeondraft pack.
+
 ## Exporting
 **Ready for the VTT?** in the menu bar checks every level for what an export needs; the number on it says how many things need a look (it updates a moment after you change the map). Its list: walls lying on each other (they keep doors blocked; **Fix** removes the redundant pieces on every level in one undo step, except where both walls have a door there), doors narrower than a cell (a medium token won't fit; **Show** goes to the next one), portals that lead nowhere (**Show**), the stairs that join levels (or a note that tokens can't change levels without any), the lights and the darkness (lights on a Daylight map don't show in VTTs), and assets missing from the library (left out of the images).
 

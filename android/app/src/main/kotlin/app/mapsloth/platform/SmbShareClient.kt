@@ -64,9 +64,11 @@ class SmbShareClient : ShareClient {
         return asking(server, path) { entries(it.disk, path) }
     }
 
-    override fun find(server: Server, path: String, extension: String): List<String> = asking(server, path) {
+    override fun find(server: Server, path: String, extensions: List<String>): List<String> = asking(server, path) {
         val found = mutableListOf<String>()
-        search(it.disk, path, DEPTH) { file -> if (file.endsWith(extension, ignoreCase = true)) found += file }
+        search(it.disk, path, DEPTH) { file ->
+            if (extensions.any { file.endsWith(it, ignoreCase = true) }) found += file
+        }
         found.sorted()
     }
 

@@ -32,6 +32,17 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::RemoveFromCollection => "collection.rs",
         Intent::LocateCollectionMap => "collection.rs",
         Intent::PackCollection => "collection.rs",
+        Intent::OpenPackBuilder => "pack.rs",
+        Intent::NewPack => "pack.rs",
+        Intent::OpenPack => "pack.rs",
+        Intent::AddPackImages => "pack.rs",
+        Intent::AddPackFolder => "pack.rs",
+        Intent::PickPackImage { .. } => "pack.rs",
+        Intent::PickPackImages(..) => "pack.rs",
+        Intent::SetPackForm(..) => "pack.rs",
+        Intent::EditPackImages(..) => "pack.rs",
+        Intent::SetPackTagSet { .. } => "pack.rs",
+        Intent::SavePack { .. } => "pack.rs",
         Intent::SaveAllMaps => "collection.rs",
         Intent::OfferRecoveries => "autosave.rs",
         Intent::AutosaveTick => "autosave.rs",
@@ -152,6 +163,7 @@ fn event(event: &Event) -> &'static str {
         Event::AskShrinkMap { .. } => "files.rs",
         Event::AskMaps { .. } => "files.rs",
         Event::AskPacks { .. } => "files.rs",
+        Event::AskImages { .. } => "files.rs",
         Event::AskImportRestricted { .. } => "files.rs",
         Event::LibraryImported => "files.rs",
         Event::AskUpdateScene { .. } => "files.rs",
@@ -221,6 +233,75 @@ fn layer_row(v: LayerRow) {
         tiles,
     } = v;
     let _ = (id, name, role, count, visible, locked, target, tiles);
+}
+
+/// Every field of [`PackView`] the desktop shows.
+fn pack_view(v: PackView) {
+    let PackView {
+        form,
+        rows,
+        picked,
+        categories,
+        tag_sets,
+        note,
+        share,
+        busy,
+        unsaved,
+    } = v;
+    let _ = (
+        form, rows, picked, categories, tag_sets, note, share, busy, unsaved,
+    );
+}
+
+/// Every field of [`PackForm`] the desktop shows.
+fn pack_form(v: PackForm) {
+    let PackForm {
+        name,
+        version,
+        author,
+        license,
+        license_url,
+        commercial_maps,
+        vtt_export_baked,
+        embed_in_shared_files,
+        redistribution,
+    } = v;
+    let _ = (
+        name,
+        version,
+        author,
+        license,
+        license_url,
+        commercial_maps,
+        vtt_export_baked,
+        embed_in_shared_files,
+        redistribution,
+    );
+}
+
+/// Every field of [`PackRow`] the desktop shows.
+fn pack_row(v: PackRow) {
+    let PackRow { name, meta, picked } = v;
+    let _ = (name, meta, picked);
+}
+
+/// Every field of [`PackPicked`] the desktop shows.
+fn pack_picked(v: PackPicked) {
+    let PackPicked {
+        count,
+        name,
+        category,
+        tags,
+        colorable,
+        wall_mounted,
+    } = v;
+    let _ = (count, name, category, tags, colorable, wall_mounted);
+}
+
+/// Every field of [`PackTagSet`] the desktop shows.
+fn pack_tag_set(v: PackTagSet) {
+    let PackTagSet { name, tags } = v;
+    let _ = (name, tags);
 }
 
 /// Every field of [`CollectionView`] the desktop shows.

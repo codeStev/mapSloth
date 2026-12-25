@@ -1,16 +1,23 @@
 //! Scanning import sources into a list of assets with their locations:
-//! Dungeondraft packs and plain image folders.
+//! Dungeondraft packs, MapSloth's own `.slothpack`s (ADR-0131) and plain
+//! image folders.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
+    io::BufReader,
     path::{Path, PathBuf},
 };
 
-use mapsloth_application::ports::AssetError;
+use mapsloth_application::{
+    pack_builder::{CATEGORIES, COLORABLE_TAG},
+    ports::AssetError,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use sloth_format::{PackDocument, read_pack};
 
 use crate::{
+    builder::folder_of,
     files::{self, Files},
     pck,
 };
@@ -58,17 +65,19 @@ pub struct ScannedPack {
     pub name: String,
     pub version: String,
     pub author: String,
-    /// `dungeondraft` or `folder`.
+    /// `dungeondraft`, `slothpack` or `folder`.
     pub kind: &'static str,
     pub assets: Vec<SourceAsset>,
     /// Dungeondraft tag sets (empty for folders).
     pub tag_sets: TagSets,
 }
 
-/// Scans a `.dungeondraft_pack` file or a folder of images.
+/// Scans a `.dungeondraft_pack` or `.slothpack` file or a folder of images.
 pub fn scan(files: &Files, source: &Path) -> Result<ScannedPack, AssetError> {
     if source.is_dir() {
         scan_folder(source)
+    } else if is_slothpack(source) {
+        scan_slothpack(files, source)
     } else if source.is_file() || files::address(source).is_some() {
         scan_dungeondraft(files, source)
     } else {
@@ -99,7 +108,7 @@ fn display_name(path: &str) -> String {
 
 /// `path` without its extension: Dungeondraft tag files sometimes name a
 /// texture `.png` that is stored as `.webp`.
-fn without_extension(path: &str) -> &str {
+pub fn without_extension(path: &str) -> &str {
     path.rsplit_once('.').map_or(path, |(stem, _)| stem)
 }
 
@@ -285,12 +294,22 @@ fn scan_dungeondraft(files: &Files, pack: &Path) -> Result<ScannedPack, AssetErr
     })
 }
 
-fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
-    let dir = dir
-        .canonicalize()
-        .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
+/// The names of the folders `rel` is in, innermost first.
+fn guess_tags(rel: &str) -> Vec<String> {
+    rel.split('/')
+        .rev()
+        .skip(1)
+        .map(|s| s.replace('_', " "))
+        .collect()
+}
+
+/// Every image in `dir` and its folders, by path, with `tags` of the path.
+fn images_in(
+    dir: &Path,
+    tags: &dyn Fn(&str) -> Vec<String>,
+) -> Result<Vec<SourceAsset>, AssetError> {
     let mut assets = Vec::new();
-    let mut stack = vec![dir.clone()];
+    let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
         let read = std::fs::read_dir(&current)
             .map_err(|e| AssetError::Io(format!("{}: {e}", current.display())))?;
@@ -301,7 +320,7 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
                 continue;
             }
             let rel = path
-                .strip_prefix(&dir)
+                .strip_prefix(dir)
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
@@ -312,12 +331,7 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
             assets.push(SourceAsset {
                 name: display_name(&rel),
                 category: "objects".into(),
-                tags: rel
-                    .split('/')
-                    .rev()
-                    .skip(1)
-                    .map(|s| s.replace('_', " "))
-                    .collect(),
+                tags: tags(&rel),
                 path: rel,
                 location: Location {
                     file: path,
@@ -328,6 +342,129 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
         }
     }
     assets.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(assets)
+}
+
+/// The images at `path` for a pack being built: one image, or a folder's.
+/// Folders called like Dungeondraft's texture folders give the category,
+/// the other ones the tags.
+pub fn images_for_pack(path: &Path) -> Result<Vec<SourceAsset>, AssetError> {
+    let io = |e: std::io::Error| AssetError::Io(format!("{}: {e}", path.display()));
+    let path = path.canonicalize().map_err(io)?;
+    if !path.is_dir() {
+        let rel = path.to_string_lossy().into_owned();
+        if !is_image(&rel) {
+            return Err(AssetError::Invalid(format!(
+                "{} is not a PNG, WebP or JPEG image",
+                path.display()
+            )));
+        }
+        let size = path.metadata().map_err(io)?.len();
+        return Ok(vec![SourceAsset {
+            name: display_name(&rel),
+            category: "objects".into(),
+            tags: Vec::new(),
+            path: rel,
+            location: Location {
+                file: path,
+                offset: None,
+                size,
+            },
+        }]);
+    }
+    let mut assets = images_in(&path, &|_| Vec::new())?;
+    let own_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    for asset in &mut assets {
+        // The picked folder itself may be called `walls`.
+        let mut folders: Vec<&str> = asset.path.split('/').collect();
+        folders.pop();
+        folders.insert(0, &own_name);
+        let category = |name: &str| {
+            let name = name.to_lowercase();
+            CATEGORIES.iter().map(|(c, _)| *c).find(|c| *c == name)
+        };
+        if let Some(found) = folders.iter().rev().find_map(|f| category(f)) {
+            asset.category = found.into();
+        }
+        let plain = ["textures", "normal", "colorable"];
+        asset.tags = folders
+            .iter()
+            .skip(1)
+            .filter(|f| category(f).is_none() && !plain.contains(&f.to_lowercase().as_str()))
+            .map(|f| f.replace('_', " "))
+            .collect();
+        if folders.iter().any(|f| f.eq_ignore_ascii_case("colorable")) {
+            asset.tags.push(COLORABLE_TAG.into());
+        }
+    }
+    Ok(assets)
+}
+
+/// Whether `path` is called like one of MapSloth's own packs.
+pub fn is_slothpack(path: &Path) -> bool {
+    extension(&path.to_string_lossy()).is_some_and(|e| e == "slothpack")
+}
+
+/// The `.slothpack` at `pack`: its manifest and its assets, without those
+/// whose image isn't in it.
+pub fn read_slothpack(
+    files: &Files,
+    pack: &Path,
+) -> Result<(PackDocument, Vec<SourceAsset>), AssetError> {
+    let (reader, _) = files
+        .open(pack)
+        .map_err(|e| AssetError::Io(format!("{}: {e}", pack.display())))?;
+    let (doc, entries) = read_pack(BufReader::new(reader))
+        .map_err(|e| AssetError::Invalid(format!("{}: {e}", pack.display())))?;
+    let assets = doc
+        .assets
+        .iter()
+        .zip(entries)
+        .filter_map(|(asset, entry)| {
+            let entry = entry?;
+            Some(SourceAsset {
+                path: asset
+                    .origin
+                    .as_ref()
+                    .map_or_else(|| asset.file.clone(), |o| o.path.clone()),
+                name: asset.name.clone(),
+                category: folder_of(&asset.category).into(),
+                tags: asset.tags.clone(),
+                location: Location {
+                    file: pack.to_path_buf(),
+                    offset: Some(entry.offset),
+                    size: entry.size,
+                },
+            })
+        })
+        .collect();
+    Ok((doc, assets))
+}
+
+fn scan_slothpack(files: &Files, pack: &Path) -> Result<ScannedPack, AssetError> {
+    let (doc, mut assets) = read_slothpack(files, pack)?;
+    // The index knows an asset by its path.
+    let mut paths = HashSet::new();
+    assets.retain(|a| paths.insert(a.path.clone()));
+    Ok(ScannedPack {
+        id: doc.id,
+        name: doc.name,
+        version: doc.version,
+        author: doc.author.name,
+        kind: "slothpack",
+        assets,
+        tag_sets: doc.tag_sets,
+    })
+}
+
+fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
+    let dir = dir
+        .canonicalize()
+        .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
+    let assets = images_in(&dir, &guess_tags)?;
     let digest = Sha256::digest(dir.to_string_lossy().as_bytes());
     let id: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
     Ok(ScannedPack {

@@ -25,6 +25,7 @@ mod legend;
 mod light;
 mod location;
 mod note;
+mod pack;
 #[cfg(all(test, not(parity_warn)))]
 mod parity;
 mod portal;
@@ -58,7 +59,7 @@ use std::{
 use mapsloth_session::app::Camera;
 use mapsloth_session::app::{
     AssetImages, AssetLibrary, CollectionStore, IdGenerator, ImageCache, MemorySecretStore,
-    PrefabStore, RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
+    PackBuilder, PrefabStore, RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
 };
 use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
 use mapsloth_session::plugin_api::{
@@ -103,6 +104,8 @@ pub struct Services {
     pub recovery: Box<dyn RecoveryStore>,
     /// Keeps map collections (ADR-0119).
     pub collections: Arc<dyn CollectionStore>,
+    /// Builds asset packs (ADR-0131).
+    pub packs: Arc<dyn PackBuilder>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that Open… can import.
@@ -186,6 +189,8 @@ struct State {
     print: print::PrintMode,
     /// The map collection shown (ADR-0119).
     collection: collection::Collection,
+    /// The pack builder shown (ADR-0131).
+    pack: pack::Pack,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -263,6 +268,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         exporters,
         recovery,
         collections,
+        packs,
         settings,
         importers,
         tools,
@@ -307,6 +313,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             repository,
             recovery,
             collections,
+            packs,
             importers,
             tools,
             prefabs,
@@ -348,6 +355,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         sounds: sound::Sounds::default(),
         print: print::PrintMode::default(),
         collection: collection::Collection::default(),
+        pack: pack::Pack::default(),
     }));
 
     if let Some(path) = open {
@@ -377,6 +385,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     light::connect(&ui, &state);
     layers::connect(&ui, &state);
     collection::connect(&ui, &state);
+    pack::connect(&ui, &state);
     portal::connect(&ui, &state);
     print::connect(&ui, &state);
     hosted::connect(&ui, &state);
@@ -494,6 +503,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     wheel::show(ui, state);
     layers::show(ui, state);
     collection::show(ui, state);
+    pack::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
     document_state.set_darkness_index(edit::shown_darkness(state));
