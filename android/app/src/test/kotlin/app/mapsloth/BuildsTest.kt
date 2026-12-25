@@ -122,12 +122,13 @@ class BuildsTest {
     }
 
     @Test
-    fun versionsOnTheStartScreenInstallsABuild() {
+    fun versionsOnTheStartScreenListsEachKindAndInstallsABuild() {
         val installed = mutableListOf<File>()
         val source = object : BuildSource {
             override fun list() = listOf(
                 build("0.3.0"),
                 build("0.2.0", "abc1234", Fit.INSTALLED, branch = "map-layers"),
+                build("0.2.0", "def5678"),
                 build("0.1.0", fit = Fit.OLDER),
             )
 
@@ -142,7 +143,12 @@ class BuildsTest {
         compose.onNodeWithTag("versions").performClick()
         compose.waitUntil { core.builds.found != null }
         compose.onNodeWithTag("install-0.2.0-abc1234.apk").assertIsNotEnabled()
-        compose.onNodeWithText("Test build abc1234: map-layers").assertExists()
+        compose.onNodeWithText("map-layers (abc1234)").assertExists()
+        compose.onNodeWithTag("install-0.2.0-def5678.apk").assertDoesNotExist()
+        compose.onNodeWithTag("builds-develop").performClick()
+        compose.onNodeWithTag("install-0.2.0-def5678.apk").assertIsEnabled()
+        compose.onNodeWithTag("install-0.2.0-abc1234.apk").assertDoesNotExist()
+        compose.onNodeWithTag("builds-release").performClick()
         compose.onNodeWithTag("install-0.1.0-null.apk").assertIsNotEnabled()
         compose.onNodeWithText("Older than the installed version.", substring = true).assertExists()
         compose.onNodeWithTag("install-0.3.0-null.apk").assertIsEnabled().performClick()
