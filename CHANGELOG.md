@@ -53,6 +53,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Pack builder** (File › Pack builder…; Android: **⋮ › Pack builder…**): make asset packs from your own images and folders, with names, categories, tags, tag sets, *Colorable*, *Hangs on walls* and a licence. Saved as `.slothpack`, which comes straight into your library and can be opened again to go on, or as `.dungeondraft_pack` for Dungeondraft. `.slothpack` files import like Dungeondraft packs, also from network shares.
 
 ### Changed
+- Importing asset packs over a network is up to several times faster: neighbouring images are read together instead of one by one, so the import no longer waits for the server at each image.
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
 - Stamps are saved from the Select tool (**Save as a stamp** in the inspector, with objects selected); the Stamp tool places them and makes variants.
 - The Stamp tool's panel no longer lists every stamp: stamps are picked in the library's **Stamps** tab, so the panel keeps to saving, the picked stamp and turning.
