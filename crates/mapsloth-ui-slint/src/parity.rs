@@ -33,6 +33,9 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::LocateCollectionMap => "collection.rs",
         Intent::PackCollection => "collection.rs",
         Intent::PackageCollection { .. } => "collection.rs",
+        Intent::InstallMod => "mods.rs",
+        Intent::SwitchMod { .. } => "mods.rs",
+        Intent::RemoveMod(..) => "mods.rs",
         Intent::OpenPackBuilder => "pack.rs",
         Intent::NewPack => "pack.rs",
         Intent::OpenPack => "pack.rs",
@@ -122,7 +125,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::PaletteOpened(..) => "commands.rs",
         Intent::PaletteSearch(..) => "commands.rs",
         Intent::RunPaletteRow(..) => "commands.rs",
-        Intent::RunCommand(..) => "ui-parity.toml (not on the desktop)",
+        Intent::RunCommand(..) => "mods.rs",
         Intent::ToggleService(..) => "services.rs",
         Intent::NextWallIssue => "wall.rs",
         Intent::FixOverlaps => "wall.rs",
@@ -162,6 +165,7 @@ fn event(event: &Event) -> &'static str {
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",
+        Event::AskInstallMod { .. } => "files.rs",
         Event::AskMaps { .. } => "files.rs",
         Event::AskPacks { .. } => "files.rs",
         Event::AskImages { .. } => "files.rs",
@@ -234,6 +238,21 @@ fn layer_row(v: LayerRow) {
         tiles,
     } = v;
     let _ = (id, name, role, count, visible, locked, target, tiles);
+}
+
+/// Every field of [`ModRow`] the desktop shows.
+fn mod_row(v: ModRow) {
+    let ModRow {
+        id,
+        name,
+        by,
+        description,
+        may,
+        on,
+        problem,
+        log,
+    } = v;
+    let _ = (id, name, by, description, may, on, problem, log);
 }
 
 /// Every field of [`PackView`] the desktop shows.

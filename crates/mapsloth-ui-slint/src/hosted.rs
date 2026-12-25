@@ -490,37 +490,41 @@ fn group_title(group: &str) -> String {
     }
 }
 
+/// Fills the tools column and dock; again when mods add or take tools.
+pub fn list_tools(ui: &MainWindow, s: &State) {
+    let tool_state = ui.global::<ToolState>();
+    let tools = s.session.tools();
+    let buttons: Vec<ToolEntry> = tools
+        .iter()
+        .enumerate()
+        .map(|(i, t)| ToolEntry {
+            id: t.id.as_str().into(),
+            name: t.name.as_str().into(),
+            key: t
+                .shortcut
+                .map(|key| key.to_uppercase().to_string())
+                .unwrap_or_default()
+                .into(),
+            icon: t.icon.as_str().into(),
+            letter: t
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default()
+                .into(),
+            // A gap before the first tool of each group.
+            gap: i > 0 && tools[i - 1].group != t.group,
+        })
+        .collect();
+    tool_state.set_groups(ModelRc::new(VecModel::from(tool_groups(&tools, &buttons))));
+    tool_state.set_buttons(ModelRc::new(VecModel::from(buttons)));
+}
+
 /// The tools column, the tools dock and the tools' shortcuts.
 fn connect_tools(ui: &MainWindow, state: &Shared) {
     let tool_state = ui.global::<ToolState>();
-    {
-        let tools = state.borrow().session.tools();
-        let buttons: Vec<ToolEntry> = tools
-            .iter()
-            .enumerate()
-            .map(|(i, t)| ToolEntry {
-                id: t.id.as_str().into(),
-                name: t.name.as_str().into(),
-                key: t
-                    .shortcut
-                    .map(|key| key.to_uppercase().to_string())
-                    .unwrap_or_default()
-                    .into(),
-                icon: t.icon.as_str().into(),
-                letter: t
-                    .name
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_default()
-                    .into(),
-                // A gap before the first tool of each group.
-                gap: i > 0 && tools[i - 1].group != t.group,
-            })
-            .collect();
-        tool_state.set_groups(ModelRc::new(VecModel::from(tool_groups(&tools, &buttons))));
-        tool_state.set_buttons(ModelRc::new(VecModel::from(buttons)));
-    }
+    list_tools(ui, &state.borrow());
     let shortcut = {
         let (weak, state) = (ui.as_weak(), state.clone());
         move |text: SharedString| {

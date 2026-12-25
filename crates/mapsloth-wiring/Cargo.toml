@@ -19,6 +19,7 @@ mapsloth-export-foundry.workspace = true
 mapsloth-export-image.workspace = true
 mapsloth-export-pdf.workspace = true
 mapsloth-import-dungeondraft.workspace = true
+mapsloth-mods.workspace = true
 mapsloth-tools.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 

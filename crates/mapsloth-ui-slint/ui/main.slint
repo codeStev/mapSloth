@@ -15,6 +15,7 @@ import { AssetPlaceCard, LibraryDock, LibraryState } from "library-dock.slint";
 import { MapArea, MapState } from "map-area.slint";
 import { MapSizeDialog, NewMapDialog } from "map-dialogs.slint";
 import { MenuBar } from "menu-bar.slint";
+import { ModCommand, ModRow, ModState, ModsDialog } from "mods-dialog.slint";
 import { PackBuilderDialog, PackRow, PackState, PackTagSet } from "pack-builder.slint";
 import { PaletteState } from "palette.slint";
 import { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText } from "print.slint";
@@ -27,6 +28,7 @@ import { WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, Level
 
 // The Rust side builds these (`generated::…`).
 export { CollectionRow, CollectionState }
+export { ModCommand, ModRow, ModState }
 export { PackRow, PackState, PackTagSet }
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
 export { ChecklistState, CommandState, ConnectionState, DocumentState, EditState, ExportState, InspectorState, LayoutState, LevelState, LibraryState, MapState, PaletteState, PortalState, StatusState, ToolState, ViewState }
@@ -100,6 +102,7 @@ export component MainWindow inherits Window {
         else if name == "vtt-update" { ExportState.vtt-quick-send(); }
         else if name == "vtt-connections" { root.open-connections(false); }
         else if name == "pack-builder" { root.open-pack-builder(); }
+        else if name == "mods" { mods-dialog.show(); }
         else if name == "check" { root.open-checklist(); }
         else if name == "undo" { DocumentState.undo(); }
         else if name == "redo" { DocumentState.redo(); }
@@ -216,6 +219,13 @@ export component MainWindow inherits Window {
         room-height: root.height;
         done => { keys.focus(); }
     }
+    mods-dialog := ModsDialog {
+        x: (root.width - self.width) / 2;
+        y: 60px;
+        room-width: root.width;
+        room-height: root.height;
+        done => { keys.focus(); }
+    }
     export-dialog := ExportDialog {
         x: (root.width - self.width) / 2;
         y: 90px;
@@ -252,6 +262,7 @@ export component MainWindow inherits Window {
                 export => { root.open-export(); }
                 connections => { root.open-connections(false); }
                 pack-builder => { root.open-pack-builder(); }
+                mods => { mods-dialog.show(); }
                 palette => { root.open-palette(); }
                 check => { root.open-checklist(); }
                 send-to(target) => { root.open-send(target); }

@@ -35,9 +35,10 @@ use mapsloth_application::{
 use mapsloth_session::domain::scene::{ContentHash, Scene};
 use mapsloth_session::domain::{color::Appearance, geometry::Point};
 use mapsloth_session::plugin_api::{
-    Connection, Destination, ExportError, Exporter, ImageFormat, LinkError, MapPackage,
-    MapPackager, PackageInfo, Panel, PanelEvent, PointerEvent, PrintWriter, SceneState, Sent,
-    ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget, World,
+    Capability, Connection, Destination, ExportError, Exporter, ImageFormat, LinkError, MapCommand,
+    MapPackage, MapPackager, ModError, ModInfo, ModParts, ModRuntime, PackageInfo, Panel,
+    PanelEvent, PointerEvent, PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder,
+    VttLink, VttStructure, Widget, World,
 };
 use slint::platform::WindowEvent;
 use slint::{
@@ -50,7 +51,7 @@ use crate::{
     generated::{
         ChecklistState, CollectionState, CommandState, ConnectionState, DocumentState, EditState,
         ExportState, Hovered, InspectorState, LayoutState, LevelState, LibraryState, MapState,
-        PackState, PaletteState, PrintState, StatusState, ToolState, ViewState,
+        ModState, PackState, PaletteState, PrintState, StatusState, ToolState, ViewState,
     },
     intents::with_session,
     testing::TestWindow,
@@ -94,6 +95,7 @@ fn services() -> Services {
         printer: Arc::new(NoPrintWriter),
         packs: Arc::new(FakePackBuilder),
         packager: Arc::new(NoMapPackager),
+        mods: Arc::new(OneModRuntime),
     }
 }
 
@@ -1509,5 +1511,95 @@ fn the_pack_builder_names_and_tags_what_is_picked() {
         assert!(meta(0).contains("Colorable") && meta(1).contains("Colorable"));
         assert!(p.get_unsaved());
         assert_eq!(window.end_script(), (Vec::new(), Vec::new()));
+    });
+}
+
+/// One installed mod with a command; nothing can be installed.
+struct OneModRuntime;
+
+impl ModRuntime for OneModRuntime {
+    fn installed(&self) -> Vec<ModInfo> {
+        vec![ModInfo {
+            id: "cave".into(),
+            name: "Cave maker".into(),
+            version: "1.2".into(),
+            author: "Ada".into(),
+            description: "Digs caves.".into(),
+            capabilities: vec![Capability::EditMap],
+        }]
+    }
+
+    fn inspect(&self, _: &Path) -> Result<ModInfo, ModError> {
+        Err(ModError::Invalid("not a mod".into()))
+    }
+
+    fn install(&self, path: &Path) -> Result<ModInfo, ModError> {
+        self.inspect(path)
+    }
+
+    fn remove(&self, _: &str) -> Result<(), ModError> {
+        Ok(())
+    }
+
+    fn start(&self, _: &str, _: &[Capability]) -> Result<ModParts, ModError> {
+        Ok(ModParts {
+            commands: vec![Box::new(DigMapCommand)],
+            ..ModParts::default()
+        })
+    }
+
+    fn log(&self, _: &str) -> Vec<String> {
+        vec!["dug at dawn".into()]
+    }
+}
+
+struct DigMapCommand;
+
+impl MapCommand for DigMapCommand {
+    fn id(&self) -> &str {
+        "mod:cave:dig"
+    }
+
+    fn title(&self) -> &str {
+        "Dig a cave"
+    }
+
+    fn run(&mut self, _: &mut ToolContext) -> Result<String, ModError> {
+        Ok("Dug a cave".into())
+    }
+}
+
+#[test]
+fn the_mod_manager_switches_a_mod_on_and_its_command_runs() {
+    on_ui_thread(|| {
+        let window = TestWindow::new(services()).expect("the window builds");
+        let app = window.app();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        window.command("mods");
+        settle_drawn(app);
+        // Only in the folder, never allowed: off.
+        let m = app.ui.global::<ModState>();
+        assert!(!m.get_rows().row_data(0).expect("the mod").on);
+        assert!(shows(app, "Digs caves."));
+        assert_eq!(m.get_commands().row_count(), 0);
+        window.click("Cave maker");
+        let started = Instant::now();
+        while m.get_commands().row_count() == 0 && started.elapsed().as_secs() < 10 {
+            thread::sleep(Duration::from_millis(5));
+            settle_drawn(app);
+        }
+        assert!(m.get_rows().row_data(0).expect("the mod").on);
+        window.click("Log");
+        settle_drawn(app);
+        assert!(shows(app, "dug at dawn"));
+        let command = m.get_commands().row_data(0).expect("its command");
+        assert_eq!(command.label, "Dig a cave");
+        m.invoke_run(command.id);
+        settle_drawn(app);
+        assert_eq!(window.status(), "Dug a cave");
+        window.click("Remove");
+        settle_drawn(app);
+        assert_eq!(m.get_rows().row_count(), 0);
+        assert_eq!(m.get_commands().row_count(), 0);
     });
 }

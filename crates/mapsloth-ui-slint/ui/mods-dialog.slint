@@ -1,0 +1,109 @@
+// The mods (ADR-0134): installing, switching on and off, removing. The
+// session keeps them; `src/mods.rs` fills this.
+
+import { Button, CheckBox, Heading, MenuSurface, ScrollArea, Tokens } from "@sloth-ui/components.slint";
+
+export struct ModRow {
+    id: string,
+    name: string,
+    // Version and author.
+    by: string,
+    description: string,
+    // What it may do.
+    may: string,
+    on: bool,
+    // Why it doesn't run though it is on.
+    problem: string,
+    log: string,
+}
+
+// An entry a running mod adds to the Mods menu.
+export struct ModCommand {
+    id: string,
+    label: string,
+}
+
+export global ModState {
+    in property <[ModRow]> rows;
+    in property <[ModCommand]> commands;
+    callback install();
+    callback switch(id: string, on: bool);
+    callback remove(id: string);
+    callback run(id: string);
+}
+
+component ModCard inherits Rectangle {
+    in property <ModRow> mod;
+    property <bool> log-shown;
+
+    background: Tokens.raised;
+    border-radius: Tokens.radius-md;
+    VerticalLayout {
+        padding: Tokens.dense(10px);
+        spacing: Tokens.dense(5px);
+        HorizontalLayout {
+            spacing: Tokens.dense(8px);
+            CheckBox {
+                text: root.mod.name;
+                checked: root.mod.on;
+                // The session answers with the row as it is then.
+                toggled => { ModState.switch(root.mod.id, !root.mod.on); }
+            }
+            Text { text: root.mod.by; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if root.mod.log != "": Button { text: root.log-shown ? "Hide log" : "Log"; clicked => { root.log-shown = !root.log-shown; } }
+            Button { text: "Remove"; clicked => { ModState.remove(root.mod.id); } }
+        }
+        if root.mod.description != "": Text { text: root.mod.description; color: Tokens.ink; font-size: 12px; wrap: word-wrap; }
+        Text { text: "May: " + root.mod.may; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+        if root.mod.problem != "": Text { text: root.mod.problem; color: Tokens.ember; font-size: 12px; wrap: word-wrap; }
+        if root.log-shown: Text { text: root.mod.log; color: Tokens.ink-muted; font-family: Tokens.font-mono; font-size: 11px; wrap: word-wrap; }
+    }
+}
+
+export component ModsDialog inherits PopupWindow {
+    // Closed: the keys go back to the map.
+    callback done();
+    in property <length> room-width;
+    in property <length> room-height;
+
+    width: min(560px, root.room-width - 40px);
+    height: min(520px, root.room-height - 60px);
+    close-policy: no-auto-close;
+    MenuSurface {
+        width: 100%;
+        height: 100%;
+        VerticalLayout {
+            padding: Tokens.dense(12px);
+            spacing: Tokens.dense(10px);
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Heading { text: "Mods"; horizontal-stretch: 1; }
+                Button { text: "Install mod…"; clicked => { ModState.install(); } }
+                Button { text: "Close"; primary: true; clicked => { root.close(); root.done(); } }
+            }
+            Text {
+                text: "Mods add tools, commands and map formats. They run on their own, without access to your files or the internet, and may only do what is listed.";
+                color: Tokens.ink-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            if ModState.rows.length == 0: Text {
+                text: "No mods installed. A mod is a .slothmod file.";
+                color: Tokens.ink-muted;
+                font-size: 12px;
+                vertical-stretch: 1;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if ModState.rows.length > 0: ScrollArea {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-right: Tokens.dense(12px);
+                    spacing: Tokens.dense(8px);
+                    alignment: start;
+                    for row in ModState.rows: ModCard { mod: row; }
+                }
+            }
+        }
+    }
+}

@@ -6,6 +6,7 @@ import { ChecklistState } from "checklist.slint";
 import { CollectionState } from "collection.slint";
 import { ExportState } from "export-dialog.slint";
 import { LevelState } from "levels-panel.slint";
+import { ModState } from "mods-dialog.slint";
 import { PrintState } from "print.slint";
 import { DocumentState, EditState, LayoutState, ViewState } from "state.slint";
 import { MenuEntry, MenuLine } from "widgets.slint";
@@ -23,6 +24,7 @@ export component MenuBar inherits Rectangle {
     callback connections();
     // File › Pack builder….
     callback pack-builder();
+    callback mods();
     // Opens the command palette.
     callback palette();
     // Opens the checklist.
@@ -172,6 +174,24 @@ export component MenuBar inherits Rectangle {
                         checked: ExportState.resolution == i;
                         activated => { ExportState.resolution = i; root.done(); map-menu.close(); }
                     }
+                }
+            }
+        }
+        Rectangle {
+            width: mods-item.width;
+            mods-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "Mods"; clicked => { mods-menu.show(); } }
+            mods-menu := PopupWindow {
+                x: 0;
+                y: parent.height;
+                width: 240px;
+                MenuSurface {
+                    for c in ModState.commands: MenuEntry {
+                        text: c.label;
+                        // Act first: closing the popup drops this repeated entry.
+                        activated => { ModState.run(c.id); root.done(); mods-menu.close(); }
+                    }
+                    if ModState.commands.length > 0: MenuLine { }
+                    MenuEntry { text: "Installed mods…"; activated => { mods-menu.close(); root.mods(); } }
                 }
             }
         }

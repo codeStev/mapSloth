@@ -62,7 +62,7 @@ pub fn show(event: Event) -> Option<Answer> {
                 _ => SaveChoice::Cancel,
             }))
         }
-        Event::AskPath(PathRequest::Open { filters }) => {
+        Event::AskPath(PathRequest::Open { filters } | PathRequest::Mod { filters }) => {
             let mut dialog = FileDialog::new();
             for f in &filters {
                 dialog = dialog.add_filter(&f.name, &f.extensions);
@@ -114,6 +114,32 @@ pub fn show(event: Event) -> Option<Answer> {
                 .show();
             Some(Answer::ImportRestricted(
                 answer == MessageDialogResult::Custom("Import anyway".into()),
+            ))
+        }
+        Event::AskInstallMod {
+            name,
+            by,
+            description,
+            may,
+            replaces,
+        } => {
+            let replaces = replaces
+                .map(|old| format!("\n\nIt takes the place of version {old}."))
+                .unwrap_or_default();
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Info)
+                .set_title("Install this mod?")
+                .set_description(format!(
+                    "{name}, version {by}\n{description}\n\nIt may:\n• {}{replaces}",
+                    may.join("\n• ")
+                ))
+                .set_buttons(MessageButtons::OkCancelCustom(
+                    "Install".into(),
+                    "Cancel".into(),
+                ))
+                .show();
+            Some(Answer::InstallMod(
+                answer == MessageDialogResult::Custom("Install".into()),
             ))
         }
         Event::AskPath(PathRequest::Export { suggested, filters }) => {
