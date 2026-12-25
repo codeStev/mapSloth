@@ -15,11 +15,15 @@ use mapsloth_application::{
         AssetSummary, DecodedImage, IdGenerator, ImportReport, NoAssets, PackInfo, RepositoryError,
         SceneRepository, SequentialIdGenerator, StoredMap, TagSet,
     },
+    print::{
+        bake::PageImages,
+        model::{Item, Page},
+    },
     testing::MemoryPrefabStore,
 };
 use mapsloth_plugin_api::{
-    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, Sent, VttLink, VttScene,
-    VttStructure, World,
+    Connection, DocumentError, ExportError, Exporter, HostJob, LinkError, PrintWriter, Sent,
+    VttLink, VttScene, VttStructure, World,
 };
 
 use serde::de::DeserializeOwned;
@@ -153,7 +157,35 @@ pub(crate) fn test_ports() -> Ports {
         images: Arc::new(Grey),
         prefabs: Box::new(MemoryPrefabStore::default()),
         exporters: vec![Arc::new(TextExporter)],
+        printer: Arc::new(PageCounter),
         maps: Arc::new(MemorySceneRepository::default()),
+    }
+}
+
+/// Bakes every map part and writes how many pages there were.
+struct PageCounter;
+
+impl PrintWriter for PageCounter {
+    fn name(&self) -> &str {
+        "PDF"
+    }
+    fn extension(&self) -> &str {
+        "pdf"
+    }
+    fn write(
+        &self,
+        pages: &[Page],
+        images: &dyn PageImages,
+        path: &Path,
+        _: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), ExportError> {
+        for item in pages.iter().flat_map(|p| &p.items) {
+            if let Item::Map(part) = item {
+                images.image(part).unwrap();
+            }
+        }
+        std::fs::write(path, pages.len().to_string()).unwrap();
+        Ok(())
     }
 }
 
@@ -363,6 +395,7 @@ fn every_tool_is_registered() {
             "place_object",
             "place_objects",
             "preview_assets",
+            "print_map",
             "recolor_objects",
             "redo",
             "remove_paint",
@@ -1742,6 +1775,117 @@ async fn maps_are_saved_opened_created_and_exported_without_losing_work() {
     assert_eq!(again.is_error, Some(true), "exists");
     json_of(&t.export_map(Parameters(export(out, Some(true)))).await);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_map_is_printed_as_a_pdf_at_the_scale_asked_for() {
+    let t = tools();
+    let dir = std::env::temp_dir().join(format!("mapsloth-mcp-print-{}", std::process::id()));
+    let path = dir.join("poster.pdf");
+    let print = || PrintMap {
+        path: path.display().to_string(),
+        dpi: Some(150),
+        ..PrintMap::default()
+    };
+    // 40 × 30 cells at an inch each: 1016 × 762 mm.
+    let printed = json_of(&t.print_map(Parameters(print())).await);
+    assert_eq!(printed["posters"][0]["square_mm"], 25.4);
+    assert!(printed["sheets"].as_u64().unwrap() > 12);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        printed["pages"].to_string()
+    );
+    let refused = t.print_map(Parameters(print())).await;
+    assert_eq!(refused.is_error, Some(true), "exists");
+
+    let one_sheet = PrintMap {
+        fit: Some(true),
+        paper: Some("letter".into()),
+        overwrite: Some(true),
+        ..print()
+    };
+    let printed = json_of(&t.print_map(Parameters(one_sheet)).await);
+    assert_eq!(printed["sheets"], 1);
+    assert_eq!(printed["print_both_sides"], false);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn prints_that_make_no_sense_are_refused() {
+    let t = tools();
+    let path = std::env::temp_dir().join("mapsloth-mcp-never.pdf");
+    let level = |name: &str, side: &str, roof| PrintLevel {
+        level: name.into(),
+        side: Some(side.into()),
+        roof_overlay: Some(roof),
+    };
+    let ground = json_of(&t.get_map().await)["levels"][0]["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let print = || PrintMap {
+        path: path.display().to_string(),
+        ..PrintMap::default()
+    };
+    let levels = |levels| PrintMap {
+        levels: Some(levels),
+        ..print()
+    };
+    let cases = [
+        (
+            PrintMap {
+                path: "poster.pdf".into(),
+                ..print()
+            },
+            "absolute",
+        ),
+        (
+            PrintMap {
+                fit: Some(true),
+                square_mm: Some(20.0),
+                ..print()
+            },
+            "either",
+        ),
+        (
+            PrintMap {
+                paper: Some("B5".into()),
+                ..print()
+            },
+            "Letter",
+        ),
+        (
+            PrintMap {
+                dpi: Some(1200),
+                ..print()
+            },
+            "150",
+        ),
+        (
+            PrintMap {
+                poster: Some("A4".into()),
+                ..print()
+            },
+            "needs",
+        ),
+        (levels(vec![level("Attic", "front", false)]), "no level"),
+        (levels(vec![level(&ground, "overlay", false)]), "below"),
+        (levels(vec![level(&ground, "front", true)]), "no roof"),
+        (
+            levels(vec![
+                level(&ground, "front", false),
+                level(&ground, "back", false),
+            ]),
+            "twice",
+        ),
+    ];
+    for (asked, answer) in cases {
+        let refused = t.print_map(Parameters(asked)).await;
+        assert_eq!(refused.is_error, Some(true));
+        let text = &refused.content[0].as_text().unwrap().text;
+        assert!(text.contains(answer), "{text}");
+    }
+    assert!(!path.exists());
 }
 
 #[tokio::test]

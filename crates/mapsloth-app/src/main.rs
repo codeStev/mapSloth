@@ -95,6 +95,7 @@ fn services(dirs: &Dirs) -> Result<Services, String> {
         images: Arc::clone(&images),
         prefabs: Box::new(FilePrefabStore::new(dirs.prefabs())),
         exporters: exporters.clone(),
+        printer: Arc::clone(&printer),
         maps: Arc::new(FileSceneRepository),
     });
     Ok(Services {

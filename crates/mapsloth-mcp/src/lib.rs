@@ -22,7 +22,7 @@ use std::{
 };
 
 use mapsloth_application::ports::{AssetImages, PrefabStore, SceneRepository};
-use mapsloth_plugin_api::{Exporter, Host, Service, ServiceError, ToolSettings};
+use mapsloth_plugin_api::{Exporter, Host, PrintWriter, Service, ServiceError, ToolSettings};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -49,6 +49,8 @@ pub struct Ports {
     pub prefabs: Box<dyn PrefabStore + Send + Sync>,
     /// Export formats.
     pub exporters: Vec<Arc<dyn Exporter>>,
+    /// Writes prints.
+    pub printer: Arc<dyn PrintWriter>,
     /// Reads other maps (to link portals to them).
     pub maps: Arc<dyn SceneRepository + Send + Sync>,
 }
