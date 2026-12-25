@@ -22,6 +22,12 @@ class Pen(private val compose: ComposeContentTestRule) {
         }
     }
 
+    /** Hovers over what has [tag]. */
+    fun hoverOver(tag: String) {
+        val over = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.center
+        for (right in listOf(0f, 1f)) send(MotionEvent.ACTION_HOVER_MOVE, over + Offset(right, 0f), 0)
+    }
+
     /** A short stroke in the map's middle, the side button [held] or not. */
     fun stroke(held: Boolean) {
         val buttons = if (held) MotionEvent.BUTTON_STYLUS_PRIMARY else 0
