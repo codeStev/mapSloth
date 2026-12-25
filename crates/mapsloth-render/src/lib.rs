@@ -13,13 +13,17 @@ pub mod lights;
 use std::{
     collections::{HashMap, HashSet},
     ffi::{CStr, c_void},
+    sync::Arc,
     time::Instant,
 };
 
 use mapsloth_application::{
     art::{self, DoorPreview},
     layers,
-    ports::{AssetLookup, Marks, Viewport, ViewportError, ViewportFrame},
+    ports::{
+        ASSET_PIXELS_PER_CELL, AssetLookup, DecodedImage, Marks, Viewport, ViewportError,
+        ViewportFrame,
+    },
     terrain, walls,
 };
 use mapsloth_domain::{
@@ -234,10 +238,14 @@ unsafe fn stream_textures(
     atlas.begin_frame();
     // Door and portal images (ADR-0066); outlive `seen`, which borrows them.
     let art = art::placed(frame.scene, frame.assets, true, frame.door_preview);
+    // The end pieces of wall textures (ADR-0133).
+    let styles = frame.scene.level_walls().filter_map(|w| w.style.as_ref());
+    let wall_ends: HashSet<ContentHash> = styles.filter_map(|s| frame.assets.wall_end(s)).collect();
     let mut seen = HashSet::new();
     let (mut uploads, mut more) = (0, false);
     let terrain_textures = splat_textures(frame);
-    let fill_textures = terrain_textures
+    // Repeated over the map: loaded in detail (ADR-0133).
+    let repeated = terrain_textures
         .chain(frame.scene.visible_fills().map(|f| &f.texture))
         .chain(
             frame
@@ -249,25 +257,53 @@ unsafe fn stream_textures(
         )
         .chain(frame.scene.level_walls().filter_map(|w| w.style.as_ref()));
     let object_assets = frame.scene.visible_objects().map(|o| &o.asset);
-    let art_assets = art.iter().map(|o| &o.asset);
-    for hash in fill_textures.chain(object_assets).chain(art_assets) {
+    let art_assets = art.iter().map(|o| &o.asset).chain(&wall_ends);
+    let single = object_assets.chain(art_assets);
+    for (hash, detail) in repeated
+        .map(|h| (h, true))
+        .chain(single.map(|h| (h, false)))
+    {
         if !seen.insert(hash) || atlas.touch(hash).is_some() {
             continue;
         }
-        let Some(image) = frame.assets.texture(hash) else {
+        let image = if detail {
+            detailed(frame.assets, hash)
+        } else {
+            frame.assets.texture(hash)
+        };
+        let Some(image) = image else {
             continue;
         };
         if uploads == UPLOADS_PER_FRAME {
             more = true;
             continue;
         }
-        if let Some(slot) = atlas.allocate(hash.clone(), image.width, image.height) {
+        // No room for the detail: the plain image has to do.
+        let placed = atlas
+            .allocate(hash.clone(), image.width, image.height)
+            .map(|slot| (slot, image))
+            .or_else(|| {
+                let image = frame.assets.texture(hash).filter(|_| detail)?;
+                let slot = atlas.allocate(hash.clone(), image.width, image.height)?;
+                Some((slot, image))
+            });
+        if let Some((slot, image)) = placed {
             // SAFETY: the context is current (this function's contract).
             unsafe { gpu.upload_tile(slot, &image) };
             uploads += 1;
         }
     }
     more
+}
+
+/// A repeated texture as sharp as the atlas keeps it (ADR-0133).
+fn detailed(assets: &dyn AssetLookup, hash: &ContentHash) -> Option<Arc<DecodedImage>> {
+    let size = assets.base_size(hash);
+    let side = atlas::detail_side(
+        size.x * ASSET_PIXELS_PER_CELL,
+        size.y * ASSET_PIXELS_PER_CELL,
+    );
+    assets.detailed_texture(hash, side)
 }
 
 /// The editor's marks the frame asks for (wall lines, doors, lights).
@@ -289,7 +325,10 @@ fn marks(frame: &ViewportFrame) -> Vec<f32> {
 /// # Safety
 /// The GL context must be current.
 unsafe fn upload_art(gpu: &mut gl::Gpu, atlas: &atlas::Atlas, frame: &ViewportFrame) {
-    let art = art::placed(frame.scene, frame.assets, true, frame.door_preview);
+    let walls = walls::level_art(frame.scene, frame.assets);
+    let doors = art::placed(frame.scene, frame.assets, true, frame.door_preview);
+    let ends = walls.into_iter().flat_map(|w| w.ends);
+    let art: Vec<_> = ends.chain(doors).collect();
     let mut clips = Vec::new();
     let data = instances::art_instances(&art, frame.assets, &|h| atlas.get(h), &mut clips);
     // SAFETY: the context is current (this function's contract).

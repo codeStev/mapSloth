@@ -5,7 +5,7 @@ use mapsloth_application::{
     fluids::FluidField,
     paths::{self, StripVertex},
     ports::AssetLookup,
-    walls::WallArt,
+    walls::{self, WallArt},
 };
 use mapsloth_domain::{
     fluid::FluidKind,
@@ -204,7 +204,35 @@ pub fn wall_vertices(
     slot: &dyn Fn(&ContentHash) -> Option<Slot>,
 ) -> Vec<f32> {
     let strips: Vec<_> = walls.iter().map(|w| (&w.path, w.strip())).collect();
-    strip_vertices(&strips, 1.0, assets, slot)
+    let mut out: Vec<f32> = walls.iter().flat_map(shadow_vertices).collect();
+    out.extend(strip_vertices(&strips, 1.0, assets, slot));
+    out
+}
+
+/// The layer that says a strip is a shadow, not a texture (ADR-0133).
+const SHADOW_LAYER: f32 = -2.0;
+
+/// Triangles for a wall's shadow.
+fn shadow_vertices(wall: &WallArt) -> Vec<f32> {
+    let fade = wall.shadow_fade() as f32;
+    let vertex = |v: StripVertex| {
+        let [x, y] = [v.position.x as f32, v.position.y as f32];
+        let across = v.across as f32;
+        [
+            x,
+            y,
+            0.0,
+            across,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            SHADOW_LAYER,
+            fade,
+            walls::SHADOW,
+        ]
+    };
+    wall.shadow_strip().into_iter().flat_map(vertex).collect()
 }
 
 /// Triangles for textured strips (paths, or wall art): each path with its
