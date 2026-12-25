@@ -63,9 +63,6 @@ private fun NoCollection(send: (Intent) -> Unit) {
         style = MaterialTheme.typography.bodyMedium,
     )
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
-    Wide("Foundry module of all maps…", tag = "package-collection") {
-        send(Intent.PackageCollection(core.exports.images.toULong(), core.exports.ppc))
-    }
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
 }
 
@@ -170,6 +167,9 @@ private fun Whole(core: Core, view: CollectionView, send: (Intent) -> Unit) {
         send(Intent.SaveAllMaps)
     }
     Wide("Pack into one file…", tag = "pack-collection") { send(Intent.PackCollection) }
+    Wide("Foundry module of all maps…", tag = "package-collection") {
+        send(Intent.PackageCollection(core.exports.images.toULong(), core.exports.ppc))
+    }
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
     TextButton({ send(Intent.CloseCollection) }, Modifier.testTag("close-collection")) { Text("Close the collection") }
