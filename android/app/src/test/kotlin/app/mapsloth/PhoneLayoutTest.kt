@@ -2,11 +2,16 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.MapSlothTheme
@@ -60,6 +65,14 @@ class PhoneLayoutTest {
         settle()
     }
 
+    private fun pickWall() {
+        // Nothing has a cursor here, and scrolling needs the clock.
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag("tool:mapsloth.wall").performScrollTo()
+        compose.mainClock.autoAdvance = false
+        press("tool:mapsloth.wall")
+    }
+
     @Test
     fun theLibraryShowsItsAssets() {
         core.send(Intent.ImportFolder)
@@ -77,6 +90,32 @@ class PhoneLayoutTest {
         compose.onNodeWithTag("stamp-search").assertIsDisplayed()
         press("library-close")
         assertEquals(false, core.libraryOpen)
+    }
+
+    @Test
+    fun aToolsPanelFoldsAwayWhenTheMapIsTouched() {
+        pickWall()
+        val map = compose.onNodeWithTag("map").getBoundsInRoot()
+        compose.onNodeWithTag("tool-panel").assertIsDisplayed()
+        compose.onNodeWithTag("map").performTouchInput { click(centerRight - Offset(40f, 0f)) }
+        settle()
+        compose.onNodeWithTag("tool-panel").assertDoesNotExist()
+        press("open-panel")
+        compose.onNodeWithTag("tool-panel").assertIsDisplayed()
+        pickWall()
+        compose.onNodeWithTag("tool-panel").assertDoesNotExist()
+        // Over the map, not beside it: it never moved.
+        assertEquals(map, compose.onNodeWithTag("map").getBoundsInRoot())
+    }
+
+    @Test
+    fun onePanelShowsAtATime() {
+        pickWall()
+        press("levels")
+        compose.onNodeWithTag("levels-panel").assertIsDisplayed()
+        compose.onNodeWithTag("tool-panel").assertDoesNotExist()
+        pickWall()
+        compose.onNodeWithTag("levels-panel").assertDoesNotExist()
     }
 
     private companion object {

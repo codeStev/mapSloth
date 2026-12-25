@@ -69,16 +69,16 @@ fun PanelColumn(
     // view (scrolled to).
     Column(modifier.background(MaterialTheme.colorScheme.surface).imePadding()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(panelPadding()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, style = panelTitle())
             widgets.forEach { WidgetView(core, it, send) }
             extra()
         }
         if (footer.isNotEmpty()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(panelPadding()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 footer.forEach { WidgetView(core, it, send) }
             }
         }

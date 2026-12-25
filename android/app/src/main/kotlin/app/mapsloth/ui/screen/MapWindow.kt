@@ -23,6 +23,9 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     var creating by mutableStateOf(false)
     var commands by mutableStateOf(false)
 
+    /** On a phone, where the tool's panel or the inspector lies over the map (ADR-0130): whether it shows. */
+    var panel by mutableStateOf(false)
+
     private fun library(stamps: Boolean) {
         core.shelf.stampsTab = stamps
         library = true
