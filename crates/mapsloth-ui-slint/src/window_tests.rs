@@ -1518,6 +1518,10 @@ fn the_pack_builder_names_and_tags_what_is_picked() {
 struct OneModRuntime;
 
 impl ModRuntime for OneModRuntime {
+    fn folder(&self) -> &Path {
+        Path::new("/home/ada/mods")
+    }
+
     fn installed(&self) -> Vec<ModInfo> {
         vec![ModInfo {
             id: "cave".into(),
@@ -1581,6 +1585,7 @@ fn the_mod_manager_switches_a_mod_on_and_its_command_runs() {
         let m = app.ui.global::<ModState>();
         assert!(!m.get_rows().row_data(0).expect("the mod").on);
         assert!(shows(app, "Digs caves."));
+        assert!(shows(app, "Installed mods are copied to /home/ada/mods"));
         assert_eq!(m.get_commands().row_count(), 0);
         window.click("Cave maker");
         let started = Instant::now();

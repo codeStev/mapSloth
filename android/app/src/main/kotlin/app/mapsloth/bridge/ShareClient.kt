@@ -5,11 +5,21 @@ import java.io.IOException
 /** How the address of a file on a network share starts. */
 internal const val SMB = "smb://"
 
-/** How the names of packs end: Dungeondraft's, and MapSloth's own (ADR-0131). */
-internal val PACKS = listOf(".dungeondraft_pack", ".slothpack")
+/** What is looked for on a server; the names of such files end in one of [extensions]. */
+enum class Sought(val word: String, val extensions: List<String>) {
+    /** Dungeondraft's packs, and MapSloth's own (ADR-0131). */
+    PACKS("pack", listOf(".dungeondraft_pack", ".slothpack")),
 
-/** Whether [name] is one of a pack. */
-internal fun isPack(name: String): Boolean = PACKS.any { name.endsWith(it, ignoreCase = true) }
+    /** Mods (ADR-0135). */
+    MODS("mod", listOf(".slothmod")),
+    ;
+
+    /** Whether the file called [name] is one. */
+    fun takes(name: String): Boolean = extensions.any { name.endsWith(it, ignoreCase = true) }
+
+    /** Whether [entry] is one, not a folder or something else. */
+    fun takes(entry: ShareEntry): Boolean = !entry.folder && takes(entry.name)
+}
 
 /** A server with network shares, and the login for it (ADR-0117). */
 data class Server(
@@ -30,10 +40,7 @@ data class Server(
 }
 
 /** What lies in a folder of a server: another folder (or share), or a file. */
-data class ShareEntry(val name: String, val path: String, val folder: Boolean) {
-    /** Whether it can be imported by itself. */
-    val pack: Boolean = !folder && isPack(name)
-}
+data class ShareEntry(val name: String, val path: String, val folder: Boolean)
 
 /** The server can't be reached. */
 class OfflineException(message: String, cause: Throwable? = null) : IOException(message, cause)

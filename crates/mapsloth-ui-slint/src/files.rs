@@ -62,7 +62,7 @@ pub fn show(event: Event) -> Option<Answer> {
                 _ => SaveChoice::Cancel,
             }))
         }
-        Event::AskPath(PathRequest::Open { filters } | PathRequest::Mod { filters }) => {
+        Event::AskPath(PathRequest::Open { filters }) => {
             let mut dialog = FileDialog::new();
             for f in &filters {
                 dialog = dialog.add_filter(&f.name, &f.extensions);
@@ -86,6 +86,13 @@ pub fn show(event: Event) -> Option<Answer> {
         Event::AskPacks { filter } => Some(Answer::Paths(
             FileDialog::new()
                 .set_title("Import asset packs")
+                .add_filter(&filter.name, &filter.extensions)
+                .pick_files()
+                .unwrap_or_default(),
+        )),
+        Event::AskMods { filter } => Some(Answer::Paths(
+            FileDialog::new()
+                .set_title("Install mods")
                 .add_filter(&filter.name, &filter.extensions)
                 .pick_files()
                 .unwrap_or_default(),

@@ -40,17 +40,14 @@ pub struct Dirs {
     pub config: PathBuf,
     /// The asset library's index.
     pub assets: PathBuf,
+    /// The installed mods.
+    pub mods: PathBuf,
 }
 
 impl Dirs {
     /// Where the stamps are saved (ADR-0034).
     pub fn prefabs(&self) -> PathBuf {
         self.data.join("prefabs")
-    }
-
-    /// The installed mods.
-    fn mods(&self) -> PathBuf {
-        self.data.join("mods")
     }
 
     /// Where autosave keeps its recovery copies (ADR-0029).
@@ -144,7 +141,7 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
         WasmModRuntime::new
     };
     let mods = runtime(
-        dirs.mods(),
+        dirs.mods.clone(),
         Arc::clone(&open_library),
         Arc::new(|| Box::new(RandomIdGenerator)),
     )?;
@@ -183,6 +180,7 @@ mod tests {
             data: root.join("data"),
             config: root.join("config"),
             assets: root.join("data/assets"),
+            mods: root.join("data/mods"),
         }
     }
 
@@ -203,7 +201,6 @@ mod tests {
         assert!(wired.prefabs.list().unwrap().is_empty());
         assert_eq!(dirs.prefabs(), root.path().join("data/prefabs"));
         assert!(wired.mods.installed().is_empty());
-        assert_eq!(dirs.mods(), root.path().join("data/mods"));
         assert_eq!(dirs.recovery(), root.path().join("data/recovery"));
         assert_eq!(dirs.settings(), root.path().join("config/settings.json"));
     }

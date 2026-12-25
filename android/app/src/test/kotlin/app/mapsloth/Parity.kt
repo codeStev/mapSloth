@@ -162,6 +162,7 @@ fun eventHandledIn(event: Event): String = when (event) {
     is Event.AskPath -> "Questions.kt"
     is Event.AskRestore -> "Questions.kt"
     is Event.AskShrinkMap -> "Questions.kt"
+    is Event.AskMods -> "Core.kt"
     is Event.AskInstallMod -> "Questions.kt"
     is Event.AskMaps -> "Questions.kt"
     is Event.AskImages -> "Questions.kt"

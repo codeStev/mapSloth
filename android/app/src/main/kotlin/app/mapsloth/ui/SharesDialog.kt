@@ -44,10 +44,11 @@ import app.mapsloth.bridge.KnownServer
 import app.mapsloth.bridge.NetworkShares
 import app.mapsloth.bridge.ShareEntry
 import app.mapsloth.bridge.ShareFolder
+import app.mapsloth.bridge.Sought
 import kotlinx.coroutines.launch
 import uniffi.mapsloth_session.ImportView
 
-/** *Network shares* (ADR-0117, ADR-0129): where packs come from besides the tablet. */
+/** *Network shares* (ADR-0117, ADR-0129): where packs, and mods (ADR-0135), come from besides the tablet. */
 @Composable
 fun SharesDialog(shares: NetworkShares, importing: ImportView?, onClose: () -> Unit) {
     val close = {
@@ -74,6 +75,7 @@ private fun ServersDialog(shares: NetworkShares, importing: ImportView?, close: 
                 ServerRow(
                     known,
                     ready = !shares.busy,
+                    packs = shares.sought == Sought.PACKS,
                     importing = importing != null,
                     onBrowse = { scope.launch { shares.browse(known.server) } },
                     // The library shows how far it is: the dialog is done once it starts.
@@ -85,7 +87,11 @@ private fun ServersDialog(shares: NetworkShares, importing: ImportView?, close: 
                 scope.launch { shares.connect(address, port, user, password) }
             }
             Text(
-                "Packs on a Windows (SMB) share are read from there. Images you used stay on the tablet.",
+                when (shares.sought) {
+                    Sought.PACKS ->
+                        "Packs on a Windows (SMB) share are read from there. Images you used stay on the tablet."
+                    Sought.MODS -> "Mods on a Windows (SMB) share are copied to this device."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -103,12 +109,15 @@ private fun Note(shares: NetworkShares) {
 private fun ServerRow(
     known: KnownServer,
     ready: Boolean,
+    packs: Boolean,
     importing: Boolean,
     onBrowse: () -> Unit,
     onRefresh: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val host = known.server.host
+    // What was imported from there: packs only, mods are copied.
+    val places = if (packs) known.places else emptyList()
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -117,13 +126,13 @@ private fun ServerRow(
         Column(Modifier.weight(1f)) {
             Text(host)
             Text(
-                (listOf(known.server.user.ifEmpty { "Guest" }) + known.places).joinToString(" · "),
+                (listOf(known.server.user.ifEmpty { "Guest" }) + places).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
         OutlinedButton(onBrowse, Modifier.testTag("share-browse:$host"), enabled = ready) { Text("Browse") }
-        if (known.places.isNotEmpty()) {
+        if (places.isNotEmpty()) {
             TextButton(onRefresh, Modifier.testTag("share-refresh:$host"), enabled = ready && !importing) {
                 Text("Refresh")
             }
@@ -186,10 +195,12 @@ private fun NewServer(
     }
 }
 
-/** What is in [folder]: folders open with a tap, folders and packs are ticked for importing. */
+/** What is in [folder]: folders open with a tap, folders and packs (or mods) are ticked for importing. */
 @Composable
 private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: ImportView?, close: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val sought = shares.sought
+    val verb = if (sought == Sought.MODS) "Install" else "Import"
     val up = {
         if (folder.path.isEmpty()) shares.leave() else scope.launch { shares.up() }
         Unit
@@ -206,7 +217,7 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
                 { scope.launch { if (shares.importPicked()) close() } },
                 Modifier.testTag("share-import"),
                 enabled = count > 0 && !shares.busy && importing == null,
-            ) { Text(if (count == 0) "Import" else "Import ($count)") }
+            ) { Text(if (count == 0) verb else "$verb ($count)") }
         },
     ) {
         importing?.let { ImportProgress(it) }
@@ -215,7 +226,7 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
         key(folder.path) {
             LazyColumn(Modifier.weight(1f).testTag("share-entries")) {
                 items(folder.entries, key = { it.path }) { entry ->
-                    EntryRow(entry, entry.path in shares.picked, { shares.pick(entry.path) }) {
+                    EntryRow(entry, sought, entry.path in shares.picked, { shares.pick(entry.path) }) {
                         scope.launch { shares.browse(folder.server, entry.path) }
                     }
                 }
@@ -224,7 +235,7 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
                         if (folder.entries.isEmpty()) {
                             "This folder is empty."
                         } else {
-                            "Tap a folder to open it. Tick packs, or folders to import all packs in them."
+                            "Tap a folder to open it. Tick ${sought.word}s, or folders for all ${sought.word}s in them."
                         },
                         Modifier.padding(12.dp),
                         style = MaterialTheme.typography.bodySmall,
@@ -236,11 +247,12 @@ private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: 
 }
 
 @Composable
-private fun EntryRow(entry: ShareEntry, ticked: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
-    // A pack has nothing to open: all of its row ticks it.
+private fun EntryRow(entry: ShareEntry, sought: Sought, ticked: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
+    val fits = sought.takes(entry)
+    // A file has nothing to open: all of its row ticks it.
     val row = when {
         entry.folder -> Modifier.clickable(onClick = onOpen)
-        entry.pack -> Modifier.toggleable(ticked, role = Role.Checkbox) { onTick() }
+        fits -> Modifier.toggleable(ticked, role = Role.Checkbox) { onTick() }
         else -> Modifier
     }
     Row(
@@ -257,12 +269,12 @@ private fun EntryRow(entry: ShareEntry, ticked: Boolean, onTick: () -> Unit, onO
             Text(entry.name, Modifier.weight(1f))
             Text("›", Modifier.padding(horizontal = 12.dp))
         } else {
-            Checkbox(ticked, onCheckedChange = null, Modifier.padding(12.dp), enabled = entry.pack)
-            // Other files show too, so a folder without packs doesn't look empty.
+            Checkbox(ticked, onCheckedChange = null, Modifier.padding(12.dp), enabled = fits)
+            // Other files show too, so a folder without any doesn't look empty.
             Text(
-                if (entry.pack) entry.name else "${entry.name} (no Dungeondraft pack)",
+                if (fits) entry.name else "${entry.name} (no ${sought.word})",
                 Modifier.weight(1f),
-                color = if (entry.pack) Color.Unspecified else MaterialTheme.colorScheme.outline,
+                color = if (fits) Color.Unspecified else MaterialTheme.colorScheme.outline,
             )
         }
     }

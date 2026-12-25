@@ -282,7 +282,7 @@ class Core(
     /** Where a file with [extension] is saved: maps and collections in the shared folder, packs in one in there. */
     fun saveFolder(extension: String): File = when {
         extension == MAP || extension == COLLECTION -> folder
-        PACKS.any { it == ".$extension" } -> File(folder, "Packs").apply { mkdirs() }
+        Sought.PACKS.takes(".$extension") -> File(folder, "Packs").apply { mkdirs() }
         // Prints.
         else -> exports.folder
     }
@@ -303,9 +303,10 @@ class Core(
     }
 
     /** Asset packs on network shares (ADR-0117). */
-    val shares: NetworkShares = NetworkShares(ports.shares, ports.vault, { packs.import(it) }) {
-        main.post { status = it }
-    }
+    val shares: NetworkShares =
+        NetworkShares(ports.shares, ports.vault, { packs.import(it) }, foundMods = { modPicker.fetch(it) }) {
+            main.post { status = it }
+        }
 
     private val packFiles = AllPackFiles(shares, ports.files)
 
@@ -316,6 +317,7 @@ class Core(
                 config = File(files, "config").path,
                 assets = File(files, "assets").path,
                 themes = File(folder, "Themes").path,
+                mods = File(folder, "Mods").path,
             ),
             listener,
             SystemDevice(ports.vault, ports.roots, packFiles),
@@ -330,6 +332,13 @@ class Core(
 
     /** Which packs an import takes. */
     val packs: PackPicker = PackPicker(folder, packFiles) { send(Intent.ImportPacks) }
+
+    /** Mods to install from elsewhere than the shared folder. */
+    val modPicker: ModPicker =
+        ModPicker(packFiles, File(files, "picked-mods"), { send(Intent.InstallMod) }) { status = it }
+
+    /** The folder in the shared one that installed mods are copied to. */
+    val modsFolder: File = File(session.modsFolder())
 
     private val sounds =
         DoorSounds({ session.doorSound(it) }, ports.outputs.sounds, say = { main.post { status = it } })
@@ -463,9 +472,10 @@ class Core(
 
     /**
      * The files with [extension] in the shared folder and its folders, the
-     * exports left out (reads files: not on the main thread).
+     * exports and the installed mods left out (reads files: not on the main thread).
      */
-    fun files(extension: String): List<File> = folder.walkTopDown().onEnter { it != exports.folder }
+    fun files(extension: String): List<File> = folder.walkTopDown()
+        .onEnter { it != exports.folder && it != modsFolder }
         .filter { it.isFile && it.extension == extension }.sortedBy { it.path }.toList()
 
     private val pictures = MapPictures(File(files, "map-pictures")) { session.mapPicture(it) }
@@ -515,6 +525,8 @@ class Core(
                 // import would otherwise do nothing visible.
                 packs.note?.let { status = it }
             }
+            event is Event.AskMods && modPicker.answer() != null ->
+                send(Intent.Answer(Answer.Paths(modPicker.answer().orEmpty())))
             // Assets may have become known: ask for their thumbnails again.
             event is Event.LibraryImported -> {
                 pictures.clear()

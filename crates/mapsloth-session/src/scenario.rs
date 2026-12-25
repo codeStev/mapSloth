@@ -438,10 +438,7 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
         (Reply::Packs, Event::AskPacks { filter } | Event::AskImages { filter }) => {
             Some(Answer::Paths(files_of(folder, filter)))
         }
-        (Reply::Mod, Event::AskPath(PathRequest::Mod { filters })) => {
-            let mods = files_of(folder, filters.first()?);
-            Some(Answer::Path(Some(mods.into_iter().next()?)))
-        }
+        (Reply::Mod, Event::AskMods { filter }) => Some(Answer::Paths(files_of(folder, filter))),
         (Reply::Allow, Event::AskInstallMod { .. }) => Some(Answer::InstallMod(true)),
         _ => None,
     }

@@ -5,7 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
-- **Mods**: *Mods › Installed mods…* (Android: **⋮ › Mods…**) installs `.slothmod` files that add tools, commands and map formats. Mods run sandboxed, without files or internet, and may only do what you allow when installing; each can be switched off or removed. How to make one: [docs/modding.md](docs/modding.md).
+- **Mods**: *Mods › Installed mods…* (Android: **⋮ › Mods…**) installs `.slothmod` files that add tools, commands and map formats, from any folder, on Android also with the file picker or from a network share; they are copied into a mods folder of MapSloth's own (`Documents/MapSloth/Mods`). Mods run sandboxed, without files or internet, and may only do what you allow when installing; each can be switched off or removed. How to make one: [docs/modding.md](docs/modding.md).
 - **Better textured walls**: a wall's free ends get the pack's end piece where it has one (`…_end`), walls can cast a **soft shadow** (Wall tool, for new and selected walls; Dungeondraft maps keep theirs), and new walls look like the textured walls already on their level. The assistant can set shadows too (MCP `draw_wall`, `edit_wall`).
 - Wall, path, floor and terrain textures are sharper in the editor when zoomed in.
 - **A map collection as a Foundry module** (File › Foundry module of all maps…, on Android in the collection panel): one zip with all maps, their images and an adventure to import, in folders like the collection's categories; portals between its maps move tokens.
@@ -59,6 +59,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
 - Android: a new search in the library shows its results from the top, and importing waits until a running import is done.
 - Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.

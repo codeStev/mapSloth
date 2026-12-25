@@ -26,6 +26,9 @@ export struct ModCommand {
 export global ModState {
     in property <[ModRow]> rows;
     in property <[ModCommand]> commands;
+    // Where installed mods are kept.
+    in property <string> folder;
+    callback show-folder();
     callback install();
     callback switch(id: string, on: bool);
     callback remove(id: string);
@@ -79,7 +82,7 @@ export component ModsDialog inherits PopupWindow {
             HorizontalLayout {
                 spacing: Tokens.dense(8px);
                 Heading { text: "Mods"; horizontal-stretch: 1; }
-                Button { text: "Install mod…"; clicked => { ModState.install(); } }
+                Button { text: "Install mods…"; clicked => { ModState.install(); } }
                 Button { text: "Close"; primary: true; clicked => { root.close(); root.done(); } }
             }
             Text {
@@ -89,7 +92,7 @@ export component ModsDialog inherits PopupWindow {
                 wrap: word-wrap;
             }
             if ModState.rows.length == 0: Text {
-                text: "No mods installed. A mod is a .slothmod file.";
+                text: "No mods installed. A mod is a .slothmod file; pick it anywhere, also on a network drive.";
                 color: Tokens.ink-muted;
                 font-size: 12px;
                 vertical-stretch: 1;
@@ -104,6 +107,11 @@ export component ModsDialog inherits PopupWindow {
                     alignment: start;
                     for row in ModState.rows: ModCard { mod: row; }
                 }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Installed mods are copied to " + ModState.folder; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Button { text: "Open folder"; clicked => { ModState.show-folder(); } }
             }
         }
     }

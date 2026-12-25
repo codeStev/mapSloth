@@ -41,9 +41,11 @@ class ModsTest {
 
     private lateinit var core: Core
 
+    private lateinit var shared: File
+
     @Before
     fun openTheManager() {
-        val shared = tmp.newFolder("maps")
+        shared = tmp.newFolder("maps")
         for (mod in listOf("dungeon-rooms", "round-room")) {
             val built = File(System.getProperty("mapsloth.scenarios")!!, "../mods/built/$mod.slothmod")
             built.copyTo(File(shared, "$mod.slothmod"))
@@ -79,20 +81,29 @@ class ModsTest {
         done()
     }
 
-    private fun install(mod: String) {
+    /** Ticks [mods] in the shared folder; the questions about them come next. */
+    private fun pick(vararg mods: String) {
+        press("install-mods")
         press("install-mod")
-        waitFor { compose.onAllNodesWithTag("pick-mod:$mod").fetchSemanticsNodes().isNotEmpty() }
-        press("pick-mod:$mod")
+        waitFor { compose.onAllNodesWithTag("pick-mods:${mods[0]}").fetchSemanticsNodes().isNotEmpty() }
+        mods.forEach { scrollAndPress("pick-mods:$it") }
+        press("pick-mods-add")
+    }
+
+    private fun allow() {
         compose.onNodeWithTag("install-mod-yes").assertIsDisplayed()
         press("install-mod-yes")
     }
 
     private fun modsAreInstalledAndUsed() {
-        install("round-room")
+        pick("dungeon-rooms", "round-room")
+        repeat(2) { allow() }
         waitFor { core.tools.any { it.id == ROUND_ROOM } }
         compose.onNodeWithTag("mod-on:example.round-room").assertIsOn()
-        install("dungeon-rooms")
         waitFor { core.commands.any { it.id.startsWith("mod:example.dungeon-rooms:") } }
+        // Copies: what was picked stays, and isn't offered twice.
+        assertEquals(2, File(shared, "Mods").list()!!.size)
+        assertEquals(listOf("dungeon-rooms", "round-room"), core.files("slothmod").map { it.nameWithoutExtension })
         press("mods-close")
 
         // Its command stands in the menu and is one step to undo.
@@ -121,9 +132,7 @@ class ModsTest {
     @Test
     @Config(qualifiers = PHONE)
     fun aRefusedModIsNotInstalled() {
-        press("install-mod")
-        waitFor { compose.onAllNodesWithTag("pick-mod:round-room").fetchSemanticsNodes().isNotEmpty() }
-        press("pick-mod:round-room")
+        pick("round-room")
         compose.onNodeWithText("Cancel").performClick()
         compose.waitForIdle()
         assertTrue(core.mods.isEmpty() && core.questions.isEmpty())

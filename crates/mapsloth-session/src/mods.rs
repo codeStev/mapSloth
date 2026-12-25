@@ -10,7 +10,7 @@ use mapsloth_plugin_api::{
     Capability, Exporter, Importer, MapCommand, ModError, ModInfo, ModParts,
 };
 
-use crate::{Context, Event, FileFilter, PathRequest, Pending, Session};
+use crate::{Context, Event, FileFilter, Pending, Session};
 
 /// Settings key of the mods switched on, with what each may do:
 /// `<id> <capability> …`, one mod per line.
@@ -45,6 +45,15 @@ struct Installed {
     /// What the user allowed it; `None`: switched off.
     granted: Option<Vec<Capability>>,
     problem: String,
+}
+
+/// A mod the user is asked about.
+pub(crate) struct ModRequest {
+    path: PathBuf,
+    /// What it wants to do.
+    wants: Vec<Capability>,
+    /// The files picked with it, still to be asked about.
+    next: Vec<PathBuf>,
 }
 
 /// What a running mod adds, besides its tools (they are among the others).
@@ -179,46 +188,67 @@ impl Session {
         settings.layout.insert(MODS.into(), lines.join("\n"));
     }
 
-    /// Asks for a mod's file.
+    /// The folder the installed mods are kept in.
+    pub fn mods_folder(&self) -> String {
+        self.ports.mods.folder().display().to_string()
+    }
+
+    /// Asks for mods' files.
     pub(crate) fn install_mod(&mut self) {
-        let filters = vec![FileFilter {
-            name: "MapSloth mod".into(),
+        let filter = FileFilter {
+            name: "MapSloth mods".into(),
             extensions: vec!["slothmod".into()],
-        }];
-        self.ask(
-            Event::AskPath(PathRequest::Mod { filters }),
-            Pending::ModPath,
-        );
+        };
+        self.ask(Event::AskMods { filter }, Pending::ModPaths);
     }
 
-    /// A mod's file was picked: asks whether it may do what it wants.
-    pub(crate) fn mod_picked(&mut self, path: PathBuf) {
-        let info = match self.ports.mods.inspect(&path) {
-            Ok(info) => info,
-            Err(e) => return self.fail("Could not install the mod", e.to_string()),
-        };
-        let replaces = self.mods.list.iter().find(|m| m.info.id == info.id);
-        let event = Event::AskInstallMod {
-            name: info.name.clone(),
-            by: by(&info),
-            description: info.description.clone(),
-            may: words(&info.capabilities),
-            replaces: replaces.map(|m| by(&m.info)),
-        };
-        self.ask(event, Pending::InstallMod(path, info.capabilities));
+    /// Mods' files were picked: asks for the first whether it may do what
+    /// it wants; the others follow. Files that are no mods are told.
+    pub(crate) fn mods_picked(&mut self, paths: Vec<PathBuf>) {
+        let mut paths = paths.into_iter();
+        while let Some(path) = paths.next() {
+            let info = match self.ports.mods.inspect(&path) {
+                Ok(info) => info,
+                Err(e) => {
+                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                    self.fail(&format!("Could not install {name}"), e.to_string());
+                    continue;
+                }
+            };
+            let replaces = self.mods.list.iter().find(|m| m.info.id == info.id);
+            let event = Event::AskInstallMod {
+                name: info.name.clone(),
+                by: by(&info),
+                description: info.description.clone(),
+                may: words(&info.capabilities),
+                replaces: replaces.map(|m| by(&m.info)),
+            };
+            let request = ModRequest {
+                path,
+                wants: info.capabilities,
+                next: paths.collect(),
+            };
+            return self.ask(event, Pending::InstallMod(request));
+        }
     }
 
-    /// Installs the mod at `path`, allowed `granted`, and starts it.
+    /// Installs the mod `request` is about, allowed what it wants, and
+    /// starts it; then asks for the next one.
     pub(crate) fn install_mod_answered(
         &mut self,
-        path: PathBuf,
-        granted: Vec<Capability>,
+        request: ModRequest,
         install: bool,
         cx: &mut Context,
     ) {
-        if !install {
-            return;
+        let ModRequest { path, wants, next } = request;
+        if install {
+            self.copy_mod(path, wants, cx);
         }
+        self.mods_picked(next);
+    }
+
+    /// Copies the mod at `path` to the installed ones in the background.
+    fn copy_mod(&mut self, path: PathBuf, granted: Vec<Capability>, cx: &mut Context) {
         self.set_status("Installing the mod…".into());
         let runtime = Arc::clone(&self.ports.mods);
         // Tools of the version running now go before the new ones come.

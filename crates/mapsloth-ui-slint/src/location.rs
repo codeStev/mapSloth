@@ -136,13 +136,28 @@ fn reveal(file: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(windows)]
+/// Opens `folder` in the system's file manager.
+pub fn open_folder(folder: &Path) -> io::Result<()> {
+    if !folder.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} isn't there", folder.display()),
+        ));
+    }
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    spawn(Command::new(opener).arg(folder))
+}
+
 fn spawn(command: &mut Command) -> io::Result<()> {
     let mut child = command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    // Reap it in the background (Explorer's exit code means nothing).
+    // Reap it in the background (the exit code means nothing: Explorer's).
     std::thread::spawn(move || child.wait());
     Ok(())
 }

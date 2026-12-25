@@ -98,10 +98,10 @@ fn press(w: &TestWindow, id: &str) {
         "cancel" => w.cancel(),
         // The library's Import button.
         "import-packs" => w.import_packs(),
-        // Mods › Installed mods…, Install mod….
+        // Mods › Installed mods…, Install mods….
         "install-mod" => {
             w.command("mods");
-            w.click("Install mod…");
+            w.click("Install mods…");
         }
         // The mouse's Back button (ADR-0105).
         "tool-wheel" => w.toggle_tool_wheel(),

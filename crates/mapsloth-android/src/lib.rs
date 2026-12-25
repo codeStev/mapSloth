@@ -69,6 +69,8 @@ pub struct Dirs {
     pub assets: String,
     /// The user's own theme files (ADR-0112); may be missing.
     pub themes: String,
+    /// The installed mods, where the user finds them.
+    pub mods: String,
 }
 
 /// What the Rust side tells the app from any thread.
@@ -441,6 +443,7 @@ impl MapSloth {
             data: dirs.data.into(),
             config: dirs.config.into(),
             assets: dirs.assets.into(),
+            mods: dirs.mods.into(),
         };
         let trusted = Arc::clone(&device);
         let roots: Roots = Arc::new(move || trusted.trusted_roots());
@@ -805,6 +808,11 @@ impl MapSloth {
     /// The installed mods (ADR-0134).
     pub fn mods(&self) -> Vec<ModRow> {
         self.state().session.mods()
+    }
+
+    /// The folder the installed mods are kept in.
+    pub fn mods_folder(&self) -> String {
+        self.state().session.mods_folder()
     }
 
     /// Counts up whenever the mods, and with them the tools, may have
@@ -1366,6 +1374,7 @@ mod tests {
             config: dir("config"),
             assets: dir("data/assets"),
             themes: dir("themes"),
+            mods: dir("mods"),
         };
         MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default())).unwrap()
     }
@@ -1596,6 +1605,7 @@ mod tests {
             config: root.path().to_string_lossy().into_owned(),
             assets: file.join("assets").to_string_lossy().into_owned(),
             themes: String::new(),
+            mods: String::new(),
         };
         let Err(StartError::Files { reason }) =
             MapSloth::new(dirs, Arc::new(Count::default()), Arc::new(Safe::default()))

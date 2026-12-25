@@ -48,7 +48,8 @@ class SaveDialogTest {
         compose.waitForIdle()
     }
 
-    private fun names() = folder.list()!!.sorted()
+    /** The files there; the folder for mods is beside them (ADR-0135). */
+    private fun names() = folder.listFiles()!!.filter { it.isFile }.map { it.name }.sorted()
 
     @Test
     fun aSecondNewMapLeavesTheFirstAlone() {

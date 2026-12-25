@@ -1,10 +1,8 @@
 package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -37,23 +35,10 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
     val x = cells(width)
     val y = cells(height)
     val named = core.collection != null && name.isNotBlank()
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("New map") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Size in grid cells, up to $LARGEST a side. Cells can be added or removed later in Map settings.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Side("Width", width, x == null, Modifier.weight(1f).testTag("new-map-width")) { width = it }
-                    Side("Height", height, y == null, Modifier.weight(1f).testTag("new-map-height")) { height = it }
-                }
-                if (core.collection != null) CollectionName(name) { name = it }
-            }
-        },
-        confirmButton = {
+    FormDialog(
+        "New map",
+        onClose,
+        confirm = {
             TextButton(
                 onClick = {
                     if (x != null && y != null) {
@@ -67,8 +52,18 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
                 enabled = x != null && y != null && (!named || isFileName(name)),
             ) { Text("Create") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+        dismiss = { TextButton(onClick = onClose) { Text("Cancel") } },
+    ) {
+        Text(
+            "Size in grid cells, up to $LARGEST a side. Cells can be added or removed later in Map settings.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Side("Width", width, x == null, Modifier.weight(1f).testTag("new-map-width")) { width = it }
+            Side("Height", height, y == null, Modifier.weight(1f).testTag("new-map-height")) { height = it }
+        }
+        if (core.collection != null) CollectionName(name) { name = it }
+    }
 }
 
 /** What a map of the open collection is called, saved beside it; none: a map on its own. */
