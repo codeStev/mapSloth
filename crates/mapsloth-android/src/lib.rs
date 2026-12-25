@@ -37,7 +37,7 @@ use mapsloth_session::{
         scene::{ContentHash, GridKind, LayerKind},
     },
     map_cards, map_picture,
-    plugin_api::{DoorSoundFiles, Handled, Picture, Shape},
+    plugin_api::{DoorSoundFiles, Handled, Shape},
     print_pieces, print_result_sizes, stamp_thumbnail,
 };
 use mapsloth_wiring::{Files, Roots, Wired, wire};
@@ -799,8 +799,14 @@ impl MapSloth {
     }
 
     /// The first image picked in the pack builder.
-    pub fn pack_picture(&self) -> Option<Picture> {
-        self.state().session.pack_picture().cloned()
+    pub fn pack_picture(&self) -> Option<Pixels> {
+        let state = self.state();
+        let image = &state.session.pack_picture()?.0;
+        Some(Pixels {
+            width: image.width,
+            height: image.height,
+            rgba: image.rgba.clone(),
+        })
     }
 
     /// The open map collection (ADR-0119).
