@@ -161,4 +161,8 @@ class CollectionPanelTest {
         compose.waitForIdle()
         assertEquals(listOf("0 Campaign 0 maps"), rows())
     }
+
+    private companion object {
+        const val PHONE = "w780dp-h318dp-land-mdpi"
+    }
 }
