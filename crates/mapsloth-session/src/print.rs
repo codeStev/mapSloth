@@ -21,6 +21,7 @@ use mapsloth_application::{
     ports::{AssetImages, AssetLookup},
     print::{
         bake::{PageImages, PrintBaker, PrintLook},
+        by_hand::{ByHand, MoveError},
         job::{self, LevelChoice, Prepared, Role, Source},
         layout::{
             Flip, Grouping, LARGEST_CELL, PrintPlan, PrintSettings, ResultSize, SMALLEST_CELL,
@@ -147,6 +148,8 @@ pub struct PrintPreview {
     pub summary: Vec<String>,
     /// Whether anything is double-sided.
     pub duplex: bool,
+    /// Whether the levels were arranged by hand.
+    pub by_hand: bool,
     /// The joined posters (front) and overlays.
     pub joined: Vec<Composed>,
     /// The joined posters' backs.
@@ -193,6 +196,10 @@ pub(crate) struct PrintMode {
     saving: bool,
     /// The newest preview, or why there is none.
     preview: Option<Result<PrintPreview, String>>,
+    /// Where each poster's levels lie; empty while that is unknown.
+    laid: Vec<ByHand>,
+    /// The levels were arranged by hand: they stay as `laid`.
+    by_hand: bool,
     /// Counts up whenever what print mode shows changes.
     revision: u64,
 }
@@ -323,6 +330,8 @@ struct Work {
     open: Scene,
     other: Option<(Scene, String)>,
     choices: Vec<LevelChoice>,
+    /// The posters as arranged by hand.
+    by_hand: Vec<ByHand>,
     asked: Asked,
     open_library: OpenLibrary,
     images: Arc<dyn AssetImages>,
@@ -337,7 +346,7 @@ impl Work {
         let library = (self.open_library)().map_err(|e| e.to_string())?;
         let lookup = LibraryLookup::new(library.as_ref());
         let other = self.other.as_ref().map(|(s, n)| (s, n.as_str()));
-        let prepared = job::prepare(
+        let mut prepared = job::prepare(
             &self.open,
             other,
             &self.choices,
@@ -345,6 +354,7 @@ impl Work {
             &lookup,
             self.images.as_ref(),
         );
+        prepared.job.by_hand.clone_from(&self.by_hand);
         let plan = plan(&prepared.job, &self.asked.settings).map_err(|e| e.to_string())?;
         f(&prepared, &plan, &lookup, self.images.as_ref())
     }
@@ -428,7 +438,8 @@ fn whole(key: usize, scene: &Scene) -> MapImage {
     }
 }
 
-fn make_preview(work: &Work) -> Result<PrintPreview, String> {
+/// The preview, and where each poster's levels lie.
+fn make_preview(work: &Work) -> Result<(PrintPreview, Vec<ByHand>), String> {
     work.lay_out(|prepared, plan, lookup, images| {
         let longest = prepared
             .levels
@@ -466,15 +477,16 @@ fn make_preview(work: &Work) -> Result<PrintPreview, String> {
                 format!("Poster: {}", poster.result_name)
             };
             let front = preview::joined(poster, false);
-            joined.push(preview::compose(
-                &front,
-                name.clone(),
-                &levels,
-                fit(poster.result),
-            ));
+            joined.push(Composed {
+                places: preview::places(&poster.front),
+                ..preview::compose(&front, name.clone(), &levels, fit(poster.result))
+            });
             if poster.duplex() {
                 let back = preview::joined(poster, true);
-                joined_back.push(preview::compose(&back, name, &levels, fit(poster.result)));
+                joined_back.push(Composed {
+                    places: preview::places(&poster.back),
+                    ..preview::compose(&back, name, &levels, fit(poster.result))
+                });
             }
             let labels: Vec<String> = poster.grid.sheets.iter().map(|s| s.label.clone()).collect();
             for page in &poster.pages {
@@ -495,13 +507,15 @@ fn make_preview(work: &Work) -> Result<PrintPreview, String> {
                 1.0,
             ));
         }
-        Ok(PrintPreview {
+        let preview = PrintPreview {
             summary: summary(plan, &work.asked),
+            by_hand: !work.by_hand.is_empty(),
             duplex: plan.posters.iter().any(|p| p.duplex()),
             joined,
             joined_back,
             sheets,
-        })
+        };
+        Ok((preview, plan.posters.iter().map(ByHand::of).collect()))
     })
 }
 
@@ -592,6 +606,7 @@ impl Session {
             }
         }
         self.print.rows = rows;
+        self.forget_print_places();
         self.print.revision += 1;
     }
 
@@ -638,19 +653,82 @@ impl Session {
                     roof: r.roof,
                 })
                 .collect(),
+            by_hand: if self.print.by_hand {
+                self.print.laid.clone()
+            } else {
+                Vec::new()
+            },
             asked: asked(&self.print.form),
             open_library: Arc::clone(&self.ports.open_library),
             images: Arc::clone(&self.ports.images),
         }
     }
 
-    /// The panel changed: lays the print out again and remakes the
-    /// preview on a job.
+    /// The panel changed: lays the print out again.
     pub(crate) fn print_changed(&mut self, form: PrintForm) {
-        self.print.form = form;
-        if !self.print.active {
-            return;
+        self.take_print_form(form);
+        if self.print.active {
+            self.lay_print_out();
         }
+    }
+
+    /// Takes what the panel asks for. Another poster size, scale or
+    /// grouping arranges the levels anew.
+    fn take_print_form(&mut self, form: PrintForm) {
+        if !self.print.form.arranges_like(&form) {
+            self.forget_print_places();
+        }
+        self.print.form = form;
+    }
+
+    /// The levels are arranged automatically again.
+    fn forget_print_places(&mut self) {
+        self.print.by_hand = false;
+        self.print.laid.clear();
+    }
+
+    /// Moves printed level `level` so its top left corner lies at `x`,
+    /// `y` (mm on its side of the poster).
+    pub(crate) fn move_print_level(&mut self, level: usize, x: f64, y: f64) {
+        self.place_print_level(level, |poster| poster.moved(level, x, y));
+    }
+
+    /// Turns printed level `level` by 90°.
+    pub(crate) fn turn_print_level(&mut self, level: usize) {
+        self.place_print_level(level, |poster| poster.turned(level));
+    }
+
+    fn place_print_level(
+        &mut self,
+        level: usize,
+        change: impl FnOnce(&ByHand) -> Result<ByHand, MoveError>,
+    ) {
+        // Nothing is known while another layout is being worked out.
+        let Some(poster) = self.print.laid.iter_mut().find(|p| p.has(level)) else {
+            return;
+        };
+        match change(poster) {
+            Ok(new) => {
+                *poster = new;
+                self.print.by_hand = true;
+                self.lay_print_out();
+            }
+            Err(e) => {
+                self.set_status(format!("The level stays where it is: {e}."));
+                // The UIs put it back.
+                self.print.revision += 1;
+            }
+        }
+    }
+
+    /// Arranges the printed levels automatically again.
+    pub(crate) fn arrange_print_levels(&mut self) {
+        self.forget_print_places();
+        self.lay_print_out();
+    }
+
+    /// Lays the print out and remakes the preview on a job.
+    fn lay_print_out(&mut self) {
         let generation = self.print.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = Arc::clone(&self.print.generation);
         let work = self.work();
@@ -666,7 +744,12 @@ impl Session {
                     return;
                 }
                 session.print.busy = false;
-                session.print.preview = Some(result);
+                let (preview, laid) = match result {
+                    Ok((preview, laid)) => (Ok(preview), laid),
+                    Err(e) => (Err(e), Vec::new()),
+                };
+                session.print.preview = Some(preview);
+                session.print.laid = laid;
                 session.print.revision += 1;
             });
         });
@@ -681,6 +764,7 @@ impl Session {
                 _ => Role::Off,
             };
         }
+        self.forget_print_places();
         self.print_changed(self.print.form.clone());
     }
 
@@ -688,6 +772,7 @@ impl Session {
         if let Some(r) = self.print.rows.get_mut(row) {
             r.roof = roof;
         }
+        self.forget_print_places();
         self.print_changed(self.print.form.clone());
     }
 
@@ -723,6 +808,7 @@ impl Session {
                 {
                     r.role = Role::Back;
                 }
+                self.forget_print_places();
                 self.print_changed(self.print.form.clone());
             }
             Err(e) => self.fail("Could not open map", format!("{}: {e}", path.display())),
@@ -737,7 +823,7 @@ impl Session {
 
     /// Asks where to save the print, then writes it on a job.
     pub(crate) fn save_print(&mut self, form: PrintForm) {
-        self.print.form = form;
+        self.take_print_form(form);
         let name = match self.document.scene().name.as_str() {
             "" => "Poster",
             name => name,

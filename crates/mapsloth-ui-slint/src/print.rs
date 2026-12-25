@@ -13,7 +13,7 @@ use slint::{
 
 use crate::{
     MainWindow, Shared, State, action,
-    generated::{PreviewPage, PreviewStroke, PreviewText, PrintLevelRow, PrintState},
+    generated::{PreviewPage, PreviewPlace, PreviewStroke, PreviewText, PrintLevelRow, PrintState},
     intents::send,
     settings, with_state,
 };
@@ -82,6 +82,18 @@ fn slint_page(c: &Composed) -> PreviewPage {
             gray: t.gray,
         })
         .collect();
+    let places: Vec<PreviewPlace> = c
+        .places
+        .iter()
+        .map(|p| PreviewPlace {
+            level: i32::try_from(p.level).unwrap_or(0),
+            name: p.name.as_str().into(),
+            x: p.corner.x as f32,
+            y: p.corner.y as f32,
+            width: p.size.width as f32,
+            height: p.size.height as f32,
+        })
+        .collect();
     PreviewPage {
         title: c.title.as_str().into(),
         image,
@@ -89,6 +101,7 @@ fn slint_page(c: &Composed) -> PreviewPage {
         height: c.paper.height as f32,
         strokes: ModelRc::new(VecModel::from(strokes)),
         texts: ModelRc::new(VecModel::from(texts)),
+        places: ModelRc::new(VecModel::from(places)),
     }
 }
 
@@ -138,6 +151,7 @@ pub fn show(ui: &MainWindow, s: &State) {
                     .collect::<Vec<_>>(),
             )));
             p.set_duplex(preview.duplex);
+            p.set_by_hand(preview.by_hand);
             if !preview.duplex {
                 p.set_side(0);
             }
@@ -188,6 +202,21 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     });
     p.on_roof(move |i, r| roof((i, r)));
+    let move_level = with_state(ui, state, |ui, s, (level, x, y): (i32, f32, f32)| {
+        if let Ok(level) = usize::try_from(level) {
+            let (x, y) = (f64::from(x), f64::from(y));
+            send(ui, s, Intent::MovePrintLevel { level, x, y });
+        }
+    });
+    p.on_move_level(move |l, x, y| move_level((l, x, y)));
+    p.on_turn_level(with_state(ui, state, |ui, s, level: i32| {
+        if let Ok(level) = usize::try_from(level) {
+            send(ui, s, Intent::TurnPrintLevel(level));
+        }
+    }));
+    p.on_arrange(action(ui, state, |ui, s| {
+        send(ui, s, Intent::ArrangePrintLevels);
+    }));
     p.on_pick_other(action(ui, state, |ui, s| {
         send(ui, s, Intent::PickPrintMap);
     }));

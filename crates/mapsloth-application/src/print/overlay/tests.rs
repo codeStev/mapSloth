@@ -147,6 +147,7 @@ fn overlay(pieces: Vec<Piece>) -> OverlayLevel {
 
 fn job(o: OverlayLevel) -> PrintJob {
     PrintJob {
+        by_hand: Vec::new(),
         overlays: vec![o],
         ..PrintJob::default()
     }

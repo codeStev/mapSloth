@@ -5,6 +5,7 @@
 
 pub mod arrange;
 pub mod bake;
+pub mod by_hand;
 pub mod job;
 pub mod layout;
 pub mod model;

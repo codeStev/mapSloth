@@ -207,6 +207,7 @@ fn main() {
         front: vec![level(0, "Front", &front)],
         back: backs,
         grouping: Grouping::Together,
+        by_hand: Vec::new(),
         overlays,
     };
     let plan = plan(&job, &settings).expect("laying out");

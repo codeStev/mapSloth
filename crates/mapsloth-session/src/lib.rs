@@ -114,7 +114,7 @@ pub use marks::NoteMark;
 pub use portals::{PortalLink, PortalMarker, PortalView};
 pub use print::{
     PrintForm, PrintPreview, PrintRow,
-    preview::{Composed, PageStroke, PageText},
+    preview::{Composed, PagePlace, PageStroke, PageText},
     print_pieces, print_result_sizes,
 };
 pub use services::ServiceRow;
@@ -332,6 +332,20 @@ pub enum Intent {
         /// Printed.
         roof: bool,
     },
+    /// Move a level on the joined poster (see [`PagePlace`]) so its top
+    /// left corner lies at `x`, `y`, in mm.
+    MovePrintLevel {
+        /// The level.
+        level: usize,
+        /// From the left.
+        x: f64,
+        /// From the top.
+        y: f64,
+    },
+    /// Turn a level on the joined poster by 90°.
+    TurnPrintLevel(usize),
+    /// Arrange the levels automatically again.
+    ArrangePrintLevels,
     /// Print levels of another map too (asks for it).
     PickPrintMap,
     /// Print only the open map's levels again.
@@ -1028,6 +1042,9 @@ impl Session {
             Intent::PrintChanged(form) => self.print_changed(form),
             Intent::SetPrintRole { row, role } => self.set_print_role(row, role),
             Intent::SetPrintRoof { row, roof } => self.set_print_roof(row, roof),
+            Intent::MovePrintLevel { level, x, y } => self.move_print_level(level, x, y),
+            Intent::TurnPrintLevel(level) => self.turn_print_level(level),
+            Intent::ArrangePrintLevels => self.arrange_print_levels(),
             Intent::PickPrintMap => self.pick_print_map(),
             Intent::DropPrintMap => self.drop_print_map(),
             Intent::SavePrint(form) => self.save_print(form),

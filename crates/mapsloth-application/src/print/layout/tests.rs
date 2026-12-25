@@ -15,6 +15,7 @@ fn job(front: &[PrintLevel], back: &[PrintLevel], grouping: Grouping) -> PrintJo
         front: front.to_vec(),
         back: back.to_vec(),
         grouping,
+        by_hand: Vec::new(),
         overlays: Vec::new(),
     }
 }

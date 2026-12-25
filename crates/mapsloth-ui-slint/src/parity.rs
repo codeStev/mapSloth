@@ -83,6 +83,9 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::PrintChanged(..) => "print.rs",
         Intent::SetPrintRole { .. } => "print.rs",
         Intent::SetPrintRoof { .. } => "print.rs",
+        Intent::MovePrintLevel { .. } => "print.rs",
+        Intent::TurnPrintLevel(..) => "print.rs",
+        Intent::ArrangePrintLevels => "print.rs",
         Intent::PickPrintMap => "print.rs",
         Intent::DropPrintMap => "print.rs",
         Intent::SavePrint(..) => "print.rs",
@@ -362,8 +365,9 @@ fn print_preview(v: PrintPreview) {
         joined,
         joined_back,
         sheets,
+        by_hand,
     } = v;
-    let _ = (summary, duplex, joined, joined_back, sheets);
+    let _ = (summary, duplex, joined, joined_back, sheets, by_hand);
 }
 
 /// Every field of [`Composed`] the desktop shows.
@@ -374,8 +378,20 @@ fn composed(v: Composed) {
         image,
         strokes,
         texts,
+        places,
     } = v;
-    let _ = (title, paper, image, strokes, texts);
+    let _ = (title, paper, image, strokes, texts, places);
+}
+
+/// Every field of [`PagePlace`] the desktop shows.
+fn page_place(v: PagePlace) {
+    let PagePlace {
+        level,
+        name,
+        corner,
+        size,
+    } = v;
+    let _ = (level, name, corner, size);
 }
 
 /// Every field of [`ServiceRow`] the desktop shows.

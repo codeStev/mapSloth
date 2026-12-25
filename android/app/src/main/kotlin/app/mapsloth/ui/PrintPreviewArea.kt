@@ -2,25 +2,32 @@ package app.mapsloth.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,16 +38,22 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.Print
 import uniffi.mapsloth_android.PrintView
 import uniffi.mapsloth_session.Composed
+import uniffi.mapsloth_session.PagePlace
 import uniffi.mapsloth_session.PageText
 import uniffi.mapsloth_session.PrintPreview
 import kotlin.math.roundToInt
@@ -54,7 +67,7 @@ private enum class Shown(val label: String) {
 
 /** The poster as it gets glued together, or the sheets the printer prints (ADR-0093). */
 @Composable
-fun PrintPreviewArea(view: PrintView, modifier: Modifier = Modifier) {
+fun PrintPreviewArea(print: Print, view: PrintView, modifier: Modifier = Modifier) {
     var wanted by remember { mutableStateOf(Shown.JOINED) }
     val choices = Shown.entries.filter { it != Shown.BACK || view.preview?.duplex == true }
     val shown = if (wanted in choices) wanted else Shown.JOINED
@@ -72,6 +85,11 @@ fun PrintPreviewArea(view: PrintView, modifier: Modifier = Modifier) {
                     modifier = Modifier.testTag("print-view:${choice.name}"),
                 )
             }
+            if (view.preview?.byHand == true) {
+                OutlinedButton(print::arrange, Modifier.testTag("print-arrange")) { Text("Arrange automatically") }
+            } else if (shown != Shown.SHEETS && !view.busy) {
+                Text("Drag a level to move it", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (view.busy) Text("Updating the preview…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val pages = view.preview?.let { pages(it, shown) }.orEmpty()
@@ -84,7 +102,7 @@ fun PrintPreviewArea(view: PrintView, modifier: Modifier = Modifier) {
             horizontalArrangement = Arrangement.spacedBy(20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(pages) { Page(it) }
+            items(pages) { Page(print, it) }
         }
     }
 }
@@ -97,7 +115,7 @@ private fun pages(preview: PrintPreview, shown: Shown): List<Composed> = when (s
 
 /** One page: its map parts, lines and texts, from millimetres to its size on screen. */
 @Composable
-private fun Page(page: Composed) {
+private fun Page(print: Print, page: Composed) {
     val measurer = rememberTextMeasurer()
     val bitmap = remember(page) { page.image.bitmap() }
     val strokes = remember(page) {
@@ -105,7 +123,8 @@ private fun Page(page: Composed) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(page.title, style = MaterialTheme.typography.labelMedium)
-        Box(Modifier.fillMaxWidth().aspectRatio((page.paper.width / page.paper.height).toFloat())) {
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio((page.paper.width / page.paper.height).toFloat())) {
+            val mm = maxWidth / page.paper.width.toFloat()
             Canvas(Modifier.fillMaxSize().background(Color.White)) {
                 drawImage(bitmap, dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
                 val mm = (size.width / page.paper.width).toFloat()
@@ -116,9 +135,62 @@ private fun Page(page: Composed) {
                 }
                 page.texts.forEach { text(it, mm, measurer) }
             }
+            for (place in page.places) Movable(print, place, mm)
         }
     }
 }
+
+/** A level on the joined poster, [mm] to a millimetre: dragging moves it, *Turn* turns it. */
+@Composable
+private fun Movable(print: Print, place: PagePlace, mm: Dp) {
+    // Where it lies may change while it is held.
+    val current by rememberUpdatedState(place)
+    var moved by remember(place) { mutableStateOf<Offset?>(null) }
+    val width = mm * place.size.width.toFloat()
+    val corner = Modifier.offset(mm * place.corner.x.toFloat(), mm * place.corner.y.toFloat())
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        corner
+            .size(width, mm * place.size.height.toFloat())
+            .testTag("print-place:${place.level}")
+            .semantics { contentDescription = place.name }
+            .pointerInput(mm) {
+                detectDragGestures(
+                    onDragCancel = { moved = null },
+                    onDragEnd = {
+                        val by = moved ?: Offset.Zero
+                        moved = null
+                        val x = current.corner.x + by.x / mm.toPx()
+                        val y = current.corner.y + by.y / mm.toPx()
+                        print.move(current.level, x, y)
+                    },
+                ) { change, by ->
+                    change.consume()
+                    moved = (moved ?: Offset.Zero) + by
+                }
+            },
+    ) {
+        val by = moved
+        Canvas(Modifier.fillMaxSize()) {
+            if (by != null) drawRect(color.copy(alpha = HELD), by)
+            drawRect(color, by ?: Offset.Zero, style = Stroke(1.dp.toPx()))
+        }
+    }
+    if (moved == null) {
+        // Beside a small level, so there is room to grab it.
+        val left = if (width > ROOMY) width - TURN else width
+        FilledTonalButton(
+            { print.turn(place.level) },
+            corner.offset(x = left).padding(4.dp).testTag("print-turn-level:${place.level}"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) { Text("Turn") }
+    }
+}
+
+/** How strongly a level held shows. */
+private const val HELD = 0.25f
+private val TURN = 76.dp
+private val ROOMY = 200.dp
 
 private fun grey(level: Float) = Color(level, level, level)
 

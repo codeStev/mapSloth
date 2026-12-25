@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 
 use super::arrange::{self, Arrangement, Item as ArrangeItem};
+use super::by_hand::ByHand;
 use super::model::{CellRect, Frame, Hatch, Item, Line, MapImage, Page, PageKind, PointMm, Text};
 use super::overlay::{OverlayLevel, overlay_pages};
 use super::paper::{MM_PER_CELL, Mm, Orientation, Paper, PaperSize, RectMm};
@@ -481,6 +482,9 @@ pub struct PrintJob {
     pub back: Vec<PrintLevel>,
     /// Together on one poster or one poster each.
     pub grouping: Grouping,
+    /// The posters arranged by hand, in order; the others (and those whose
+    /// levels changed since) are arranged automatically.
+    pub by_hand: Vec<ByHand>,
     /// Upper levels and roofs as lift-off pieces.
     pub overlays: Vec<OverlayLevel>,
 }
@@ -647,7 +651,7 @@ pub fn plan(job: &PrintJob, s: &PrintSettings) -> Result<PrintPlan, PrintError> 
         Vec::new()
     } else {
         match job.grouping {
-            Grouping::Together => vec![layout(front, back, s)?],
+            Grouping::Together => vec![poster(front, back, s, None, job.by_hand.first())?],
             Grouping::Separately => {
                 let count = front.len().max(back.len());
                 (0..count)
@@ -655,7 +659,7 @@ pub fn plan(job: &PrintJob, s: &PrintSettings) -> Result<PrintPlan, PrintError> 
                         let f: Vec<PrintLevel> = front.get(i).cloned().into_iter().collect();
                         let b: Vec<PrintLevel> = back.get(i).cloned().into_iter().collect();
                         let number = (count > 1).then_some((i + 1, count));
-                        poster(&f, &b, s, number)
+                        poster(&f, &b, s, number, job.by_hand.get(i))
                     })
                     .collect::<Result<_, _>>()?
             }
@@ -674,40 +678,78 @@ pub fn layout(
     back: &[PrintLevel],
     s: &PrintSettings,
 ) -> Result<PrintLayout, PrintError> {
-    poster(front, back, s, None)
+    poster(front, back, s, None, None)
+}
+
+/// A poster's size and where its levels lie on it.
+struct Arranged {
+    result: Paper,
+    result_name: String,
+    front: Vec<Placed>,
+    back: Vec<Placed>,
+}
+
+/// Both sides arranged automatically, as `s` asks.
+fn arranged(
+    front: &[PrintLevel],
+    back: &[PrintLevel],
+    s: &PrintSettings,
+) -> Result<Arranged, PrintError> {
+    let (cell, s) = scaled(front, back, s)?;
+    let (front, back) = (at_scale(front, cell), at_scale(back, cell));
+    let (result, result_name, front_arr, back_arr) =
+        choose_result(&items_for(&front, &s), &items_for(&back, &s), &s)?;
+    let mut back_placed = placed(&back, &back_arr);
+    let shift = result.width - back_arr.width;
+    for p in &mut back_placed {
+        p.map.x += shift;
+    }
+    Ok(Arranged {
+        result,
+        result_name,
+        front: placed(&front, &front_arr),
+        back: back_placed,
+    })
 }
 
 /// One poster; `number` (n of m) prefixes its sheet labels (`2-C3`) and
-/// names it on its cover.
+/// names it on its cover. `by_hand` says where its levels lie, if it
+/// still holds them all.
 fn poster(
     front: &[PrintLevel],
     back: &[PrintLevel],
     s: &PrintSettings,
     number: Option<(usize, usize)>,
+    by_hand: Option<&ByHand>,
 ) -> Result<PrintLayout, PrintError> {
     if front.is_empty() && back.is_empty() {
         return Err(PrintError::NothingToPrint);
     }
-    let (cell, settings) = scaled(front, back, s)?;
-    let s = &settings;
-    let (front, back) = (&at_scale(front, cell)[..], &at_scale(back, cell)[..]);
-    let duplex = !back.is_empty();
-    let front_items = items_for(front, s);
-    let back_items = items_for(back, s);
-
-    let (result, result_name, front_arr, back_arr) = choose_result(&front_items, &back_items, s)?;
-
-    let mut front_placed = placed(front, &front_arr);
-    let mut back_placed = placed(back, &back_arr);
-    let shift = result.width - back_arr.width;
-    for p in &mut back_placed {
-        p.map.x += shift;
-    }
-    let sheet_settings = SheetSettings { duplex, ..s.sheets };
+    let put = by_hand.and_then(|h| {
+        Some(Arranged {
+            result: h.result,
+            result_name: h.result_name.clone(),
+            front: h.placed(front, false)?,
+            back: h.placed(back, true)?,
+        })
+    });
+    let Arranged {
+        result,
+        result_name,
+        front: mut front_placed,
+        back: mut back_placed,
+    } = match put {
+        Some(put) => put,
+        None => arranged(front, back, s)?,
+    };
+    let sheet_settings = SheetSettings {
+        duplex: !back.is_empty(),
+        ..s.sheets
+    };
     let grid = sheets::sheet_grid(
         result,
-        &occupied(&front_arr, 0.0),
-        &back_in_front(occupied(&back_arr, 0.0), back_arr.width, result.width),
+        &ByHand::covers(&front_placed, false, result.width),
+        &ByHand::covers(&back_placed, true, result.width),
         &sheet_settings,
     )
     .map_err(PrintError::Sheets)?;

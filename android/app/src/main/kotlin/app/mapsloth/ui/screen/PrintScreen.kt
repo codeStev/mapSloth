@@ -29,7 +29,7 @@ fun PrintScreen(core: Core, view: PrintView) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding().imePadding()) {
         Row(Modifier.weight(1f)) {
             PrintPanel(core, view, Modifier.width(380.dp).fillMaxHeight().testTag("print-panel"))
-            PrintPreviewArea(view, Modifier.weight(1f).fillMaxHeight())
+            PrintPreviewArea(core.print, view, Modifier.weight(1f).fillMaxHeight())
         }
         Text(
             core.status,

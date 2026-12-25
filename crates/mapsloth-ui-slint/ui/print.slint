@@ -32,6 +32,17 @@ export struct PreviewText {
     gray: float,
 }
 
+// A level on a joined poster that can be moved and turned, in page
+// millimetres.
+export struct PreviewPlace {
+    level: int,
+    name: string,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
 // A page (or the joined poster) of the preview, sizes in millimetres.
 export struct PreviewPage {
     title: string,
@@ -40,6 +51,7 @@ export struct PreviewPage {
     height: float,
     strokes: [PreviewStroke],
     texts: [PreviewText],
+    places: [PreviewPlace],
 }
 
 export global PrintState {
@@ -75,6 +87,8 @@ export global PrintState {
     in property <bool> duplex;
     in property <[string]> summary;
     in property <string> error;
+    // The levels were arranged by hand.
+    in property <bool> by-hand;
     in property <bool> busy;
     in property <bool> saving;
     // The preview: 0 joined poster, 1 sheets; 0 front, 1 back.
@@ -89,6 +103,11 @@ export global PrintState {
     callback changed();
     callback role(int, int);
     callback roof(int, bool);
+    // Move a level so its corner lies at (x, y) mm; turn it by 90°;
+    // arrange all automatically again.
+    callback move-level(int, float, float);
+    callback turn-level(int);
+    callback arrange();
     callback pick-other();
     callback drop-other();
     callback save();
@@ -306,6 +325,61 @@ export component PrintPanel inherits Rectangle {
     }
 }
 
+// A level on the joined poster: drag it to move it, Turn turns it.
+component PlaceHandle inherits Rectangle {
+    in property <PreviewPlace> place;
+    in property <length> scale;
+    x: root.place.x * root.scale;
+    y: root.place.y * root.scale;
+    width: root.place.width * root.scale;
+    height: root.place.height * root.scale;
+    property <length> dx: touch.pressed ? touch.mouse-x - touch.pressed-x : 0px;
+    property <length> dy: touch.pressed ? touch.mouse-y - touch.pressed-y : 0px;
+    property <bool> dragged: abs(root.dx / 1px) > 3 || abs(root.dy / 1px) > 3;
+    // Beside a small level, so there is room to grab it.
+    property <length> turn-x: root.width > 110px ? root.width - 52px : root.width;
+    accessible-role: button;
+    accessible-label: root.place.name;
+    touch := TouchArea {
+        mouse-cursor: move;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                if abs((self.mouse-x - self.pressed-x) / 1px) > 3 || abs((self.mouse-y - self.pressed-y) / 1px) > 3 {
+                    PrintState.move-level(root.place.level,
+                        root.place.x + (self.mouse-x - self.pressed-x) / root.scale,
+                        root.place.y + (self.mouse-y - self.pressed-y) / root.scale);
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: root.dragged ? root.dx : 0px;
+        y: root.dragged ? root.dy : 0px;
+        width: parent.width;
+        height: parent.height;
+        border-width: touch.has-hover || touch.pressed || turn.has-hover ? 2px : 0px;
+        border-color: Tokens.canvas-select;
+        background: root.dragged ? Tokens.canvas-select.with-alpha(0.25) : transparent;
+    }
+    if (touch.has-hover || turn.has-hover) && !root.dragged: Rectangle {
+        x: root.turn-x;
+        y: 6px;
+        width: 46px;
+        height: 24px;
+        border-radius: Tokens.radius-md;
+        background: Tokens.raised;
+        Text { text: "Turn"; color: Tokens.ink; font-size: 12px; }
+    }
+    turn := TouchArea {
+        x: root.turn-x;
+        y: 6px;
+        width: 46px;
+        height: 24px;
+        mouse-cursor: pointer;
+        clicked => { PrintState.turn-level(root.place.level); }
+    }
+}
+
 // One page drawn from its parts, `scale` per millimetre.
 component PageView inherits Rectangle {
     in property <PreviewPage> page;
@@ -342,6 +416,10 @@ component PageView inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
+    for place in root.page.places: PlaceHandle {
+        place: place;
+        scale: root.scale;
+    }
 }
 
 export component PrintPreview inherits Rectangle {
@@ -361,6 +439,9 @@ export component PrintPreview inherits Rectangle {
             if PrintState.duplex && PrintState.view == 0: Rectangle { width: 16px; }
             if PrintState.duplex && PrintState.view == 0: Tab { text: "Front"; active: PrintState.side == 0; clicked => { PrintState.side = 0; } }
             if PrintState.duplex && PrintState.view == 0: Tab { text: "Back (from behind)"; active: PrintState.side == 1; clicked => { PrintState.side = 1; } }
+            Rectangle { width: 16px; }
+            if PrintState.by-hand: Button { text: "Arrange automatically"; clicked => { PrintState.arrange(); } }
+            if PrintState.view == 0 && !PrintState.by-hand && !PrintState.busy: Caption { text: "Drag a level to move it"; vertical-alignment: center; }
             if PrintState.busy: Caption { text: "Updating the preview…"; vertical-alignment: center; }
         }
         ScrollArea {
