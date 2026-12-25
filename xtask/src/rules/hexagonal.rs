@@ -1,6 +1,6 @@
-// ADL: docs/architecture/hexagonal.adl sha256=52ed4b51b838f152b7119854690217ef16a6a65a1d23ad5eec3f535596997767
+// ADL: docs/architecture/hexagonal.adl sha256=6d318c74a80bf29ebb67feca0dd6a8e4ef31051c6ee8da5170e73700462c98fb
 //! Hexagonal dependency rule (ADR-0002, ADR-0005, ADR-0098), one composition root
-//! per platform (ADR-0100); the exporters share an encoder (ADR-0118); own asset packs are files of the suite too (ADR-0131).
+//! per platform (ADR-0100); the exporters share an encoder (ADR-0118); own asset packs are files of the suite too (ADR-0131); mods run in an adapter (ADR-0134).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
@@ -18,6 +18,7 @@ const ADAPTERS: &[&str] = &[
     "mapsloth_ui_slint",
     "mapsloth_tools",
     "mapsloth_mcp",
+    "mapsloth_mods",
 ];
 
 /// The composition roots and their shared wiring (ADL `App`).

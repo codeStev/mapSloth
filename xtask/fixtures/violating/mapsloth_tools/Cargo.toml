@@ -14,4 +14,5 @@ ureq = { path = "../ureq" }
 keyring = { path = "../keyring" }
 rodio = { path = "../rodio" }
 pdf_writer = { path = "../pdf_writer" }
+wasmtime = { path = "../wasmtime" }
 mapsloth_session = { path = "../mapsloth_session" }

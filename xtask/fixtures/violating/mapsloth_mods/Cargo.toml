@@ -1,0 +1,9 @@
+[package]
+name = "mapsloth_mods"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mapsloth_app = { path = "../mapsloth_app" }
+mapsloth_session = { path = "../mapsloth_session" }

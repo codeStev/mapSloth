@@ -54,6 +54,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-wiring`); `SequentialIdGenerator` in tests |
 | `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `ImageExporter` (ADR-0027, ADR-0118); run through `ExportJob` (plugin API), which bakes, makes the folder and saves the map's copy, for the session and the MCP server alike |
 | `VttLink` (plugin API) | `FoundryVttLink`: sends a map into a running Foundry world through the REST API relay (ADR-0073) |
+| `ModRuntime` (plugin API) | `WasmModRuntime` (`mapsloth-mods`, ADR-0134): runs `.slothmod` files, whose parts arrive as `Tool`, `Exporter`, `Importer` and `MapCommand` |
 | `PrintWriter` (plugin API) | `PdfPrintWriter` (`mapsloth-export-pdf`, ADR-0091); called through `write_print` |
 | `Importer` (plugin API) | `DungeondraftImporter` |
 | `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
