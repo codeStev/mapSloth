@@ -59,6 +59,7 @@ export component MenuBar inherits Rectangle {
                     MenuEntry { text: "Open collection…"; activated => { file-menu.close(); CollectionState.open-file(); } }
                     if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
                     if CollectionState.open: MenuEntry { text: "Pack into one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
+                    if CollectionState.open: MenuEntry { text: "Foundry module of all maps…"; activated => { CollectionState.package(); file-menu.close(); } }
                     if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
                     MenuLine { }
                     MenuEntry { text: "Pack builder…"; activated => { file-menu.close(); root.pack-builder(); } }

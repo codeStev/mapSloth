@@ -8,6 +8,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State, action,
+    export::{image_format, resolution},
     generated::{CollectionRow, CollectionState},
     intents::send,
     with_state,
@@ -77,6 +78,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     }));
     c.on_pack(action(ui, state, |ui, s| {
         send(ui, s, Intent::PackCollection);
+    }));
+    c.on_package(action(ui, state, |ui, s| {
+        let (images, ppc) = (image_format(ui), resolution(ui));
+        send(ui, s, Intent::PackageCollection { images, ppc });
     }));
     c.on_pick(with_state(ui, state, |ui, s, row: i32| {
         if let Ok(row) = usize::try_from(row) {

@@ -56,11 +56,16 @@ pub(crate) fn resolution(ui: &MainWindow) -> u32 {
         .unwrap_or(100)
 }
 
+/// The image format picked, an index of `Session::export_images`.
+pub fn image_format(ui: &MainWindow) -> usize {
+    usize::try_from(ui.global::<ExportState>().get_image()).unwrap_or(0)
+}
+
 pub fn connect(ui: &MainWindow, state: &Shared) {
     ui.global::<ExportState>()
         .on_run(action(ui, state, |ui, s| {
             let format = usize::try_from(ui.global::<ExportState>().get_format()).unwrap_or(0);
-            let images = usize::try_from(ui.global::<ExportState>().get_image()).unwrap_or(0);
+            let images = image_format(ui);
             let ppc = resolution(ui);
             send(
                 ui,
