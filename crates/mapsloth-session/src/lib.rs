@@ -35,6 +35,7 @@ mod levels;
 mod library;
 mod maps;
 mod marks;
+mod mods;
 mod pack;
 mod package;
 mod portals;
@@ -113,10 +114,11 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
-    Exporter, Handled, Importer, MapPackager, Modifiers, PanelEvent, PrintWriter, Service, Tool,
-    ToolKey, VttLink,
+    Capability, Exporter, Handled, Importer, MapPackager, ModRuntime, Modifiers, PanelEvent,
+    PrintWriter, Service, Tool, ToolKey, VttLink,
 };
 pub use marks::NoteMark;
+pub use mods::ModRow;
 pub use pack::{PackEdit, PackForm, PackPicked, PackRow, PackTagSet, PackView};
 pub use portals::{PortalLink, PortalMarker, PortalView};
 pub use print::{
@@ -365,6 +367,18 @@ pub enum Intent {
         /// The library imports it, too.
         import: bool,
     },
+    /// Install a mod (asks for its file, and whether it may do what it
+    /// wants, ADR-0134).
+    InstallMod,
+    /// Switch an installed mod on, allowing it what its row says, or off.
+    SwitchMod {
+        /// Its id.
+        id: String,
+        /// On.
+        on: bool,
+    },
+    /// Delete an installed mod.
+    RemoveMod(String),
     /// Turn print mode on, with what the print panel asks for.
     EnterPrint(PrintForm),
     /// Back from print mode to the map.
@@ -581,6 +595,8 @@ pub enum Answer {
     Paths(Vec<PathBuf>),
     /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
     ImportRestricted(bool),
+    /// To [`Event::AskInstallMod`]: install it and let it do that (`true`).
+    InstallMod(bool),
     /// To [`Event::AskUpdateScene`] and [`Event::AskReplaceScene`]: send
     /// (`true`).
     SendScene(bool),
@@ -650,6 +666,20 @@ pub enum Event {
     AskImportRestricted {
         /// The packs' names.
         packs: Vec<String>,
+    },
+    /// Ask whether to install a mod and let it do what it wants; answer
+    /// with [`Answer::InstallMod`].
+    AskInstallMod {
+        /// Its name.
+        name: String,
+        /// Its version and who says to have made it.
+        by: String,
+        /// What it does, in its own words.
+        description: String,
+        /// What it may do then, in words.
+        may: Vec<String>,
+        /// The version and author of the installed mod it replaces.
+        replaces: Option<String>,
     },
     /// Assets were imported: what the UI cached about them is stale.
     LibraryImported,
@@ -755,6 +785,11 @@ pub enum PathRequest {
     },
     /// A folder of images to import.
     Folder,
+    /// A mod to install, of one of these kinds.
+    Mod {
+        /// The kinds of file.
+        filters: Vec<FileFilter>,
+    },
     /// Where to save the map.
     Save {
         /// The file name suggested.
@@ -803,6 +838,8 @@ pub struct SessionPorts {
     pub printer: Arc<dyn PrintWriter>,
     /// Running VTTs a map can be sent to (ADR-0073).
     pub links: Vec<Arc<dyn VttLink>>,
+    /// The installed mods (ADR-0134).
+    pub mods: Arc<dyn ModRuntime>,
     /// Where the connections' API keys are kept (ADR-0078).
     pub secrets: Arc<dyn SecretStore>,
     /// Background plugins, e.g. the MCP server (ADR-0038).
@@ -899,6 +936,10 @@ enum Pending {
     ImportFolder,
     /// Whether to import these, some asking not to be read.
     ImportRestricted(Vec<PathBuf>),
+    /// The mod to install.
+    ModPath,
+    /// Whether to install this mod and allow it this.
+    InstallMod(PathBuf, Vec<Capability>),
     /// Another map to print levels of.
     PrintMap,
     /// Where to save the print.
@@ -931,6 +972,7 @@ pub struct Session {
     autosave: Autosave,
     collections: collections::Collections,
     tools: tools::Tools,
+    mods: mods::Mods,
     selection: Selection,
     /// `None` until the first frame knows the view's size (then fitted).
     camera: Option<Camera>,
@@ -983,6 +1025,7 @@ impl Session {
         Self {
             ports,
             tools,
+            mods: mods::Mods::default(),
             document,
             selection: Selection::default(),
             camera: None,
@@ -1138,6 +1181,9 @@ impl Session {
             Intent::EditPackImages(edit) => self.edit_pack_images(edit),
             Intent::SetPackTagSet { name, tags } => self.set_pack_tag_set(&name, &tags),
             Intent::SavePack { format, import } => self.save_pack(format, import),
+            Intent::InstallMod => self.install_mod(),
+            Intent::SwitchMod { id, on } => self.switch_mod(&id, on, cx),
+            Intent::RemoveMod(id) => self.remove_mod(&id, cx),
             Intent::EnterPrint(form) => self.enter_print(form),
             Intent::LeavePrint => self.leave_print(),
             Intent::PrintChanged(form) => self.print_changed(form),
@@ -1333,6 +1379,10 @@ impl Session {
             (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
                 self.import_restricted_answered(paths, import);
             }
+            (Pending::ModPath, Answer::Path(Some(path))) => self.mod_picked(path),
+            (Pending::InstallMod(path, granted), Answer::InstallMod(install)) => {
+                self.install_mod_answered(path, granted, install, cx);
+            }
             (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
             (Pending::PortalMap, Answer::Path(Some(path))) => self.portal_map_picked(&path),
             (Pending::PrintPath, Answer::Path(Some(path))) => self.print_path_picked(path),
@@ -1365,6 +1415,8 @@ mod job_tests;
 mod levels_tests;
 #[cfg(test)]
 mod library_tests;
+#[cfg(test)]
+mod mods_tests;
 #[cfg(test)]
 mod pack_tests;
 #[cfg(test)]

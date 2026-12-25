@@ -170,11 +170,7 @@ fn summary_lines(f: &Facts) -> Vec<String> {
 impl Session {
     /// The export formats, by name (menu order).
     pub fn export_formats(&self) -> Vec<String> {
-        self.ports
-            .exporters
-            .iter()
-            .map(|e| e.name().to_string())
-            .collect()
+        self.exporters().map(|e| e.name().to_string()).collect()
     }
 
     /// The formats an export can write its images in, by name (menu order).
@@ -195,7 +191,7 @@ impl Session {
         ppc: u32,
         library: &dyn AssetLibrary,
     ) -> Option<(Vec<String>, usize)> {
-        let exporter = self.ports.exporters.get(format)?;
+        let exporter = self.exporters().nth(format)?;
         Some(self.summary_for(exporter.as_ref(), ppc, library))
     }
 
@@ -248,9 +244,7 @@ impl Session {
         }
         let images = ImageFormat::ALL.get(images).copied().unwrap_or_default();
         let mut exporters: Vec<Arc<dyn Exporter>> = self
-            .ports
-            .exporters
-            .iter()
+            .exporters()
             .map(|e| e.with_images(images).unwrap_or_else(|| Arc::clone(e)))
             .collect();
         if exporters.is_empty() {

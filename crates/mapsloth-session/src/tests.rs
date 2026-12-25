@@ -39,6 +39,7 @@ use mapsloth_plugin_api::{
 };
 
 use super::*;
+use crate::mods_tests::NoteModRuntime;
 use crate::pack_tests::NotePackBuilder;
 use crate::package_tests::NoteMapPackager;
 
@@ -408,6 +409,8 @@ pub(crate) struct Fixture {
     pub(crate) collections: Arc<SharedCollections>,
     /// The packs built.
     pub(crate) packs: Arc<NotePackBuilder>,
+    /// The installed mods.
+    pub(crate) mods: Arc<NoteModRuntime>,
     broken: Broken,
     /// The saved stamps, shared with the session.
     pub(crate) prefabs: MemoryPrefabStore,
@@ -446,6 +449,7 @@ impl Fixture {
         ));
         let packs = Arc::<NotePackBuilder>::default();
         let prefabs = MemoryPrefabStore::default();
+        let mods = Arc::<NoteModRuntime>::default();
         let exporter = Arc::new(NoteExporter::default());
         let link = Arc::new(FakeLink::default());
         let secrets = Arc::new(MemorySecretStore::default());
@@ -459,6 +463,7 @@ impl Fixture {
             recovery: Box::new(SharedRecovery(Arc::clone(&recovery), Arc::clone(&broken))),
             collections: collections.clone(),
             packs: packs.clone(),
+            mods: mods.clone(),
             importers: vec![Arc::new(OtherImporter)],
             tools,
             prefabs: Box::new(prefabs.clone()),
@@ -482,6 +487,7 @@ impl Fixture {
             recovery,
             collections,
             packs,
+            mods,
             broken,
             prefabs,
             exporter,

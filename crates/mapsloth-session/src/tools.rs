@@ -399,6 +399,19 @@ impl Session {
         cx: &mut Context,
         f: impl FnOnce(&mut dyn Tool, &mut ToolContext) -> R,
     ) -> R {
+        // Out of the list while it runs, so that the rest can be lent.
+        let mut list = std::mem::take(&mut self.tools.list);
+        let result = self.with_tool_context(cx, |tcx| f(list[index].as_mut(), tcx));
+        self.tools.list = list;
+        result
+    }
+
+    /// Lends `f` the state as tools get it, and does what it asks.
+    pub(crate) fn with_tool_context<R>(
+        &mut self,
+        cx: &mut Context,
+        f: impl FnOnce(&mut ToolContext) -> R,
+    ) -> R {
         // Before the first frame the view's size is unknown: tools get a
         // stand-in camera, and the first frame fits the map as usual.
         let fitted = self.camera.is_some();
@@ -422,7 +435,7 @@ impl Session {
             preview_door: &mut door,
             preview_sound: &mut sound,
         };
-        let result = f(self.tools.list[index].as_mut(), &mut tcx);
+        let result = f(&mut tcx);
         if fitted || camera != Camera::default() {
             self.camera = Some(camera);
         }
@@ -436,6 +449,23 @@ impl Session {
             self.events.push_back(Event::PreviewSound(sound));
         }
         result
+    }
+
+    /// Puts a mod's tools behind the others.
+    pub(crate) fn add_tools(&mut self, tools: Vec<Box<dyn Tool>>) {
+        self.tools.list.extend(tools);
+    }
+
+    /// Takes out the tools whose ids start with `prefix`; from an active
+    /// one, back to Select.
+    pub(crate) fn remove_tools(&mut self, prefix: &str, cx: &mut Context) {
+        if self.active_id().is_some_and(|id| id.starts_with(prefix)) {
+            self.leave_tool(cx);
+        }
+        let active = self.active_id().map(str::to_owned);
+        self.tools.list.retain(|t| !t.id().starts_with(prefix));
+        self.tools.recent.retain(|id| !id.starts_with(prefix));
+        self.tools.active = active.and_then(|id| self.tools.index(&id));
     }
 
     /// The panel shown, seen from the dispatch context.
