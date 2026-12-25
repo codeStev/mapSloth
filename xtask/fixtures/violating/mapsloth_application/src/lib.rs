@@ -50,3 +50,11 @@ pub mod secrets {
     pub struct Keys;
     impl SecretStore for Keys {}
 }
+
+pub mod pack_builder {
+    pub trait PackBuilder {}
+
+    /// naming assert_15: a PackBuilder not named *PackBuilder.
+    pub struct Workbench;
+    impl PackBuilder for Workbench {}
+}

@@ -1,6 +1,7 @@
-// ADL: docs/architecture/naming.adl sha256=ce7e60a1cf9a35b175cf597ff8223c0b588fbfcf143cf45f3f5f0a97289da6f0
+// ADL: docs/architecture/naming.adl sha256=83f2e92c7c007175e8a3d71c1bfdad55b73feb2aa64eaa19b34ed9845cd1a88f
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007,
-//! ADR-0029, ADR-0034, ADR-0073, ADR-0078, ADR-0091, ADR-0119).
+//! ADR-0029, ADR-0034, ADR-0073, ADR-0078, ADR-0091, ADR-0119,
+//! ADR-0131).
 
 use cargo_pup_lint_config::{LintBuilder, Severity, StructLintExt};
 
@@ -100,6 +101,11 @@ pub fn rules(r: &mut Rules) {
             "ASSERT(CLASSES that implement SecretStore are named *SecretStore)",
             "mapsloth_application::secrets::SecretStore",
             "SecretStore",
+        ),
+        (
+            "ASSERT(CLASSES that implement PackBuilder are named *PackBuilder)",
+            "mapsloth_application::pack_builder::PackBuilder",
+            "PackBuilder",
         ),
     ] {
         r.assert(quote, |b, n| named_after(b, sev, n, trait_path, suffix));

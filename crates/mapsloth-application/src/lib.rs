@@ -21,6 +21,7 @@ pub mod limits;
 pub mod map_size;
 pub mod marks;
 pub mod notes;
+pub mod pack_builder;
 pub mod paths;
 pub mod portals;
 pub mod ports;

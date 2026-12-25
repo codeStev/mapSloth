@@ -4,10 +4,12 @@
 //! hash, size, names, tags and where its bytes are; nothing is copied
 //! (ADR-0009, ADR-0023).
 
+mod builder;
 mod cache;
 mod files;
 mod index;
 mod pck;
+mod pck_writer;
 mod sources;
 
 use std::{
@@ -17,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub use builder::FilePackBuilder;
 use cache::ImageStore;
 pub use files::{Files, RemoteFiles};
 use mapsloth_application::ports::{
@@ -115,6 +118,13 @@ fn hash_assets(
     Ok(rows)
 }
 
+/// How maps and packs name an image: `sha256-…`.
+fn content_hash(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    format!("sha256-{hex}")
+}
+
 /// Hash and pixel size of one asset; `None` if it isn't a readable image.
 fn measure(asset: &sources::SourceAsset, bytes: &[u8]) -> Option<index::Row> {
     let reader = image::ImageReader::new(Cursor::new(bytes))
@@ -122,14 +132,7 @@ fn measure(asset: &sources::SourceAsset, bytes: &[u8]) -> Option<index::Row> {
         .ok()?;
     let format = reader.format()?.extensions_str().first()?.to_string();
     let (width, height) = reader.into_dimensions().ok()?;
-    let digest = Sha256::digest(bytes);
-    let hash = format!(
-        "sha256-{}",
-        digest
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    );
+    let hash = content_hash(bytes);
     Some(index::Row {
         hash,
         format,
@@ -161,9 +164,13 @@ impl AssetLibrary for SqliteAssetLibrary {
             assets: scanned.assets.len(),
             source: source_path.clone(),
         };
-        let unchanged = index::pack_version(&self.conn, &pack.id)?.is_some_and(|(version, src)| {
-            version == pack.version && Path::new(&src) == source_path
-        });
+        // One's own packs change without a new version, and their images
+        // move in the file.
+        let own = sources::is_slothpack(source);
+        let unchanged = !own
+            && index::pack_version(&self.conn, &pack.id)?.is_some_and(|(version, src)| {
+                version == pack.version && Path::new(&src) == source_path
+            });
         if unchanged {
             return Ok(ImportReport {
                 pack,
@@ -196,7 +203,8 @@ impl AssetLibrary for SqliteAssetLibrary {
     }
 
     fn denies_third_party(&self, source: &Path) -> Result<Option<String>, AssetError> {
-        if source.is_file() || files::address(source).is_some() {
+        let single = source.is_file() || files::address(source).is_some();
+        if single && !sources::is_slothpack(source) {
             sources::dungeondraft_denies_third_party(&self.files, source)
         } else {
             Ok(None)
@@ -322,18 +330,26 @@ impl AssetImages for AssetImageDecoder {
         let locations = index::locations(&conn, hash)?;
         drop(conn);
         let bytes = read_asset(&self.files, &self.kept, &locations, hash)?;
-        let mut image =
-            decode(&bytes).map_err(|e| AssetError::Invalid(format!("{}: {e}", hash.as_str())))?;
-        if image.width().max(image.height()) > max_side {
-            image = image.thumbnail(max_side, max_side);
-        }
-        let rgba = image.to_rgba8();
-        Ok(DecodedImage {
-            width: rgba.width(),
-            height: rgba.height(),
-            rgba: rgba.into_raw(),
+        decode_image(&bytes, max_side).map_err(|e| match e {
+            AssetError::Invalid(e) => AssetError::Invalid(format!("{}: {e}", hash.as_str())),
+            other => other,
         })
     }
+}
+
+/// The pixels of an image file, downscaled so neither side exceeds
+/// `max_side`.
+fn decode_image(bytes: &[u8], max_side: u32) -> Result<DecodedImage, AssetError> {
+    let mut image = decode(bytes).map_err(|e| AssetError::Invalid(e.to_string()))?;
+    if image.width().max(image.height()) > max_side {
+        image = image.thumbnail(max_side, max_side);
+    }
+    let rgba = image.to_rgba8();
+    Ok(DecodedImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
 }
 
 #[cfg(test)]

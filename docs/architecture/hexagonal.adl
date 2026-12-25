@@ -15,6 +15,7 @@ DEFINE DOMAIN AndroidRoot AS mapsloth_android
 DEFINE DOMAIN Wiring AS mapsloth_wiring
 DEFINE DOMAIN UiAdapter AS mapsloth_ui_slint
 DEFINE DOMAIN FileAdapter AS mapsloth_adapter_file
+DEFINE DOMAIN AssetAdapter AS mapsloth_adapter_assets
 DEFINE LIBRARY SlothFormat AS sloth_format
 ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Session, Adapters, App, SlothFormat})
 ASSERT(Application has NO DEPENDENCY on {PluginApi, Session, Adapters, App, SlothFormat})
@@ -31,4 +32,4 @@ ASSERT(AndroidRoot has NO DEPENDENCY on {DesktopRoot, UiAdapter})
 FOREACH $X IN Adapters except UiAdapter DO
    ASSERT($X has NO DEPENDENCY on Session)
 END
-ASSERT(only FileAdapter DEPENDS ON SlothFormat)
+ASSERT(only {FileAdapter, AssetAdapter} DEPENDS ON SlothFormat)
