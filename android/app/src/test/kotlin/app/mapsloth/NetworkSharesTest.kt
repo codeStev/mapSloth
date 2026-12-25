@@ -2,12 +2,15 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.KnownServer
@@ -20,6 +23,7 @@ import app.mapsloth.bridge.UnlistedException
 import app.mapsloth.platform.SmbShareClient
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
+import app.mapsloth.ui.SharesDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -135,7 +139,9 @@ class NetworkSharesTest {
         shares.connect(" nas ", "4450", "me", "secret")
         assertEquals(listOf("films", "maps"), shares.names())
         shares.browse(shares.shown!!.server, "maps")
-        assertEquals("folders first, only packs", listOf("caves", "towns", "d.dungeondraft_pack"), shares.names())
+        val inOrder = listOf("caves", "towns", "d.dungeondraft_pack", "note.txt")
+        assertEquals("folders, packs, the rest", inOrder, shares.names())
+        assertEquals(listOf("d.dungeondraft_pack"), shares.shown!!.entries.filter { it.pack }.map { it.name })
         shares.pick("maps/caves")
         shares.browse(shares.shown!!.server, "maps/towns")
         shares.pick("maps/towns/c.dungeondraft_pack")
@@ -250,6 +256,25 @@ class NetworkSharesTest {
         press("share-import")
         waitFor { core.library?.assets?.isNotEmpty() == true }
         assertEquals(listOf(pack), core.shares.all.single().places)
+    }
+
+    /** The list once had room for a single row there, with the packs below it. */
+    @Test
+    @Config(qualifiers = "w780dp-h318dp-land-mdpi")
+    fun aFolderHasRoomForItsPacksOnAPhone() {
+        val files = tmp.newFolder("files")
+        val folder = "maps/roleplaying/dungeondraft/packs"
+        File(files, "$folder/old").mkdirs()
+        val packs = listOf("a", "b", "c").map { "$folder/$it.dungeondraft_pack" }
+        for (file in packs + "$folder/c.zip") File(files, file).writeText("0123456789")
+        val shares = NetworkShares(FakeServer(files), MemoryVault(), {}, Dispatchers.Unconfined) {}
+        runBlocking { shares.connect("192.168.178.20/$folder", "", "me", "secret") }
+        compose.setContent { MapSlothTheme { SharesDialog(shares, importing = false) {} } }
+        packs.forEach { compose.onNodeWithTag("share-entry:$it").assertIsDisplayed() }
+        press("share-entry:${packs[2]}")
+        compose.onNodeWithTag("share-entries").performScrollToNode(hasTestTag("share-entry:$folder/c.zip"))
+        press("share-entry:$folder/c.zip")
+        assertEquals("a file that is no pack can't be ticked", setOf(packs[2]), shares.picked)
     }
 
     private fun waitFor(done: () -> Boolean) = compose.waitUntil(20_000) {

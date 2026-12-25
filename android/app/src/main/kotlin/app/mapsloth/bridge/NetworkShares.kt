@@ -12,8 +12,6 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.util.concurrent.ConcurrentHashMap
 
-private const val PACK = ".dungeondraft_pack"
-
 /** SMB's own port, left out of addresses. */
 private const val SMB_PORT = "445"
 
@@ -147,9 +145,8 @@ class NetworkShares(
     private suspend fun show(server: Server, path: String) {
         val entries = withContext(io) { if (path.isEmpty()) sharesOf(server) else client.list(server, path) }
         offline.remove(server.host)
-        val useful = entries.filter { it.folder || it.name.endsWith(PACK, ignoreCase = true) }
         if (shown?.server != server) picked = emptySet()
-        shown = ShareFolder(server, path, useful.sortedWith(compareBy({ !it.folder }, { it.name.lowercase() })))
+        shown = ShareFolder(server, path, entries.sortedWith(compareBy({ !it.folder }, { !it.pack }, { it.name.lowercase() })))
     }
 
     /** The shares of [server]; if it doesn't tell them, those packs were imported from. */

@@ -28,7 +28,7 @@ class PackPicker(private val folder: File, private val files: PackFiles, private
         note = null
         val chosen = picked
         val found = chosen?.let(::kept) ?: folder.walkTopDown().filter { it.isFile }.map { it.path }.toList()
-        val packs = found.filter { file -> extensions.any { file.endsWith(".$it") } }
+        val packs = found.filter { file -> extensions.any { file.endsWith(".$it", ignoreCase = true) } }
         if (packs.isEmpty() && note == null) {
             note = if (chosen == null) {
                 "No packs in Documents/MapSloth yet: copy them there, or use Choose packs…"

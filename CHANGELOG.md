@@ -60,6 +60,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.
 - Android: on small screens such as a phone held sideways, the card with the tool's hint no longer covers the map, and its snapping switch and **Fit** can be reached. The hint is behind a **?** there.
+- Android: going through a network share has the whole screen on a phone (a large window on a tablet); there was room for a single row before, so packs below it went unseen. Files that are no Dungeondraft packs show too, greyed out.
 
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.

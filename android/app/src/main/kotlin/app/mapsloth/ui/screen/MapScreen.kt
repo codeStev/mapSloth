@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,6 +77,7 @@ import app.mapsloth.ui.PortalMarks
 import app.mapsloth.ui.SendDialog
 import app.mapsloth.ui.ViewMenu
 import app.mapsloth.ui.WheelOverlay
+import app.mapsloth.ui.lowScreen
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
 import uniffi.mapsloth_session.Arrange
@@ -335,9 +335,6 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Below this height (a phone held sideways) the hint starts folded, so the map stays free. */
-private val LOW_SCREEN = 480.dp
-
 /** The active tool's hint, the snapping switch and Fit. */
 @Composable
 private fun HintPill(core: Core, modifier: Modifier) {
@@ -349,7 +346,8 @@ private fun HintPill(core: Core, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val hint = core.activeTool?.hint.orEmpty()
-        val low = LocalWindowInfo.current.containerDpSize.height < LOW_SCREEN
+        // There the hint starts folded, so the map stays free.
+        val low = lowScreen()
         // A tap shows all of it, another folds it again.
         var whole by remember(hint) { mutableStateOf(false) }
         // The switches get their room first, the hint what is left.
