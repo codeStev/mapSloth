@@ -69,6 +69,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The library shows how far an import is, with a bar, and on Android what came in; before, only the status line told, which the library covers there. Progress moves for packs on a slow network share too, and the app no longer stands still while it looks at the packs first.
 - Android: importing a folder from a network share no longer fails with "can't be reached" for all its packs: the app looked at the packs on the main thread, where Android refuses the network, and gave up on the whole folder when the server missed a single answer. Packs whose authors ask other software not to read them are now asked about for shares too.
 - Android phones: a pen (or mouse) hovering over a tool's icon shows the tool's name.
+- A button that is only an icon (undo, fit, a layer's eye and lock, …) shows its name while the pointer or a pen hovers over it, on the desktop and on Android.
 
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.

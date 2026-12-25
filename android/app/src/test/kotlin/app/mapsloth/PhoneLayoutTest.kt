@@ -135,6 +135,24 @@ class PhoneLayoutTest {
     }
 
     @Test
+    fun aPenOverAnIconShowsItsName() = namesShow()
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-land-mdpi")
+    fun aPenOverAnIconShowsItsNameOnATablet() = namesShow()
+
+    private fun namesShow() {
+        val pen = Pen(compose)
+        val names = listOf("back" to "Back to your maps", "more" to "More", "fit" to "Fit the map")
+        for ((tag, name) in names) {
+            pen.hoverOver(tag)
+            settle()
+            compose.onNodeWithTag("hover-name").assertIsDisplayed()
+            compose.onNodeWithText(name).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun onePanelShowsAtATime() {
         pickWall()
         press("levels")

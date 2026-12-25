@@ -36,6 +36,7 @@ use mapsloth_session::plugin_api::{
     PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
     World,
 };
+use slint::platform::WindowEvent;
 use slint::{
     ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
@@ -45,8 +46,8 @@ use super::*;
 use crate::{
     generated::{
         ChecklistState, CollectionState, CommandState, ConnectionState, DocumentState, EditState,
-        ExportState, InspectorState, LayoutState, LevelState, LibraryState, MapState, PaletteState,
-        PrintState, StatusState, ToolState, ViewState,
+        ExportState, Hovered, InspectorState, LayoutState, LevelState, LibraryState, MapState,
+        PaletteState, PrintState, StatusState, ToolState, ViewState,
     },
     intents::with_session,
     testing::TestWindow,
@@ -169,6 +170,39 @@ fn shows(app: &App, label: &str) -> bool {
     ElementHandle::find_by_accessible_label(&app.ui, label)
         .next()
         .is_some()
+}
+
+/// Moves the pointer over what is labelled `label`.
+fn hover(app: &App, label: &str) {
+    let element = ElementHandle::find_by_accessible_label(&app.ui, label)
+        .next()
+        .unwrap_or_else(|| panic!("{label} shows"));
+    let (at, size) = (element.absolute_position(), element.size());
+    app.ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+    });
+    settle();
+}
+
+#[test]
+fn an_icon_under_the_pointer_shows_its_name() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui
+            .window()
+            .set_size(slint::LogicalSize::new(1600.0, 900.0));
+        settle_drawn(&app);
+        let name = || app.ui.global::<Hovered>().get_name().to_string();
+        hover(&app, "Fold the library");
+        assert_eq!(name(), "Fold the library");
+        hover(&app, "Hide the layer");
+        assert_eq!(name(), "Hide the layer");
+        hover(&app, "Ready for the VTT?");
+        assert_eq!(name(), "", "it says so itself");
+        app.ui.global::<DocumentState>().set_can_undo(true);
+        hover(&app, "Undo (Ctrl+Z)");
+        assert_eq!(name(), "Undo (Ctrl+Z)");
+    });
 }
 
 #[test]

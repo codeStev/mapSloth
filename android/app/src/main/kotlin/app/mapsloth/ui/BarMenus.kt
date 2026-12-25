@@ -4,8 +4,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -91,9 +89,7 @@ class MenuEntry(val tag: String, val label: String, val enabled: Boolean = true,
 fun MoreMenu(entries: List<MenuEntry>) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, Modifier.testTag("more")) {
-            Icon(pathIcon(AppIcons.MORE), contentDescription = "More")
-        }
+        NamedIconButton("More", AppIcons.MORE, { open = true }, Modifier.testTag("more"))
         MenuEntries(entries, open) { open = false }
     }
 }

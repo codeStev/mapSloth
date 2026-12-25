@@ -2,7 +2,7 @@
 // other. Each part is a file of its own with its state in a global; the
 // Rust side fills the globals and handles their callbacks.
 
-import { DockDivider, Tokens } from "@sloth-ui/components.slint";
+import { DockDivider, HoverName, Hovered, Tokens } from "@sloth-ui/components.slint";
 import { Palette } from "std-widgets.slint";
 import { Checklist, ChecklistState } from "checklist.slint";
 import { CollectionRow, CollectionState } from "collection.slint";
@@ -28,7 +28,7 @@ import { WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, Level
 export { CollectionRow, CollectionState }
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
 export { ChecklistState, CommandState, ConnectionState, DocumentState, EditState, ExportState, InspectorState, LayoutState, LevelState, LibraryState, MapState, PaletteState, PortalState, StatusState, ToolState, ViewState }
-export { Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
+export { Hovered, Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: DocumentState.title + " – MapSloth";
@@ -304,5 +304,12 @@ export component MainWindow inherits Window {
         width: root.width;
         height: root.height;
         done => { keys.focus(); }
+    }
+
+    HoverName {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 }
