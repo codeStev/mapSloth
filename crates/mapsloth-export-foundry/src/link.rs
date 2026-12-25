@@ -14,7 +14,7 @@ use mapsloth_application::{
     ports::DecodedImage,
 };
 use mapsloth_domain::{door::DoorSound, scene::Scene};
-use mapsloth_image_encoding::fitting;
+use mapsloth_image_encoding::{base64, fitting};
 use mapsloth_plugin_api::{
     Connection, Destination, DoorSoundFiles, Exporter, ImageFormat, LinkError, SceneState, Sent,
     VttFolder, VttLink, VttScene, VttStructure, World,
@@ -695,26 +695,6 @@ fn rename_source(document: &mut Value, from: &str, to: &str) {
     }
 }
 
-/// Standard base64 with padding.
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 /// Requests to the relay: JSON in and out, the key in a header, errors as
 /// [`LinkError`]s.
 struct Relay<'a> {
@@ -972,16 +952,6 @@ mod tests {
             .unwrap();
         assert_eq!(&files.open[..4], b"OggS");
         assert_eq!(&files.close[..4], b"OggS");
-    }
-
-    #[test]
-    fn base64_matches_the_standard() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-        assert_eq!(base64(&[0xff, 0xfe, 0x00]), "//4A");
     }
 
     #[test]

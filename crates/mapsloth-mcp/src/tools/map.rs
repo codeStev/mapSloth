@@ -151,15 +151,15 @@ impl MapSlothMcp {
                     overlay::draw(&scene, &mut full, ppc, !lit);
                 }
                 let image = crop(&full, area, ppc);
-                match png::encode(&image) {
+                match encode(&image, ImageFormat::Png) {
                     Ok(bytes) => CallToolResult::success(vec![
-                        Content::image(png::base64(&bytes), "image/png"),
+                        Content::image(base64(&bytes), "image/png"),
                         Content::text(format!(
                             "{}×{} px, {ppc} px per cell, top-left at cell ({}, {})",
                             image.width, image.height, shown[0], shown[1]
                         )),
                     ]),
-                    Err(e) => fail(e),
+                    Err(e) => fail(e.to_string()),
                 }
             },
         )

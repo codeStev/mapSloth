@@ -21,7 +21,7 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    After, Context, Event, FileFilter, PathRequest, Pending, Session,
+    After, Context, Event, FileFilter, PathRequest, Pending, Session, file_names,
     files::{MAP_EXTENSION, map_filter},
 };
 
@@ -31,9 +31,6 @@ const EXTENSION: &str = "slothcollection";
 /// How many maps without unsaved changes stay in memory once they are left,
 /// to be back at once.
 const WARM: usize = 4;
-
-/// What a file's name can't have on one system or another.
-const NOT_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// A map left for another one of the collection.
 pub(crate) struct Aside {
@@ -172,19 +169,6 @@ fn maps_text(count: usize) -> String {
         1 => "1 map".into(),
         n => format!("{n} maps"),
     }
-}
-
-/// `typed` as a map file's name, if it can be one everywhere.
-fn file_name(typed: &str) -> Option<&str> {
-    let name = typed.trim();
-    let fine = !name.is_empty()
-        && !name.starts_with('.')
-        && !name.ends_with('.')
-        && name.len() <= 200
-        && !name
-            .chars()
-            .any(|c| c.is_control() || NOT_IN_NAMES.contains(&c));
-    fine.then_some(name)
 }
 
 impl Session {
@@ -702,7 +686,7 @@ impl Session {
         let Some(folder) = self.collection_path().and_then(Path::parent) else {
             return;
         };
-        let Some(name) = file_name(name) else {
+        let Some(name) = file_names::checked(name) else {
             self.set_status(format!("“{name}” can't be a file's name"));
             return;
         };
@@ -885,18 +869,5 @@ impl Session {
     pub(crate) fn restored(&mut self, document: Document, key: &str) -> bool {
         self.switch_to(Aside::new(document, Autosave::restored(key)));
         self.may_set_aside()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_map_s_name_has_to_be_a_file_s_on_every_system() {
-        assert_eq!(file_name(" The gate "), Some("The gate"));
-        for bad in ["", "  ", ".hidden", "a/b", "a\\b", "what?", "end.", "a\nb"] {
-            assert_eq!(file_name(bad), None, "{bad:?}");
-        }
     }
 }

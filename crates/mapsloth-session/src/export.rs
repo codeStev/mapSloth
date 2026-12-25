@@ -2,16 +2,16 @@
 //! a file, asking before files are replaced, then baking and writing on a
 //! background job with its own library connection.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mapsloth_application::{
-    bake::{self, BakeOptions, LibraryLookup, export_levels},
+    bake::{LibraryLookup, export_levels},
     ports::AssetLibrary,
     tiles, vtt_check,
 };
-use mapsloth_domain::scene::Scene;
 use mapsloth_plugin_api::{
-    Exporter, ImageFormat, VttData, existing_export_files, export_path, exporter_for,
+    ExportJob, Exported, Exporter, ImageFormat, VttData, existing_export_files, export_path,
+    exporter_for,
 };
 use std::sync::Arc;
 
@@ -33,6 +33,17 @@ pub(crate) struct PendingExport {
 /// `n thing`/`n things`.
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// ` (n missing assets left out)`, for the end of a message; nothing
+/// without any.
+pub(crate) fn left_out(missing: usize) -> String {
+    if missing == 0 {
+        String::new()
+    } else {
+        let missing = count(missing, "missing asset", "missing assets");
+        format!(" ({missing} left out)")
+    }
 }
 
 /// Names joined as `A, B and C`.
@@ -317,76 +328,43 @@ impl Session {
         }
     }
 
-    /// Saves the map copy the export takes along (ADR-0096), then bakes
-    /// and writes on a job.
+    /// Bakes and writes on a job.
     fn start_export(&mut self, pending: PendingExport) {
         let Some((exporter, path)) = pending.target else {
             return;
         };
         let scene = self.document.scene().clone();
-        if let Some(copy) = exporter.map_copy(&path)
-            && let Err(e) = self.save_copy(&scene, &copy)
-        {
-            let e = format!("could not save the map to {}: {e}", copy.display());
-            self.fail("Export failed", e.clone());
-            self.set_status(format!("Export failed: {e}"));
-            return;
-        }
         let ppc = pending.ppc;
         let open_library = Arc::clone(&self.ports.open_library);
         let images = Arc::clone(&self.ports.images);
+        let maps = Arc::clone(&self.ports.repository);
         self.exporting = true;
         self.set_status(format!(
             "Exporting {} at {ppc} px per cell…",
             exporter.name()
         ));
         self.spawn(move |report| {
-            let result = (|| {
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)
-                        .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-                }
-                let library = open_library().map_err(|e| e.to_string())?;
-                let lookup = LibraryLookup::new(library.as_ref());
-                let options = BakeOptions {
-                    pixels_per_cell: ppc,
-                };
-                let (levels, art) = bake::for_export(
-                    &scene,
-                    &lookup,
-                    images.as_ref(),
-                    options,
-                    exporter.split_overhead(),
-                    exporter.drawn_by_vtt(),
-                )
-                .map_err(|e| e.to_string())?;
-                exporter
-                    .export_separate(&scene, &levels, &art, &path)
-                    .map_err(|e| e.to_string())?;
-                let mut missing: Vec<_> = levels
-                    .iter()
-                    .flat_map(|l| l.baked.missing.clone())
-                    .collect();
-                missing.sort();
-                missing.dedup();
-                let missing = missing.len();
-                let files = existing_export_files(exporter.as_ref(), &scene, &path);
-                let message = if missing == 0 {
-                    format!("Exported to {}", path.display())
-                } else {
-                    format!(
-                        "Exported to {} ({missing} missing asset{} left out)",
-                        path.display(),
-                        if missing == 1 { "" } else { "s" }
-                    )
-                };
-                Ok::<_, String>((message, files))
-            })();
+            let result = open_library()
+                .map_err(|e| e.to_string())
+                .and_then(|library| {
+                    let job = ExportJob {
+                        exporter: exporter.as_ref(),
+                        maps: maps.as_ref(),
+                        assets: &LibraryLookup::new(library.as_ref()),
+                        images: images.as_ref(),
+                        pixels_per_cell: ppc,
+                    };
+                    job.run(&scene, &path).map_err(|e| e.to_string())
+                });
             report.send(move |session| {
                 session.exporting = false;
                 match result {
-                    Ok((message, files)) => {
-                        session.set_status(message);
+                    Ok(Exported { files, missing, .. }) => {
+                        session.set_status(format!(
+                            "Exported to {}{}",
+                            path.display(),
+                            left_out(missing.len())
+                        ));
                         session.events.push_back(Event::Exported { files });
                     }
                     Err(e) => {
@@ -396,17 +374,6 @@ impl Session {
                 }
             });
         });
-    }
-
-    /// Saves `scene` to `copy` through the repository, creating its folder.
-    fn save_copy(&self, scene: &Scene, copy: &Path) -> Result<(), String> {
-        if let Some(dir) = copy.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        self.ports
-            .repository
-            .save(scene, copy)
-            .map_err(|e| e.to_string())
     }
 }
 

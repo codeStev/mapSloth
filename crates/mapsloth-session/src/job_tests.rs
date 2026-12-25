@@ -87,7 +87,8 @@ fn a_map_copy_that_cannot_be_saved_stops_the_export() {
     let mut f = Fixture::new();
     let dir = tempfile::tempdir().unwrap();
     f.break_storage();
-    let failed = export(&mut f, dir.path(), "cave");
+    export(&mut f, dir.path(), "cave");
+    let failed = f.wait_for_jobs(1);
     let [Event::Error { title, message }] = failed.as_slice() else {
         panic!("reports it: {failed:?}");
     };

@@ -14,7 +14,7 @@ mod print;
 
 use mapsloth_application::{
     arrange::{self, Arrange},
-    bake::{BakeOptions, bake, crop, for_export, framed},
+    bake::{BakeOptions, bake, crop, framed},
     breaking,
     document::place_object,
     doors,
@@ -57,13 +57,13 @@ use std::{
     cmp::Reverse,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Duration, SystemTime},
 };
 
+use mapsloth_image_encoding::{base64, encode};
 use mapsloth_plugin_api::{
-    Connection, Destination, DocumentState, Documents, Host, HostContext, HostGone, ImageFormat,
-    LinkError, SceneOptions, SceneState, VttFolder, VttLink, VttTarget, World,
-    existing_export_files, export_path, exporter_for,
+    Connection, Destination, DocumentState, Documents, ExportJob, Host, HostContext, HostGone,
+    ImageFormat, LinkError, SceneOptions, SceneState, VttFolder, VttLink, VttTarget, World,
+    bake_for, existing_export_files, export_path, exporter_for, write_print,
 };
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
@@ -81,7 +81,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::task;
 
-use crate::{Ports, guidance, lighting, overlay, params::*, png, snapshot::AssetFacts};
+use crate::{Ports, guidance, lighting, overlay, params::*, snapshot::AssetFacts};
 
 /// How far (cells) from a wall a wall-mounted asset still hangs on it.
 const WALL_REACH: f64 = 1.0;
@@ -169,29 +169,9 @@ fn parse_color(text: Option<&str>) -> Result<Option<Color>, String> {
     }
 }
 
-/// The files named like `path` (same stem) next to it, written since
-/// `started`: what an export wrote, whatever its format names them.
-fn written_since(path: &Path, started: SystemTime) -> Vec<PathBuf> {
-    let (Some(dir), Some(stem)) = (path.parent(), path.file_stem()) else {
-        return vec![path.to_path_buf()];
-    };
-    let stem = stem.to_string_lossy();
-    // File times can be coarser than the clock.
-    let since = started - Duration::from_secs(2);
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_name().to_string_lossy().starts_with(stem.as_ref()))
-        .filter(|e| {
-            e.metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|t| t >= since)
-        })
-        .map(|e| e.path())
-        .collect();
-    files.sort();
-    files
+/// Asset hashes as an answer lists them.
+fn names(assets: &[ContentHash]) -> Vec<&str> {
+    assets.iter().map(ContentHash::as_str).collect()
 }
 
 /// `text` as an absolute path to a map file with `extension`.

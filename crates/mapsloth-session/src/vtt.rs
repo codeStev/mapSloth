@@ -10,18 +10,18 @@ mod places;
 use std::{collections::BTreeMap, sync::Arc};
 
 use mapsloth_application::{
-    bake::{self, BakeOptions, LibraryLookup},
+    bake::LibraryLookup,
     secrets::{Kept, Secret, SecretStore},
 };
 use mapsloth_domain::{command::RenameMapCommand, scene::Scene};
 use mapsloth_plugin_api::{
     Connection, Destination, LinkError, SceneOptions, SceneState, Sent, VttFolder, VttLink,
-    VttStructure, VttTarget, World,
+    VttStructure, VttTarget, World, bake_for,
 };
 
 pub use self::connections::{ConnForm, ConnView};
 use self::places::{Place, Row};
-use crate::{Event, Pending, Session};
+use crate::{Event, Pending, Session, export::left_out};
 
 /// Setting keys of a connection (ADR-0077); its key lives in the secret
 /// store. A connection's settings are kept under its id; `link` names its
@@ -349,11 +349,7 @@ fn message(world: &World, sent: &Sent, missing: usize) -> String {
     } else {
         "scene updated".to_string()
     };
-    let missing = match missing {
-        0 => String::new(),
-        1 => " (1 missing asset left out)".into(),
-        n => format!(" ({n} missing assets left out)"),
-    };
+    let missing = left_out(missing);
     let plural = |n: usize| if n == 1 { "" } else { "s" };
     let images = match (sent.images, sent.unchanged) {
         (n, 0) => format!("{n} image{}", plural(n)),
@@ -926,27 +922,8 @@ impl Session {
             let result = (|| {
                 let library = open_library().map_err(|e| e.to_string())?;
                 let lookup = LibraryLookup::new(library.as_ref());
-                let exporter = link.exporter();
-                let (levels, art) = bake::for_export(
-                    &scene,
-                    &lookup,
-                    images.as_ref(),
-                    BakeOptions {
-                        pixels_per_cell: ppc,
-                    },
-                    exporter.split_overhead(),
-                    exporter.drawn_by_vtt(),
-                )
-                .map_err(|e| e.to_string())?;
-                let missing = {
-                    let mut m: Vec<_> = levels
-                        .iter()
-                        .flat_map(|l| l.baked.missing.clone())
-                        .collect();
-                    m.sort();
-                    m.dedup();
-                    m.len()
-                };
+                let baked = bake_for(link.exporter(), &scene, &lookup, images.as_ref(), ppc)
+                    .map_err(|e| e.to_string())?;
                 let sent = link
                     .send(
                         &connection,
@@ -959,12 +936,12 @@ impl Session {
                             options,
                         },
                         &scene,
-                        &levels,
-                        &art,
+                        &baked.levels,
+                        &baked.art,
                         &mut progress,
                     )
                     .map_err(|e| e.to_string())?;
-                Ok::<_, String>(message(&world, &sent, missing))
+                Ok::<_, String>(message(&world, &sent, baked.missing.len()))
             })();
             report.send(move |session| match result {
                 Ok(message) => {
