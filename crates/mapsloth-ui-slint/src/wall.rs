@@ -21,9 +21,9 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
             .tool_view(cx)
             .map(|v| hosted::overlay_paths(&v, &session.map_marks(false)))
     });
-    let [_, dots, _, highlight, ..] = paths.unwrap_or_default();
-    ui.set_draft_dots(dots.into());
-    ui.set_highlight_path(highlight.into());
+    let paths = paths.unwrap_or_default();
+    ui.set_draft_dots(paths.dots);
+    ui.set_highlight_path(paths.highlight);
 }
 
 /// Marks overlapping walls red and narrow doors orange and sums them up

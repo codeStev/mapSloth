@@ -2,7 +2,7 @@
 // ADR-0036). Every event goes back to the window, which hands it to the tool.
 
 import { Button, ScrollArea as ScrollView, SectionTitle, Select as ComboBox, Slider, TextArea as TextEdit, TextField as LineEdit, Tokens } from "@sloth-ui/components.slint";
-import { PanelWidget } from "types.slint";
+import { PanelWidget, WidgetKind } from "types.slint";
 import { Caption, Hint } from "widgets.slint";
 
 // Options side by side, one on: full width without a label, compact on
@@ -99,14 +99,14 @@ export component ToolPanel inherits Rectangle {
 
             for w[wi] in root.widgets: VerticalLayout {
                 spacing: Tokens.dense(4px);
-                if w.kind == 0: Caption { text: w.label; }
-                if w.kind == 1: Hint { text: w.label; }
-                if w.kind == 2: ComboBox {
+                if w.kind == WidgetKind.caption: Caption { text: w.label; }
+                if w.kind == WidgetKind.hint: Hint { text: w.label; }
+                if w.kind == WidgetKind.menu: ComboBox {
                     model: w.options;
                     current-index <=> w.selected;
                     selected => { root.menu(w.id, self.current-index); root.done(); }
                 }
-                if w.kind == 3: VerticalLayout {
+                if w.kind == WidgetKind.slider: VerticalLayout {
                     spacing: Tokens.dense(4px);
                     Caption { text: w.label; }
                     Slider {
@@ -117,7 +117,7 @@ export component ToolPanel inherits Rectangle {
                         released => { root.slider-done(w.id); root.done(); }
                     }
                 }
-                if w.kind == 13: HorizontalLayout {
+                if w.kind == WidgetKind.slider-row: HorizontalLayout {
                     spacing: Tokens.dense(12px);
                     for cell in w.cells: VerticalLayout {
                         horizontal-stretch: 1;
@@ -132,12 +132,12 @@ export component ToolPanel inherits Rectangle {
                         }
                     }
                 }
-                if w.kind == 4: Button {
+                if w.kind == WidgetKind.button: Button {
                     text: w.label;
                     enabled: w.enabled;
                     clicked => { root.button(w.id); root.done(); }
                 }
-                if w.kind == 5: HorizontalLayout {
+                if w.kind == WidgetKind.text-field: HorizontalLayout {
                     spacing: Tokens.dense(4px);
                     if w.label != "" && w.label != w.placeholder: Text { text: w.label; color: Tokens.ink; vertical-alignment: center; }
                     LineEdit {
@@ -157,7 +157,7 @@ export component ToolPanel inherits Rectangle {
                         }
                     }
                 }
-                if w.kind == 10: VerticalLayout {
+                if w.kind == WidgetKind.number: VerticalLayout {
                     spacing: Tokens.dense(4px);
                     Caption { text: w.label; }
                     HorizontalLayout {
@@ -187,7 +187,7 @@ export component ToolPanel inherits Rectangle {
                     }
                     if w.placeholder != "": Hint { text: w.placeholder; }
                 }
-                if w.kind == 6: VerticalLayout {
+                if w.kind == WidgetKind.text-area: VerticalLayout {
                     spacing: Tokens.dense(2px);
                     Text { text: w.label; color: Tokens.ink-muted; font-size: 11px; }
                     TextEdit {
@@ -196,7 +196,7 @@ export component ToolPanel inherits Rectangle {
                         edited(text) => { root.text(w.id, text); }
                     }
                 }
-                if w.kind == 7: VerticalLayout {
+                if w.kind == WidgetKind.list: VerticalLayout {
                     spacing: Tokens.dense(2px);
                     for row[i] in w.rows: Rectangle {
                         height: Tokens.dense(22px);
@@ -212,7 +212,7 @@ export component ToolPanel inherits Rectangle {
                     }
                     if w.rows.length == 0: Hint { text: w.placeholder; }
                 }
-                if w.kind == 9: Rectangle {
+                if w.kind == WidgetKind.image: Rectangle {
                     height: 140px;
                     background: Tokens.ground;
                     border-radius: 4px;
@@ -224,7 +224,7 @@ export component ToolPanel inherits Rectangle {
                         transform-rotation: w.rotation * 1deg;
                     }
                 }
-                if w.kind == 11: ChoiceRow {
+                if w.kind == WidgetKind.choice: ChoiceRow {
                     label: w.label;
                     options: w.options;
                     selected: w.selected;
@@ -232,7 +232,7 @@ export component ToolPanel inherits Rectangle {
                 }
                 // Tiles in rows of four, as wide as the panel allows; a tile
                 // is its picture plus a name line.
-                if w.kind == 12: Rectangle {
+                if w.kind == WidgetKind.swatches: Rectangle {
                     property <length> gap: Tokens.dense(6px);
                     property <length> tile-w: (self.width - 3 * self.gap) / 4;
                     property <length> tile-h: self.tile-w + 14px;
@@ -289,7 +289,7 @@ export component ToolPanel inherits Rectangle {
                         }
                     }
                 }
-                if w.kind == 8: Rectangle {
+                if w.kind == WidgetKind.assets: Rectangle {
                     init => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                     changed absolute-position => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
                     changed width => { root.drop-area(root.row-offset + wi, self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
@@ -356,19 +356,19 @@ export component ToolPanel inherits Rectangle {
         padding: Tokens.dense(8px);
         spacing: Tokens.dense(6px);
         for w in root.footer: VerticalLayout {
-            if w.kind == 0: Caption { text: w.label; }
-            if w.kind == 1: Hint { text: w.label; }
-            if w.kind == 2: ComboBox {
+            if w.kind == WidgetKind.caption: Caption { text: w.label; }
+            if w.kind == WidgetKind.hint: Hint { text: w.label; }
+            if w.kind == WidgetKind.menu: ComboBox {
                 model: w.options;
                 current-index <=> w.selected;
                 selected => { root.menu(w.id, self.current-index); root.done(); }
             }
-            if w.kind == 4: Button {
+            if w.kind == WidgetKind.button: Button {
                 text: w.label;
                 enabled: w.enabled;
                 clicked => { root.button(w.id); root.done(); }
             }
-            if w.kind == 11: ChoiceRow {
+            if w.kind == WidgetKind.choice: ChoiceRow {
                 label: w.label;
                 options: w.options;
                 selected: w.selected;

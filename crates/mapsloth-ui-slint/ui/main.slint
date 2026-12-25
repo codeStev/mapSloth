@@ -1,7 +1,7 @@
 // MapSloth main window (ADR-0015). The map is drawn by our OpenGL renderer
 // underneath this UI; the map area is transparent so it shows through.
 import { Button, Caption, Heading, CheckBox, DockDivider, DockHeader, Icon, IconButton, MenuBarItem, MenuSurface, ScrollArea, ScrollArea as ScrollView, KeyCap, SearchField, SectionTitle, Select as ComboBox, Slider, SpinBox, StatusItem, Tab, TextField as LineEdit, ToolButton, Tokens, TreeRow, VerticalTab } from "@sloth-ui/components.slint";
-import { AssetPlace, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
+import { AssetPlace, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow, LegendRow, StatusPart, StatusWord, VttRow } from "types.slint";
 import { FilePlaces, MenuEntry, MenuLine, Swatch } from "widgets.slint";
 import { ToolPanel } from "tool-panel.slint";
 import { AssetBrowser, StampBrowser } from "asset-browser.slint";
@@ -14,7 +14,7 @@ import { CollectionPanel, CollectionRow, CollectionState } from "collection.slin
 // The Rust side builds these (`generated::…`).
 export { CollectionRow, CollectionState }
 export { PrintState, PrintLevelRow, PreviewPage, PreviewStroke, PreviewText }
-export { Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, IssueBadge, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
+export { Tokens, WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow }
 
 export component MainWindow inherits Window {
     title: root.document-title + " – MapSloth";
@@ -328,19 +328,9 @@ export component MainWindow inherits Window {
     in property <string> plugin-hint;
     // Its name and key for the tool panel's title.
     in property <string> plugin-title;
-    // Overlay of the active tool (path commands in map-area coordinates).
-    in property <string> tool-draft;
-    in property <string> tool-dots;
-    in property <string> tool-next;
-    in property <string> tool-highlight;
-    in property <string> tool-warning;
-    in property <string> tool-notice;
-    in property <string> tool-brush;
-    // How far the brush's soft edge reaches (fainter).
-    in property <string> tool-brush-edge;
+    // Overlay of the active tool.
+    in property <OverlayPaths> tool-paths;
     in property <[ToolLabel]> tool-labels;
-    in property <string> tool-selection;
-    in property <string> tool-guides;
     // A see-through image of the overlay: size and the point placed at
     // (x, y) (cells), turn, pixels per cell; (x, y) in map-area coordinates.
     in property <bool> tool-image-visible;
@@ -1634,105 +1624,105 @@ export component MainWindow inherits Window {
                             stroke: Tokens.canvas-select;
                             stroke-width: 2px;
                         }
-                        if root.tool-selection != "": Path {
+                        if root.tool-paths.selection != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-selection;
+                            commands: root.tool-paths.selection;
                             fill: Tokens.canvas-select.with-alpha(0.125);
                             stroke: Tokens.canvas-select;
                             stroke-width: 1px;
                         }
-                        if root.tool-guides != "": Path {
+                        if root.tool-paths.guides != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-guides;
+                            commands: root.tool-paths.guides;
                             stroke: Tokens.canvas-draft;
                             stroke-width: 1px;
                         }
-                        if root.tool-brush-edge != "": Path {
+                        if root.tool-paths.brush-edge != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-brush-edge;
+                            commands: root.tool-paths.brush-edge;
                             stroke: Tokens.canvas-brush-edge;
                             stroke-width: 1px;
                         }
-                        if root.tool-brush != "": Path {
+                        if root.tool-paths.brush != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-brush;
+                            commands: root.tool-paths.brush;
                             stroke: Tokens.canvas-brush;
                             stroke-width: 1.5px;
                         }
-                        if root.tool-warning != "": Path {
+                        if root.tool-paths.warning != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-warning;
+                            commands: root.tool-paths.warning;
                             stroke: Tokens.canvas-warning;
                             stroke-width: 4px;
                         }
-                        if root.tool-notice != "": Path {
+                        if root.tool-paths.notice != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-notice;
+                            commands: root.tool-paths.notice;
                             stroke: Tokens.canvas-notice;
                             stroke-width: 5px;
                         }
-                        if root.tool-highlight != "": Path {
+                        if root.tool-paths.highlight != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-highlight;
+                            commands: root.tool-paths.highlight;
                             stroke: Tokens.canvas-select;
                             stroke-width: 2px;
                         }
-                        if root.tool-next != "": Path {
+                        if root.tool-paths.next != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-next;
+                            commands: root.tool-paths.next;
                             stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                             opacity: 0.6;
                         }
-                        if root.tool-draft != "": Path {
+                        if root.tool-paths.draft != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-draft;
+                            commands: root.tool-paths.draft;
                             stroke: Tokens.canvas-draft;
                             stroke-width: 2px;
                         }
-                        if root.tool-dots != "": Path {
+                        if root.tool-paths.dots != "": Path {
                             x: 0; y: 0;
                             width: parent.width;
                             height: parent.height;
                             viewbox-width: self.width / 1px;
                             viewbox-height: self.height / 1px;
-                            commands: root.tool-dots;
+                            commands: root.tool-paths.dots;
                             fill: Tokens.canvas-draft;
                             stroke: Tokens.canvas-draft-dot;
                             stroke-width: 1px;
