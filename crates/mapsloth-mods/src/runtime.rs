@@ -39,6 +39,8 @@ pub struct WasmModRuntime {
     open_library: OpenLibrary,
     new_ids: NewIds,
     logs: Mutex<BTreeMap<String, Log>>,
+    /// The clock that stops slow mods runs ([`WasmModRuntime::run_clock`]).
+    clock: Mutex<bool>,
 }
 
 impl WasmModRuntime {
@@ -73,8 +75,24 @@ impl WasmModRuntime {
     ) -> Result<Self, String> {
         config.epoch_interruption(true);
         let engine = Engine::new(&config).map_err(|e| e.to_string())?;
-        // Ticks as long as the engine is there.
-        let weak = engine.weak();
+        Ok(Self {
+            folder,
+            engine,
+            open_library,
+            new_ids,
+            logs: Mutex::default(),
+            clock: Mutex::default(),
+        })
+    }
+
+    /// Starts the clock with the first mod; without mods nothing wakes the
+    /// device. It ticks as long as the engine is there.
+    fn run_clock(&self) -> io::Result<()> {
+        let mut runs = self.clock.lock().unwrap_or_else(PoisonError::into_inner);
+        if *runs {
+            return Ok(());
+        }
+        let weak = self.engine.weak();
         thread::Builder::new()
             .name("mod-clock".into())
             .spawn(move || {
@@ -83,15 +101,9 @@ impl WasmModRuntime {
                     drop(engine);
                     thread::sleep(Duration::from_millis(TICK));
                 }
-            })
-            .map_err(|e| e.to_string())?;
-        Ok(Self {
-            folder,
-            engine,
-            open_library,
-            new_ids,
-            logs: Mutex::default(),
-        })
+            })?;
+        *runs = true;
+        Ok(())
     }
 
     fn path(&self, id: &str) -> Result<PathBuf, ModError> {
@@ -201,6 +213,7 @@ impl ModRuntime for WasmModRuntime {
                 more.key()
             )));
         }
+        self.run_clock().map_err(|e| ModError::Io(e.to_string()))?;
         let module = self.compile(id, &code, &info.capabilities)?;
         parts::of(&info, &Shared::new(module))
     }

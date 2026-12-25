@@ -108,7 +108,7 @@ lewton = "0.10"
 sha2 = "0.11.3"
 # Runs mods (ADR-0134): Cranelift compiles them, for the CPU or, on
 # Android, for Wasmtime's interpreter Pulley.
-wasmtime = { version = "48.0.12", default-features = false, features = ["runtime", "std", "cranelift", "component-model", "pulley"] }
+wasmtime = { version = "36.0.25", default-features = false, features = ["runtime", "std", "cranelift", "component-model", "pulley"] }
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"
 tempfile = "3"
