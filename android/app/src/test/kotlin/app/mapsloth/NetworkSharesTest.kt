@@ -54,9 +54,16 @@ private class FakeServer(private val files: File) : ShareClient {
     var secretive = false
     var asked = 0
 
+    /** How many of the next questions get no answer. */
+    @Volatile var hiccups = 0
+
+    /** Android refuses to use the network there. */
+    @Volatile var askedOnMainThread = false
+
     private fun file(server: Server, path: String): File {
         asked++
-        if (down) throw OfflineException("no route")
+        if (Looper.myLooper() == Looper.getMainLooper()) askedOnMainThread = true
+        if (down || hiccups-- > 0) throw OfflineException("no route")
         if (server.password != "secret") throw IOException("wrong password")
         return existing(path)
     }
@@ -217,10 +224,14 @@ class NetworkSharesTest {
         assertEquals("234", shares.read(address, 2, 3).decodeToString())
         assertThrows(FileNotFoundException::class.java) { shares.size("smb://other/maps/a") }
 
+        server.hiccups = 1
+        assertEquals("Wi-Fi dropped out for a moment", 10L, shares.size(address))
+        assertEquals(emptyList<String>(), said)
+
         server.down = true
         server.asked = 0
         repeat(5) { assertThrows(OfflineException::class.java) { shares.size(address) } }
-        assertEquals(1, server.asked)
+        assertEquals("once more after a moment, then not again", 2, server.asked)
         assertEquals(1, said.size)
 
         server.down = false
@@ -239,7 +250,8 @@ class NetworkSharesTest {
         val pack = "maps/packs/scenario.dungeondraft_pack"
         scenarioPack.copyTo(File(files, pack))
         val data = ApplicationProvider.getApplicationContext<Context>().filesDir
-        val core = testCore(data, tmp.newFolder("maps"), shares = FakeServer(files))
+        val server = FakeServer(files)
+        val core = testCore(data, tmp.newFolder("maps"), shares = server)
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
         press("create-map")
@@ -253,8 +265,10 @@ class NetworkSharesTest {
             waitFor { compose.onAllNodesWithTag("share-entry:$entry").fetchSemanticsNodes().isNotEmpty() }
             press("share-entry:$entry")
         }
+        server.askedOnMainThread = false
         press("share-import")
         waitFor { core.library?.assets?.isNotEmpty() == true }
+        assertFalse("packs are read on the main thread", server.askedOnMainThread)
         assertEquals(listOf(pack), core.shares.all.single().places)
     }
 
@@ -269,7 +283,7 @@ class NetworkSharesTest {
         for (file in packs + "$folder/c.zip") File(files, file).writeText("0123456789")
         val shares = NetworkShares(FakeServer(files), MemoryVault(), {}, Dispatchers.Unconfined) {}
         runBlocking { shares.connect("192.168.178.20/$folder", "", "me", "secret") }
-        compose.setContent { MapSlothTheme { SharesDialog(shares, importing = false) {} } }
+        compose.setContent { MapSlothTheme { SharesDialog(shares, importing = null) {} } }
         packs.forEach { compose.onNodeWithTag("share-entry:$it").assertIsDisplayed() }
         press("share-entry:${packs[2]}")
         compose.onNodeWithTag("share-entries").performScrollToNode(hasTestTag("share-entry:$folder/c.zip"))

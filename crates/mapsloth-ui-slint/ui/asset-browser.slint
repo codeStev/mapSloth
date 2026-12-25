@@ -77,8 +77,10 @@ export component AssetBrowser inherits HorizontalLayout {
     in property <[AssetRow]> rows;
     in property <string> count;
     in property <string> selected;
-    // An import runs: the import buttons wait.
+    // An import runs: the import buttons wait, and how far it is (0 to 1).
     in property <bool> importing;
+    in property <string> import-text;
+    in property <float> import-share;
     // Scroll position of the grid (0 = top).
     in-out property <length> scroll <=> grid.scroll;
     // Browse tree: whether it is open, its rows and the active filters.
@@ -151,6 +153,21 @@ export component AssetBrowser inherits HorizontalLayout {
                 spacing: Tokens.dense(6px);
                 Button { text: "Import packs…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-packs(); } }
                 Button { text: "Folder…"; enabled: !root.importing; horizontal-stretch: 1; clicked => { root.import-folder(); } }
+            }
+            if root.importing: VerticalLayout {
+                spacing: Tokens.dense(4px);
+                Text { text: root.import-text; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+                Rectangle {
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Tokens.line;
+                    Rectangle {
+                        x: 0;
+                        width: parent.width * clamp(root.import-share, 0, 1);
+                        border-radius: 2px;
+                        background: Tokens.rune;
+                    }
+                }
             }
             // The colour palette.
             @children

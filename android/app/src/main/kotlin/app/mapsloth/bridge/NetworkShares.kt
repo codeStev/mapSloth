@@ -18,6 +18,9 @@ private const val SMB_PORT = "445"
 /** How long an unreachable server isn't asked again: each try takes seconds, and a map has many images. */
 private const val PAUSE_MILLIS = 30_000L
 
+/** How long a server that didn't answer gets before it counts as unreachable: Wi-Fi drops out for moments. */
+private const val HICCUP_MILLIS = 2_000L
+
 /** A server the user connected to, and what was imported from it: paths of folders and packs. */
 data class KnownServer(val server: Server, val places: List<String>)
 
@@ -54,7 +57,7 @@ class NetworkShares(
     var busy by mutableStateOf(false)
         private set
 
-    /** How the last question went, if there is something to say. */
+    /** What is being done, or how the last question went, if there is something to say. */
     var note by mutableStateOf<String?>(null)
         private set
 
@@ -116,7 +119,7 @@ class NetworkShares(
     /** The library skips the packs it has. */
     private suspend fun import(server: Server, places: List<String>): Boolean {
         var packs = emptyList<String>()
-        asking {
+        asking("Looking for packs…") {
             packs = withContext(io) { places.flatMap { packsAt(server, it) } }.distinct()
             offline.remove(server.host)
             if (packs.isEmpty()) {
@@ -158,13 +161,14 @@ class NetworkShares(
         names.ifEmpty { throw e }.map { ShareEntry(it, it, folder = true) }
     }
 
-    /** Runs [ask] unless a server is being asked already; what goes wrong is the [note]. */
-    private suspend fun asking(ask: suspend () -> Unit) {
+    /** Runs [ask] unless a server is being asked already; meanwhile the [note] is [doing], then what went wrong. */
+    private suspend fun asking(doing: String? = null, ask: suspend () -> Unit) {
         if (busy) return
         busy = true
-        note = null
+        note = doing
         try {
             ask()
+            if (note == doing) note = null
         } catch (e: IOException) {
             note = e.message
         } catch (e: GeneralSecurityException) {
@@ -199,7 +203,7 @@ class NetworkShares(
             throw OfflineException("${server.host} can't be reached")
         }
         try {
-            return ask(server, path).also { offline.remove(server.host) }
+            return patiently { ask(server, path) }.also { offline.remove(server.host) }
         } catch (e: OfflineException) {
             if (offline.put(server.host, SystemClock.elapsedRealtime()) == null) {
                 say(
@@ -209,6 +213,14 @@ class NetworkShares(
             }
             throw e
         }
+    }
+
+    /** Asks once more after a moment if the server can't be reached: an import would fail for all packs left. */
+    private fun <T> patiently(ask: () -> T): T = try {
+        ask()
+    } catch (_: OfflineException) {
+        Thread.sleep(HICCUP_MILLIS)
+        ask()
     }
 
     private fun located(address: String): Pair<Server, String> = all.firstNotNullOfOrNull { known ->

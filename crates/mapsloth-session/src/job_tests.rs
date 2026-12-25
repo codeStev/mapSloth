@@ -4,7 +4,11 @@ use std::path::PathBuf;
 
 use mapsloth_application::testing::EmptyAssetLibrary;
 
-use crate::{Answer, Event, Intent, PathRequest, tests::Fixture};
+use crate::{
+    Answer, Event, Intent, PathRequest,
+    import::import_all,
+    tests::{Fixture, PackLibrary},
+};
 
 fn status(f: &mut Fixture) -> String {
     f.session.take_status().unwrap_or_default()
@@ -145,12 +149,16 @@ fn packs_are_imported_one_after_another_with_progress() {
     ];
     f.send(Intent::Answer(Answer::Paths(packs)));
     assert!(f.session.importing());
-    assert_eq!(status(&mut f), "Importing 2 sources…");
+    assert_eq!(status(&mut f), "Looking at 2 sources…");
+    assert_eq!(f.session.import_view().unwrap().share, None);
     let seen = statuses_until(&mut f, 1);
     assert_eq!(
         seen.last().unwrap(),
         "Imported 1 source, 2 new assets – 1 failed: broken.dungeondraft_pack: could not read asset files: not a pack"
     );
+    let result = f.session.import_view().expect("the result stays");
+    assert!(!result.running);
+    assert_eq!(&result.text, seen.last().unwrap());
     // One poll applies all news; the UI shows the newest line.
     assert!(
         f.changed.load(std::sync::atomic::Ordering::SeqCst) >= 3,
@@ -158,6 +166,21 @@ fn packs_are_imported_one_after_another_with_progress() {
     );
     let events = f.send(Intent::Poll);
     assert!(events.is_empty(), "applied once: {events:?}");
+}
+
+#[test]
+fn an_import_tells_how_much_of_all_packs_is_done() {
+    let packs = ["a", "b"].map(|n| PathBuf::from(format!("/p/{n}")));
+    let mut told = Vec::new();
+    let result = import_all(&packs, &mut PackLibrary, &mut |text, share| {
+        told.push((text, share));
+    });
+    let shares: Vec<f32> = told.iter().map(|(_, share)| *share).collect();
+    // Each pack's start, then its two steps.
+    assert_eq!(shares, [0.0, 0.25, 0.5, 0.5, 0.75, 1.0]);
+    assert_eq!(told[0].0, "Importing a (1/2)…");
+    assert_eq!(told[4].0, "Importing b (2/2): 1 of 2 assets");
+    assert_eq!(result, "Imported 2 sources, 4 new assets");
 }
 
 #[test]
@@ -196,6 +219,8 @@ fn packs_asking_not_to_be_read_are_listed_once_and_never_refused() {
         PathBuf::from("/p/nope-b.dungeondraft_pack"),
     ];
     let asked = f.send(Intent::Answer(Answer::Paths(picked.clone())));
+    assert!(asked.is_empty(), "the packs are read on a job: {asked:?}");
+    let asked = f.wait_for_jobs(1);
     assert_eq!(
         asked,
         vec![Event::AskImportRestricted {
@@ -210,6 +235,7 @@ fn packs_asking_not_to_be_read_are_listed_once_and_never_refused() {
     assert!(!f.session.importing());
     f.send(Intent::ImportPacks);
     f.send(Intent::Answer(Answer::Paths(picked)));
+    f.wait_for_jobs(2);
     f.send(Intent::Answer(Answer::ImportRestricted(true)));
     assert!(f.session.importing(), "imported anyway (ADR-0031)");
     let seen = statuses_until(&mut f, 1);

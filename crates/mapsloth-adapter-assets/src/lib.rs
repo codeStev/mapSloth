@@ -14,6 +14,7 @@ use std::{
     io::Cursor,
     path::Path,
     sync::{Mutex, PoisonError, mpsc},
+    time::{Duration, Instant},
 };
 
 use cache::ImageStore;
@@ -59,6 +60,9 @@ impl SqliteAssetLibrary {
     }
 }
 
+/// How often progress is told: packs on a network share are slow to read.
+const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+
 /// Hashes and measures every asset in parallel. Assets that aren't decodable
 /// images are skipped. `progress(done, total)` runs on the calling thread.
 fn hash_assets(
@@ -92,10 +96,13 @@ fn hash_assets(
             });
         }
         drop(tx);
+        progress(0, total);
+        let mut told = Instant::now();
         let mut done = 0;
         for row in rx {
             done += 1;
-            if done % 256 == 0 || done == total {
+            if done == total || told.elapsed() >= PROGRESS_EVERY {
+                told = Instant::now();
                 progress(done, total);
             }
             if let Some(row) = row? {

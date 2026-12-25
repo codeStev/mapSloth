@@ -27,6 +27,7 @@ import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.CollectionView
 import uniffi.mapsloth_session.Command
 import uniffi.mapsloth_session.Event
+import uniffi.mapsloth_session.ImportView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.NoteMark
@@ -218,6 +219,21 @@ class Core(
     /** The library as the session narrowed it, while the sheet is open. */
     var library by mutableStateOf<LibraryView?>(null)
         private set
+
+    /** The import running, or how the last one went until it was seen. */
+    var importing by mutableStateOf<ImportView?>(null)
+        private set
+
+    /** The finished import whose result was seen. */
+    private var importSeen: ImportView? = null
+
+    /** The library was closed: a result it showed doesn't show again. */
+    fun importSeen() {
+        if (importing?.running == false) {
+            importSeen = importing
+            importing = null
+        }
+    }
 
     /** Whose file the inspector shows, and where it is (`null`: nobody's). */
     var file by mutableStateOf<FileView?>(null)
@@ -492,6 +508,10 @@ class Core(
         notes = session.notes()
         toolWheel = session.toolWheel()
         if (light) return
+        val import = session.importView()
+        // The next import may end the same way.
+        if (import?.running == true) importSeen = null
+        importing = import?.takeIf { it != importSeen }
         if (libraryOpen) {
             library = session.library()
             stamps = session.stamps()

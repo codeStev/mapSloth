@@ -20,10 +20,10 @@ pub use look::{ThemeColors, ThemeRow};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, CollectionView, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event,
-    FilterRow, FrameInputs, GRIDS, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields,
-    LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView, PrintForm,
-    PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo,
-    ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
+    FilterRow, FrameInputs, GRIDS, ImportView, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
+    LevelFields, LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PaletteRow, Pixels, PortalView,
+    PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer,
+    ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
         LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
@@ -171,8 +171,6 @@ pub struct LibraryView {
     pub revision: u64,
     /// Counts up when the grid should show its top (a new search).
     pub top: u64,
-    /// Packs or images are being imported (another import has to wait).
-    pub importing: bool,
     /// Only the active tool's kind of assets.
     pub for_tool: bool,
     /// Only the assets picked lately.
@@ -643,13 +641,17 @@ impl MapSloth {
             assets: s.assets_shown().to_vec(),
             revision: s.assets_revision(),
             top: state.library_top,
-            importing: s.importing(),
             for_tool: s.library_for_tool(),
             recent: s.library_recent(),
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
             filters: s.filters().summary(),
             browse: s.filter_rows(),
         }
+    }
+
+    /// The import running, or how the last one went.
+    pub fn import_view(&self) -> Option<ImportView> {
+        self.state().session.import_view().cloned()
     }
 
     /// The saved stamps, as the Stamps tab shows them.
