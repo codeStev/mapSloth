@@ -1,0 +1,287 @@
+// The pack builder (ADR-0131): an asset pack from images and folders. The
+// session keeps the pack; `src/pack.rs` fills this.
+
+import { Button, Caption, CheckBox, Heading, MenuSurface, ScrollArea, SectionTitle, Select, TextField, Tokens } from "@sloth-ui/components.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct PackRow {
+    name: string,
+    // Category and tags.
+    meta: string,
+    picked: bool,
+}
+
+export struct PackTagSet {
+    name: string,
+    tags: string,
+}
+
+export global PackState {
+    // What the pack says about itself.
+    in-out property <string> name;
+    in-out property <string> version;
+    in-out property <string> author;
+    in-out property <string> license;
+    in-out property <string> license-url;
+    in-out property <bool> commercial-maps;
+    in-out property <bool> vtt-export-baked;
+    in-out property <bool> embed-in-shared-files;
+    in-out property <bool> redistribution;
+    // Its images, and what the picked ones have in common.
+    in property <[PackRow]> rows;
+    in property <int> picked;
+    in property <image> picture;
+    in property <[string]> categories;
+    in-out property <int> category: -1;
+    in-out property <string> picked-name;
+    in-out property <string> picked-tags;
+    // Name and tags as the session has them (typed ones differ).
+    in property <string> known-name;
+    in property <string> known-tags;
+    in-out property <bool> colorable;
+    in-out property <bool> wall-mounted;
+    in property <[PackTagSet]> tag-sets;
+    // What just happened, how far it is (below 0: can't be told).
+    in property <string> note;
+    in property <float> share: -1;
+    in property <bool> busy;
+    in property <bool> unsaved;
+    // The library imports the pack once it is saved.
+    in-out property <bool> import: true;
+    callback opened();
+    callback new();
+    callback open-file();
+    callback add-images();
+    callback add-folder();
+    callback pick(int, bool);
+    callback pick-all(bool);
+    callback form-edited();
+    callback rename(string);
+    callback set-category(int);
+    callback set-tags(string);
+    callback set-colorable(bool);
+    callback set-wall-mounted(bool);
+    callback remove();
+    callback set-tag-set(string, string);
+    callback save();
+    callback save-dungeondraft();
+
+    // Hands over a name or tags typed but not entered yet.
+    public function apply() {
+        if self.picked == 1 && self.picked-name != self.known-name { self.rename(self.picked-name); }
+        if self.picked > 0 && self.picked-tags != self.known-tags { self.set-tags(self.picked-tags); }
+    }
+}
+
+component Labelled inherits HorizontalLayout {
+    in property <string> name;
+    spacing: Tokens.dense(8px);
+    Text { width: 64px; text: root.name; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; }
+    @children
+}
+
+component ImageRow inherits Rectangle {
+    in property <PackRow> item;
+    callback clicked();
+    callback toggled();
+    height: Tokens.dense(34px);
+    border-radius: Tokens.radius-md;
+    background: item.picked ? Tokens.moss-wash : (touch.has-hover ? Tokens.raised : transparent);
+    accessible-role: list-item;
+    accessible-label: item.name;
+    accessible-item-selected: item.picked;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: Tokens.dense(6px);
+        padding-right: Tokens.dense(10px);
+        spacing: Tokens.dense(6px);
+        VerticalLayout {
+            alignment: center;
+            CheckBox { checked: root.item.picked; toggled => { root.toggled(); } }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text { text: root.item.name; color: Tokens.ink; font-size: 12px; overflow: elide; }
+            Text { text: root.item.meta; color: Tokens.ink-muted; font-size: 11px; overflow: elide; }
+        }
+    }
+}
+
+component PickedImages inherits VerticalLayout {
+    spacing: Tokens.dense(6px);
+    SectionTitle { text: PackState.picked == 1 ? "PICKED IMAGE" : PackState.picked == 0 ? "PICKED IMAGES" : PackState.picked + " PICKED IMAGES"; }
+    if PackState.picked == 0: Caption { text: "Pick images on the left to name and tag them: a click picks one, the boxes several."; }
+    if PackState.picked > 0: HorizontalLayout {
+        spacing: Tokens.dense(10px);
+        Rectangle {
+            width: 96px;
+            height: 96px;
+            border-radius: Tokens.radius-md;
+            background: Tokens.raised;
+            Image { width: 88px; height: 88px; source: PackState.picture; image-fit: contain; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Tokens.dense(6px);
+            alignment: start;
+            if PackState.picked == 1: TextField {
+                accessible-label: "Image name";
+                text <=> PackState.picked-name;
+                placeholder-text: "Name";
+                accepted => { PackState.apply(); }
+                changed has-focus => { if !self.has-focus { PackState.apply(); } }
+            }
+            Select {
+                model: PackState.categories;
+                current-index <=> PackState.category;
+                selected => { PackState.set-category(PackState.category); }
+            }
+            TextField {
+                accessible-label: "Image tags";
+                text <=> PackState.picked-tags;
+                placeholder-text: "Tags, with commas";
+                accepted => { PackState.apply(); }
+                changed has-focus => { if !self.has-focus { PackState.apply(); } }
+            }
+        }
+    }
+    if PackState.picked > 0: HorizontalLayout {
+        spacing: Tokens.dense(12px);
+        CheckBox { text: "Colorable"; checked <=> PackState.colorable; toggled => { PackState.set-colorable(PackState.colorable); } }
+        CheckBox { text: "Hangs on walls"; checked <=> PackState.wall-mounted; toggled => { PackState.set-wall-mounted(PackState.wall-mounted); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "Take out"; kind: "danger"; clicked => { PackState.remove(); } }
+    }
+    if PackState.picked > 1: Caption { text: "Changes go to all of them. The tags are the ones all have; other tags stay."; }
+}
+
+component AboutThePack inherits VerticalLayout {
+    spacing: Tokens.dense(6px);
+    SectionTitle { text: "THE PACK"; }
+    Labelled {
+        name: "Name";
+        TextField { accessible-label: "Pack name"; horizontal-stretch: 1; text <=> PackState.name; placeholder-text: "e.g. Mossy ruins"; edited => { PackState.form-edited(); } }
+    }
+    Labelled {
+        name: "Version";
+        TextField { width: 80px; accessible-label: "Pack version"; text <=> PackState.version; edited => { PackState.form-edited(); } }
+        Text { text: "Author"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; }
+        TextField { horizontal-stretch: 1; accessible-label: "Pack author"; text <=> PackState.author; edited => { PackState.form-edited(); } }
+    }
+    Labelled {
+        name: "License";
+        TextField { horizontal-stretch: 1; accessible-label: "Pack license"; text <=> PackState.license; placeholder-text: "in a few words, e.g. CC BY 4.0"; edited => { PackState.form-edited(); } }
+    }
+    Labelled {
+        name: "Its page";
+        TextField { horizontal-stretch: 1; accessible-label: "License page"; text <=> PackState.license-url; placeholder-text: "https://…"; edited => { PackState.form-edited(); } }
+    }
+    CheckBox { text: "Maps made with it may be sold"; checked <=> PackState.commercial-maps; toggled => { PackState.form-edited(); } }
+    CheckBox { text: "Maps may be exported to a VTT (baked into the image)"; checked <=> PackState.vtt-export-baked; toggled => { PackState.form-edited(); } }
+    CheckBox { text: "Its images may go into shared files as they are"; checked <=> PackState.embed-in-shared-files; toggled => { PackState.form-edited(); } }
+    CheckBox { text: "The pack may be passed on"; checked <=> PackState.redistribution; toggled => { PackState.form-edited(); } }
+}
+
+component TagSets inherits VerticalLayout {
+    spacing: Tokens.dense(6px);
+    SectionTitle { text: "TAG SETS"; }
+    Caption { text: "Tags that belong together, to browse by. A set without tags goes."; }
+    for set in PackState.tag-sets: Labelled {
+        name: set.name;
+        TextField { horizontal-stretch: 1; text: set.tags; accepted(tags) => { PackState.set-tag-set(set.name, tags); } }
+    }
+    HorizontalLayout {
+        spacing: Tokens.dense(8px);
+        set-name := TextField { width: 110px; accessible-label: "New tag set"; placeholder-text: "New set"; }
+        set-tags := TextField { horizontal-stretch: 1; accessible-label: "Its tags"; placeholder-text: "Its tags, with commas"; }
+        Button {
+            text: "Add";
+            enabled: set-name.text != "" && set-tags.text != "";
+            clicked => {
+                PackState.set-tag-set(set-name.text, set-tags.text);
+                set-name.text = "";
+                set-tags.text = "";
+            }
+        }
+    }
+}
+
+export component PackBuilderDialog inherits PopupWindow {
+    // Closed: the keys go back to the map.
+    callback done();
+    // The window's room.
+    in property <length> room-width;
+    in property <length> room-height;
+
+    width: min(860px, root.room-width - 40px);
+    height: min(680px, root.room-height - 60px);
+    close-policy: no-auto-close;
+    MenuSurface {
+        width: 100%;
+        height: 100%;
+        VerticalLayout {
+            padding: Tokens.dense(12px);
+            spacing: Tokens.dense(10px);
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Heading { text: PackState.unsaved ? "Pack builder · unsaved" : "Pack builder"; horizontal-stretch: 1; }
+                Button { text: "New"; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.new(); } }
+                Button { text: "Open…"; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.open-file(); } }
+                Button { text: "Close"; clicked => { PackState.apply(); root.close(); root.done(); } }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(14px);
+                vertical-stretch: 1;
+                VerticalLayout {
+                    width: 300px;
+                    spacing: Tokens.dense(6px);
+                    HorizontalLayout {
+                        spacing: Tokens.dense(6px);
+                        Button { horizontal-stretch: 1; text: "Add images…"; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.add-images(); } }
+                        Button { horizontal-stretch: 1; text: "Add folder…"; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.add-folder(); } }
+                    }
+                    HorizontalLayout {
+                        spacing: Tokens.dense(6px);
+                        Text { horizontal-stretch: 1; text: PackState.rows.length + (PackState.rows.length == 1 ? " image" : " images"); color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; }
+                        Button { text: "Pick all"; enabled: PackState.rows.length > 0; clicked => { PackState.apply(); PackState.pick-all(true); } }
+                        Button { text: "None"; enabled: PackState.picked > 0; clicked => { PackState.apply(); PackState.pick-all(false); } }
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for row[i] in PackState.rows: ImageRow {
+                            item: row;
+                            clicked => { PackState.apply(); PackState.pick(i, false); }
+                            toggled => { PackState.apply(); PackState.pick(i, true); }
+                        }
+                    }
+                }
+                ScrollArea {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding-right: Tokens.dense(12px);
+                        spacing: Tokens.dense(16px);
+                        alignment: start;
+                        PickedImages { }
+                        AboutThePack { }
+                        TagSets { }
+                    }
+                }
+            }
+            if PackState.share >= 0: Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Tokens.raised;
+                Rectangle { x: 0; width: parent.width * PackState.share; border-radius: 2px; background: Tokens.moss; }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { horizontal-stretch: 1; text: PackState.note; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                CheckBox { text: "Add it to my library"; checked <=> PackState.import; }
+                Button { text: "Save for Dungeondraft…"; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.save-dungeondraft(); } }
+                Button { text: "Save"; primary: true; enabled: !PackState.busy; clicked => { PackState.apply(); PackState.save(); } }
+            }
+        }
+    }
+}
