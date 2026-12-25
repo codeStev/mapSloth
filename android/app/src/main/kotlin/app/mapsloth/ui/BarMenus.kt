@@ -39,31 +39,47 @@ val VIEW = listOf(
     ViewSwitch("snap-objects", "Snap to objects", { it.snapObjects }) { it.copy(snapObjects = !it.snapObjects) },
 )
 
-/** What the map shows, and the theme; stays open while they are changed. */
+/** What the map shows, and the theme. */
 @Composable
 fun ViewMenu(core: Core) {
     var open by remember { mutableStateOf(false) }
     Box {
         TextButton(onClick = { open = true }, Modifier.testTag("view")) { Text("View") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (switch in VIEW) {
-                DropdownMenuItem(
-                    text = { Text(switch.label) },
-                    onClick = { core.show(switch.flip(core.switches)) },
-                    modifier = Modifier.testTag(switch.tag),
-                    trailingIcon = { Switch(checked = switch.on(core.switches), onCheckedChange = null) },
-                )
-            }
-            HorizontalDivider()
-            for (theme in core.look.themes) {
-                DropdownMenuItem(
-                    text = { Text(theme.name) },
-                    onClick = { core.look.choose(theme.id) },
-                    modifier = Modifier.testTag("theme:${theme.id}"),
-                    trailingIcon = { RadioButton(selected = theme.chosen, onClick = null) },
-                )
-            }
+        ViewEntries(core, open) { open = false }
+    }
+}
+
+/** The View menu's entries, while it is [open]; it stays open while they are changed. */
+@Composable
+private fun ViewEntries(core: Core, open: Boolean, onClose: () -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onClose) {
+        for (switch in VIEW) {
+            DropdownMenuItem(
+                text = { Text(switch.label) },
+                onClick = { core.show(switch.flip(core.switches)) },
+                modifier = Modifier.testTag(switch.tag),
+                trailingIcon = { Switch(checked = switch.on(core.switches), onCheckedChange = null) },
+            )
         }
+        HorizontalDivider()
+        for (theme in core.look.themes) {
+            DropdownMenuItem(
+                text = { Text(theme.name) },
+                onClick = { core.look.choose(theme.id) },
+                modifier = Modifier.testTag("theme:${theme.id}"),
+                trailingIcon = { RadioButton(selected = theme.chosen, onClick = null) },
+            )
+        }
+    }
+}
+
+/** [MoreMenu] with the View menu as its first entry, for a bar without room for both (ADR-0130). */
+@Composable
+fun MoreAndViewMenu(core: Core, entries: List<MenuEntry>) {
+    var view by remember { mutableStateOf(false) }
+    Box {
+        MoreMenu(listOf(MenuEntry("view", "View…") { view = true }) + entries)
+        ViewEntries(core, view) { view = false }
     }
 }
 

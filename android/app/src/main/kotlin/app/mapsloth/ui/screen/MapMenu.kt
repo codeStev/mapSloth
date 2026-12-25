@@ -23,3 +23,9 @@ internal fun more(core: Core, window: MapWindow): List<MenuEntry> = listOfNotNul
     MenuEntry("map-settings", "Map settings…") { window.settings = true },
     entry(core, "checklist", "check"),
 )
+
+/** What a phone's bar has no room for besides (ADR-0130). */
+internal fun moreOnPhone(core: Core, window: MapWindow): List<MenuEntry> = listOf(
+    MenuEntry("save", "Save") { core.send(Intent.SaveMap) },
+    MenuEntry("export", "Export…") { window.export = true },
+) + more(core, window)
