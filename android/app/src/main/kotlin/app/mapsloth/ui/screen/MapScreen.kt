@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -333,28 +335,44 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** The active tool's hint and Fit. */
+/** Below this height (a phone held sideways) the hint starts folded, so the map stays free. */
+private val LOW_SCREEN = 480.dp
+
+/** The active tool's hint, the snapping switch and Fit. */
 @Composable
 private fun HintPill(core: Core, modifier: Modifier) {
     Row(
-        modifier.clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+        modifier.clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-            .padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 6.dp),
+            .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val hint = core.activeTool?.hint.orEmpty()
-        if (hint.isNotEmpty()) {
-            // Two lines; a tap shows the rest.
-            var whole by remember(hint) { mutableStateOf(false) }
+        val low = LocalWindowInfo.current.containerDpSize.height < LOW_SCREEN
+        // A tap shows all of it, another folds it again.
+        var whole by remember(hint) { mutableStateOf(false) }
+        // The switches get their room first, the hint what is left.
+        if (hint.isNotEmpty() && (whole || !low)) {
             Text(
                 hint,
-                Modifier.testTag("hint").width(360.dp).clickable { whole = !whole },
+                Modifier.testTag("hint").weight(1f, fill = false).widthIn(max = 380.dp)
+                    .clickable { whole = !whole }.padding(horizontal = 10.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = if (whole) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (low && whole) return@Row
+        if (low && hint.isNotEmpty()) {
+            IconButton(onClick = { whole = true }, Modifier.testTag("hint")) {
+                Icon(
+                    pathIcon(AppIcons.HELP),
+                    contentDescription = "How this tool works",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
         val snap = when (core.snapMode) {
             SnapMode.OFF -> "Snap: off"
@@ -364,7 +382,7 @@ private fun HintPill(core: Core, modifier: Modifier) {
         }
         // Grid snapping for moving and drawing; new assets go where they
         // are put (ADR-0097: a switch, as a tablet has no Ctrl).
-        TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap) }
+        TextButton(onClick = { core.nextSnap() }, Modifier.testTag("snap")) { Text(snap, maxLines = 1) }
         IconButton(onClick = { core.send(Intent.FitView) }, Modifier.testTag("fit")) {
             Icon(pathIcon(AppIcons.FIT), contentDescription = "Fit the map", tint = MaterialTheme.colorScheme.onSurface)
         }
