@@ -414,7 +414,10 @@ private fun ToolRail(core: Core, window: MapWindow) {
     ) {
         for ((index, tool) in core.tools.withIndex()) {
             if (index > 0 && core.tools[index - 1].group != tool.group) {
-                HorizontalDivider(Modifier.width(if (low) 32.dp else 48.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(
+                    Modifier.width(if (low) 32.dp else 48.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                )
             }
             val active = tool.id == core.activeTool?.id
             RailItem(tool, active) {
