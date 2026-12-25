@@ -39,14 +39,18 @@ export struct CheckRow { state: int, title: string, detail: string, action: stri
 // `adds`: an entry that adds one (a "+" tile, not removable).
 export struct PanelAsset { image: image, name: string, caption: string, filled: bool, selected: bool, has-dot: bool, dot: color, adds: bool }
 
+// What a control of a tool panel is. `text-area`: a text field of several
+// lines; `number`: a slider plus a field (`text` the shown value,
+// `placeholder` its unit); `slider-row`: sliders side by side (`cells`).
+export enum WidgetKind {
+    caption, hint, menu, slider, button, text-field, text-area, list, assets, image, number, choice, swatches, slider-row,
+}
+
 // One control of a tool panel described by a tool (plugin API, ADR-0036).
-// kind: 0 caption, 1 hint, 2 menu, 3 slider, 4 button, 5 text field,
-// 6 multi-line text, 7 list, 8 assets, 9 image, 10 number (slider plus a
-// field: `text` the shown value, `placeholder` its unit). `drop-hover`: an asset dragged
-// from the browser is over the widget (-1) or over entry n (assets only;
-// -2: neither).
+// `drop-hover`: an asset dragged from the browser is over the widget (-1)
+// or over entry n (assets only; -2: neither).
 export struct PanelWidget {
-    kind: int,
+    kind: WidgetKind,
     id: string,
     label: string,
     text: string,
@@ -58,7 +62,6 @@ export struct PanelWidget {
     value: float,
     enabled: bool,
     rows: [PanelItem],
-    // Sliders side by side (kind 13).
     cells: [PanelCell],
     picture: image,
     rotation: float,
@@ -76,6 +79,22 @@ export struct PanelWidget {
 
 // A Wall check badge at a narrow door (center in map-area coordinates).
 export struct IssueBadge { x: length, y: length, label: string, current: bool }
+
+// What is drawn over the map (path commands in map-area coordinates), by
+// look: the draft and its next part, dots, marked in three ways, the brush
+// with how far its soft edge reaches (fainter), the selection, guides.
+export struct OverlayPaths {
+    draft: string,
+    next: string,
+    dots: string,
+    highlight: string,
+    warning: string,
+    notice: string,
+    brush: string,
+    brush-edge: string,
+    selection: string,
+    guides: string,
+}
 
 // A text of the active tool's overlay (map-area coordinates of its top-left).
 export struct ToolLabel { x: length, y: length, text: string }

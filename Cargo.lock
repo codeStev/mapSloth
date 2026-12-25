@@ -3487,7 +3487,6 @@ dependencies = [
 name = "mapsloth-export-uvtt"
 version = "0.2.0"
 dependencies = [
- "image",
  "mapsloth-application",
  "mapsloth-domain",
  "mapsloth-image-encoding",
@@ -3521,9 +3520,9 @@ name = "mapsloth-mcp"
 version = "0.2.0"
 dependencies = [
  "axum",
- "image",
  "mapsloth-application",
  "mapsloth-domain",
+ "mapsloth-image-encoding",
  "mapsloth-plugin-api",
  "rmcp",
  "schemars",
@@ -3538,6 +3537,7 @@ version = "0.2.0"
 dependencies = [
  "mapsloth-application",
  "mapsloth-domain",
+ "tempfile",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@ use mapsloth_plugin_api::{
 
 use crate::{
     brush::{self, BrushSize},
+    cancel,
     layer_menu::{self, ChosenLayer},
 };
 
@@ -117,12 +118,7 @@ impl Tool for LiquidTool {
 
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
         if key == ToolKey::Escape && self.stroke.take().is_some() {
-            let message = match cx.editor.rollback_transaction() {
-                Ok(()) => "Cancelled".to_string(),
-                Err(e) => format!("Could not cancel: {e}"),
-            };
-            cx.say(message);
-            return Handled::Yes;
+            return cancel(cx);
         }
         self.size.key(key)
     }

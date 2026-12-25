@@ -16,11 +16,11 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, Scene},
 };
 use mapsloth_plugin_api::{
-    AssetItem, Click, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool,
-    ToolContext, ToolKey, ToolSettings, ToolView, Widget,
+    Click, Cursor, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Tool, ToolContext,
+    ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::unit;
+use crate::{cancel, slot, unit};
 
 /// How close (logical pixels) a press must be to a wall, door or door end.
 pub const WALL_REACH: f64 = 8.0;
@@ -44,27 +44,16 @@ const OPENS: [(OpenStyle, &str); 5] = [
     (OpenStyle::Swivel, "Swivels"),
 ];
 
-/// The door image slot `id` showing `art`.
-fn image_slot(id: &str, art: Option<ContentHash>) -> Widget {
-    Widget::Assets {
-        id: id.into(),
-        items: vec![AssetItem {
-            asset: art,
-            caption: "Image".into(),
-            empty: "None – drawn as a gap".into(),
-            ..AssetItem::default()
-        }],
-        empty: String::new(),
-        removable: false,
-        drops: Drops::Items,
-    }
-}
-
 /// The image's controls (`prefix`: `` for new doors, `sel-` for the
 /// selected one): slot, buttons, and how it opens if there is one.
 fn image_widgets(prefix: &str, look: &DoorLook, picked: bool) -> Vec<Widget> {
     let mut out = vec![
-        image_slot(&format!("{prefix}image"), look.art.clone()),
+        slot(
+            &format!("{prefix}image"),
+            "Image",
+            look.art.clone(),
+            "None – drawn as a gap",
+        ),
         Widget::Button {
             id: format!("{prefix}use"),
             label: "Use picked asset".into(),
@@ -399,12 +388,7 @@ impl Tool for DoorTool {
             return Handled::No;
         }
         self.gesture = None;
-        let message = match cx.editor.rollback_transaction() {
-            Ok(()) => "Cancelled".to_string(),
-            Err(e) => format!("Could not cancel: {e}"),
-        };
-        cx.say(message);
-        Handled::Yes
+        cancel(cx)
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

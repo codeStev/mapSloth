@@ -1,4 +1,7 @@
-use super::{super::paper::cells_to_mm, *};
+use super::{
+    super::{model::Line, paper::cells_to_mm, sheets::Sheet},
+    *,
+};
 
 fn level(key: usize, w: f64, h: f64) -> PrintLevel {
     PrintLevel {

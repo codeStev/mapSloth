@@ -247,51 +247,23 @@ impl MapSlothMcp {
                         names.join(", ")
                     ));
                 }
-                let options = BakeOptions {
+                let job = ExportJob {
+                    exporter: exporter.as_ref(),
+                    maps: ports.maps.as_ref(),
+                    assets: &facts,
+                    images: ports.images.as_ref(),
                     pixels_per_cell: ppc,
                 };
-                let baked = for_export(
-                    &scene,
-                    &facts,
-                    ports.images.as_ref(),
-                    options,
-                    exporter.split_overhead(),
-                    exporter.drawn_by_vtt(),
-                );
-                let (levels, art) = match baked {
-                    Ok(baked) => baked,
-                    Err(e) => return fail(e.to_string()),
-                };
-                let started = SystemTime::now();
-                if let Some(dir) = path.parent()
-                    && let Err(e) = std::fs::create_dir_all(dir)
-                {
-                    return fail(format!("could not create {}: {e}", dir.display()));
+                match job.run(&scene, &path) {
+                    Ok(exported) => ok(json!({
+                        "format": exporter.name(),
+                        "pixels_per_cell": ppc,
+                        "files": exported.files,
+                        "map_file": exported.map_copy,
+                        "missing_assets": names(&exported.missing),
+                    })),
+                    Err(e) => fail(e.to_string()),
                 }
-                if let Err(e) = exporter.export_separate(&scene, &levels, &art, &path) {
-                    return fail(e.to_string());
-                }
-                // The map it was made from goes along (ADR-0096).
-                let copy = exporter.map_copy(&path);
-                if let Some(copy) = &copy
-                    && let Err(e) = ports.maps.save(&scene, copy)
-                {
-                    return fail(format!("could not save the map to {}: {e}", copy.display()));
-                }
-                let files = written_since(&path, started);
-                let mut missing: Vec<&str> = levels
-                    .iter()
-                    .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
-                    .collect();
-                missing.sort_unstable();
-                missing.dedup();
-                ok(json!({
-                    "format": exporter.name(),
-                    "pixels_per_cell": ppc,
-                    "files": files,
-                    "map_file": copy,
-                    "missing_assets": missing,
-                }))
             },
         )
         .await
@@ -373,16 +345,12 @@ impl MapSlothMcp {
                 ),
                 None => None,
             };
-            let exporter = link.exporter();
-            let (levels, art) = for_export(
+            let baked = bake_for(
+                link.exporter(),
                 &scene,
                 &facts,
                 ports.images.as_ref(),
-                BakeOptions {
-                    pixels_per_cell: ppc,
-                },
-                exporter.split_overhead(),
-                exporter.drawn_by_vtt(),
+                ppc,
             )
             .map_err(|e| e.to_string())?;
             let sent = link
@@ -400,17 +368,11 @@ impl MapSlothMcp {
                         },
                     },
                     &scene,
-                    &levels,
-                    &art,
+                    &baked.levels,
+                    &baked.art,
                     &mut |_| {},
                 )
                 .map_err(|e| e.to_string())?;
-            let mut missing: Vec<&str> = levels
-                .iter()
-                .flat_map(|l| l.baked.missing.iter().map(ContentHash::as_str))
-                .collect();
-            missing.sort_unstable();
-            missing.dedup();
             // No folder asked for: an update keeps the scene where it is.
             let folder = match place {
                 Some(f) => Some(f.label()),
@@ -433,7 +395,7 @@ impl MapSlothMcp {
                 "images_unchanged": sent.unchanged,
                 "removed": sent.removed,
                 "pixels_per_cell": ppc,
-                "missing_assets": missing,
+                "missing_assets": names(&baked.missing),
             }))
         })
         .await

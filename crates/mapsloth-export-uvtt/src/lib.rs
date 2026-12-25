@@ -21,7 +21,7 @@ use mapsloth_domain::{
     scene::Scene,
     wall::Block,
 };
-use mapsloth_image_encoding::encode;
+use mapsloth_image_encoding::{base64, encode};
 use mapsloth_plugin_api::{ExportError, Exporter, ImageFormat, VttData, level_path, level_paths};
 use serde_json::{Value, json};
 
@@ -211,28 +211,6 @@ fn ambient_light(darkness: f64) -> String {
     format!("ff{gray:02x}{gray:02x}{gray:02x}")
 }
 
-/// Standard base64 with padding.
-pub fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use mapsloth_application::{bake::Baked, ports::DecodedImage, testing::assert_golden};
@@ -246,15 +224,6 @@ mod tests {
     };
 
     use super::*;
-
-    #[test]
-    fn base64_matches_the_rfc_examples() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foo"), "Zm9v");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
-    }
 
     fn scene() -> Scene {
         let mut s = Scene::new(

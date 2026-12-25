@@ -9,7 +9,7 @@ use mapsloth_plugin_api::{
     ToolContext, ToolKey, ToolView, Widget,
 };
 
-use crate::half_cell_point;
+use crate::{cancel, half_cell_point};
 
 /// How close (logical pixels) a press must be to a note marker to hit it.
 pub const NOTE_REACH: f64 = 14.0;
@@ -119,12 +119,7 @@ impl Tool for NoteTool {
         }
         self.gesture = None;
         self.typing = false;
-        let message = match cx.editor.rollback_transaction() {
-            Ok(()) => "Cancelled".to_string(),
-            Err(e) => format!("Could not cancel: {e}"),
-        };
-        cx.say(message);
-        Handled::Yes
+        cancel(cx)
     }
 
     fn pointer(&mut self, cx: &mut ToolContext, event: &PointerEvent) {

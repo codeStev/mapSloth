@@ -3,3 +3,5 @@
 use mapsloth_app as _;
 // external-libraries assert_4: only the asset adapter may use rusqlite.
 use rusqlite as _;
+// hexagonal assert_11: only the UI goes through the session.
+use mapsloth_session as _;

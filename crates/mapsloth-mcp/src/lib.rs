@@ -10,7 +10,6 @@ mod guidance;
 mod lighting;
 mod overlay;
 mod params;
-mod png;
 mod snapshot;
 mod tools;
 

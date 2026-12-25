@@ -110,11 +110,11 @@ impl MapSlothMcp {
                         let encoded = images
                             .decode(&hash, side)
                             .map_err(|e| e.to_string())
-                            .and_then(|i| png::encode(&i));
+                            .and_then(|i| encode(&i, ImageFormat::Png).map_err(|e| e.to_string()));
                         match encoded {
                             Ok(bytes) => vec![
                                 Content::text(label),
-                                Content::image(png::base64(&bytes), "image/png"),
+                                Content::image(base64(&bytes), "image/png"),
                             ],
                             Err(e) => vec![Content::text(format!("{label}: no image ({e})"))],
                         }

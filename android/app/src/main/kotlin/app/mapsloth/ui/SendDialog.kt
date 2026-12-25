@@ -54,7 +54,7 @@ fun SendDialog(core: Core, onCheck: () -> Unit) {
                 World(core, view)
                 Where(core, view)
                 Fields(core)
-                remember(view, core.exportResolution) { vtt.summary() }?.let { summary ->
+                remember(view, core.exports.resolution) { vtt.summary() }?.let { summary ->
                     summary.lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Issues(summary.issues.toInt(), "send-check", onCheck)
                 }
@@ -155,7 +155,7 @@ private fun Fields(core: Core) {
     Tick("In the scene navigation", form.navigation, "send-navigation") { vtt.form = form.copy(navigation = it) }
     Tick("Activate for the players", form.activate, "send-activate") { vtt.form = form.copy(activate = it) }
     Tick("Start at the map's current view", form.startView, "send-start") { vtt.form = form.copy(startView = it) }
-    val sizes = core.exportView(0, 0).resolutions.map { "$it px per cell" }
-    val chosen = core.exportResolution
-    OptionMenu(sizes.getOrElse(chosen) { "" }, sizes, "send-resolution") { core.chooseResolution(it) }
+    val sizes = core.exports.resolutions.map { "$it px per cell" }
+    val chosen = core.exports.resolution
+    OptionMenu(sizes.getOrElse(chosen) { "" }, sizes, "send-resolution") { core.exports.chooseResolution(it) }
 }

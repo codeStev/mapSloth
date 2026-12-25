@@ -27,6 +27,7 @@ mod dragging;
 mod drawing;
 mod editing;
 mod export;
+mod file_names;
 mod files;
 mod import;
 mod jobs;

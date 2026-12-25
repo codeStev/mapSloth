@@ -30,7 +30,7 @@ END
 ASSERT(only UiAdapter DEPENDS ON Slint)
 ASSERT(only RenderAdapter and UiAdapter DEPEND ON Glow)
 ASSERT(only AssetAdapter DEPENDS ON Rusqlite)
-ASSERT(only AssetAdapter, ExportAdapters, ImageEncoding and McpAdapter DEPEND ON Image)
+ASSERT(only AssetAdapter, ExportAdapters and ImageEncoding DEPEND ON Image)
 ASSERT(only UiAdapter DEPENDS ON Rfd)
 ASSERT(only McpAdapter DEPENDS ON Mcp)
 ASSERT(only FoundryAdapter DEPENDS ON Http)

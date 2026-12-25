@@ -8,8 +8,8 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  │ mapsloth-ui-slint (UI)   │             │ mapsloth-adapter-file        │  scenes, recovery, prefabs, settings
  │ mapsloth-tools (built-in │             │ mapsloth-adapter-assets      │  SQLite index of packs in place, decoding
  │ tools), mapsloth-mcp     │             │ mapsloth-import-dungeondraft │  Importer
- └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter
-              │ intents in, events out    │   -uvtt, -image              │
+ └────────────┬─────────────┘             │ mapsloth-export-foundry,     │  Exporter, VttLink, PrintWriter
+              │ intents in, events out    │   -uvtt, -image, -pdf        │
  ┌────────────▼─────────────┐             │ mapsloth-render              │  Viewport (OpenGL)
  │ mapsloth-session: the    │             └──────────────┬───────────────┘
  │ app's behaviour (0098)   │                            │ implements ports
@@ -27,7 +27,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  mapsloth-android     Android's composition root: a cdylib exposing the session to the Compose UI through UniFFI (ADR-0101), drawing on the GLSurfaceView's GL thread (ADR-0106)
  mapsloth-scenarios   tests only: the scenario runners for the session and the desktop window, with the real tools and adapters (ADR-0108)
  mapsloth-wiring      the wiring both composition roots share: which adapter stands behind which port, from a platform's directories (ADR-0100)
- mapsloth-image-encoding  encodes baked images as PNG, WebP or JPEG; shared by the exporters, no adapter itself (ADR-0118)
+ mapsloth-image-encoding  encodes baked images as PNG, WebP or JPEG; and bytes as base64; shared by the exporters and the MCP server, no adapter itself (ADR-0118)
  sloth-format         shared kernel: .slothmap / .slothpack / .slothcollection DTOs, migrations, zip I/O
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
 ```
@@ -43,14 +43,15 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `CollectionStore` | `FileCollectionStore` (`mapsloth-adapter-file`, ADR-0119) |
 | `PrefabStore` | `FilePrefabStore` (`mapsloth-adapter-file`, ADR-0034) |
 | `SettingsStore` (`application::settings`) | `FileSettingsStore` (`mapsloth-adapter-file`) |
+| `SecretStore` (`application::secrets`) | `SystemSecretStore` (`mapsloth-adapter-file`, ADR-0078); on Android `DeviceSecretStore` (`mapsloth-android`), sealed with a Keystore key (ADR-0111) |
 | `AssetLibrary` | `SqliteAssetLibrary` (`mapsloth-adapter-assets`, ADR-0023/0024) |
 | `AssetImages` | `AssetImageDecoder` (`mapsloth-adapter-assets`, ADR-0025) |
 | `AssetLookup` | the UI's asset cache; `LibraryLookup` for baking |
 | `Viewport` | `GlViewport` (`mapsloth-render`) |
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-wiring`); `SequentialIdGenerator` in tests |
-| `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `PngExporter` (ADR-0027) |
+| `Exporter` (plugin API) | `FoundryExporter`, `UvttExporter`, `ImageExporter` (ADR-0027, ADR-0118); run through `ExportJob` (plugin API), which bakes, makes the folder and saves the map's copy, for the session and the MCP server alike |
 | `VttLink` (plugin API) | `FoundryVttLink`: sends a map into a running Foundry world through the REST API relay (ADR-0073) |
-| `PrintWriter` (plugin API) | `PdfPrintWriter` (`mapsloth-export-pdf`, ADR-0091) |
+| `PrintWriter` (plugin API) | `PdfPrintWriter` (`mapsloth-export-pdf`, ADR-0091); called through `write_print` |
 | `Importer` (plugin API) | `DungeondraftImporter` |
 | `Service` (plugin API) | `McpService` (`mapsloth-mcp`, ADR-0038); reaches the map through `Host`; `mapsloth-app --mcp-stdio` bridges stdio clients to it (ADR-0040) |
 
@@ -74,7 +75,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 - Budgets: 60 fps pan/zoom at 20k visible sprites; cold start under 2 s with 100k indexed assets (to be measured by the performance benchmark, see the roadmap).
 
 ## Architecture rules
-`mapsloth-tools` is listed with the adapters in `hexagonal.adl` (it sits outside the application and is wired by the composition root) and with the core in `external-libraries.adl` (it is pure Rust: no toolkit, OpenGL, SQLite or serialization). Both are meant. The composition roots (`mapsloth-app`, `mapsloth-android`), `mapsloth-wiring` and the test-only `mapsloth-scenarios` form `App` there: nothing else may depend on them, the wiring names no root and no UI, and the Android root never names the desktop's root or its Slint UI. That the desktop root doesn't name the Android one isn't a lint (a violating fixture for both directions would be a dependency cycle); `mapsloth-app` is a binary, so nothing can depend on it anyway.
+`mapsloth-tools` is listed with the adapters in `hexagonal.adl` (it sits outside the application and is wired by the composition root) and with the core in `external-libraries.adl` (it is pure Rust: no toolkit, OpenGL, SQLite or serialization). Both are meant. The composition roots (`mapsloth-app`, `mapsloth-android`), `mapsloth-wiring` and the test-only `mapsloth-scenarios` form `App` there: nothing else may depend on them. Only the UI adapter goes through the session; the other adapters know the application's ports and the plugin API. Only `mapsloth-adapter-file` knows `sloth-format`. The wiring names no root and no UI, and the Android root never names the desktop's root or its Slint UI. That the desktop root doesn't name the Android one isn't a lint (a violating fixture for both directions would be a dependency cycle); `mapsloth-app` is a binary, so nothing can depend on it anyway.
 
 Rules are written in ADL in this directory: [`hexagonal.adl`](hexagonal.adl), [`external-libraries.adl`](external-libraries.adl), [`naming.adl`](naming.adl). Each has exactly one cargo-pup rules file in `xtask/src/rules/` ([ADR-0011](../adr/0011-architecture-rules-as-adl.md), [ADR-0017](../adr/0017-architecture-checks-with-cargo-pup.md)). Run `cargo xtask pup`.
 

@@ -14,6 +14,7 @@ mod pan;
 mod path;
 mod place;
 mod portal;
+mod putting;
 mod scatter;
 mod select;
 mod stamp;
@@ -46,9 +47,11 @@ use mapsloth_application::{
 };
 use mapsloth_domain::{
     geometry::Point,
-    scene::{DistanceUnit, Scene},
+    scene::{ContentHash, DistanceUnit, Scene},
 };
-use mapsloth_plugin_api::{Modifiers, Tool, ToolView};
+use mapsloth_plugin_api::{
+    AssetItem, Drops, Handled, Modifiers, Tool, ToolContext, ToolView, Widget,
+};
 
 /// The built-in tools on the plugin API, in the order the UI lists them and grouped
 /// (view, objects, ground, structure, notes); their shortcuts follow that
@@ -73,6 +76,40 @@ pub fn built_in(prefabs: Arc<dyn PrefabStore>, images: Arc<dyn AssetImages>) -> 
         Box::new(LightTool::default()),
         Box::new(NoteTool::default()),
     ]
+}
+
+/// Takes back what the tool is in the middle of (Escape).
+fn cancel(cx: &mut ToolContext) -> Handled {
+    let message = match cx.editor.rollback_transaction() {
+        Ok(()) => "Cancelled".to_string(),
+        Err(e) => format!("Could not cancel: {e}"),
+    };
+    cx.say(message);
+    Handled::Yes
+}
+
+/// The panel's slot `id` for one asset; it says `empty` without one.
+fn slot(id: &str, caption: &str, asset: Option<ContentHash>, empty: &str) -> Widget {
+    Widget::Assets {
+        id: id.into(),
+        items: vec![AssetItem {
+            asset,
+            caption: caption.into(),
+            empty: empty.into(),
+            ..AssetItem::default()
+        }],
+        empty: String::new(),
+        removable: false,
+        drops: Drops::Items,
+    }
+}
+
+/// What an empty texture slot says.
+fn no_texture_yet(view: &ToolView) -> &'static str {
+    view.says(
+        "Empty – drop or click a texture",
+        "Empty – tap a texture in the Library",
+    )
 }
 
 /// `world` snapped to half cells, unless snapping is off (lights, notes).

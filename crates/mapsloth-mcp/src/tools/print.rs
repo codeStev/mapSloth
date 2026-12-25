@@ -1,7 +1,7 @@
 //! The map as a poster PDF (ADR-0091, ADR-0128).
 
 use mapsloth_application::print::{
-    bake::{PrintBaker, PrintLook},
+    bake::PrintLook,
     job::{self, LevelChoice, Role, Source},
     layout::{Flip, Grouping, LARGEST_CELL, PrintSettings, ResultSize, SMALLEST_CELL, Scale, plan},
     paper::{Orientation, PaperSize},
@@ -197,22 +197,9 @@ fn write(
     let images = ports.images.as_ref();
     let prepared = job::prepare(scene, None, choices, asked.grouping, facts, images);
     let plan = plan(&prepared.job, &asked.settings).map_err(|e| e.to_string())?;
-    let mut baker = PrintBaker::new(facts, images, asked.look);
-    for l in prepared.levels {
-        if l.overlay {
-            baker.add_overlay(l.key, l.scene);
-        } else {
-            baker.add_level(l.key, l.scene);
-        }
-    }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
-    }
+    let baker = prepared.baker(facts, images, asked.look);
     let pages = plan.pages();
-    ports
-        .printer
-        .write(&pages, &baker, path, &mut |_, _| {})
+    write_print(ports.printer.as_ref(), &pages, &baker, path, &mut |_, _| {})
         .map_err(|e| e.to_string())?;
     let posters: Vec<Value> = plan
         .posters
@@ -227,13 +214,12 @@ fn write(
             })
         })
         .collect();
-    let missing = baker.missing();
     Ok(json!({
         "file": path,
         "posters": posters,
         "sheets": plan.sheets(),
         "pages": pages.len(),
         "print_both_sides": plan.duplex(),
-        "missing_assets": missing.iter().map(ContentHash::as_str).collect::<Vec<_>>(),
+        "missing_assets": names(&baker.missing()),
     }))
 }

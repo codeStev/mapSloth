@@ -5,5 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
-mapsloth_adapter_file = { path = "../mapsloth_adapter_file" }
+sloth_format = { path = "../sloth_format" }
 slint = { path = "../slint" }

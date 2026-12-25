@@ -25,7 +25,10 @@ use mapsloth_plugin_api::{
     Shape, Style, Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::brush::{self, BrushSize};
+use crate::{
+    brush::{self, BrushSize},
+    cancel,
+};
 
 /// Range of the brush strength: how much one stroke covers.
 const STRENGTH: (f64, f64) = (0.05, 1.0);
@@ -422,12 +425,7 @@ impl Tool for TerrainTool {
 
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
         if key == ToolKey::Escape && self.stroke.take().is_some() {
-            let message = match cx.editor.rollback_transaction() {
-                Ok(()) => "Cancelled".to_string(),
-                Err(e) => format!("Could not cancel: {e}"),
-            };
-            cx.say(message);
-            return Handled::Yes;
+            return cancel(cx);
         }
         self.size.key(key)
     }

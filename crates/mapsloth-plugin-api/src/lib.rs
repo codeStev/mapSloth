@@ -5,11 +5,13 @@
 //! named after the trait (`docs/architecture/naming.adl`). Methods are designed
 //! with the milestones that use them.
 
+mod export;
 mod link;
 mod print;
 mod service;
 mod tool;
 
+pub use export::*;
 pub use link::*;
 pub use print::*;
 pub use service::*;
@@ -79,7 +81,8 @@ pub trait Exporter: Send + Sync {
     fn extension(&self) -> &str;
 
     /// Writes `scene` with its baked levels (bottom first) to `path`, and
-    /// files next to it if the format needs them (e.g. one per level).
+    /// files next to it if the format needs them (e.g. one per level). The
+    /// folder is there ([`ExportJob::run`] makes it).
     fn export(&self, scene: &Scene, levels: &[LevelBake], path: &Path) -> Result<(), ExportError>;
 
     /// The same exporter writing its images as `images` (ADR-0118);
@@ -98,7 +101,7 @@ pub trait Exporter: Send + Sync {
     /// Where a copy of the map file goes beside an export to `path`, so
     /// the exported scene always comes with the map it was made from
     /// (ADR-0096); `None` (the default): no copy. The exporter doesn't
-    /// write it: whoever exports saves the map there.
+    /// write it: [`ExportJob::run`] saves the map there.
     fn map_copy(&self, _path: &Path) -> Option<PathBuf> {
         None
     }
@@ -190,101 +193,6 @@ impl ImageFormat {
     }
 }
 
-/// Which of `exporters` writes files with `extension`: one as it is, else
-/// one with other images (a `.webp` named while PNG is set).
-pub fn exporter_for(exporters: &[Arc<dyn Exporter>], extension: &str) -> Option<Arc<dyn Exporter>> {
-    let as_they_are = exporters.iter().cloned();
-    let with_other_images = exporters
-        .iter()
-        .flat_map(|e| ImageFormat::ALL.map(|images| e.with_images(images)))
-        .flatten();
-    as_they_are
-        .chain(with_other_images)
-        .find(|e| e.extension() == extension)
-}
-
-/// Where an export to the chosen file `chosen` goes: into a folder of the
-/// file's name next to it (`exports/village.json` →
-/// `exports/village/village.json`), so each export keeps its files
-/// together. A file chosen inside such a folder already stays there.
-pub fn export_path(chosen: &Path) -> PathBuf {
-    let (Some(dir), Some(stem), Some(name)) =
-        (chosen.parent(), chosen.file_stem(), chosen.file_name())
-    else {
-        return chosen.to_path_buf();
-    };
-    if dir.file_name() == Some(stem) {
-        return chosen.to_path_buf();
-    }
-    dir.join(stem).join(name)
-}
-
-/// The file for level `index` when exporting `levels` to `path`: `path`
-/// itself for a single level, else `<stem>-<level name>.<ext>` next to it.
-pub fn level_path(path: &Path, levels: &[LevelBake], index: usize) -> PathBuf {
-    let names: Vec<&str> = levels.iter().map(|l| l.info.name.as_str()).collect();
-    level_file(path, &names, index)
-}
-
-/// [`level_path`] for every level of `scene`, bottom first, before it is
-/// baked.
-pub fn level_paths(path: &Path, scene: &Scene) -> Vec<PathBuf> {
-    let levels = scene.levels();
-    let names: Vec<&str> = levels.iter().map(|l| l.name.as_str()).collect();
-    (0..names.len().max(1))
-        .map(|i| level_file(path, &names, i))
-        .collect()
-}
-
-/// The files `exporter` would write for `scene` at `path` (with the map's
-/// copy, [`Exporter::map_copy`]) that exist already, sorted, so the user
-/// can be asked once before an export replaces any of them.
-pub fn existing_export_files(exporter: &dyn Exporter, scene: &Scene, path: &Path) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = exporter
-        .files(scene, path)
-        .into_iter()
-        .chain(exporter.map_copy(path))
-        .filter(|f| f.exists())
-        .collect();
-    files.sort();
-    files.dedup();
-    files
-}
-
-fn level_file(path: &Path, names: &[&str], index: usize) -> PathBuf {
-    if names.len() <= 1 {
-        return path.to_path_buf();
-    }
-    let stem = path
-        .file_stem()
-        .map_or_else(|| "map".into(), |s| s.to_string_lossy().into_owned());
-    let name: String = names
-        .get(index)
-        .copied()
-        .unwrap_or("level")
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let name = name.trim_matches('-');
-    let name = if name.is_empty() {
-        format!("level-{}", index + 1)
-    } else {
-        format!("{}-{name}", index + 1)
-    };
-    let ext = path.extension().map(|e| e.to_string_lossy().into_owned());
-    let file = match ext {
-        Some(ext) => format!("{stem}-{name}.{ext}"),
-        None => format!("{stem}-{name}"),
-    };
-    path.with_file_name(file)
-}
-
 /// A map read from another tool, with notes on what couldn't be taken over.
 #[derive(Debug, Clone)]
 pub struct Imported {
@@ -330,69 +238,4 @@ pub trait Importer: Send + Sync {
         ids: &mut dyn IdGenerator,
         library: &dyn AssetLibrary,
     ) -> Result<Imported, ImportError>;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_export_gets_a_folder_of_its_name() {
-        assert_eq!(
-            export_path(Path::new("/maps/exports/village.json")),
-            Path::new("/maps/exports/village/village.json")
-        );
-        assert_eq!(
-            export_path(Path::new("/maps/exports/village/village.json")),
-            Path::new("/maps/exports/village/village.json"),
-            "exporting again into the folder doesn't nest"
-        );
-    }
-
-    #[test]
-    fn level_files_are_known_before_baking() {
-        use mapsloth_domain::{
-            geometry::Point,
-            id::{LevelId, SceneId},
-            level::{Level, LevelInfo},
-            opaque::Opaque,
-            scene::Grid,
-        };
-        let mut scene = Scene::new(
-            SceneId(1),
-            "t",
-            Grid::default(),
-            Point::new(2.0, 2.0),
-            vec![],
-        );
-        let path = Path::new("/x/crypt/crypt.png");
-        assert_eq!(
-            level_paths(path, &scene),
-            [path],
-            "one level: the file named"
-        );
-        scene.other_levels.push(Level {
-            info: LevelInfo {
-                id: LevelId(2),
-                name: "Upper floor".into(),
-                elevation: 10.0,
-                height: 10.0,
-            },
-            layers: Vec::new(),
-            objects: Vec::new(),
-            fills: Vec::new(),
-            terrain: None,
-            paints: Vec::new(),
-            fluids: Vec::new(),
-            paths: Vec::new(),
-            opaque: Opaque::default(),
-        });
-        assert_eq!(
-            level_paths(path, &scene),
-            [
-                Path::new("/x/crypt/crypt-1-ground-floor.png"),
-                Path::new("/x/crypt/crypt-2-upper-floor.png")
-            ]
-        );
-    }
 }

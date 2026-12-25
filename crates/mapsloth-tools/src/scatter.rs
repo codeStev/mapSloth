@@ -13,7 +13,10 @@ use mapsloth_plugin_api::{
     ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::brush::{self, BrushSize};
+use crate::{
+    brush::{self, BrushSize},
+    cancel,
+};
 
 /// Densities in menu order, objects per square cell.
 const DENSITIES: [(f64, &str); 3] = [(0.1, "Sparse"), (0.3, "Medium"), (0.6, "Dense")];
@@ -173,12 +176,7 @@ impl Tool for ScatterTool {
 
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
         if key == ToolKey::Escape && self.last.take().is_some() {
-            let message = match cx.editor.rollback_transaction() {
-                Ok(()) => "Cancelled".to_string(),
-                Err(e) => format!("Could not cancel: {e}"),
-            };
-            cx.say(message);
-            return Handled::Yes;
+            return cancel(cx);
         }
         self.size.key(key)
     }

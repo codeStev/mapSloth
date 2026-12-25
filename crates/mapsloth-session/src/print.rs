@@ -20,7 +20,7 @@ use mapsloth_application::{
     bake::LibraryLookup,
     ports::{AssetImages, AssetLookup},
     print::{
-        bake::{PageImages, PrintBaker, PrintLook},
+        bake::{PageImages, PrintLook},
         by_hand::{ByHand, MoveError},
         job::{self, LevelChoice, Prepared, Role, Source},
         layout::{
@@ -34,9 +34,12 @@ use mapsloth_application::{
     },
 };
 use mapsloth_domain::{id::LevelId, scene::Scene};
+use mapsloth_plugin_api::write_print;
 
 use self::preview::{Composed, LevelImage};
-use crate::{Event, FileFilter, OpenLibrary, PathRequest, Pending, Session};
+use crate::{
+    Event, FileFilter, OpenLibrary, PathRequest, Pending, Session, export::left_out, file_names,
+};
 
 /// Poster sizes to choose from after *Suggested*, before *Custom*.
 const RESULT_SIZES: [PaperSize; 10] = [
@@ -379,24 +382,6 @@ impl Work {
         let plan = plan(&prepared.job, &self.asked.settings).map_err(|e| e.to_string())?;
         f(&prepared, &plan, &lookup, self.images.as_ref())
     }
-
-    /// A baker with every chosen level.
-    fn baker<'a>(
-        prepared: &Prepared,
-        lookup: &'a dyn AssetLookup,
-        images: &'a dyn AssetImages,
-        look: PrintLook,
-    ) -> PrintBaker<'a> {
-        let mut baker = PrintBaker::new(lookup, images, look);
-        for l in &prepared.levels {
-            if l.overlay {
-                baker.add_overlay(l.key, l.scene.clone());
-            } else {
-                baker.add_level(l.key, l.scene.clone());
-            }
-        }
-        baker
-    }
 }
 
 fn summary(plan: &PrintPlan, asked: &Asked) -> Vec<String> {
@@ -472,7 +457,7 @@ fn make_preview(work: &Work) -> Result<(PrintPreview, Vec<ByHand>), String> {
             dpi: ppc as u32,
             ..work.asked.look
         };
-        let baker = Work::baker(prepared, lookup, images, look);
+        let baker = prepared.baker(lookup, images, look);
         let mut levels = HashMap::new();
         for l in &prepared.levels {
             let image = baker
@@ -876,29 +861,9 @@ impl Session {
             return;
         }
         self.take_print_form(form);
-        if let Err(e) = std::fs::create_dir_all(folder) {
-            self.fail("Printing failed", format!("{}: {e}", folder.display()));
-            return;
-        }
         // The printer's queue shows the file's name.
-        let name: String = self
-            .document
-            .scene()
-            .name
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() || " -_".contains(c) {
-                    c
-                } else {
-                    '_'
-                }
-            })
-            .take(80)
-            .collect();
-        let name = match name.trim() {
-            "" => "Poster",
-            name => name,
-        };
+        let name =
+            file_names::fitted(&self.document.scene().name).unwrap_or_else(|| "Poster".into());
         let path = folder.join(format!("{name}.{}", self.ports.printer.extension()));
         let sheets = asked(&self.print.form).settings;
         self.write_print(path, move |file, two_sided, missing| Written {
@@ -926,28 +891,17 @@ impl Session {
         self.set_status(format!("Printing to {}…", path.display()));
         self.spawn(move |report| {
             let result = work.lay_out(|prepared, plan, lookup, images| {
-                let baker = Work::baker(prepared, lookup, images, work.asked.look);
+                let baker = prepared.baker(lookup, images, work.asked.look);
                 let pages = plan.pages();
-                printer
-                    .write(
-                        &pages,
-                        &baker as &dyn PageImages,
-                        &path,
-                        &mut |done, total| {
-                            report.status(format!("Printing page {done} of {total}…"));
-                        },
-                    )
+                let mut progress = |done, total| {
+                    report.status(format!("Printing page {done} of {total}…"));
+                };
+                write_print(printer.as_ref(), &pages, &baker, &path, &mut progress)
                     .map_err(|e| e.to_string())?;
                 Ok((baker.missing().len(), plan.duplex()))
             });
-            let result = result.map(|(missing, two_sided)| {
-                let missing = match missing {
-                    0 => String::new(),
-                    1 => " (1 missing asset left out)".into(),
-                    n => format!(" ({n} missing assets left out)"),
-                };
-                done(path, two_sided, &missing)
-            });
+            let result =
+                result.map(|(missing, two_sided)| done(path, two_sided, &left_out(missing)));
             report.send(move |session| {
                 let message = match result {
                     Ok(written) => {

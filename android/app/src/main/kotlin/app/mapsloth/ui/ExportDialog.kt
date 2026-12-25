@@ -35,10 +35,10 @@ import java.io.File
 fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
     LaunchedEffect(core) { core.send(Intent.Check(force = true)) }
     var format by remember { mutableIntStateOf(0) }
-    var resolution by remember { mutableIntStateOf(core.exportResolution) }
-    var images by remember { mutableIntStateOf(core.exportImages) }
+    var resolution by remember { mutableIntStateOf(core.exports.resolution) }
+    var images by remember { mutableIntStateOf(core.exports.images) }
     var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
-    val view = remember(core.exporting, format, resolution) { core.exportView(format, resolution) }
+    val view = remember(core.exporting, format, resolution) { core.exports.view(format, resolution) }
     val named = isFileName(name)
     AlertDialog(
         onDismissRequest = onClose,
@@ -73,7 +73,7 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
             Button(
                 onClick = {
                     onClose()
-                    core.export(format, images, resolution, name.trim())
+                    core.exports.start(format, images, resolution, name.trim())
                 },
                 Modifier.testTag("export-confirm"),
                 enabled = named && !view.running,

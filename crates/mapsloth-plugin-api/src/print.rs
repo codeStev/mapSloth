@@ -4,7 +4,7 @@ use std::path::Path;
 
 use mapsloth_application::print::{bake::PageImages, model::Page};
 
-use crate::ExportError;
+use crate::{ExportError, export::make_folder_of};
 
 /// Writes the pages of a print (from `mapsloth_application::print`) to a
 /// file, e.g. a PDF. It draws what the pages hold and decides nothing;
@@ -18,7 +18,7 @@ pub trait PrintWriter: Send + Sync {
     fn extension(&self) -> &str;
 
     /// Writes `pages` to `path`, calling `progress(done, total)` after
-    /// each page.
+    /// each page. The folder is there ([`write_print`] makes it).
     fn write(
         &self,
         pages: &[Page],
@@ -26,4 +26,17 @@ pub trait PrintWriter: Send + Sync {
         path: &Path,
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<(), ExportError>;
+}
+
+/// Writes `pages` to `path` with `writer` ([`PrintWriter::write`]), making
+/// the folder if it isn't there. Replaces what is there: ask first.
+pub fn write_print(
+    writer: &dyn PrintWriter,
+    pages: &[Page],
+    images: &dyn PageImages,
+    path: &Path,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<(), ExportError> {
+    make_folder_of(path)?;
+    writer.write(pages, images, path, progress)
 }

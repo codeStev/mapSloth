@@ -8,7 +8,7 @@ use mapsloth_domain::{
 };
 
 use super::{
-    bake::player_copy,
+    bake::{PrintBaker, PrintLook, player_copy},
     layout::{Grouping, PrintJob, PrintLevel},
     overlay::{OverlayLevel, pieces, roof_copy, without_roof},
     paper::MM_PER_CELL,
@@ -69,6 +69,27 @@ pub struct Prepared {
     pub job: PrintJob,
     /// What the baker needs, by key.
     pub levels: Vec<PreparedLevel>,
+}
+
+impl Prepared {
+    /// A baker of the job's map parts that look as `look` says, with every
+    /// level copy it needs.
+    pub fn baker<'a>(
+        &self,
+        assets: &'a dyn AssetLookup,
+        images: &'a dyn AssetImages,
+        look: PrintLook,
+    ) -> PrintBaker<'a> {
+        let mut baker = PrintBaker::new(assets, images, look);
+        for l in &self.levels {
+            if l.overlay {
+                baker.add_overlay(l.key, l.scene.clone());
+            } else {
+                baker.add_level(l.key, l.scene.clone());
+            }
+        }
+        baker
+    }
 }
 
 /// Whether level `level` of `scene` has a roof: anything on an Overhead
