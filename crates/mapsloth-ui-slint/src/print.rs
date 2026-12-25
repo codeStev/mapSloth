@@ -31,6 +31,8 @@ fn form(ui: &MainWindow) -> PrintForm {
     let index = |i: i32| usize::try_from(i).unwrap_or(0);
     PrintForm {
         result: index(p.get_result()),
+        scale: index(p.get_scale()),
+        cell: p.get_cell().into(),
         result_turn: index(p.get_result_turn()),
         result_width: p.get_result_width().into(),
         result_height: p.get_result_height().into(),
@@ -202,6 +204,8 @@ pub fn restore_settings(ui: &MainWindow, form: &PrintForm) {
     let p = ui.global::<PrintState>();
     let int = |i: usize| i32::try_from(i).unwrap_or(0);
     p.set_result(int(form.result));
+    p.set_scale(int(form.scale));
+    p.set_cell(form.cell.as_str().into());
     p.set_result_turn(int(form.result_turn));
     p.set_result_width(form.result_width.as_str().into());
     p.set_result_height(form.result_height.as_str().into());

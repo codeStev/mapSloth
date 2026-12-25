@@ -69,6 +69,35 @@ fn nothing_chosen_gives_no_preview_but_says_why() {
 }
 
 #[test]
+fn a_map_can_be_fitted_onto_one_sheet() {
+    let mut f = Fixture::new();
+    f.send(Intent::EnterPrint(form()));
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    assert!(
+        preview.summary[0].ends_with("1 square = 25.4 mm"),
+        "{:?}",
+        preview.summary
+    );
+    f.send(Intent::PrintChanged(PrintForm { scale: 1, ..form() }));
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    assert!(
+        preview.summary[0].contains(": 1 sheet,"),
+        "{:?}",
+        preview.summary
+    );
+    f.send(Intent::PrintChanged(PrintForm {
+        scale: 2,
+        cell: "12,5".into(),
+        ..form()
+    }));
+    wait_for_preview(&mut f);
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    assert!(preview.summary[0].ends_with("1 square = 12.5 mm"));
+}
+
+#[test]
 fn leaving_drops_a_preview_still_underway() {
     let mut f = Fixture::new();
     f.send(Intent::EnterPrint(form()));

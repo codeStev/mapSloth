@@ -22,9 +22,12 @@ use mapsloth_application::{
     print::{
         bake::{PageImages, PrintBaker, PrintLook},
         job::{self, LevelChoice, Prepared, Role, Source},
-        layout::{Flip, Grouping, PrintPlan, PrintSettings, ResultSize, plan},
+        layout::{
+            Flip, Grouping, LARGEST_CELL, PrintPlan, PrintSettings, ResultSize, SMALLEST_CELL,
+            Scale, cell_text, plan,
+        },
         model::{CellRect, MapImage, PageKind, PointMm},
-        paper::{Orientation, Paper, PaperSize, RectMm},
+        paper::{Orientation, Paper, PaperSize, RectMm, cells_to_mm},
         sheets::SheetSettings,
         tone::ColourMode,
     },
@@ -75,6 +78,11 @@ pub struct PrintForm {
     /// The poster size: 0 suggested, then [`print_result_sizes`], then
     /// custom.
     pub result: usize,
+    /// How large the maps are: 0 an inch a square, 1 fitted to the poster
+    /// size, 2 `cell`.
+    pub scale: usize,
+    /// The size of a square in mm, for scale 2.
+    pub cell: String,
     /// The poster's orientation: auto, portrait, landscape.
     pub result_turn: usize,
     /// A custom poster's width and height in mm.
@@ -271,6 +279,11 @@ fn asked(form: &PrintForm) -> Asked {
     Asked {
         settings: PrintSettings {
             result,
+            scale: match form.scale {
+                0 => Scale::default(),
+                1 => Scale::Fit,
+                _ => Scale::Cell(number(&form.cell, 20.0, SMALLEST_CELL, LARGEST_CELL)),
+            },
             sheets: SheetSettings {
                 piece: piece.paper(),
                 orientation: pick(&TURNS, form.piece_turn, Orientation::Auto),
@@ -360,18 +373,23 @@ fn summary(plan: &PrintPlan, asked: &Asked) -> Vec<String> {
     let several = plan.posters.len() > 1;
     for (i, p) in plan.posters.iter().enumerate() {
         let n = p.grid.sheets.len();
+        let mm = format!("{:.0} × {:.0} mm", p.result.width, p.result.height);
+        // Custom sizes are named by their millimetres.
+        let size = if p.result_name.ends_with("mm") {
+            format!("{mm} poster")
+        } else {
+            format!("{} poster ({mm})", p.result_name)
+        };
         lines.push(format!(
-            "{}{} poster ({:.0} × {:.0} mm): {n} sheet{}{}",
+            "{}{size}: {n} sheet{}{}, 1 square = {} mm",
             if several {
                 format!("{}. ", i + 1)
             } else {
                 String::new()
             },
-            p.result_name,
-            p.result.width,
-            p.result.height,
             if n == 1 { "" } else { "s" },
             if p.duplex() { ", both sides" } else { "" },
+            cell_text(p.cell()),
         ));
     }
     let overlay_sheets = plan
@@ -394,7 +412,8 @@ fn summary(plan: &PrintPlan, asked: &Asked) -> Vec<String> {
 }
 
 fn whole(key: usize, scene: &Scene) -> MapImage {
-    let rect = RectMm::new(0.0, 0.0, 1.0, 1.0);
+    let (w, h) = (cells_to_mm(scene.size.x), cells_to_mm(scene.size.y));
+    let rect = RectMm::new(0.0, 0.0, w, h);
     MapImage {
         level: key,
         cells: CellRect {

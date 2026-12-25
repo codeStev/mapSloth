@@ -24,6 +24,8 @@ impl PrintForm {
         let flag = |key: &str, start: bool| text(key, "").parse().unwrap_or(start);
         Self {
             result: index("result", 0),
+            scale: index("scale", 0),
+            cell: text("cell", "20"),
             result_turn: index("resultTurn", 0),
             result_width: text("resultWidth", "841"),
             result_height: text("resultHeight", "1189"),
@@ -50,6 +52,8 @@ impl PrintForm {
     pub fn store(&self, layout: &mut BTreeMap<String, String>) {
         let values = [
             ("result", self.result.to_string()),
+            ("scale", self.scale.to_string()),
+            ("cell", self.cell.clone()),
             ("resultTurn", self.result_turn.to_string()),
             ("resultWidth", self.result_width.clone()),
             ("resultHeight", self.result_height.clone()),

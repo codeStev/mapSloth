@@ -112,6 +112,15 @@ private fun Poster(print: Print) {
         )
     }
     Choice("Turned", POSTER_TURNS, form.resultTurn, "print-poster-turn") { print.change(form.copy(resultTurn = it)) }
+    val fit = if (form.result == 0uL) "Fit to one sheet" else "Fit to poster"
+    val scales = listOf("1 inch a square", fit, "Own size")
+    Choice("Scale", scales, form.scale, "print-scale") { print.change(form.copy(scale = it)) }
+    if (form.scale.toInt() == scales.lastIndex) {
+        val cell = Modifier.fillMaxWidth()
+        CommitField("Square (mm)", form.cell, 0u, "print-cell", cell, KeyboardType.Decimal) {
+            print.change(form.copy(cell = it))
+        }
+    }
 }
 
 @Composable

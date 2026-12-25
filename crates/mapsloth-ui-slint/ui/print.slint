@@ -50,6 +50,8 @@ export global PrintState {
     in-out property <int> grouping;
     in property <[string]> results;
     in-out property <int> result;
+    in-out property <int> scale;
+    in-out property <string> cell: "20";
     in-out property <int> result-turn;
     in-out property <string> result-width: "841";
     in-out property <string> result-height: "1189";
@@ -186,6 +188,19 @@ export component PrintPanel inherits Rectangle {
                         current-index <=> PrintState.result-turn;
                         selected => { PrintState.changed(); }
                     }
+                }
+
+                Row {
+                    label: "Scale";
+                    Select {
+                        model: ["1 inch a square", PrintState.result == 0 ? "Fit to one sheet" : "Fit to poster", "Own size"];
+                        current-index <=> PrintState.scale;
+                        selected => { PrintState.changed(); }
+                    }
+                }
+                if PrintState.scale == 2: Row {
+                    label: "Square mm";
+                    Number { text <=> PrintState.cell; apply => { PrintState.changed(); } }
                 }
 
                 SectionTitle { text: "PIECES (WHAT THE PRINTER PRINTS)"; }
