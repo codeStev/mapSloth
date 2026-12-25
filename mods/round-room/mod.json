@@ -1,0 +1,9 @@
+{
+  "id": "example.round-room",
+  "name": "Round room",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "A tool that draws round rooms and towers: drag from the middle outwards.",
+  "capabilities": ["edit-map"]
+}

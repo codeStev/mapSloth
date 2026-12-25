@@ -2,6 +2,7 @@
 //! `pup.ron` generation and ADL traceability.
 
 pub mod adl;
+pub mod mods;
 pub mod parity;
 pub mod rules;
 mod traceability;

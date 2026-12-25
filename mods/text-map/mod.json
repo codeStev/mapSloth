@@ -1,0 +1,9 @@
+{
+  "id": "example.text-map",
+  "name": "Text map",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "Opens and exports maps drawn with characters: # is rock, + a door, anything else floor.",
+  "capabilities": ["read-map", "edit-map"]
+}

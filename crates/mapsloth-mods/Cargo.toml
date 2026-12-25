@@ -1,0 +1,26 @@
+[package]
+name = "mapsloth-mods"
+description = "Driven adapter: keeps and runs mods (WebAssembly components, ADR-0134)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mapsloth-domain.workspace = true
+mapsloth-application.workspace = true
+mapsloth-plugin-api.workspace = true
+mapsloth-image-encoding.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasmtime.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+mapsloth-application = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

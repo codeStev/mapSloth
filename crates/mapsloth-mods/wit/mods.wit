@@ -1,0 +1,356 @@
+/// The interface MapSloth mods are written against (ADR-0134).
+///
+/// A mod is a WebAssembly component. It imports what it needs of `log`,
+/// `map-read`, `map-edit`, `assets` and `canvas`, and exports any of
+/// `commands`, `tools`, `exporters` and `importers`. Its `mod.json` names
+/// the capabilities behind its imports; the user grants them when
+/// installing it. There are no files, no network, no clock.
+///
+/// Lengths and positions are in grid cells, y pointing down; angles in
+/// degrees clockwise. Calls that take a while are stopped: a second for a
+/// tool's events, half a minute for everything else.
+///
+/// Version 1 only grows: what is here keeps its meaning.
+package mapsloth:mods@1.0.0;
+
+interface types {
+  /// A place on the map, or a size.
+  record point { x: f64, y: f64 }
+
+  /// 0 to 255 each; `a` is opacity.
+  record color { r: u8, g: u8, b: u8, a: u8 }
+
+  /// An element of the map: a UUID.
+  type id = string;
+
+  /// An asset of the library: `sha256-…`.
+  type asset = string;
+
+  /// How much of something a wall stops.
+  enum stops { nothing, limited, everything }
+
+  /// What a wall stops.
+  record blocking { movement: stops, sight: stops, light: stops, sound: stops }
+
+  record new-wall {
+    /// Two or more points, joined by straight lines.
+    points: list<point>,
+    blocks: blocking,
+    /// The wall texture it is drawn with.
+    texture: option<asset>,
+    /// How thick it is drawn; none: as thick as its texture is high.
+    thickness: option<f64>,
+    /// Draws a soft shadow around it.
+    shadow: bool,
+  }
+  record wall { id: id, wall: new-wall }
+
+  enum door-kind { door, secret, window, portcullis, gate }
+  enum door-state { closed, open, locked, jammed, broken }
+
+  record new-door {
+    /// The wall it is in.
+    wall: id,
+    /// The middle of the opening; the nearest point of the wall counts.
+    at: point,
+    width: f64,
+    kind: door-kind,
+  }
+  record door {
+    id: id,
+    wall: id,
+    /// The opening's two ends.
+    start: point,
+    end: point,
+    kind: door-kind,
+    state: door-state,
+  }
+
+  record new-light {
+    at: point,
+    /// Radius of the bright light.
+    bright: f64,
+    /// Radius of the dim light around it.
+    dim: f64,
+    color: color,
+  }
+  record light { id: id, light: new-light }
+
+  record new-object {
+    asset: asset,
+    /// Where its middle goes.
+    at: point,
+    /// 1: as large as the asset is.
+    scale: f64,
+    rotation: f64,
+    mirrored: bool,
+    /// The colour of colourable parts, or a tint; none: the asset's own.
+    color: option<color>,
+    /// The layer it goes on; none: the one new objects go on.
+    layer: option<id>,
+  }
+  record object { id: id, object: new-object }
+
+  record new-floor {
+    /// Its outline, three or more points.
+    outline: list<point>,
+    texture: asset,
+    /// 1: the texture at its own size.
+    scale: f64,
+  }
+  record floor { id: id, floor: new-floor }
+
+  record new-path {
+    points: list<point>,
+    texture: asset,
+    width: f64,
+  }
+  record path { id: id, path: new-path }
+
+  record new-note { at: point, title: string, text: string }
+  record note { id: id, note: new-note }
+
+  record layer { id: id, name: string, visible: bool, locked: bool }
+  record level { id: id, name: string }
+
+  record map-info {
+    name: string,
+    /// Width and height in cells.
+    size: point,
+    /// What a cell measures, e.g. 5 ft.
+    cell-size: f64,
+    unit: string,
+    /// 0 (day) to 1 (dark).
+    darkness: f64,
+  }
+}
+
+/// Lines for the mod's log, shown in the mod manager. Needs no capability.
+interface log {
+  write: func(line: string);
+}
+
+/// Capability `read-map`. Lists tell what is on the current level; walls,
+/// doors, lights and notes that are on several levels are in each.
+interface map-read {
+  use types.{point, wall, door, light, object, floor, path, note, layer, level, map-info, id};
+
+  info: func() -> map-info;
+  /// Bottom to top.
+  levels: func() -> list<level>;
+  current-level: func() -> id;
+  /// Reads another level from now on, until the call ends. The map stays
+  /// on its level; edits go to the map's.
+  look-at-level: func(id: id) -> result<_, string>;
+  /// Bottom to top.
+  layers: func() -> list<layer>;
+  walls: func() -> list<wall>;
+  doors: func() -> list<door>;
+  lights: func() -> list<light>;
+  objects: func() -> list<object>;
+  floors: func() -> list<floor>;
+  paths: func() -> list<path>;
+  notes: func() -> list<note>;
+  /// The selected elements.
+  selection: func() -> list<id>;
+}
+
+/// Capability `edit-map`. Changes happen at once, on the current level.
+/// Everything a call changes is one step to undo; a call that fails or is
+/// stopped changes nothing.
+interface map-edit {
+  use types.{point, new-wall, new-door, new-light, new-object, new-floor, new-path, new-note, door-state, id};
+
+  add-wall: func(wall: new-wall) -> result<id, string>;
+  add-door: func(door: new-door) -> result<id, string>;
+  set-door-state: func(door: id, state: door-state) -> result<_, string>;
+  add-light: func(light: new-light) -> result<id, string>;
+  add-object: func(object: new-object) -> result<id, string>;
+  /// Moves, sizes and turns an object already on the map.
+  place-object: func(object: id, at: point, scale: f64, rotation: f64) -> result<_, string>;
+  add-floor: func(floor: new-floor) -> result<id, string>;
+  add-path: func(path: new-path) -> result<id, string>;
+  add-note: func(note: new-note) -> result<id, string>;
+  /// Any element; a wall goes with its doors.
+  remove: func(element: id) -> result<_, string>;
+  /// The map's size in cells.
+  resize: func(size: point) -> result<_, string>;
+}
+
+/// Capability `read-assets`: what is in the user's library, not the images.
+interface assets {
+  use types.{asset, point};
+
+  record found {
+    asset: asset,
+    name: string,
+    category: string,
+    /// In cells.
+    size: point,
+    /// Has parts that take a colour.
+    colorable: bool,
+  }
+
+  /// Assets with all these words in their name or tags, at most 500.
+  search: func(words: string, category: option<string>, limit: u32) -> list<found>;
+  /// The asset picked in the library.
+  picked: func() -> option<asset>;
+}
+
+/// What a tool shows. Needs no capability; does something only while one
+/// of the mod's tools gets an event.
+interface canvas {
+  use types.{point, asset};
+
+  enum look { draft, highlight, hint }
+
+  record line { points: list<point>, closed: bool, look: look }
+  record dots { points: list<point>, look: look }
+  record circle { center: point, radius: f64, look: look }
+  record text { at: point, text: string }
+
+  variant shape { line(line), dots(dots), circle(circle), text(text) }
+
+  /// Replaces what is drawn over the map.
+  draw: func(shapes: list<shape>);
+
+  record menu { id: string, options: list<string>, selected: u32 }
+  /// With `unit` "cells" the value is shown in the map's unit.
+  record number { id: string, label: string, min: f64, max: f64, value: f64, unit: string }
+  record button { id: string, label: string, enabled: bool }
+  record text-field { id: string, label: string, value: string }
+  /// A slot for an asset, filled by dropping one on it.
+  record slot { id: string, label: string, asset: option<asset> }
+
+  variant widget {
+    caption(string), hint(string), menu(menu), number(number),
+    button(button), text-field(text-field), slot(slot),
+  }
+
+  /// Replaces the tool's panel.
+  show-panel: func(widgets: list<widget>);
+
+  /// The status bar's line.
+  say: func(message: string);
+}
+
+/// Entries of the Mods menu and the command palette.
+interface commands {
+  record command {
+    /// The mod's own name for it, e.g. `make-cave`.
+    id: string,
+    /// What the menu shows, e.g. `Make a cave`.
+    title: string,
+  }
+  list-commands: func() -> list<command>;
+  /// Runs it. The text goes into the status bar.
+  run: func(command: string) -> result<string, string>;
+}
+
+/// Tools beside the built-in ones.
+interface tools {
+  use types.{point, asset};
+
+  record tool {
+    id: string,
+    name: string,
+    /// How it works, for the status bar, with a mouse and by touch.
+    hint: string,
+    touch-hint: string,
+    /// SVG path data on a 24 × 24 grid; empty: the name's first letter.
+    icon: string,
+  }
+  list-tools: func() -> list<tool>;
+
+  enum phase { press, drag, release, hover }
+  record pointer {
+    phase: phase,
+    at: point,
+    /// `at`, snapped as set in the status bar.
+    snapped: point,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    /// How hard a pen presses, 0 to 1; none: it can't tell.
+    pressure: option<f32>,
+  }
+  enum key { finish, undo-point, cancel }
+
+  variant change {
+    /// A menu's entry.
+    picked(u32),
+    /// A number, when let go or typed.
+    number(f64),
+    pressed,
+    /// A text, when finished.
+    text(string),
+    /// A slot got an asset, or was emptied.
+    asset(option<asset>),
+  }
+
+  variant event {
+    /// The tool was switched to.
+    start,
+    /// Another tool is switched to.
+    stop,
+    pointer(pointer),
+    /// Enter / Done, Backspace / Undo point, Esc / Cancel.
+    key(key),
+    /// A control of the panel changed: its id and what it is now.
+    panel(tuple<string, change>),
+    /// An asset was picked in the library.
+    asset-picked(asset),
+  }
+  /// Returns whether the event was used. An unused `asset-picked` goes on
+  /// to the Place tool, an unused `cancel` leaves the tool.
+  handle: func(tool: string, event: event) -> bool;
+}
+
+/// Formats in the export dialog.
+interface exporters {
+  record format {
+    id: string,
+    name: string,
+    /// Of the main file, without the dot.
+    extension: string,
+    /// What is put behind the export's name for each further file it may
+    /// write, e.g. `-notes.txt`, so that MapSloth can ask before it
+    /// replaces one.
+    also-writes: list<string>,
+  }
+  list-formats: func() -> list<format>;
+
+  /// A level's picture, bottom level first.
+  record picture { level: string, width: u32, height: u32, png: list<u8> }
+  record file {
+    /// Empty for the main file, else one of the format's `also-writes`.
+    suffix: string,
+    bytes: list<u8>,
+  }
+  /// The files to write, `name` being the export's. With `read-map` the
+  /// map can be read.
+  %export: func(format: string, name: string, pictures: list<picture>) -> result<list<file>, string>;
+}
+
+/// Files that open as maps.
+interface importers {
+  record format { id: string, name: string, extension: string }
+  list-formats: func() -> list<format>;
+  /// Fills the empty map (`map-edit`) from the file; returns what couldn't
+  /// be taken over, for the user.
+  %import: func(format: string, name: string, bytes: list<u8>) -> result<list<string>, string>;
+}
+
+/// Everything a mod can use and offer. A mod's own world includes what it
+/// needs, e.g. `import map-edit; export commands;`.
+world everything {
+  import log;
+  import map-read;
+  import map-edit;
+  import assets;
+  import canvas;
+  export commands;
+  export tools;
+  export exporters;
+  export importers;
+}

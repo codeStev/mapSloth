@@ -1,0 +1,9 @@
+{
+  "id": "example.dungeon-rooms",
+  "name": "Dungeon rooms",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "Fills the map with rooms joined by doors, a different dungeon each time.",
+  "capabilities": ["read-map", "edit-map"]
+}

@@ -7,6 +7,7 @@
 //! - `pup --fixture`: run the rules on `xtask/fixtures/violating`; succeeds
 //!   only if every lint reports a violation there.
 //! - `gen`: regenerate `pup.ron` only.
+//! - `mods`: builds the example mods into `mods/built` (ADR-0134).
 //! - `parity`: the UI parity scan (ADR-0099).
 //! - `check --full` also runs `./gradlew checkLicense parityCheck testDebugUnitTest`
 //!   where `ANDROID_HOME` is set.
@@ -19,7 +20,7 @@ use std::{
 };
 
 use cargo_pup_lint_config::Severity;
-use xtask::{parity, repo_root, write_pup_config};
+use xtask::{mods, parity, repo_root, write_pup_config};
 
 /// Toolchain cargo-pup is built against (README of cargo-pup 0.1.9).
 const PUP_TOOLCHAIN: &str = "nightly-2026-01-22";
@@ -35,13 +36,14 @@ fn main() -> ExitCode {
         ["gen"] => generate().map(|_| ()),
         ["pup"] => pup_workspace(),
         ["pup", "--fixture"] => pup_fixture(),
+        ["mods"] => example_mods(),
         ["parity"] => parity(Parity::Strict),
         ["check"] => check(Parity::Strict),
         ["check", "--parity=warn"] => warn_mode().and_then(|()| check(Parity::Warn)),
         ["check", "--full"] => check_full(Parity::Strict),
         ["check", "--full", "--parity=warn"] => warn_mode().and_then(|()| check_full(Parity::Warn)),
         _ => Err(
-            "usage: cargo xtask <check [--full] [--parity=warn] | parity | pup [--fixture] | gen>"
+            "usage: cargo xtask <check [--full] [--parity=warn] | parity | mods | pup [--fixture] | gen>"
                 .into(),
         ),
     };
@@ -62,6 +64,13 @@ fn generate() -> Result<Vec<String>> {
         .map_err(|e| format!("writing {}: {e}", path.display()))?;
     println!("xtask: wrote {} ({} lints)", path.display(), names.len());
     Ok(names)
+}
+
+fn example_mods() -> Result<()> {
+    for name in mods::build(&repo_root())? {
+        println!("xtask: wrote mods/built/{name}");
+    }
+    Ok(())
 }
 
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result<std::process::Output> {
