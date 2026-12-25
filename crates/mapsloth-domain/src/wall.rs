@@ -84,6 +84,9 @@ pub struct Wall {
     /// How thick it is drawn, in grid units (ADR-0048); `None`: as thick as
     /// its texture is high.
     pub thickness: Option<f64>,
+    /// Whether its art casts a soft shadow on what lies under it
+    /// (ADR-0133).
+    pub shadow: bool,
     /// Blocks only what comes from one side (ADR-0083); `None`: both.
     pub one_way: Option<OneWay>,
     /// Sight and light pass it depending on how close they come from
@@ -221,6 +224,7 @@ mod tests {
             levels: Vec::new(),
             style: None,
             thickness: None,
+            shadow: false,
             one_way: None,
             proximity: None,
             opaque: Opaque::default(),

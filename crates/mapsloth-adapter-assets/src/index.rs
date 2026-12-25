@@ -487,6 +487,26 @@ pub fn asset(conn: &Connection, hash: &ContentHash) -> Result<Option<AssetSummar
         .map_err(db)
 }
 
+/// The image called `<name>_end` beside `hash`, in a pack that has one.
+pub fn wall_end(conn: &Connection, hash: &ContentHash) -> Result<Option<ContentHash>, AssetError> {
+    let mut stmt = conn
+        .prepare_cached("SELECT pack, path FROM locations WHERE hash = ?1 ORDER BY pack, path")
+        .map_err(db)?;
+    let places = stmt
+        .query_map([hash.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(db)?
+        .collect::<Result<Vec<(String, String)>, _>>()
+        .map_err(db)?;
+    for (pack, path) in places {
+        if let Some((stem, extension)) = path.rsplit_once('.')
+            && let Some(end) = find(conn, &pack, &format!("{stem}_end.{extension}"))?
+        {
+            return Ok(Some(end));
+        }
+    }
+    Ok(None)
+}
+
 /// The hash at `path` in `pack`; else one whose path differs only in the
 /// image extension.
 pub fn find(conn: &Connection, pack: &str, path: &str) -> Result<Option<ContentHash>, AssetError> {

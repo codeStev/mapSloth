@@ -110,6 +110,7 @@ fn map(w: f64, h: f64, a: Color, b: Color) -> Scene {
         levels: Vec::new(),
         style: None,
         thickness: None,
+        shadow: false,
         one_way: None,
         proximity: None,
         opaque: Opaque::default(),

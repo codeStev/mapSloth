@@ -81,13 +81,20 @@ fn object() -> impl Strategy<Value = PlacedObject> {
 }
 
 fn wall() -> impl Strategy<Value = Wall> {
-    (vec(point(), 2..6), blocking(), option::of(hash())).prop_map(|(points, blocks, style)| Wall {
+    let parts = (
+        vec(point(), 2..6),
+        blocking(),
+        option::of(hash()),
+        any::<bool>(),
+    );
+    parts.prop_map(|(points, blocks, style, shadow)| Wall {
         id: WallId(0),
         points,
         blocks,
         levels: Vec::new(),
         style,
         thickness: None,
+        shadow,
         one_way: None,
         proximity: None,
         opaque: Opaque::default(),

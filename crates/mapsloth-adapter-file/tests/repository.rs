@@ -101,6 +101,7 @@ fn scene_created_in_mapsloth_round_trips() {
         levels: Vec::new(),
         style: Some(ContentHash::parse(&format!("sha256-{}", "ef".repeat(32))).unwrap()),
         thickness: Some(0.3),
+        shadow: false,
         one_way: None,
         proximity: None,
         opaque: Default::default(),
@@ -325,6 +326,11 @@ fn wall_styles_round_trip_and_unknown_ones_are_kept() {
     let stone = ContentHash::parse(&format!("sha256-{}", "5".repeat(64))).unwrap();
     scene.walls[0].style = Some(stone.clone());
     repo.save(&scene, &path).unwrap();
+    assert!(file_json(&path)["walls"][0].get("shadow").is_none());
+    scene.walls[0].shadow = true;
+    repo.save(&scene, &path).unwrap();
+    assert_eq!(file_json(&path)["walls"][0]["shadow"], true);
+    assert!(repo.load(&path).unwrap().walls[0].shadow);
     assert_eq!(file_json(&path)["walls"][0]["style"], stone.as_str());
     assert_eq!(repo.load(&path).unwrap().walls[0].style, Some(stone));
     // A style a later version writes that isn't a texture hash survives.

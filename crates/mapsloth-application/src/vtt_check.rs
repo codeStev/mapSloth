@@ -197,6 +197,7 @@ mod tests {
             blocks: Blocking::default(),
             style: None,
             thickness: None,
+            shadow: false,
             levels: Vec::new(),
             one_way: None,
             proximity: None,

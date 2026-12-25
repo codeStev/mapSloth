@@ -212,6 +212,7 @@ mod tests {
                 blocks,
                 style: None,
                 thickness: None,
+                shadow: false,
                 levels: Vec::new(),
                 one_way: None,
                 proximity: None,

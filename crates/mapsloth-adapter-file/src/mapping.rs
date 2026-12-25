@@ -477,6 +477,7 @@ fn wall(w: &WallDto) -> Result<Wall> {
         levels: level_set(&w.levels)?,
         style: w.style.as_deref().and_then(ContentHash::parse),
         thickness: w.thickness.filter(|t| t.is_finite() && *t > 0.0),
+        shadow: w.shadow,
         one_way,
         proximity,
         opaque: {
@@ -861,6 +862,7 @@ fn wall_dto(w: &Wall) -> Result<WallDto> {
         levels: level_texts(&w.levels),
         style: w.style.as_ref().map(|h| h.as_str().to_string()),
         thickness: w.thickness,
+        shadow: w.shadow,
         extra,
     })
 }
