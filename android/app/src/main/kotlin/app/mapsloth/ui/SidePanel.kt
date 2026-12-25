@@ -38,11 +38,11 @@ fun SidePanel(
     val focus = LocalFocusManager.current
     Column(
         modifier.background(MaterialTheme.colorScheme.surface).imePadding()
-            .verticalScroll(rememberScrollState()).padding(20.dp),
+            .verticalScroll(rememberScrollState()).padding(panelPadding()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text(title, Modifier.weight(1f), style = panelTitle())
             TextButton(
                 onClick = {
                     focus.clearFocus()

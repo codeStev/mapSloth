@@ -4,7 +4,10 @@ import uniffi.mapsloth_session.ToolPanel
 import uniffi.mapsloth_session.Widget
 
 /** A panel's parts: settings for new elements, the selection's, the footer. */
-data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val footer: List<Widget>)
+data class PanelParts(val own: List<Widget>, val selected: List<Widget>, val footer: List<Widget>) {
+    /** Whether there is anything beside the selection's section. */
+    val hasOwn: Boolean get() = own.isNotEmpty() || footer.isNotEmpty()
+}
 
 /**
  * Splits [panel] as the designs show it, one panel at a time so the map

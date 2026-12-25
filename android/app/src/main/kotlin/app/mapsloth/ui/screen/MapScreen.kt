@@ -5,12 +5,15 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -72,6 +79,7 @@ import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.NoteMarks
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
+import app.mapsloth.ui.PanelParts
 import app.mapsloth.ui.PortalLinks
 import app.mapsloth.ui.PortalMarks
 import app.mapsloth.ui.SendDialog
@@ -89,7 +97,7 @@ import uniffi.mapsloth_session.ToolKey
 
 /** What lies on the map: the bar of the draft or the selection, the cards and the hint. */
 @Composable
-private fun BoxScope.OnTheMap(core: Core) {
+private fun BoxScope.OnTheMap(core: Core, window: MapWindow) {
     if (core.drafting) {
         DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
     } else if (core.selected) {
@@ -101,7 +109,14 @@ private fun BoxScope.OnTheMap(core: Core) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MapCards(core)
-        HintPill(core, Modifier.align(Alignment.End))
+        Row(
+            Modifier.align(Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (lowScreen() && !window.panel) PanelButton(core, window)
+            HintPill(core, Modifier.weight(1f, fill = false))
+        }
     }
 }
 
@@ -170,52 +185,8 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
     ) {
         MapBar(core, window, onBack)
         Row(Modifier.weight(1f)) {
-            ToolRail(core)
-            val panel = core.panel
-            val parts = panel?.let(::parts)
-            if (parts != null && (parts.own.isNotEmpty() || parts.footer.isNotEmpty())) {
-                // Each tool's panel starts anew: at the top, nothing typed.
-                key(panel.tool) {
-                    PanelColumn(
-                        core,
-                        core.activeTool?.let { title(it) }.orEmpty(),
-                        parts.own,
-                        parts.footer,
-                        Modifier.width(320.dp).fillMaxHeight().testTag("tool-panel"),
-                    ) { Extras(core) }
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                MapView(core, Modifier.fillMaxSize())
-                PortalMarks(core.portals, Modifier.fillMaxSize())
-                NoteMarks(core.notes, Modifier.fillMaxSize())
-                MapOverlay(core.overlay, Modifier.fillMaxSize())
-                // While the tool wheel is open, nothing lies in its way.
-                val wheel = core.toolWheel
-                if (wheel != null) WheelOverlay(wheel, Modifier.fillMaxSize()) else OnTheMap(core)
-            }
-            // One panel at the right, so the map keeps its room.
-            val shown = Modifier.width(360.dp).fillMaxHeight()
-            if (window.right == RightPanel.LEVELS) {
-                LevelsPanel(core, { window.right = null }, shown.testTag("levels-panel"))
-            } else if (window.right == RightPanel.COLLECTION) {
-                CollectionPanel(
-                    core,
-                    onNewMap = { window.creating = true },
-                    onClose = { window.right = null },
-                    shown.testTag("collection-panel-shown"),
-                )
-            } else if (window.right == RightPanel.CHECKLIST) {
-                ChecklistPanel(core, { window.right = null }, shown.testTag("checklist-panel"))
-            } else if (parts != null && parts.selected.isNotEmpty()) {
-                PanelColumn(
-                    core,
-                    "Selected",
-                    parts.selected,
-                    emptyList(),
-                    Modifier.width(360.dp).fillMaxHeight().testTag("inspector"),
-                ) { Extras(core) }
-            }
+            ToolRail(core, window)
+            if (lowScreen()) PanelsOverMap(core, window) else PanelsBesideMap(core, window)
         }
         // One line; a tap shows all of a longer one.
         var whole by remember(core.status) { mutableStateOf(false) }
@@ -227,6 +198,104 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             maxLines = if (whole) Int.MAX_VALUE else 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/** The map with everything drawn on it. */
+@Composable
+private fun MapArea(core: Core, window: MapWindow, modifier: Modifier) {
+    Box(modifier) {
+        MapView(core, Modifier.fillMaxSize())
+        PortalMarks(core.portals, Modifier.fillMaxSize())
+        NoteMarks(core.notes, Modifier.fillMaxSize())
+        MapOverlay(core.overlay, Modifier.fillMaxSize())
+        // While the tool wheel is open, nothing lies in its way.
+        val wheel = core.toolWheel
+        if (wheel != null) WheelOverlay(wheel, Modifier.fillMaxSize()) else OnTheMap(core, window)
+    }
+}
+
+/** A tablet's panels: the tool's at the left of the map, one at its right. */
+@Composable
+private fun RowScope.PanelsBesideMap(core: Core, window: MapWindow) {
+    val parts = core.panel?.let(::parts)
+    if (parts?.hasOwn == true) ToolSettings(core, parts, Modifier.width(320.dp).fillMaxHeight())
+    MapArea(core, window, Modifier.weight(1f).fillMaxHeight())
+    // One panel at the right, so the map keeps its room.
+    val shown = Modifier.width(360.dp).fillMaxHeight()
+    val right = window.right
+    if (right != null) {
+        ShownPanel(core, window, right, shown)
+    } else if (parts != null && parts.selected.isNotEmpty()) {
+        Inspector(core, parts, shown)
+    }
+}
+
+/**
+ * A phone's panels (ADR-0130): over the map, one at a time. A touch of
+ * the map folds the tool's panel and the inspector away.
+ */
+@Composable
+private fun RowScope.PanelsOverMap(core: Core, window: MapWindow) {
+    val right = window.right
+    val parts = core.panel?.let(::parts)
+    val open = right != null || (window.panel && parts != null)
+    BackHandler(enabled = open) {
+        if (right != null) window.right = null else window.panel = false
+    }
+    Box(Modifier.weight(1f).fillMaxHeight()) {
+        MapArea(core, window, Modifier.fillMaxSize().onTouch { window.panel = false })
+        val over = Modifier.width(320.dp).fillMaxHeight().shadow(8.dp)
+        if (right != null) {
+            ShownPanel(core, window, right, over.align(Alignment.CenterEnd))
+        } else if (window.panel && parts?.hasOwn == true) {
+            ToolSettings(core, parts, over.align(Alignment.CenterStart))
+        } else if (window.panel && parts != null && parts.selected.isNotEmpty()) {
+            Inspector(core, parts, over.align(Alignment.CenterEnd))
+        }
+    }
+}
+
+/** Tells of every touch that starts here, and leaves it to what is touched. */
+private fun Modifier.onTouch(touched: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        touched()
+    }
+}
+
+@Composable
+private fun ToolSettings(core: Core, parts: PanelParts, modifier: Modifier) {
+    // Each tool's panel starts anew: at the top, nothing typed.
+    key(core.panel?.tool) {
+        PanelColumn(
+            core,
+            core.activeTool?.let { title(it) }.orEmpty(),
+            parts.own,
+            parts.footer,
+            modifier.testTag("tool-panel"),
+        ) { Extras(core) }
+    }
+}
+
+@Composable
+private fun Inspector(core: Core, parts: PanelParts, modifier: Modifier) {
+    PanelColumn(core, "Selected", parts.selected, emptyList(), modifier.testTag("inspector")) { Extras(core) }
+}
+
+/** The panel opened from the bar. */
+@Composable
+private fun ShownPanel(core: Core, window: MapWindow, panel: RightPanel, modifier: Modifier) {
+    val close = { window.right = null }
+    when (panel) {
+        RightPanel.LEVELS -> LevelsPanel(core, close, modifier.testTag("levels-panel"))
+        RightPanel.COLLECTION -> CollectionPanel(
+            core,
+            onNewMap = { window.creating = true },
+            onClose = close,
+            modifier.testTag("collection-panel-shown"),
+        )
+        RightPanel.CHECKLIST -> ChecklistPanel(core, close, modifier.testTag("checklist-panel"))
     }
 }
 
@@ -286,7 +355,8 @@ private fun title(tool: ToolInfo): String {
 
 /** The tools as a navigation rail, a line between their groups; the active one highlighted. */
 @Composable
-private fun ToolRail(core: Core) {
+private fun ToolRail(core: Core, window: MapWindow) {
+    val low = lowScreen()
     Column(
         Modifier.width(88.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState()).padding(top = 8.dp),
@@ -297,8 +367,12 @@ private fun ToolRail(core: Core) {
             if (index > 0 && core.tools[index - 1].group != tool.group) {
                 HorizontalDivider(Modifier.width(48.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
-            RailItem(tool, active = tool.id == core.activeTool?.id) {
-                core.send(Intent.SelectTool(tool.id))
+            val active = tool.id == core.activeTool?.id
+            RailItem(tool, active) {
+                // On a phone the active tool folds its panel, or opens it.
+                window.panel = !active || !window.panel
+                window.right = window.right.takeUnless { low }
+                if (!active || !low) core.send(Intent.SelectTool(tool.id))
             }
         }
     }
@@ -333,6 +407,20 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.height(4.dp))
         Text(tool.name, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
+}
+
+/** Opens the tool's panel or the inspector over the map on a phone; a touch of the map folds it. */
+@Composable
+private fun PanelButton(core: Core, window: MapWindow) {
+    val parts = core.panel?.let(::parts) ?: return
+    if (!parts.hasOwn && parts.selected.isEmpty()) return
+    FilledTonalButton(
+        onClick = {
+            window.right = null
+            window.panel = true
+        },
+        Modifier.testTag("open-panel"),
+    ) { Text(if (parts.hasOwn) "Settings" else "Selected") }
 }
 
 /** The active tool's hint, the snapping switch and Fit. */
