@@ -5,9 +5,9 @@
 use mapsloth_session::Intent;
 pub use mapsloth_session::RESOLUTIONS;
 use mapsloth_session::plugin_api::Exporter;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, action, intents::send};
+use crate::{MainWindow, Shared, State, action, generated::ExportState, intents::send};
 
 /// The export summary for `exporter` at `ppc` pixels per cell, and how
 /// many things the checklist says need a look.
@@ -23,16 +23,17 @@ fn names(lines: Vec<String>) -> ModelRc<SharedString> {
 
 /// The export dialog's state: formats, the summary for the chosen one.
 fn show_summary(ui: &MainWindow, s: &State) {
+    let export_state = ui.global::<ExportState>();
     let formats = s.session.export_formats();
     let count = formats.len();
-    ui.set_export_formats(names(formats));
-    ui.set_export_images(names(s.session.export_images()));
-    let index = usize::try_from(ui.get_export_format())
+    export_state.set_formats(names(formats));
+    export_state.set_images(names(s.session.export_images()));
+    let index = usize::try_from(export_state.get_format())
         .ok()
         .filter(|i| *i < count)
         .unwrap_or(0);
     let ppc = resolution(ui);
-    let target = usize::try_from(ui.get_export_target()).unwrap_or(0);
+    let target = usize::try_from(export_state.get_target()).unwrap_or(0);
     let (lines, issues) = match s.session.vtt_exporter(target) {
         Some(link) => summary(s, link.exporter(), ppc),
         None => {
@@ -43,32 +44,34 @@ fn show_summary(ui: &MainWindow, s: &State) {
             found
         }
     };
-    ui.set_export_summary(names(lines));
-    ui.set_export_issues(i32::try_from(issues).unwrap_or(i32::MAX));
+    export_state.set_summary(names(lines));
+    export_state.set_issues(i32::try_from(issues).unwrap_or(i32::MAX));
 }
 
 /// The export resolution set in the dialog or the Map menu.
 pub(crate) fn resolution(ui: &MainWindow) -> u32 {
-    usize::try_from(ui.get_export_resolution())
+    usize::try_from(ui.global::<ExportState>().get_resolution())
         .ok()
         .and_then(|i| RESOLUTIONS.get(i).copied())
         .unwrap_or(100)
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_export_map(action(ui, state, |ui, s| {
-        let format = usize::try_from(ui.get_export_format()).unwrap_or(0);
-        let images = usize::try_from(ui.get_export_image()).unwrap_or(0);
-        let ppc = resolution(ui);
-        send(
-            ui,
-            s,
-            Intent::Export {
-                format,
-                images,
-                ppc,
-            },
-        );
-    }));
-    ui.on_export_opened(action(ui, state, |ui, s| show_summary(ui, s)));
+    ui.global::<ExportState>()
+        .on_run(action(ui, state, |ui, s| {
+            let format = usize::try_from(ui.global::<ExportState>().get_format()).unwrap_or(0);
+            let images = usize::try_from(ui.global::<ExportState>().get_image()).unwrap_or(0);
+            let ppc = resolution(ui);
+            send(
+                ui,
+                s,
+                Intent::Export {
+                    format,
+                    images,
+                    ppc,
+                },
+            );
+        }));
+    ui.global::<ExportState>()
+        .on_opened(action(ui, state, |ui, s| show_summary(ui, s)));
 }

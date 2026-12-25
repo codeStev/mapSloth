@@ -2,11 +2,11 @@
 //! `wheel.slint`.
 
 use mapsloth_session::ToolWheel;
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::{
     MainWindow, State,
-    generated::{WheelEntry, WheelView},
+    generated::{MapState, WheelEntry, WheelView},
 };
 
 /// Shows the wheel while it is open (only when it changed).
@@ -15,7 +15,7 @@ pub fn show(ui: &MainWindow, s: &State) {
     if *s.wheel_shown.borrow() == wheel {
         return;
     }
-    ui.set_wheel_open(wheel.is_some());
+    ui.global::<MapState>().set_wheel_open(wheel.is_some());
     if let Some(ToolWheel {
         middle,
         radius,
@@ -35,7 +35,7 @@ pub fn show(ui: &MainWindow, s: &State) {
                 chosen: e.chosen,
             })
             .collect();
-        ui.set_wheel(WheelView {
+        ui.global::<MapState>().set_wheel(WheelView {
             x: middle.x as f32,
             y: middle.y as f32,
             radius: *radius as f32,

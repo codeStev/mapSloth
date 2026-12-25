@@ -37,13 +37,17 @@ use mapsloth_session::plugin_api::{
     World,
 };
 use slint::{
-    LogicalSize, Model,
+    ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
 use super::*;
 use crate::{
-    generated::{CollectionState, PrintState},
+    generated::{
+        ChecklistState, CollectionState, CommandState, ConnectionState, DocumentState, EditState,
+        ExportState, InspectorState, LayoutState, LevelState, LibraryState, MapState, PaletteState,
+        PrintState, StatusState, ToolState, ViewState,
+    },
     intents::with_session,
     testing::TestWindow,
 };
@@ -173,10 +177,13 @@ fn update_in_the_vtt_without_a_connection_opens_vtt_connections() {
         let app = window();
         assert!(!shows(&app, "VTT connections"));
         // Once a crash: the dialog's handler borrowed the state this one held.
-        app.ui.invoke_vtt_quick_send();
+        app.ui.global::<ExportState>().invoke_vtt_quick_send();
         settle();
         assert!(shows(&app, "VTT connections"), "the dialog is open");
-        assert_eq!(app.ui.get_conn_note(), "No connection yet: add one.");
+        assert_eq!(
+            app.ui.global::<ConnectionState>().get_note(),
+            "No connection yet: add one."
+        );
     });
 }
 
@@ -184,11 +191,15 @@ fn update_in_the_vtt_without_a_connection_opens_vtt_connections() {
 fn update_in_the_vtt_without_a_world_picked_opens_the_export_dialog() {
     on_ui_thread(|| {
         let app = window();
-        app.ui.invoke_conn_add();
-        app.ui.set_export_target(0);
-        app.ui.invoke_vtt_quick_send();
+        app.ui.global::<ConnectionState>().invoke_add();
+        app.ui.global::<ExportState>().set_target(0);
+        app.ui.global::<ExportState>().invoke_vtt_quick_send();
         settle();
-        assert_eq!(app.ui.get_export_target(), 1, "sending to the connection");
+        assert_eq!(
+            app.ui.global::<ExportState>().get_target(),
+            1,
+            "sending to the connection"
+        );
         assert!(shows(&app, "Export map"), "the export dialog is open");
     });
 }
@@ -197,10 +208,12 @@ fn update_in_the_vtt_without_a_world_picked_opens_the_export_dialog() {
 fn a_renamed_connection_shows_its_new_name_in_the_menu() {
     on_ui_thread(|| {
         let app = window();
-        app.ui.invoke_conn_add();
+        app.ui.global::<ConnectionState>().invoke_add();
         assert_eq!(names(&app), ["Fake VTT"]);
-        app.ui.set_conn_name("Home server".into());
-        app.ui.invoke_conn_apply();
+        app.ui
+            .global::<ConnectionState>()
+            .set_name("Home server".into());
+        app.ui.global::<ConnectionState>().invoke_apply();
         assert_eq!(names(&app), ["Home server"], "right away, not on reopening");
     });
 }
@@ -209,30 +222,52 @@ fn a_renamed_connection_shows_its_new_name_in_the_menu() {
 fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
     on_ui_thread(|| {
         let app = window();
-        app.ui.invoke_conn_add();
-        app.ui.set_conn_url("http://relay:3010".into());
-        app.ui.set_conn_key("secret".into());
-        app.ui.invoke_conn_apply();
-        assert_eq!(app.ui.get_conn_key().as_str(), "", "the key was taken");
-        app.ui.set_export_target(1);
-        app.ui.invoke_vtt_opened();
-        app.ui.invoke_vtt_target_changed();
-        settle_until(|| !app.ui.get_vtt_busy());
-        assert_eq!(app.ui.get_vtt_worlds().row_count(), 1);
+        app.ui.global::<ConnectionState>().invoke_add();
+        app.ui
+            .global::<ConnectionState>()
+            .set_url("http://relay:3010".into());
+        app.ui.global::<ConnectionState>().set_key("secret".into());
+        app.ui.global::<ConnectionState>().invoke_apply();
         assert_eq!(
-            app.ui.get_vtt_note().as_str(),
+            app.ui.global::<ConnectionState>().get_key().as_str(),
+            "",
+            "the key was taken"
+        );
+        app.ui.global::<ExportState>().set_target(1);
+        app.ui.global::<ExportState>().invoke_vtt_opened();
+        app.ui.global::<ExportState>().invoke_vtt_target_changed();
+        settle_until(|| !app.ui.global::<ExportState>().get_vtt_busy());
+        assert_eq!(
+            app.ui.global::<ExportState>().get_vtt_worlds().row_count(),
+            1
+        );
+        assert_eq!(
+            app.ui.global::<ExportState>().get_vtt_note().as_str(),
             "1 world, 1 open. Pick the one to send to."
         );
-        app.ui.set_vtt_world(0);
-        app.ui.invoke_vtt_world_picked();
-        settle_until(|| app.ui.get_vtt_rows().row_count() == 1);
+        app.ui.global::<ExportState>().set_vtt_world(0);
+        app.ui.global::<ExportState>().invoke_vtt_world_picked();
+        settle_until(|| app.ui.global::<ExportState>().get_vtt_rows().row_count() == 1);
         assert_eq!(
-            app.ui.get_vtt_rows().row_data(0).unwrap().label.as_str(),
+            app.ui
+                .global::<ExportState>()
+                .get_vtt_rows()
+                .row_data(0)
+                .unwrap()
+                .label
+                .as_str(),
             "Scenes (top level)"
         );
-        app.ui.set_vtt_scene_name("Cave".into());
-        app.ui.invoke_vtt_send();
-        settle_until(|| app.ui.get_status().starts_with("Sent to"));
+        app.ui
+            .global::<ExportState>()
+            .set_vtt_scene_name("Cave".into());
+        app.ui.global::<ExportState>().invoke_vtt_send();
+        settle_until(|| {
+            app.ui
+                .global::<StatusState>()
+                .get_text()
+                .starts_with("Sent to")
+        });
         assert_eq!(
             app.state.borrow().session.document().scene().name,
             "Cave",
@@ -245,25 +280,34 @@ fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
 fn check_connection_says_what_to_enter_first() {
     on_ui_thread(|| {
         let app = window();
-        app.ui.invoke_conn_add();
-        app.ui.invoke_conn_check();
+        app.ui.global::<ConnectionState>().invoke_add();
+        app.ui.global::<ConnectionState>().invoke_check();
         assert!(
             app.ui
-                .get_conn_note()
+                .global::<ConnectionState>()
+                .get_note()
                 .starts_with("Enter the relay's address first"),
             "{}",
-            app.ui.get_conn_note()
+            app.ui.global::<ConnectionState>().get_note()
         );
-        app.ui.set_conn_url("http://relay:3010".into());
-        app.ui.invoke_conn_check();
-        assert_eq!(app.ui.get_conn_note(), "Enter the relay's API key first");
-        app.ui.set_conn_key("secret".into());
-        app.ui.invoke_conn_check();
-        settle_until(|| !app.ui.get_conn_busy());
+        app.ui
+            .global::<ConnectionState>()
+            .set_url("http://relay:3010".into());
+        app.ui.global::<ConnectionState>().invoke_check();
+        assert_eq!(
+            app.ui.global::<ConnectionState>().get_note(),
+            "Enter the relay's API key first"
+        );
+        app.ui.global::<ConnectionState>().set_key("secret".into());
+        app.ui.global::<ConnectionState>().invoke_check();
+        settle_until(|| !app.ui.global::<ConnectionState>().get_busy());
         assert!(
-            app.ui.get_conn_note().starts_with("Connected. 1 world"),
+            app.ui
+                .global::<ConnectionState>()
+                .get_note()
+                .starts_with("Connected. 1 world"),
             "{}",
-            app.ui.get_conn_note()
+            app.ui.global::<ConnectionState>().get_note()
         );
     });
 }
@@ -293,10 +337,16 @@ fn folding_a_dock_section_leaves_the_window_free_to_grow() {
             (true, false, true, true),
             (false, false, true, true),
         ] {
-            app.ui.set_map_open(map_open);
-            app.ui.set_tool_panel_open(tool_panel_open);
-            app.ui.set_right_folded(right_folded);
-            app.ui.set_bottom_folded(bottom_folded);
+            app.ui.global::<LevelState>().set_open(map_open);
+            app.ui
+                .global::<LayoutState>()
+                .set_tool_panel_open(tool_panel_open);
+            app.ui
+                .global::<LayoutState>()
+                .set_right_folded(right_folded);
+            app.ui
+                .global::<LayoutState>()
+                .set_bottom_folded(bottom_folded);
             settle_drawn(&app);
             let (min, max) = limits(&app, Orientation::Vertical);
             assert!(
@@ -320,12 +370,16 @@ fn the_docks_controls_stay_inside_a_narrow_window() {
     on_ui_thread(|| {
         let app = window();
         app.ui.show().expect("the window shows");
-        app.ui.set_left_dock_width(347.0);
-        app.ui.set_right_dock_width(240.0);
+        app.ui.global::<LayoutState>().set_left_dock_width(347.0);
+        app.ui.global::<LayoutState>().set_right_dock_width(240.0);
         // A wide library header, as with a large library and a tool that
         // takes assets.
-        app.ui.set_library_tool_category("Objects".into());
-        app.ui.set_asset_count("133466 assets".into());
+        app.ui
+            .global::<LibraryState>()
+            .set_tool_category("Objects".into());
+        app.ui
+            .global::<LibraryState>()
+            .set_asset_count("133466 assets".into());
         for width in [1280.0, 1100.0, 1000.0] {
             app.ui
                 .window()
@@ -369,6 +423,7 @@ fn levels_are_added_switched_and_their_heights_typed() {
         let app = window();
         let levels = || -> Vec<(String, String, bool)> {
             app.ui
+                .global::<LevelState>()
                 .get_level_rows()
                 .iter()
                 .map(|r| (r.name.to_string(), r.meta.to_string(), r.current))
@@ -378,26 +433,51 @@ fn levels_are_added_switched_and_their_heights_typed() {
             levels(),
             [("Ground floor".to_string(), "0 ft".to_string(), true)]
         );
-        app.ui.invoke_level_added();
+        app.ui.global::<LevelState>().invoke_level_added();
         assert_eq!(levels().len(), 2);
         assert_eq!(
             levels()[0],
             ("Level 2".to_string(), "+10 ft".to_string(), true)
         );
-        assert_eq!(app.ui.get_level_names().row_count(), 2);
-        assert_eq!(app.ui.get_level_index(), 1);
-        assert_eq!(app.ui.get_move_level_index(), 0, "another level to move to");
-        app.ui.invoke_level_switched(0);
-        assert_eq!(app.ui.get_status().as_str(), "Level: Ground floor");
-        assert_eq!(app.ui.get_level_name().as_str(), "Ground floor");
-        app.ui.invoke_level_heights("-12,5".into(), "8".into());
-        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
-        // Wrong text: the fields show the level's values again.
-        app.ui.set_level_elevation("low".into());
-        app.ui.invoke_level_heights("low".into(), "8".into());
-        assert_eq!(app.ui.get_level_elevation().as_str(), "-12.5");
         assert_eq!(
-            app.ui.get_status().as_str(),
+            app.ui.global::<LevelState>().get_level_names().row_count(),
+            2
+        );
+        assert_eq!(app.ui.global::<LevelState>().get_level_index(), 1);
+        assert_eq!(
+            app.ui.global::<LevelState>().get_move_level_index(),
+            0,
+            "another level to move to"
+        );
+        app.ui.global::<LevelState>().invoke_level_switched(0);
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Level: Ground floor"
+        );
+        assert_eq!(
+            app.ui.global::<LevelState>().get_level_name().as_str(),
+            "Ground floor"
+        );
+        app.ui
+            .global::<LevelState>()
+            .invoke_level_heights("-12,5".into(), "8".into());
+        assert_eq!(
+            app.ui.global::<LevelState>().get_level_elevation().as_str(),
+            "-12.5"
+        );
+        // Wrong text: the fields show the level's values again.
+        app.ui
+            .global::<LevelState>()
+            .set_level_elevation("low".into());
+        app.ui
+            .global::<LevelState>()
+            .invoke_level_heights("low".into(), "8".into());
+        assert_eq!(
+            app.ui.global::<LevelState>().get_level_elevation().as_str(),
+            "-12.5"
+        );
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
             "Type numbers for the floor and the height"
         );
     });
@@ -423,12 +503,13 @@ fn a_background_job_s_result_reaches_the_window() {
         settle_until(|| !app.state.borrow().session.importing());
         assert!(
             app.ui
-                .get_status()
+                .global::<StatusState>()
+                .get_text()
                 .starts_with("Imported 0 sources, 0 new assets – 1 failed"),
             "{}",
-            app.ui.get_status()
+            app.ui.global::<StatusState>().get_text()
         );
-        assert!(!app.ui.get_importing());
+        assert!(!app.ui.global::<LibraryState>().get_importing());
     });
 }
 
@@ -436,26 +517,40 @@ fn a_background_job_s_result_reaches_the_window() {
 fn the_palette_runs_a_command_and_the_checklist_shows_its_rows() {
     on_ui_thread(|| {
         let app = window();
-        app.ui.invoke_command_opened();
-        assert!(app.ui.get_command_rows().row_count() > 0);
-        app.ui.invoke_command_search("grid hex col".into());
-        let first = app.ui.get_command_rows().row_data(0).unwrap();
+        app.ui.global::<CommandState>().invoke_opened();
+        assert!(app.ui.global::<CommandState>().get_rows().row_count() > 0);
+        app.ui
+            .global::<CommandState>()
+            .invoke_search("grid hex col".into());
+        let first = app
+            .ui
+            .global::<CommandState>()
+            .get_rows()
+            .row_data(0)
+            .unwrap();
         assert_eq!(first.label.as_str(), "Grid: Hex columns (flat tops)");
-        app.ui.invoke_command_run(0);
-        assert_eq!(app.ui.get_grid_kind(), 2, "the session changed the grid");
+        app.ui.global::<CommandState>().invoke_run(0);
+        assert_eq!(
+            app.ui.global::<DocumentState>().get_grid_kind(),
+            2,
+            "the session changed the grid"
+        );
         // A command the window does itself comes back to it.
-        app.ui.invoke_command_search("fit the map".into());
-        app.ui.invoke_command_run(0);
+        app.ui
+            .global::<CommandState>()
+            .invoke_search("fit the map".into());
+        app.ui.global::<CommandState>().invoke_run(0);
         settle();
-        app.ui.invoke_check_opened();
+        app.ui.global::<ChecklistState>().invoke_opened();
         let titles: Vec<String> = app
             .ui
-            .get_check_rows()
+            .global::<ChecklistState>()
+            .get_rows()
             .iter()
             .map(|r| r.title.to_string())
             .collect();
         assert_eq!(titles[0], "Walls: no overlaps");
-        assert_eq!(app.ui.get_check_issues(), 0);
+        assert_eq!(app.ui.global::<ChecklistState>().get_issues(), 0);
     });
 }
 
@@ -482,16 +577,16 @@ fn the_wall_check_marks_overlaps_and_fixes_them() {
                 .unwrap();
             }
         }
-        app.ui.set_wall_check(true);
-        app.ui.invoke_next_wall_issue();
-        assert_eq!(app.ui.get_overlap_count(), 1);
+        app.ui.global::<ViewState>().set_wall_check(true);
+        app.ui.global::<StatusState>().invoke_next_wall_issue();
+        assert_eq!(app.ui.global::<StatusState>().get_overlap_count(), 1);
         assert_eq!(
-            app.ui.get_status().as_str(),
+            app.ui.global::<StatusState>().get_text().as_str(),
             "Issue 1 of 1: Overlapping wall"
         );
-        app.ui.invoke_fix_overlaps();
-        assert_eq!(app.ui.get_overlap_count(), 0);
-        assert!(!app.ui.get_wall_issues());
+        app.ui.global::<StatusState>().invoke_fix_overlaps();
+        assert_eq!(app.ui.global::<StatusState>().get_overlap_count(), 0);
+        assert!(!app.ui.global::<StatusState>().get_wall_issues());
     });
 }
 
@@ -502,6 +597,7 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
         let rows = || {
             use slint::Model;
             app.ui
+                .global::<LevelState>()
                 .get_layer_rows()
                 .iter()
                 .map(|r| (r.name.to_string(), r.tiles.to_string(), r.id.to_string()))
@@ -512,17 +608,33 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
             .find(|r| r.0 == "GM")
             .expect("a new map has a GM layer");
         assert_eq!(gm.1, "hidden tiles", "GM layers by default");
-        app.ui.invoke_layer_targeted(gm.2.into());
-        assert!(app.ui.get_layer_tiles() && app.ui.get_layer_tiles_note().contains("hidden tiles"));
+        app.ui
+            .global::<LevelState>()
+            .invoke_layer_targeted(gm.2.into());
+        assert!(
+            app.ui.global::<LevelState>().get_layer_tiles()
+                && app
+                    .ui
+                    .global::<LevelState>()
+                    .get_layer_tiles_note()
+                    .contains("hidden tiles")
+        );
         let objects = rows().into_iter().find(|r| r.0 == "Objects").unwrap();
         assert_eq!(objects.1, "");
-        app.ui.invoke_layer_targeted(objects.2.into());
-        assert!(!app.ui.get_layer_tiles() && app.ui.get_layer_tiles_possible());
-        app.ui.invoke_layer_tiles_toggled(true);
+        app.ui
+            .global::<LevelState>()
+            .invoke_layer_targeted(objects.2.into());
+        assert!(
+            !app.ui.global::<LevelState>().get_layer_tiles()
+                && app.ui.global::<LevelState>().get_layer_tiles_possible()
+        );
+        app.ui
+            .global::<LevelState>()
+            .invoke_layer_tiles_toggled(true);
         let objects = rows().into_iter().find(|r| r.0 == "Objects").unwrap();
         assert_eq!(objects.1, "tiles");
-        assert!(app.ui.get_layer_tiles());
-        app.ui.invoke_undo();
+        assert!(app.ui.global::<LevelState>().get_layer_tiles());
+        app.ui.global::<DocumentState>().invoke_undo();
         assert_eq!(
             rows().into_iter().find(|r| r.0 == "Objects").unwrap().1,
             "",
@@ -531,17 +643,26 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
         // The lock beside the eye.
         let locked = || {
             use slint::Model;
-            let mut rows = app.ui.get_layer_rows().iter().collect::<Vec<_>>();
+            let mut rows = app
+                .ui
+                .global::<LevelState>()
+                .get_layer_rows()
+                .iter()
+                .collect::<Vec<_>>();
             rows.retain(|r| r.name == "Objects");
             rows.remove(0)
         };
         assert!(!locked().locked);
-        app.ui.invoke_layer_locked_toggled(locked().id);
+        app.ui
+            .global::<LevelState>()
+            .invoke_layer_locked_toggled(locked().id);
         assert!(locked().locked);
         let overhead = rows().into_iter().find(|r| r.0 == "Overhead").unwrap();
-        app.ui.invoke_layer_targeted(overhead.2.into());
+        app.ui
+            .global::<LevelState>()
+            .invoke_layer_targeted(overhead.2.into());
         assert!(
-            !app.ui.get_layer_tiles_possible(),
+            !app.ui.global::<LevelState>().get_layer_tiles_possible(),
             "Overhead stays in the image"
         );
     });
@@ -551,30 +672,44 @@ fn a_layer_is_set_to_send_its_objects_as_tiles() {
 fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
     on_ui_thread(|| {
         let (app, _) = window_with_tools();
-        assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+        assert_eq!(
+            app.ui.global::<InspectorState>().get_places().row_count(),
+            0
+        );
         app.ui
+            .global::<LibraryState>()
             .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
         settle();
-        assert_eq!(app.ui.get_tool().as_str(), "mapsloth.place");
+        assert_eq!(
+            app.ui.global::<ToolState>().get_current().as_str(),
+            "mapsloth.place"
+        );
         let files: Vec<String> = app
             .ui
-            .get_inspector_places()
+            .global::<InspectorState>()
+            .get_places()
             .iter()
             .map(|p| p.file.to_string())
             .collect();
         assert_eq!(files, vec!["/nowhere/test.dungeondraft_pack".to_string()]);
         assert!(
             app.ui
-                .get_inspector_places_title()
+                .global::<InspectorState>()
+                .get_places_title()
                 .starts_with("Picked asset"),
             "{}",
-            app.ui.get_inspector_places_title()
+            app.ui.global::<InspectorState>().get_places_title()
         );
         // Another tool: the picked asset isn't the inspector's any more.
-        app.ui.set_tool("mapsloth.select".into());
-        app.ui.invoke_tool_changed();
+        app.ui
+            .global::<ToolState>()
+            .set_current("mapsloth.select".into());
+        app.ui.global::<ToolState>().invoke_switched();
         settle();
-        assert_eq!(app.ui.get_inspector_places().row_count(), 0);
+        assert_eq!(
+            app.ui.global::<InspectorState>().get_places().row_count(),
+            0
+        );
     });
 }
 
@@ -582,27 +717,53 @@ fn the_place_tool_s_picked_asset_shows_where_it_is_stored() {
 fn the_window_shows_the_tool_the_session_switched_to() {
     on_ui_thread(|| {
         let (app, _) = window_with_tools();
-        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
-        assert_eq!(app.ui.get_plugin_title().as_str(), "Select (1)");
-        assert!(app.ui.invoke_tool_shortcut("2".into()), "W is a shortcut");
-        settle();
-        assert_eq!(app.ui.get_tool().as_str(), "mapsloth.wall");
-        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
-        assert_eq!(app.ui.get_status().as_str(), "Click to try");
-        assert!(!app.ui.invoke_tool_shortcut("9".into()));
-        // The Wall tool doesn't use Esc: it leaves the tool.
-        app.ui.invoke_cancel();
-        settle();
-        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::SELECT_TOOL);
         assert_eq!(
-            app.ui.get_status().as_str(),
+            app.ui.global::<ToolState>().get_current().as_str(),
+            mapsloth_session::SELECT_TOOL
+        );
+        assert_eq!(
+            app.ui.global::<ToolState>().get_title().as_str(),
+            "Select (1)"
+        );
+        assert!(
+            app.ui.global::<ToolState>().invoke_shortcut("2".into()),
+            "W is a shortcut"
+        );
+        settle();
+        assert_eq!(
+            app.ui.global::<ToolState>().get_current().as_str(),
+            "mapsloth.wall"
+        );
+        assert_eq!(
+            app.ui.global::<ToolState>().get_title().as_str(),
+            "Wall (2)"
+        );
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Click to try"
+        );
+        assert!(!app.ui.global::<ToolState>().invoke_shortcut("9".into()));
+        // The Wall tool doesn't use Esc: it leaves the tool.
+        app.ui.global::<EditState>().invoke_cancel();
+        settle();
+        assert_eq!(
+            app.ui.global::<ToolState>().get_current().as_str(),
+            mapsloth_session::SELECT_TOOL
+        );
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
             "Left the Wall tool – Select tool"
         );
         // Clicking a tool's button switches too.
-        app.ui.set_tool("mapsloth.wall".into());
-        app.ui.invoke_tool_changed();
+        app.ui
+            .global::<ToolState>()
+            .set_current("mapsloth.wall".into());
+        app.ui.global::<ToolState>().invoke_switched();
         settle();
-        assert_eq!(app.ui.get_plugin_title().as_str(), "Wall (2)");
+        assert_eq!(
+            app.ui.global::<ToolState>().get_title().as_str(),
+            "Wall (2)"
+        );
     });
 }
 
@@ -611,9 +772,11 @@ fn a_number_typed_into_the_tool_panel_reaches_the_tool() {
     on_ui_thread(|| {
         let (app, log) = window_with_tools();
         *app.state.borrow_mut().session.camera_mut() = Some(Default::default());
-        app.ui.invoke_tool_shortcut("2".into());
+        app.ui.global::<ToolState>().invoke_shortcut("2".into());
         settle();
-        app.ui.invoke_tool_number("size".into(), "3".into());
+        app.ui
+            .global::<ToolState>()
+            .invoke_number("size".into(), "3".into());
         settle();
         assert_eq!(
             *log.lock().unwrap(),
@@ -622,9 +785,14 @@ fn a_number_typed_into_the_tool_panel_reaches_the_tool() {
                 r#"Wall: SliderDone { id: "size" }"#
             ]
         );
-        app.ui.invoke_tool_number("size".into(), "three".into());
+        app.ui
+            .global::<ToolState>()
+            .invoke_number("size".into(), "three".into());
         settle();
-        assert_eq!(app.ui.get_status().as_str(), "Enter a number");
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Enter a number"
+        );
     });
 }
 
@@ -651,20 +819,32 @@ fn the_edit_menu_edits_the_map_through_the_session() {
             }
         }
         let objects = || app.state.borrow().session.document().scene().objects.len();
-        app.ui.invoke_select_all();
-        assert_eq!(app.ui.get_status().as_str(), "2 objects selected");
-        app.ui.invoke_copy_selection(false);
-        app.ui.invoke_paste();
-        assert_eq!(app.ui.get_status().as_str(), "Pasted 2 objects");
+        app.ui.global::<EditState>().invoke_select_all();
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "2 objects selected"
+        );
+        app.ui.global::<EditState>().invoke_copy(false);
+        app.ui.global::<EditState>().invoke_paste();
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Pasted 2 objects"
+        );
         assert_eq!(objects(), 4);
-        assert!(app.ui.get_can_undo());
-        app.ui.invoke_undo();
+        assert!(app.ui.global::<DocumentState>().get_can_undo());
+        app.ui.global::<DocumentState>().invoke_undo();
         assert_eq!(objects(), 2);
-        assert!(app.ui.get_can_redo());
-        app.ui.invoke_cancel();
-        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
-        app.ui.invoke_delete_selection();
-        assert_eq!(app.ui.get_status().as_str(), "Nothing selected");
+        assert!(app.ui.global::<DocumentState>().get_can_redo());
+        app.ui.global::<EditState>().invoke_cancel();
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Nothing selected"
+        );
+        app.ui.global::<EditState>().invoke_delete();
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "Nothing selected"
+        );
         assert_eq!(objects(), 2);
     });
 }
@@ -673,17 +853,31 @@ fn the_edit_menu_edits_the_map_through_the_session() {
 fn the_library_shows_what_the_session_searched_for() {
     on_ui_thread(|| {
         let (app, _) = window_with_tools();
-        settle_until(|| app.ui.get_asset_count().as_str() == "1 asset");
-        app.ui.invoke_search_assets("crate".into());
+        settle_until(|| app.ui.global::<LibraryState>().get_asset_count().as_str() == "1 asset");
+        app.ui
+            .global::<LibraryState>()
+            .invoke_search_assets("crate".into());
         settle_until(|| app.state.borrow().session.assets_shown().len() == 1);
-        assert_eq!(app.ui.get_asset_rows().row_count(), 1);
-        let row = app.ui.get_asset_rows().row_data(0).unwrap();
+        assert_eq!(
+            app.ui.global::<LibraryState>().get_asset_rows().row_count(),
+            1
+        );
+        let row = app
+            .ui
+            .global::<LibraryState>()
+            .get_asset_rows()
+            .row_data(0)
+            .unwrap();
         assert_eq!(row.cells.row_data(0).unwrap().name.as_str(), "Crate");
         app.ui
+            .global::<LibraryState>()
             .invoke_pick_asset(format!("sha256-{}", "a".repeat(64)).into());
-        assert_eq!(app.ui.get_tool().as_str(), mapsloth_session::PLACE_TOOL);
         assert_eq!(
-            app.ui.get_status().as_str(),
+            app.ui.global::<ToolState>().get_current().as_str(),
+            mapsloth_session::PLACE_TOOL
+        );
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
             "Placing “Crate”: click on the map (Esc or Select (1) to stop)"
         );
     });
@@ -704,19 +898,27 @@ fn an_asset_dragged_onto_the_map_is_placed() {
         assert!(app.ui.get_map_width() > 100.0, "the map area is laid out");
         let hash = format!("sha256-{}", "a".repeat(64));
         let objects = || app.state.borrow().session.document().scene().objects.len();
-        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
-        assert_eq!(objects(), 1, "a preview over the map");
         app.ui
-            .invoke_drag_asset(hash.as_str().into(), -10.0, -10.0, false);
+            .global::<LibraryState>()
+            .invoke_drag_asset(hash.as_str().into(), x, y, false);
+        assert_eq!(objects(), 1, "a preview over the map");
+        app.ui.global::<LibraryState>().invoke_drag_asset(
+            hash.as_str().into(),
+            -10.0,
+            -10.0,
+            false,
+        );
         assert_eq!(objects(), 0, "outside it, none");
-        app.ui.invoke_drag_asset(hash.as_str().into(), x, y, false);
-        app.ui.invoke_drop_asset();
+        app.ui
+            .global::<LibraryState>()
+            .invoke_drag_asset(hash.as_str().into(), x, y, false);
+        app.ui.global::<LibraryState>().invoke_drop_asset();
         assert_eq!(objects(), 1);
         assert_eq!(
-            app.ui.get_status().as_str(),
+            app.ui.global::<StatusState>().get_text().as_str(),
             "Placed – Ctrl+Z takes it back"
         );
-        app.ui.invoke_undo();
+        app.ui.global::<DocumentState>().invoke_undo();
         assert_eq!(objects(), 0);
     });
 }
@@ -734,20 +936,35 @@ fn the_stamps_tab_shows_the_saved_stamps_and_finds_them_by_name() {
         let mut services = services();
         services.prefabs = Box::new(store);
         let app = build(services, None).expect("the window builds");
-        app.ui.set_library_tab(1);
-        app.ui.invoke_library_tab_changed(1);
-        assert_eq!(app.ui.get_stamp_total(), 2);
-        assert_eq!(app.ui.get_stamp_count(), 2);
-        app.ui.invoke_stamp_columns(5);
-        assert_eq!(app.ui.get_stamp_rows().row_count(), 1);
-        app.ui.invoke_search_stamps("barrel".into());
-        assert_eq!(app.ui.get_stamp_count(), 1);
-        let row = app.ui.get_stamp_rows().row_data(0).unwrap();
+        app.ui.global::<LibraryState>().set_tab(1);
+        app.ui.global::<LibraryState>().invoke_tab_changed(1);
+        assert_eq!(app.ui.global::<LibraryState>().get_stamp_total(), 2);
+        assert_eq!(app.ui.global::<LibraryState>().get_stamp_count(), 2);
+        app.ui.global::<LibraryState>().invoke_stamp_columns(5);
+        assert_eq!(
+            app.ui.global::<LibraryState>().get_stamp_rows().row_count(),
+            1
+        );
+        app.ui
+            .global::<LibraryState>()
+            .invoke_search_stamps("barrel".into());
+        assert_eq!(app.ui.global::<LibraryState>().get_stamp_count(), 1);
+        let row = app
+            .ui
+            .global::<LibraryState>()
+            .get_stamp_rows()
+            .row_data(0)
+            .unwrap();
         let cell = row.cells.row_data(0).unwrap();
         assert_eq!(cell.name.as_str(), "Barrel stack");
         assert_eq!(cell.size.as_str(), "0 objects");
-        app.ui.invoke_pick_stamp(cell.hash.clone());
-        assert_eq!(app.ui.get_status().as_str(), "No tool stamps prefabs");
+        app.ui
+            .global::<LibraryState>()
+            .invoke_pick_stamp(cell.hash.clone());
+        assert_eq!(
+            app.ui.global::<StatusState>().get_text().as_str(),
+            "No tool stamps prefabs"
+        );
     });
 }
 
@@ -756,11 +973,16 @@ fn a_right_clicked_asset_shows_where_it_is_stored() {
     on_ui_thread(|| {
         let app = window();
         app.ui
+            .global::<LibraryState>()
             .invoke_locate_asset(format!("sha256-{}", "a".repeat(64)).into());
-        assert!(app.ui.get_located_shown(), "the card opens");
+        assert!(
+            app.ui.global::<LibraryState>().get_located_shown(),
+            "the card opens"
+        );
         let places: Vec<(String, String, String)> = {
             use slint::Model;
             app.ui
+                .global::<LibraryState>()
                 .get_located_places()
                 .iter()
                 .map(|p| (p.pack.to_string(), p.file.to_string(), p.inside.to_string()))
@@ -776,13 +998,15 @@ fn a_right_clicked_asset_shows_where_it_is_stored() {
         );
         // A file that isn't there any more is said so, not opened.
         app.ui
+            .global::<LibraryState>()
             .invoke_reveal_file("/nowhere/test.dungeondraft_pack".into());
         assert!(
             app.ui
-                .get_status()
+                .global::<StatusState>()
+                .get_text()
                 .starts_with("Could not open the file manager"),
             "{}",
-            app.ui.get_status()
+            app.ui.global::<StatusState>().get_text()
         );
     });
 }
@@ -790,7 +1014,8 @@ fn a_right_clicked_asset_shows_where_it_is_stored() {
 fn names(app: &App) -> Vec<String> {
     use slint::Model;
     app.ui
-        .get_conn_names()
+        .global::<ConnectionState>()
+        .get_names()
         .iter()
         .map(|n| n.to_string())
         .collect()
@@ -1055,7 +1280,8 @@ fn the_palette_shows_the_session_s_swatches_and_the_assets_own_colours() {
         let app = window();
         let shown: Vec<String> = app
             .ui
-            .get_palette()
+            .global::<PaletteState>()
+            .get_colors()
             .iter()
             .map(|c| c.hex.to_string())
             .collect();
@@ -1076,22 +1302,31 @@ fn the_wheel_opens_with_the_button_chosen_in_the_view_menu() {
         let (app, _) = window_with_tools();
         app.state.borrow_mut().map_size = Point::new(1000.0, 700.0);
         let press = |button| {
-            app.ui.invoke_map_press(button, 500.0, 350.0, false, false);
             app.ui
-                .invoke_map_release(button, 500.0, 350.0, false, false);
+                .global::<MapState>()
+                .invoke_press(button, 500.0, 350.0, false, false);
+            app.ui
+                .global::<MapState>()
+                .invoke_release(button, 500.0, 350.0, false, false);
             settle_drawn(&app);
         };
         press(Button::Forward);
-        assert!(!app.ui.get_wheel_open());
+        assert!(!app.ui.global::<MapState>().get_wheel_open());
         press(Button::Back);
-        assert!(app.ui.get_wheel_open(), "Back by default");
+        assert!(
+            app.ui.global::<MapState>().get_wheel_open(),
+            "Back by default"
+        );
         press(Button::Back);
-        assert!(!app.ui.get_wheel_open(), "again closes it");
-        app.ui.set_wheel_button(1);
+        assert!(
+            !app.ui.global::<MapState>().get_wheel_open(),
+            "again closes it"
+        );
+        app.ui.global::<ViewState>().set_wheel_button(1);
         press(Button::Back);
-        assert!(!app.ui.get_wheel_open());
+        assert!(!app.ui.global::<MapState>().get_wheel_open());
         press(Button::Forward);
-        assert!(app.ui.get_wheel_open());
+        assert!(app.ui.global::<MapState>().get_wheel_open());
         let kept = settings::collect(&app.ui, &app.state.borrow());
         assert_eq!(kept.layout["toolWheelButton"], "forward");
     });

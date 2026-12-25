@@ -1,0 +1,91 @@
+// The dialogs for a map's size: a new map, and Map › Map size….
+
+import { Button, Caption, Heading, MenuSurface, Select, SpinBox, TextField, Tokens } from "@sloth-ui/components.slint";
+import { CollectionState } from "collection.slint";
+import { DocumentState } from "state.slint";
+
+// Cells added or removed at any side.
+export component MapSizeDialog inherits PopupWindow {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    width: 320px;
+    close-policy: close-on-click-outside;
+    MenuSurface {
+        VerticalLayout {
+            padding: Tokens.dense(8px);
+            spacing: Tokens.dense(8px);
+            HorizontalLayout {
+                Heading { text: "Map size"; horizontal-stretch: 1; }
+                Text { text: DocumentState.map-cells-x + " × " + DocumentState.map-cells-y + " cells"; color: Tokens.ink-muted; vertical-alignment: center; }
+            }
+            // Cells where they're needed, at any side; at the left
+            // and top the content moves along.
+            HorizontalLayout {
+                spacing: Tokens.dense(4px);
+                Select {
+                    min-width: 80px;
+                    horizontal-stretch: 1;
+                    model: ["Left", "Right", "Top", "Bottom"];
+                    current-index <=> DocumentState.map-edge-side;
+                    selected => { root.done(); }
+                }
+                SpinBox { min-width: 56px; horizontal-stretch: 1; minimum: 1; maximum: 1000; value <=> DocumentState.map-edge-cells; }
+                Button { text: "Add"; clicked => { DocumentState.map-edge(DocumentState.map-edge-side, DocumentState.map-edge-cells); root.done(); } }
+                Button { text: "Remove"; clicked => { DocumentState.map-edge(DocumentState.map-edge-side, -DocumentState.map-edge-cells); root.done(); } }
+            }
+            Caption { text: "At the left and top, everything moves along. Removing cells deletes nothing; MapSloth asks first if something would end up outside."; }
+        }
+    }
+}
+
+export component NewMapDialog inherits PopupWindow {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    close-policy: close-on-click-outside;
+    Rectangle {
+        background: Tokens.panel;
+        border-color: Tokens.line;
+        border-width: 1px;
+        border-radius: 4px;
+        VerticalLayout {
+            padding: Tokens.dense(10px);
+            spacing: Tokens.dense(8px);
+            Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
+            Text { text: "Size in grid cells (add or remove cells later under Map size, in the right dock)."; color: Tokens.ink-muted; font-size: 11px; }
+            HorizontalLayout {
+                spacing: Tokens.dense(6px);
+                Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
+                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-width; }
+                Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
+                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-height; }
+            }
+            // Named: a map of the open collection, saved beside it.
+            if CollectionState.open: HorizontalLayout {
+                spacing: Tokens.dense(6px);
+                Text { text: "In the collection as"; color: Tokens.ink; vertical-alignment: center; }
+                TextField { horizontal-stretch: 1; placeholder-text: "empty: on its own"; text <=> CollectionState.new-name; }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(6px);
+                alignment: end;
+                Button { text: "Cancel"; clicked => { root.close(); root.done(); } }
+                Button {
+                    text: "Create";
+                    primary: true;
+                    clicked => {
+                        root.close();
+                        if (CollectionState.open && CollectionState.new-name != "") {
+                            CollectionState.new-map(CollectionState.new-name, DocumentState.new-map-width, DocumentState.new-map-height);
+                            CollectionState.new-name = "";
+                        } else {
+                            DocumentState.new-map(DocumentState.new-map-width, DocumentState.new-map-height);
+                        }
+                        root.done();
+                    }
+                }
+            }
+        }
+    }
+}

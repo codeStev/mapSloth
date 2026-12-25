@@ -2,9 +2,12 @@
 //! marks mean, for what the current level has.
 
 use mapsloth_session::app::Swatch;
-use slint::{Color, Model, ModelRc, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 
-use crate::{MainWindow, State, generated::LegendRow};
+use crate::{
+    MainWindow, State,
+    generated::{LegendRow, MapState},
+};
 
 /// The legend's rows: each section's heading, then its entries.
 fn rows(state: &State) -> Vec<LegendRow> {
@@ -35,13 +38,14 @@ fn rows(state: &State) -> Vec<LegendRow> {
 /// card isn't rebuilt on every refresh).
 pub fn show(ui: &MainWindow, state: &State) {
     let new = rows(state);
-    let old = ui.get_legend_rows();
+    let old = ui.global::<MapState>().get_legend_rows();
     let same = old.row_count() == new.len()
         && new
             .iter()
             .enumerate()
             .all(|(i, r)| old.row_data(i).as_ref() == Some(r));
     if !same {
-        ui.set_legend_rows(ModelRc::new(VecModel::from(new)));
+        ui.global::<MapState>()
+            .set_legend_rows(ModelRc::new(VecModel::from(new)));
     }
 }

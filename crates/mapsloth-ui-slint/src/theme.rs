@@ -10,7 +10,11 @@ use sloth_ui::themes::{
     length, load, pick,
 };
 
-use crate::{MainWindow, Shared, State, action, generated::Tokens, with_state};
+use crate::{
+    MainWindow, Shared, State, action,
+    generated::{Tokens, ViewState},
+    with_state,
+};
 
 /// The `density` setting's values.
 pub const COMPACT: &str = "compact";
@@ -38,7 +42,7 @@ impl Themes {
 /// Switches between Comfortable and Compact and draws with it.
 pub fn set_density(ui: &MainWindow, s: &mut State, compact: bool) {
     s.themes.compact = compact;
-    ui.set_compact(compact);
+    ui.global::<ViewState>().set_compact(compact);
     let choice = s.themes.choice.clone();
     choose(ui, s, &choice);
 }
@@ -49,7 +53,8 @@ pub fn start(ui: &MainWindow, s: &mut State, user_dir: Option<&Path>) {
     let (list, problems) = load(user_dir);
     let mut names: Vec<SharedString> = vec![SYSTEM_NAME.into()];
     names.extend(list.iter().map(|t| SharedString::from(t.name.as_str())));
-    ui.set_theme_names(slint::ModelRc::new(slint::VecModel::from(names)));
+    ui.global::<ViewState>()
+        .set_theme_names(slint::ModelRc::new(slint::VecModel::from(names)));
     s.themes.list = list;
     if !problems.is_empty() {
         s.status = problems.join("; ");
@@ -81,7 +86,8 @@ pub fn choose(ui: &MainWindow, s: &mut State, choice: &str) {
             .position(|t| t.id == theme.id)
             .map_or(0, |i| i + 1)
     };
-    ui.set_theme_index(i32::try_from(index).unwrap_or(0));
+    ui.global::<ViewState>()
+        .set_theme_index(i32::try_from(index).unwrap_or(0));
     let problems = contrast_problems(theme);
     if !problems.is_empty() {
         s.status = format!(
@@ -94,20 +100,22 @@ pub fn choose(ui: &MainWindow, s: &mut State, choice: &str) {
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     // Index 0 is "Follow the system", then the themes in order.
-    ui.on_theme_picked(with_state(ui, state, |ui, s, index: i32| {
-        let choice = match usize::try_from(index) {
-            Ok(0) | Err(_) => SYSTEM.to_string(),
-            Ok(i) => s
-                .themes
-                .list
-                .get(i - 1)
-                .map_or(DEFAULT.to_string(), |t| t.id.clone()),
-        };
-        choose(ui, s, &choice);
-    }));
-    ui.on_density_picked(with_state(ui, state, |ui, s, compact: bool| {
-        set_density(ui, s, compact);
-    }));
+    ui.global::<ViewState>()
+        .on_theme_picked(with_state(ui, state, |ui, s, index: i32| {
+            let choice = match usize::try_from(index) {
+                Ok(0) | Err(_) => SYSTEM.to_string(),
+                Ok(i) => s
+                    .themes
+                    .list
+                    .get(i - 1)
+                    .map_or(DEFAULT.to_string(), |t| t.id.clone()),
+            };
+            choose(ui, s, &choice);
+        }));
+    ui.global::<ViewState>()
+        .on_density_picked(with_state(ui, state, |ui, s, compact: bool| {
+            set_density(ui, s, compact);
+        }));
     ui.on_system_scheme_changed(action(ui, state, |ui, s| {
         if s.themes.choice == SYSTEM {
             choose(ui, s, SYSTEM);

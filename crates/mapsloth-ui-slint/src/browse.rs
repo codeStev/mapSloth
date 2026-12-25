@@ -6,9 +6,12 @@
 use std::cell::RefCell;
 
 use mapsloth_session::{FilterRow, Intent};
-use slint::{Model, ModelNotify, ModelTracker, SharedString};
+use slint::{ComponentHandle, Model, ModelNotify, ModelTracker, SharedString};
 
-use crate::{MainWindow, Shared, State, action, generated, intents::send, with_state};
+use crate::{
+    MainWindow, Shared, State, action, generated, generated::LibraryState, intents::send,
+    with_state,
+};
 
 /// The tree as a flat list of visible rows.
 #[derive(Default)]
@@ -63,13 +66,14 @@ impl Model for FilterTree {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_filter_picked(with_state(ui, state, |ui, s, key: SharedString| {
+    let library_state = ui.global::<LibraryState>();
+    library_state.on_filter_picked(with_state(ui, state, |ui, s, key: SharedString| {
         send(ui, s, Intent::PickFilter(key.into()));
     }));
-    ui.on_filter_toggled(with_state(ui, state, |ui, s, key: SharedString| {
+    library_state.on_filter_toggled(with_state(ui, state, |ui, s, key: SharedString| {
         send(ui, s, Intent::ToggleFilter(key.into()));
     }));
-    ui.on_clear_filters(action(ui, state, |ui, s| {
+    library_state.on_clear_filters(action(ui, state, |ui, s| {
         send(ui, s, Intent::ClearFilters);
     }));
 }

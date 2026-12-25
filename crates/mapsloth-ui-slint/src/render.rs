@@ -7,7 +7,12 @@ use mapsloth_session::{
 };
 use slint::{ComponentHandle, GraphicsAPI, RenderingState};
 
-use crate::{MainWindow, Shared, State, files::error_dialog, generated::Tokens, vsync};
+use crate::{
+    MainWindow, Shared, State,
+    files::error_dialog,
+    generated::{Tokens, ViewState},
+    vsync,
+};
 
 pub fn connect(ui: &MainWindow, state: &Shared) -> Result<(), String> {
     let (weak, state) = (ui.as_weak(), state.clone());
@@ -76,10 +81,12 @@ fn draw(ui: &MainWindow, s: &mut State) {
     let inputs = FrameInputs {
         rect_px,
         view_size: s.map_size,
-        light_preview: ui.get_light_preview(),
-        marks: s.session.marks(ui.get_editor_marks()),
-        vision_from: s.vision_from.filter(|_| ui.get_vision_preview()),
-        levels_below: ui.get_levels_below(),
+        light_preview: ui.global::<ViewState>().get_light_preview(),
+        marks: s.session.marks(ui.global::<ViewState>().get_editor_marks()),
+        vision_from: s
+            .vision_from
+            .filter(|_| ui.global::<ViewState>().get_vision_preview()),
+        levels_below: ui.global::<ViewState>().get_levels_below(),
         backdrop: DomainColor::rgb(ground.red(), ground.green(), ground.blue()),
     };
     let State {

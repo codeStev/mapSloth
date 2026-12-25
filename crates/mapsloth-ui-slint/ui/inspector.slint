@@ -1,0 +1,78 @@
+// The inspector (ADR-0059): what is selected, changed only there; the
+// "Selected …" part of the tool's panel.
+
+import { DockHeader, Tokens } from "@sloth-ui/components.slint";
+import { ActiveToolPanel } from "active-tool-panel.slint";
+import { LibraryState } from "library-dock.slint";
+import { PaletteState } from "palette.slint";
+import { LayoutState, ToolState } from "state.slint";
+import { AssetPlace } from "types.slint";
+import { FilePlaces, Swatch } from "widgets.slint";
+
+export global InspectorState {
+    // The inspector's Colour row: shown while selected objects take a
+    // colour; their colour ("" = the assets' own, "mixed" = different
+    // ones). A swatch there recolours only the selection.
+    in property <bool> color-shown;
+    in property <string> color;
+    callback recolor(string);
+    // Where the selected objects' asset is stored (all of one asset);
+    // ADR-0095).
+    in property <[AssetPlace]> places;
+    // The File row's heading: "File" for selected objects, "Picked
+    // asset: …" for the Place tool's asset.
+    in property <string> places-title;
+}
+
+export component Inspector inherits VerticalLayout {
+    // Something was done: the keys go back to the map.
+    callback done();
+    DockHeader {
+        title: "INSPECTOR";
+        fold-glyph: "›";
+        fold => { LayoutState.right-folded = true; root.done(); }
+    }
+    if ToolState.widgets-selected.length > 0: ActiveToolPanel {
+        // As tall as its rows, up to 380px; taller ones scroll,
+        // so the dock below keeps room.
+        vertical-stretch: 0;
+        min-height: min(self.preferred-height, 80px);
+        max-height: 380px;
+        show-title: false;
+        row-offset: ToolState.widgets-new.length + ToolState.widgets-footer.length;
+        has-options: true;
+        widgets: ToolState.widgets-selected;
+        close => { root.done(); }
+        done => { root.done(); }
+    }
+    // The selected objects' colour (the design's Colour row).
+    if InspectorState.color-shown: HorizontalLayout {
+        padding-left: Tokens.dense(12px);
+        padding-right: Tokens.dense(12px);
+        padding-bottom: Tokens.dense(8px);
+        spacing: Tokens.dense(4px);
+        Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 52px; }
+        for c in PaletteState.colors: Swatch {
+            hex: c.hex;
+            fill: c.fill;
+            current: InspectorState.color;
+            pick(hex) => { InspectorState.recolor(hex); root.done(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    // Where the selected objects' asset is stored, or the
+    // Place tool's picked asset.
+    if InspectorState.places.length > 0: VerticalLayout {
+        padding-left: Tokens.dense(12px);
+        padding-right: Tokens.dense(12px);
+        padding-top: ToolState.widgets-selected.length > 0 ? 0 : Tokens.dense(8px);
+        padding-bottom: Tokens.dense(8px);
+        spacing: Tokens.dense(4px);
+        Text { text: InspectorState.places-title; color: Tokens.ink-muted; font-size: 12px; overflow: elide; }
+        FilePlaces {
+            places: InspectorState.places;
+            reveal(file) => { LibraryState.reveal-file(file); root.done(); }
+        }
+    }
+    Rectangle { height: 1px; background: Tokens.line; }
+}

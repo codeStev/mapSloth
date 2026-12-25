@@ -1,9 +1,12 @@
 //! Keyed notes in the Select tool and their markers on the map (the Note
 //! tool is in `mapsloth-tools`).
 
-use slint::{ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 
-use crate::{MainWindow, State, generated::NoteMarker};
+use crate::{
+    MainWindow, State,
+    generated::{MapState, NoteMarker},
+};
 
 /// Pushes the note markers (screen positions).
 pub fn show(ui: &MainWindow, s: &State) {
@@ -25,5 +28,6 @@ pub fn show(ui: &MainWindow, s: &State) {
             }
         })
         .collect();
-    ui.set_note_markers(ModelRc::new(VecModel::from(markers)));
+    ui.global::<MapState>()
+        .set_note_markers(ModelRc::new(VecModel::from(markers)));
 }

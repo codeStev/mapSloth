@@ -8,6 +8,7 @@
 //! window runs on one thread that owns the testing backend
 //! ([`on_ui_thread`]).
 
+use slint::ComponentHandle;
 use std::{
     cell::RefCell,
     collections::VecDeque,
@@ -25,7 +26,13 @@ use mapsloth_session::scenario::{self, Reply};
 use mapsloth_session::{Answer, Event, ToolWheel};
 use slint::platform::{PointerEventButton, update_timers_and_animations};
 
-use crate::{App, Services, build};
+use crate::{
+    App, Services, build,
+    generated::{
+        DocumentState, EditState, ExportState, LevelState, LibraryState, MapState, StatusState,
+        ToolState,
+    },
+};
 
 type Job = Box<dyn FnOnce() + Send>;
 /// A job and where its outcome goes.
@@ -173,92 +180,92 @@ impl TestWindow {
 
     /// Switches to the tool `id`, as a click in the tools dock does.
     pub fn select_tool(&self, id: &str) {
-        self.app.ui.set_tool(id.into());
-        self.app.ui.invoke_tool_changed();
+        self.app.ui.global::<ToolState>().set_current(id.into());
+        self.app.ui.global::<ToolState>().invoke_switched();
         settle();
     }
 
     /// Enter: finishes what the tool draws.
     pub fn confirm(&self) {
-        self.app.ui.invoke_confirm();
+        self.app.ui.global::<EditState>().invoke_confirm();
         settle();
     }
 
     /// Esc: cancels what the tool draws, again leaves the tool.
     pub fn cancel(&self) {
-        self.app.ui.invoke_cancel();
+        self.app.ui.global::<EditState>().invoke_cancel();
         settle();
     }
 
     /// Deletes the selection (Delete).
     pub fn delete_selection(&self) {
-        self.app.ui.invoke_delete_selection();
+        self.app.ui.global::<EditState>().invoke_delete();
         settle();
     }
 
     /// Pastes the clipboard (Ctrl+V, the cursor not over the map).
     pub fn paste(&self) {
-        self.app.ui.invoke_paste();
+        self.app.ui.global::<EditState>().invoke_paste();
         settle();
     }
 
     /// Turns the selected objects by `degrees`.
     pub fn rotate_selection(&self, degrees: f32) {
-        self.app.ui.invoke_rotate_selection(degrees);
+        self.app.ui.global::<EditState>().invoke_rotate(degrees);
         settle();
     }
 
     /// Arranges the selected objects: 0 back, 1 forward, 2 to the back,
     /// 3 to the front (the Edit menu's order).
     pub fn arrange_selection(&self, how: i32) {
-        self.app.ui.invoke_arrange_selection(how);
+        self.app.ui.global::<EditState>().invoke_arrange(how);
         settle();
     }
 
     /// Exports the map, as the export dialog's button does.
     pub fn export(&self) {
-        self.app.ui.invoke_export_map();
+        self.app.ui.global::<ExportState>().invoke_run();
         settle();
     }
 
     /// Goes to Wall check's next finding (its text in the status bar).
     pub fn next_wall_issue(&self) {
-        self.app.ui.invoke_next_wall_issue();
+        self.app.ui.global::<StatusState>().invoke_next_wall_issue();
         settle();
     }
 
     /// Fixes the current level's overlapping walls (the status bar).
     pub fn fix_overlaps(&self) {
-        self.app.ui.invoke_fix_overlaps();
+        self.app.ui.global::<StatusState>().invoke_fix_overlaps();
         settle();
     }
 
     /// Removes the current level, as its settings' button does.
     pub fn remove_level(&self) {
-        self.app.ui.invoke_level_removed();
+        self.app.ui.global::<LevelState>().invoke_level_removed();
         settle();
     }
 
     /// Adds a layer, as the tree's + menu does.
     pub fn add_layer(&self) {
-        self.app.ui.invoke_layer_added();
+        self.app.ui.global::<LevelState>().invoke_layer_added();
         settle();
     }
 
     /// Removes the layer new objects go on, as its settings' button does.
     pub fn remove_layer(&self) {
-        self.app.ui.invoke_layer_removed();
+        self.app.ui.global::<LevelState>().invoke_layer_removed();
         settle();
     }
 
     /// The name of the level shown.
     pub fn level(&self) -> String {
-        self.app.ui.get_level_name().into()
+        self.app.ui.global::<LevelState>().get_level_name().into()
     }
 
     /// Imports packs, as the library's Import button does.
     pub fn import_packs(&self) {
-        self.app.ui.invoke_import_packs();
+        self.app.ui.global::<LibraryState>().invoke_import_packs();
         settle();
     }
 
@@ -269,7 +276,7 @@ impl TestWindow {
 
     /// Presses the button `id` in the tool's panel.
     pub fn panel_button(&self, id: &str) {
-        self.app.ui.invoke_tool_button(id.into());
+        self.app.ui.global::<ToolState>().invoke_button(id.into());
         settle();
     }
 
@@ -285,10 +292,15 @@ impl TestWindow {
         let (x, y) = (screen.x as f32, screen.y as f32);
         self.app
             .ui
-            .invoke_map_press(PointerEventButton::Left, x, y, false, false);
-        self.app
-            .ui
-            .invoke_map_release(PointerEventButton::Left, x, y, false, false);
+            .global::<MapState>()
+            .invoke_press(PointerEventButton::Left, x, y, false, false);
+        self.app.ui.global::<MapState>().invoke_release(
+            PointerEventButton::Left,
+            x,
+            y,
+            false,
+            false,
+        );
         settle();
     }
 
@@ -298,8 +310,10 @@ impl TestWindow {
         let size = self.app.state.borrow().map_size;
         let (x, y) = (size.x as f32 / 2.0, size.y as f32 / 2.0);
         let ui = &self.app.ui;
-        ui.invoke_map_press(PointerEventButton::Back, x, y, false, false);
-        ui.invoke_map_release(PointerEventButton::Back, x, y, false, false);
+        ui.global::<MapState>()
+            .invoke_press(PointerEventButton::Back, x, y, false, false);
+        ui.global::<MapState>()
+            .invoke_release(PointerEventButton::Back, x, y, false, false);
         settle();
     }
 
@@ -310,11 +324,11 @@ impl TestWindow {
 
     /// The window's title (the map's, with `*` for unsaved changes).
     pub fn title(&self) -> String {
-        self.app.ui.get_document_title().into()
+        self.app.ui.global::<DocumentState>().get_title().into()
     }
 
     /// The status line.
     pub fn status(&self) -> String {
-        self.app.ui.get_status().into()
+        self.app.ui.global::<StatusState>().get_text().into()
     }
 }

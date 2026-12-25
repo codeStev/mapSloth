@@ -8,7 +8,11 @@ use mapsloth_session::plugin_api::{Cursor, Handled};
 use mapsloth_session::{Context, Event, Intent, Session, ViewContext};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, State, browse, files, printers, sound, vtt};
+use crate::{
+    MainWindow, State, browse, files,
+    generated::{LibraryState, MapState, ToolState, ViewState},
+    printers, sound, vtt,
+};
 
 /// How close (logical pixels) other objects' edges attract.
 const SNAP_REACH: f64 = 10.0;
@@ -16,11 +20,11 @@ const SNAP_REACH: f64 = 10.0;
 /// Snapping as set in the status bar, without Ctrl.
 pub fn snap(ui: &MainWindow, zoom: f64) -> SnapSettings {
     SnapSettings {
-        mode: usize::try_from(ui.get_snap_mode())
+        mode: usize::try_from(ui.global::<ViewState>().get_snap_mode())
             .ok()
             .and_then(|i| SnapMode::ALL.get(i).copied())
             .unwrap_or_default(),
-        objects: ui.get_snap_objects(),
+        objects: ui.global::<ViewState>().get_snap_objects(),
         threshold: SNAP_REACH / zoom,
     }
 }
@@ -90,6 +94,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
 
 /// Mirrors the session's active tool into the window, if it changed.
 pub fn show_tool(ui: &MainWindow, s: &mut State) {
+    let tool_state = ui.global::<ToolState>();
     let active = s.session.active_tool();
     let id = active.as_ref().map(|t| t.id.clone());
     if s.hosted.shown_tool == id {
@@ -97,16 +102,17 @@ pub fn show_tool(ui: &MainWindow, s: &mut State) {
     }
     s.hosted.shown_tool.clone_from(&id);
     let Some(tool) = active else { return };
-    ui.set_tool(tool.id.as_str().into());
+    tool_state.set_current(tool.id.as_str().into());
     let title = match tool.shortcut {
         Some(key) => format!("{} ({})", tool.name, key.to_uppercase()),
         None => tool.name.clone(),
     };
-    ui.set_plugin_hint(tool.hint.as_str().into());
-    ui.set_plugin_title(title.into());
+    tool_state.set_hint(tool.hint.as_str().into());
+    tool_state.set_title(title.into());
     // The library's "For this tool" follows the active tool.
-    ui.set_library_tool_category(tool.asset_category.as_str().into());
-    ui.set_tool_cursor(match tool.cursor {
+    ui.global::<LibraryState>()
+        .set_tool_category(tool.asset_category.as_str().into());
+    ui.global::<MapState>().set_cursor(match tool.cursor {
         Cursor::Default => 0,
         Cursor::Crosshair => 1,
         Cursor::Grab => 2,
@@ -119,7 +125,7 @@ fn show_library(ui: &MainWindow, s: &mut State) {
     s.grid
         .show(s.session.assets_revision(), s.session.assets_shown());
     if s.session.take_scroll_to_top() {
-        ui.set_asset_scroll(0.0);
+        ui.global::<LibraryState>().set_asset_scroll(0.0);
     }
     browse::show(s);
 }

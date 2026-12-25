@@ -1,0 +1,267 @@
+// The menu bar (ADR-0059): the menus, the map's name, undo, redo and Export.
+// View and map settings live in the menus and the status bar.
+
+import { Button, Icon, KeyCap, MenuBarItem, MenuSurface, SectionTitle, Tokens } from "@sloth-ui/components.slint";
+import { ChecklistState } from "checklist.slint";
+import { CollectionState } from "collection.slint";
+import { ExportState } from "export-dialog.slint";
+import { LevelState } from "levels-panel.slint";
+import { PrintState } from "print.slint";
+import { DocumentState, EditState, LayoutState, ViewState } from "state.slint";
+import { MenuEntry, MenuLine } from "widgets.slint";
+
+export component MenuBar inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+    // File › New map….
+    callback new-map();
+    // Map › Map size….
+    callback map-size();
+    // Export….
+    callback export();
+    // File › VTT connections….
+    callback connections();
+    // Opens the command palette.
+    callback palette();
+    // Opens the checklist.
+    callback check();
+    // File › Send to …: the export dialog with that target.
+    callback send-to(int);
+
+    height: Tokens.dense(40px);
+    background: LayoutState.islands ? Tokens.ground : Tokens.panel;
+    HorizontalLayout {
+        padding-left: Tokens.dense(10px);
+        padding-right: Tokens.dense(10px);
+        spacing: Tokens.dense(2px);
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 18px; height: 18px; border-radius: 5px; background: Tokens.moss; }
+        }
+        Rectangle { width: 6px; }
+        Rectangle {
+            width: file-item.width;
+            file-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "File"; clicked => { file-menu.show(); } }
+            file-menu := PopupWindow {
+                x: 0;
+                y: parent.height;
+                width: 240px;
+                MenuSurface {
+                    MenuEntry { text: "New map…"; shortcut: "Ctrl+N"; activated => { file-menu.close(); root.new-map(); } }
+                    MenuEntry { text: "Open…"; shortcut: "Ctrl+O"; activated => { file-menu.close(); DocumentState.open(); } }
+                    MenuEntry { text: "Save"; shortcut: "Ctrl+S"; activated => { file-menu.close(); DocumentState.save(); } }
+                    MenuEntry { text: "Save as…"; shortcut: "Ctrl+Shift+S"; activated => { file-menu.close(); DocumentState.save-as(); } }
+                    MenuEntry { text: "Save all"; enabled: CollectionState.unsaved > 0; activated => { file-menu.close(); CollectionState.save-all(); } }
+                    MenuLine { }
+                    MenuEntry { text: "New collection…"; activated => { file-menu.close(); CollectionState.new(); } }
+                    MenuEntry { text: "Open collection…"; activated => { file-menu.close(); CollectionState.open-file(); } }
+                    if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
+                    if CollectionState.open: MenuEntry { text: "Pack into one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
+                    if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
+                    MenuLine { }
+                    MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }
+                    MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export(); } }
+                    MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); ExportState.vtt-quick-send(); } }
+                    MenuEntry { text: "VTT connections…"; activated => { file-menu.close(); root.connections(); } }
+                    for name[i] in ExportState.targets: VerticalLayout {
+                        if i > 0: MenuEntry {
+                            text: "Send to " + name + "…";
+                            activated => { root.send-to(i); file-menu.close(); }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: edit-item.width;
+            edit-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "Edit"; clicked => { edit-menu.show(); } }
+            edit-menu := PopupWindow {
+                x: 0;
+                y: parent.height;
+                width: 240px;
+                MenuSurface {
+                    MenuEntry { text: "Undo"; shortcut: "Ctrl+Z"; enabled: DocumentState.can-undo; activated => { edit-menu.close(); DocumentState.undo(); } }
+                    MenuEntry { text: "Redo"; shortcut: "Ctrl+Y"; enabled: DocumentState.can-redo; activated => { edit-menu.close(); DocumentState.redo(); } }
+                    MenuLine { }
+                    MenuEntry { text: "Cut"; shortcut: "Ctrl+X"; activated => { edit-menu.close(); EditState.copy(true); } }
+                    MenuEntry { text: "Copy"; shortcut: "Ctrl+C"; activated => { edit-menu.close(); EditState.copy(false); } }
+                    MenuEntry { text: "Paste"; shortcut: "Ctrl+V"; activated => { edit-menu.close(); EditState.paste(); } }
+                    MenuEntry { text: "Delete"; shortcut: "Del"; activated => { edit-menu.close(); EditState.delete(); } }
+                    MenuLine { }
+                    MenuEntry { text: "Select all"; shortcut: "Ctrl+A"; activated => { edit-menu.close(); EditState.select-all(); } }
+                }
+            }
+        }
+        Rectangle {
+            width: view-item.width;
+            view-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "View"; clicked => { view-menu.show(); } }
+            view-menu := PopupWindow {
+                x: 0;
+                y: parent.height;
+                width: 240px;
+                MenuSurface {
+                    MenuEntry { text: "Fit the map"; shortcut: "F"; activated => { view-menu.close(); ViewState.fit(); } }
+                    MenuLine { }
+                    MenuEntry { text: "Light preview"; checkable: true; checked: ViewState.light-preview; activated => { view-menu.close(); ViewState.light-preview = !ViewState.light-preview; } }
+                    MenuEntry { text: "Levels below"; checkable: true; checked: ViewState.levels-below; activated => { view-menu.close(); ViewState.levels-below = !ViewState.levels-below; } }
+                    MenuEntry { text: "Vision preview"; shortcut: "V"; checkable: true; checked: ViewState.vision-preview; activated => { view-menu.close(); ViewState.vision-preview = !ViewState.vision-preview; } }
+                    MenuEntry { text: "Editor marks"; shortcut: "H"; checkable: true; checked: ViewState.editor-marks; activated => { view-menu.close(); ViewState.editor-marks = !ViewState.editor-marks; } }
+                    MenuEntry { text: "Legend"; checkable: true; checked: ViewState.show-legend; activated => { view-menu.close(); ViewState.show-legend = !ViewState.show-legend; } }
+                    MenuEntry { text: "Wall check"; checkable: true; checked: ViewState.wall-check; activated => { view-menu.close(); ViewState.wall-check = !ViewState.wall-check; } }
+                    MenuLine { }
+                    MenuEntry { text: "Snap to objects"; checkable: true; checked: ViewState.snap-objects; activated => { view-menu.close(); ViewState.snap-objects = !ViewState.snap-objects; } }
+                    MenuLine { }
+                    SectionTitle { text: "THEME"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    for t[i] in ViewState.theme-names: MenuEntry {
+                        text: t;
+                        checkable: true;
+                        checked: ViewState.theme-index == i;
+                        // Act first: closing the popup drops this repeated entry.
+                        activated => { ViewState.theme-picked(i); root.done(); view-menu.close(); }
+                    }
+                    MenuLine { }
+                    SectionTitle { text: "DENSITY"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    MenuEntry { text: "Comfortable"; checkable: true; checked: !ViewState.compact; activated => { view-menu.close(); ViewState.density-picked(false); } }
+                    MenuEntry { text: "Compact"; checkable: true; checked: ViewState.compact; activated => { view-menu.close(); ViewState.density-picked(true); } }
+                    MenuLine { }
+                    SectionTitle { text: "TOOL WHEEL BUTTON"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    MenuEntry { text: "Back (mouse button 4)"; checkable: true; checked: ViewState.wheel-button == 0; activated => { view-menu.close(); ViewState.wheel-button = 0; } }
+                    MenuEntry { text: "Forward (mouse button 5)"; checkable: true; checked: ViewState.wheel-button == 1; activated => { view-menu.close(); ViewState.wheel-button = 1; } }
+                    MenuEntry { text: "Another button"; checkable: true; checked: ViewState.wheel-button == 2; activated => { view-menu.close(); ViewState.wheel-button = 2; } }
+                }
+            }
+        }
+        Rectangle {
+            width: map-item.width;
+            map-item := MenuBarItem { y: (parent.height - self.height) / 2; text: "Map"; clicked => { map-menu.show(); } }
+            map-menu := PopupWindow {
+                x: 0;
+                y: parent.height;
+                width: 240px;
+                MenuSurface {
+                    MenuEntry { text: "Map size…"; activated => { map-menu.close(); root.map-size(); } }
+                    MenuEntry { text: "Remove this level's terrain…"; activated => { map-menu.close(); LevelState.level-terrain-removed(); } }
+                    MenuLine { }
+                    SectionTitle { text: "GRID"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    for g[i] in ["Square", "Hex rows (pointy tops)", "Hex columns (flat tops)", "None"]: MenuEntry {
+                        text: g;
+                        checkable: true;
+                        checked: DocumentState.grid-kind == i;
+                        // Act first: closing the popup drops this repeated entry, and the
+                        // rest of the handler with it.
+                        activated => { DocumentState.grid-kind-changed(i); root.done(); map-menu.close(); }
+                    }
+                    MenuLine { }
+                    SectionTitle { text: "DARKNESS"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    for d[i] in ["Daylight", "Dusk", "Night", "Pitch dark"]: MenuEntry {
+                        text: d;
+                        checkable: true;
+                        checked: DocumentState.darkness-index == i;
+                        activated => { DocumentState.darkness-changed(i); root.done(); map-menu.close(); }
+                    }
+                    MenuLine { }
+                    SectionTitle { text: "EXPORT RESOLUTION"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
+                    for r[i] in ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"]: MenuEntry {
+                        text: r;
+                        checkable: true;
+                        checked: ExportState.resolution == i;
+                        activated => { ExportState.resolution = i; root.done(); map-menu.close(); }
+                    }
+                }
+            }
+        }
+        Rectangle { width: 10px; }
+        Text { text: DocumentState.title; color: Tokens.ink-muted; vertical-alignment: center; overflow: elide; }
+        Rectangle { horizontal-stretch: 1; }
+        // The command palette (Ctrl+K).
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: Tokens.control-h;
+                width: 300px;
+                border-radius: Tokens.radius-md;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: find-ta.has-hover ? Tokens.raised : Tokens.ground;
+                accessible-role: button;
+                accessible-label: "Find a tool, command or asset (Ctrl+K)";
+                HorizontalLayout {
+                    padding-left: Tokens.dense(8px);
+                    padding-right: Tokens.dense(6px);
+                    spacing: Tokens.dense(6px);
+                    VerticalLayout { alignment: center; Icon { icon: "M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM21 21l-5-5"; size: 15px; color: Tokens.ink-muted; } }
+                    Text { text: "Find a tool, command or asset"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    VerticalLayout { alignment: center; KeyCap { text: "Ctrl K"; } }
+                }
+                find-ta := TouchArea { clicked => { root.palette(); } }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Tokens.dense(30px);
+                height: Tokens.dense(30px);
+                border-radius: Tokens.radius-md;
+                background: undo-ta.has-hover && DocumentState.can-undo ? Tokens.raised : transparent;
+                opacity: DocumentState.can-undo ? 1 : 0.45;
+                accessible-role: button;
+                accessible-label: "Undo (Ctrl+Z)";
+                Icon { icon: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"; size: 16px; }
+                undo-ta := TouchArea { enabled: DocumentState.can-undo; clicked => { DocumentState.undo(); root.done(); } }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Tokens.dense(30px);
+                height: Tokens.dense(30px);
+                border-radius: Tokens.radius-md;
+                background: redo-ta.has-hover && DocumentState.can-redo ? Tokens.raised : transparent;
+                opacity: DocumentState.can-redo ? 1 : 0.45;
+                accessible-role: button;
+                accessible-label: "Redo (Ctrl+Y)";
+                Icon { icon: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"; size: 16px; }
+                redo-ta := TouchArea { enabled: DocumentState.can-redo; clicked => { DocumentState.redo(); root.done(); } }
+            }
+        }
+        Rectangle { width: 6px; }
+        // Ready for the VTT?: the checklist, with how many things need a look.
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: Tokens.control-h;
+                width: check-label.preferred-width + (ChecklistState.issues > 0 ? 40px : 20px);
+                border-radius: Tokens.radius-md;
+                border-width: 1px;
+                border-color: Tokens.edge;
+                background: check-ta.has-hover ? Tokens.raised : transparent;
+                accessible-role: button;
+                accessible-label: "Ready for the VTT?";
+                HorizontalLayout {
+                    padding-left: Tokens.dense(10px);
+                    padding-right: Tokens.dense(6px);
+                    spacing: Tokens.dense(6px);
+                    check-label := Text { text: "Ready for the VTT?"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                    if ChecklistState.issues > 0: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 18px;
+                            height: 18px;
+                            border-radius: 9px;
+                            background: Tokens.torch;
+                            Text { text: ChecklistState.issues; color: Tokens.on-accent; font-size: 11px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
+                }
+                check-ta := TouchArea { clicked => { root.check(); } }
+            }
+        }
+        Rectangle { width: 6px; }
+        VerticalLayout {
+            alignment: center;
+            Button { text: "Export…"; primary: true; clicked => { root.export(); } }
+        }
+    }
+    if !LayoutState.islands: Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+}

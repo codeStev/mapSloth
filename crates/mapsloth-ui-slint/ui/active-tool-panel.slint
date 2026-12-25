@@ -1,0 +1,20 @@
+// The active tool's panel, for the tools dock and the inspector.
+
+import { ToolState } from "state.slint";
+import { ToolPanel } from "tool-panel.slint";
+
+// A part of the active tool's panel; what is changed goes to the tool.
+export component ActiveToolPanel inherits ToolPanel {
+    foldable: false;
+    title: ToolState.title;
+    menu(id, index) => { ToolState.menu(id, index); }
+    slider(id, value) => { ToolState.slider(id, value); }
+    slider-done(id) => { ToolState.slider-done(id); }
+    button(id) => { ToolState.button(id); }
+    text(id, text) => { ToolState.text(id, text); }
+    text-done(id, text) => { ToolState.text-done(id, text); }
+    number(id, text) => { ToolState.number(id, text); }
+    list-pick(id, index) => { ToolState.list-pick(id, index); }
+    remove(id, index) => { ToolState.remove(id, index); }
+    drop-area(row, x, y, width, height) => { ToolState.drop-area(row, x, y, width, height); }
+}

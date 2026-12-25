@@ -5,7 +5,7 @@
 use mapsloth_session::domain::color::Color;
 use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
-use crate::{MainWindow, Shared, State, action};
+use crate::{MainWindow, Shared, State, action, generated::PaletteState};
 
 /// Side of the wheel image in pixels (drawn at 200 px, sharp on HiDPI).
 const SIDE: u32 = 400;
@@ -35,12 +35,13 @@ fn wheel_image() -> Image {
 
 /// Shows hue `h`, saturation `s` and value `v` in the picker.
 fn show(ui: &MainWindow, h: f64, s: f64, v: f64) {
+    let palette_state = ui.global::<PaletteState>();
     let c = Color::from_hsv(h, s, v);
-    ui.set_picker_hue(h as f32);
-    ui.set_picker_saturation(s as f32);
-    ui.set_picker_value(v as f32);
-    ui.set_picker_hex(c.to_hex().into());
-    ui.set_picker_color(slint::Color::from_rgb_u8(c.r, c.g, c.b));
+    palette_state.set_hue(h as f32);
+    palette_state.set_saturation(s as f32);
+    palette_state.set_value(v as f32);
+    palette_state.set_hex(c.to_hex().into());
+    palette_state.set_picked(slint::Color::from_rgb_u8(c.r, c.g, c.b));
 }
 
 /// Parses `#rrggbb` or `rrggbb`.
@@ -56,54 +57,68 @@ fn parse(text: &str) -> Option<Color> {
 
 /// Marks the wheel when the current colour isn't one of the palette's.
 pub fn show_current(ui: &MainWindow, color: Option<Color>) {
+    let palette_state = ui.global::<PaletteState>();
     let hex = color.map(Color::to_hex).unwrap_or_default();
-    let custom = !ui.get_palette().iter().any(|p| p.hex == hex.as_str());
-    ui.set_custom_current(custom);
+    let custom = !palette_state
+        .get_colors()
+        .iter()
+        .any(|p| p.hex == hex.as_str());
+    palette_state.set_custom_current(custom);
     if let Some(c) = color.filter(|_| custom) {
-        ui.set_custom_fill(slint::Color::from_argb_u8(c.a, c.r, c.g, c.b));
+        palette_state.set_custom_fill(slint::Color::from_argb_u8(c.a, c.r, c.g, c.b));
     }
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.set_wheel_image(wheel_image());
-    ui.on_picker_opened(action(ui, state, |ui, s: &mut State| {
+    let palette_state = ui.global::<PaletteState>();
+    palette_state.set_wheel_image(wheel_image());
+    palette_state.on_opened(action(ui, state, |ui, s: &mut State| {
         let (h, sat, v) = s.session.color().unwrap_or(FALLBACK).to_hsv();
         show(ui, h, sat, v);
     }));
     let weak = ui.as_weak();
-    ui.on_picker_wheel(move |x, y, size| {
+    palette_state.on_wheel_moved(move |x, y, size| {
         let Some(ui) = weak.upgrade() else { return };
         let r = f64::from(size) / 2.0;
         let (dx, dy) = (f64::from(x) - r, f64::from(y) - r);
         let hue = dy.atan2(dx).to_degrees().rem_euclid(360.0);
         let saturation = (dx.hypot(dy) / r).min(1.0);
-        show(&ui, hue, saturation, f64::from(ui.get_picker_value()));
+        show(
+            &ui,
+            hue,
+            saturation,
+            f64::from(ui.global::<PaletteState>().get_value()),
+        );
     });
     let weak = ui.as_weak();
-    ui.on_picker_value_changed(move |v| {
+    ui.global::<PaletteState>().on_value_changed(move |v| {
         let Some(ui) = weak.upgrade() else { return };
-        let (h, s) = (ui.get_picker_hue(), ui.get_picker_saturation());
+        let (h, s) = (
+            ui.global::<PaletteState>().get_hue(),
+            ui.global::<PaletteState>().get_saturation(),
+        );
         show(&ui, f64::from(h), f64::from(s), f64::from(v));
     });
     let weak = ui.as_weak();
-    ui.on_picker_hex_entered(move |text: SharedString| {
-        let Some(ui) = weak.upgrade() else { return };
-        match parse(&text) {
-            Some(c) => {
-                let (h, s, v) = c.to_hsv();
-                show(&ui, h, s, v);
+    ui.global::<PaletteState>()
+        .on_hex_entered(move |text: SharedString| {
+            let Some(ui) = weak.upgrade() else { return };
+            match parse(&text) {
+                Some(c) => {
+                    let (h, s, v) = c.to_hsv();
+                    show(&ui, h, s, v);
+                }
+                // Back to the colour picked last.
+                None => {
+                    let (h, s, v) = (
+                        ui.global::<PaletteState>().get_hue(),
+                        ui.global::<PaletteState>().get_saturation(),
+                        ui.global::<PaletteState>().get_value(),
+                    );
+                    show(&ui, f64::from(h), f64::from(s), f64::from(v));
+                }
             }
-            // Back to the colour picked last.
-            None => {
-                let (h, s, v) = (
-                    ui.get_picker_hue(),
-                    ui.get_picker_saturation(),
-                    ui.get_picker_value(),
-                );
-                show(&ui, f64::from(h), f64::from(s), f64::from(v));
-            }
-        }
-    });
+        });
 }
 
 #[cfg(test)]

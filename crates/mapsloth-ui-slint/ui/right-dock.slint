@@ -1,0 +1,99 @@
+// The right dock (ADR-0059): the inspector above the map's collection, levels
+// and layers. Folded, a strip.
+
+import { Button, DockHeader, IconButton, Select, Tokens, VerticalTab } from "@sloth-ui/components.slint";
+import { CollectionPanel, CollectionState } from "collection.slint";
+import { Inspector, InspectorState } from "inspector.slint";
+import { LevelState, LevelsPanel } from "levels-panel.slint";
+import { LayoutState, ToolState } from "state.slint";
+
+export global PortalState {
+    // A portal is selected; where it leads, and the portals of the map
+    // chosen last to link it to.
+    in property <bool> selected;
+    in property <string> target;
+    in property <[string]> link-choices;
+    callback choose-map();
+    callback link(int);
+    callback follow();
+}
+
+// Where the selected portal leads.
+component PortalLink inherits VerticalLayout {
+    spacing: Tokens.dense(4px);
+    // Label and trigger are in the Portal tool's panel; linking
+    // to other maps needs the file dialog, so it is here.
+    Text { text: "Portal link"; color: Tokens.ink; font-weight: 700; }
+    Text { text: PortalState.target; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: Tokens.dense(4px);
+        Button { horizontal-stretch: 1; text: "Link map…"; clicked => { PortalState.choose-map(); } }
+        Button { horizontal-stretch: 1; text: "Go to"; clicked => { PortalState.follow(); } }
+    }
+    if PortalState.link-choices.length > 0: HorizontalLayout {
+        spacing: Tokens.dense(4px);
+        choice := Select { min-width: 60px; model: PortalState.link-choices; horizontal-stretch: 1; }
+        Button { text: "Link"; clicked => { PortalState.link(choice.current-index); } }
+    }
+    Rectangle { height: 1px; background: Tokens.line; }
+}
+
+export component RightDock inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+    // Opens the New map dialog.
+    callback new-map();
+
+    background: Tokens.panel;
+    border-radius: LayoutState.dock-radius;
+    clip: LayoutState.islands;
+    VerticalLayout {
+        if ToolState.widgets-selected.length > 0 || InspectorState.places.length > 0: Inspector {
+            done => { root.done(); }
+        }
+        DockHeader {
+            title: "MAP";
+            fold-glyph: "›";
+            fold => { LayoutState.right-folded = true; root.done(); }
+        }
+        VerticalLayout {
+            padding: Tokens.dense(6px);
+            spacing: Tokens.dense(6px);
+            // The maps of the open collection (ADR-0119).
+            if CollectionState.open: CollectionPanel {
+                new-map => { root.new-map(); }
+                done => { root.done(); }
+            }
+            LevelsPanel {
+                done => { root.done(); }
+            }
+            Rectangle { height: 1px; background: Tokens.line; }
+            if PortalState.selected: PortalLink { }
+            // Folded, every row here has a fixed height: without
+            // this the column, and with it the window, couldn't
+            // grow taller than they add up to.
+            if !LevelState.open: Rectangle { vertical-stretch: 1; }
+        }
+    }
+}
+
+// The folded dock.
+export component RightStrip inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+    // Unfolds the dock.
+    callback unfold();
+
+    width: 36px;
+    background: Tokens.panel;
+    border-radius: LayoutState.dock-radius;
+    clip: LayoutState.islands;
+    if !LayoutState.islands: Rectangle { x: 0; width: 1px; background: Tokens.line; }
+    VerticalLayout {
+        padding-top: Tokens.dense(6px);
+        spacing: Tokens.dense(6px);
+        alignment: start;
+        HorizontalLayout { alignment: center; IconButton { glyph: "‹"; label: "Unfold the map dock"; clicked => { root.unfold(); root.done(); } } }
+        HorizontalLayout { alignment: center; VerticalTab { text: "Map"; clicked => { root.unfold(); root.done(); } } }
+    }
+}

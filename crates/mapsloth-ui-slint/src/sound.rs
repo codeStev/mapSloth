@@ -20,7 +20,7 @@ use mapsloth_session::plugin_api::DoorSoundFiles;
 use rodio::{DeviceSinkBuilder, Float, Player, buffer::SamplesBuffer};
 use slint::ComponentHandle;
 
-use crate::{MainWindow, State};
+use crate::{MainWindow, State, generated::ExportState};
 
 /// Sounds fetched so far, and whether one is playing.
 #[derive(Default)]
@@ -76,7 +76,10 @@ pub fn preview(ui: &MainWindow, s: &mut State, sound: DoorSound) {
             Err(e) => format!("Could not play the door sound: {e}"),
         };
         if !message.is_empty() {
-            let _ = weak.upgrade_in_event_loop(move |ui| ui.invoke_vtt_progress(message.into()));
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.global::<ExportState>()
+                    .invoke_vtt_progress(message.into())
+            });
         }
     });
 }

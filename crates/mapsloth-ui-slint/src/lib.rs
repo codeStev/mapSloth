@@ -73,10 +73,10 @@ mod generated {
     slint::include_modules!();
 }
 
-use generated::MainWindow;
+use generated::{DocumentState, LibraryState, MainWindow, MapState, PaletteState, StatusState};
 
 /// Mask color of new colorable objects until the user picks another
-/// (first swatch of the palette in `ui/main.slint`).
+/// (first swatch of the palette in `ui/palette.slint`).
 const DEFAULT_COLOR: &str = "#8a6a4b";
 
 /// Opens another handle to the asset library, e.g. for importing on a
@@ -287,9 +287,11 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         .unwrap_or(0)
         == 0;
     let grid = Rc::new(assets::AssetGrid::new(assets.clone()));
-    ui.set_asset_rows(ModelRc::from(grid.clone()));
+    ui.global::<LibraryState>()
+        .set_asset_rows(ModelRc::from(grid.clone()));
     let browse = Rc::new(browse::FilterTree::default());
-    ui.set_filter_rows(ModelRc::from(browse.clone()));
+    ui.global::<LibraryState>()
+        .set_filter_rows(ModelRc::from(browse.clone()));
     let mut services = Ports {
         ids,
         viewport,
@@ -409,11 +411,14 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
 
 /// Pushes document state into the UI and requests a redraw.
 fn refresh(ui: &MainWindow, state: &State) {
+    let document_state = ui.global::<DocumentState>();
+    let library_state = ui.global::<LibraryState>();
+    let status_state = ui.global::<StatusState>();
     let editor = state.session.document().editor();
-    ui.set_document_title(state.session.document().title().into());
-    ui.set_can_undo(editor.undo_label().is_some());
-    ui.set_can_redo(editor.redo_label().is_some());
-    if ui.get_status().as_str() != state.status {
+    document_state.set_title(state.session.document().title().into());
+    document_state.set_can_undo(editor.undo_label().is_some());
+    document_state.set_can_redo(editor.redo_label().is_some());
+    if status_state.get_text().as_str() != state.status {
         let words: Vec<generated::StatusWord> = hints::words(&state.status)
             .into_iter()
             .map(|word| {
@@ -429,12 +434,13 @@ fn refresh(ui: &MainWindow, state: &State) {
                 }
             })
             .collect();
-        ui.set_status_words(ModelRc::new(slint::VecModel::from(words)));
+        status_state.set_words(ModelRc::new(slint::VecModel::from(words)));
     }
-    ui.set_status(state.status.clone().into());
+    status_state.set_text(state.status.clone().into());
     let scene = state.session.document().scene();
-    ui.set_map_level(scene.level.name.clone().into());
-    ui.set_map_layer(
+    ui.global::<MapState>()
+        .set_level(scene.level.name.clone().into());
+    ui.global::<MapState>().set_layer(
         state
             .session
             .target_layer()
@@ -442,8 +448,8 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    ui.set_importing(state.session.importing());
-    ui.set_current_color(
+    library_state.set_importing(state.session.importing());
+    ui.global::<PaletteState>().set_current(
         state
             .session
             .color()
@@ -452,7 +458,8 @@ fn refresh(ui: &MainWindow, state: &State) {
             .into(),
     );
     color_wheel::show_current(ui, state.session.color());
-    ui.set_palette_hint(hosted::palette_hint(ui, state).into());
+    ui.global::<PaletteState>()
+        .set_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);
     location::show_selection_file(ui, state);
     stamps::show(ui, state);
@@ -460,7 +467,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     vtt::show(ui, state);
     checklist::show(ui, state);
     commands::show(ui, state);
-    ui.set_selected_asset(
+    library_state.set_selected_asset(
         state
             .session
             .picked_asset()
@@ -471,7 +478,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     input::show_guides(ui, state);
     wall::show_outlines(ui, state);
     wall::show_overlaps(ui, state);
-    ui.set_grid_kind(match state.session.document().scene().grid.kind {
+    document_state.set_grid_kind(match state.session.document().scene().grid.kind {
         GridKind::Square => 0,
         GridKind::HexRow => 1,
         GridKind::HexColumn => 2,
@@ -485,10 +492,11 @@ fn refresh(ui: &MainWindow, state: &State) {
     collection::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
-    ui.set_darkness_index(edit::shown_darkness(state));
-    ui.set_filter_summary(state.session.filters().summary().into());
+    document_state.set_darkness_index(edit::shown_darkness(state));
+    library_state.set_filter_summary(state.session.filters().summary().into());
     let count = state.grid.count();
-    ui.set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
+    library_state
+        .set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
     ui.window().request_redraw();
 }
 

@@ -3,11 +3,11 @@
 
 use mapsloth_session::Intent;
 use mapsloth_session::plugin_api::ToolKey;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State, action, fill,
-    generated::IssueBadge,
+    generated::{EditState, IssueBadge, MapState, StatusState, ViewState},
     hosted,
     intents::{look, send},
 };
@@ -22,18 +22,20 @@ pub fn show_outlines(ui: &MainWindow, s: &State) {
             .map(|v| hosted::overlay_paths(&v, &session.map_marks(false)))
     });
     let paths = paths.unwrap_or_default();
-    ui.set_draft_dots(paths.dots);
-    ui.set_highlight_path(paths.highlight);
+    ui.global::<MapState>().set_draft_dots(paths.dots);
+    ui.global::<MapState>().set_highlight_path(paths.highlight);
 }
 
 /// Marks overlapping walls red and narrow doors orange and sums them up
 /// (while Wall check is on), as the session finds them.
 pub fn show_overlaps(ui: &MainWindow, s: &State) {
-    if !ui.get_wall_check() {
-        ui.set_overlap_path(SharedString::new());
-        ui.set_narrow_path(SharedString::new());
-        ui.set_overlap_count(0);
-        ui.set_wall_issues(false);
+    let map_state = ui.global::<MapState>();
+    let status_state = ui.global::<StatusState>();
+    if !ui.global::<ViewState>().get_wall_check() {
+        map_state.set_overlap_path(SharedString::new());
+        map_state.set_narrow_path(SharedString::new());
+        status_state.set_overlap_count(0);
+        status_state.set_wall_issues(false);
         return;
     }
     let issues = s.session.wall_issues();
@@ -47,11 +49,11 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
         .iter()
         .map(|d| fill::path(s, &[d.from, d.to], false))
         .collect();
-    ui.set_overlap_path(path.into());
-    ui.set_narrow_path(narrow_path.into());
-    ui.set_overlap_count(i32::try_from(issues.overlaps.len()).unwrap_or(i32::MAX));
-    ui.set_wall_issues(!issues.overlaps.is_empty() || !issues.narrow.is_empty());
-    ui.set_overlap_summary(issues.summary.into());
+    map_state.set_overlap_path(path.into());
+    map_state.set_narrow_path(narrow_path.into());
+    status_state.set_overlap_count(i32::try_from(issues.overlaps.len()).unwrap_or(i32::MAX));
+    status_state.set_wall_issues(!issues.overlaps.is_empty() || !issues.narrow.is_empty());
+    status_state.set_overlap_summary(issues.summary.into());
     // Badges with the width at narrow doors; the one "Next" showed is lit.
     let badges: Vec<IssueBadge> = s
         .session
@@ -72,17 +74,20 @@ pub fn show_overlaps(ui: &MainWindow, s: &State) {
                 .collect()
         })
         .unwrap_or_default();
-    ui.set_issue_badges(ModelRc::new(VecModel::from(badges)));
+    map_state.set_issue_badges(ModelRc::new(VecModel::from(badges)));
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_next_wall_issue(action(ui, state, |ui, s| {
-        send(ui, s, Intent::NextWallIssue);
-    }));
-    ui.on_fix_overlaps(action(ui, state, |ui, s| {
-        send(ui, s, Intent::FixOverlaps);
-    }));
-    ui.on_confirm(action(ui, state, |ui, s| {
-        hosted::key(ui, s, ToolKey::Enter);
-    }));
+    ui.global::<StatusState>()
+        .on_next_wall_issue(action(ui, state, |ui, s| {
+            send(ui, s, Intent::NextWallIssue);
+        }));
+    ui.global::<StatusState>()
+        .on_fix_overlaps(action(ui, state, |ui, s| {
+            send(ui, s, Intent::FixOverlaps);
+        }));
+    ui.global::<EditState>()
+        .on_confirm(action(ui, state, |ui, s| {
+            hosted::key(ui, s, ToolKey::Enter);
+        }));
 }

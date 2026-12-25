@@ -1,0 +1,448 @@
+// The map: the renderer draws it underneath; here are the pointer's input
+// and everything drawn over it.
+
+import { Tokens } from "@sloth-ui/components.slint";
+import { PrintPreview, PrintState } from "print.slint";
+import { LayoutState, ToolState, ViewState } from "state.slint";
+import { IssueBadge, LegendRow, NoteMarker, OverlayPaths, PortalMarker, ToolLabel, WheelView } from "types.slint";
+import { WheelOverlay } from "wheel.slint";
+
+export global MapState {
+    // The active tool's mouse cursor: 0 arrow, 1 cross hairs, 2 hand.
+    in property <int> cursor;
+    // Alignment guides (map-area coordinates).
+    in property <bool> guide-v-visible;
+    in property <length> guide-v;
+    in property <bool> guide-h-visible;
+    in property <length> guide-h;
+    // Transform handles around the selection (map-area coordinates).
+    in property <bool> handles-visible;
+    in property <length> handles-x;
+    in property <length> handles-y;
+    in property <length> handles-width;
+    in property <length> handles-height;
+    // The tool wheel (ADR-0105) while it is open.
+    in property <bool> wheel-open;
+    in property <WheelView> wheel;
+    // Selection box (Select tool), in map-area coordinates.
+    in property <bool> box-visible;
+    in property <length> box-x;
+    in property <length> box-y;
+    in property <length> box-width;
+    in property <length> box-height;
+    // Overlay of the active tool.
+    in property <OverlayPaths> tool-paths;
+    in property <[ToolLabel]> tool-labels;
+    // A see-through image of the overlay: size and the point placed at
+    // (x, y) (cells), turn, pixels per cell; (x, y) in map-area coordinates.
+    in property <bool> tool-image-visible;
+    in property <image> tool-image;
+    in property <float> tool-image-width;
+    in property <float> tool-image-height;
+    in property <float> tool-image-origin-x;
+    in property <float> tool-image-origin-y;
+    in property <float> tool-image-turn;
+    in property <length> tool-image-x;
+    in property <length> tool-image-y;
+    in property <float> tool-image-cell-pixels;
+    // Fill tool: outline of the polygon being drawn and of the selected fill
+    // (path commands in map-area coordinates).
+    in property <string> draft-path;
+    // Dots on the points placed so far, and the line on to the cursor.
+    in property <string> draft-dots;
+    in property <string> draft-next;
+    in property <string> highlight-path;
+    // Wall check: walls lying on other walls (red).
+    in property <string> overlap-path;
+    // Doors narrower than a cell (orange), with their width.
+    in property <string> narrow-path;
+    in property <[IssueBadge]> issue-badges;
+    // The current level and the layer new objects go on, shown at the
+    // map's top left.
+    in property <string> level;
+    in property <string> layer;
+    // The map's legend (ADR-0072): its rows, shown with the wall marks,
+    // folded to a button; changes are saved with the layout.
+    in property <[LegendRow]> legend-rows;
+    in-out property <bool> legend-folded: false;
+    // Keyed notes: markers on the map.
+    in property <[NoteMarker]> note-markers;
+    // Portals: areas and same-map links on the map.
+    in property <[PortalMarker]> portal-markers;
+    in property <string> portal-links;
+    // The pointer (button, x, y, Shift, Ctrl) and the wheel (x, y, delta).
+    callback press(PointerEventButton, length, length, bool, bool);
+    callback release(PointerEventButton, length, length, bool, bool);
+    callback move(length, length, bool, bool);
+    callback zoom(length, length, length);
+}
+
+// Path commands in the map area's coordinates, drawn over all of it.
+component OverlayPath inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-width: self.width / 1px;
+    viewbox-height: self.height / 1px;
+}
+
+// A corner cut out of the map, which is drawn underneath, so that it looks
+// like a card too.
+component CardCorner inherits Path {
+    width: LayoutState.dock-radius;
+    height: LayoutState.dock-radius;
+    viewbox-width: 1;
+    viewbox-height: 1;
+    fill: Tokens.ground;
+}
+
+// The transform handles around the selection.
+component SelectionHandles inherits Rectangle {
+    x: MapState.handles-x;
+    y: MapState.handles-y;
+    width: MapState.handles-width;
+    height: MapState.handles-height;
+    border-color: Tokens.canvas-select.with-alpha(0.5);
+    border-width: 1px;
+    Rectangle { x: parent.width / 2; y: -24px; width: 1px; height: 24px; background: Tokens.canvas-select.with-alpha(0.5); }
+    Rectangle { x: parent.width / 2 - 5px; y: -29px; width: 10px; height: 10px; border-radius: 5px; background: Tokens.canvas-select; border-color: Tokens.canvas-on-select; border-width: 1px; }
+    for c in [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }]: Rectangle {
+        x: parent.width * c.x - 4px;
+        y: parent.height * c.y - 4px;
+        width: 8px;
+        height: 8px;
+        background: Tokens.canvas-ink;
+        border-color: Tokens.canvas-on-select;
+        border-width: 1px;
+    }
+}
+
+// What the marks' colours mean.
+component Legend inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+    width: 190px;
+    height: legend-column.preferred-height;
+    border-radius: 8px;
+    background: Tokens.canvas-card;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #0000008c;
+    legend-column := VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        Rectangle {
+            height: 16px;
+            TouchArea { enabled: !MapState.wheel-open; mouse-cursor: pointer; clicked => { MapState.legend-folded = true; root.done(); } }
+            HorizontalLayout {
+                Text { text: "LEGEND"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; font-weight: 600; letter-spacing: 0.7px; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: "▾"; color: Tokens.canvas-ink; opacity: 0.7; font-size: 11px; vertical-alignment: center; }
+            }
+        }
+        for r in MapState.legend-rows: HorizontalLayout {
+            spacing: 8px;
+            padding-top: r.heading ? 3px : 0px;
+            if !r.heading: Rectangle {
+                width: 18px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: r.bar ? 12px : 7px;
+                    background: Tokens.canvas-casing;
+                    opacity: r.faded ? 0.45 : 1.0;
+                    Rectangle {
+                        x: 1.5px;
+                        width: parent.width - 3px;
+                        height: r.bar ? 9px : 4px;
+                        background: r.color;
+                    }
+                }
+            }
+            Text {
+                text: r.label;
+                color: Tokens.canvas-ink;
+                opacity: r.heading ? 0.7 : 1.0;
+                font-size: r.heading ? 10px : 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+        }
+    }
+}
+
+// The folded legend.
+component LegendButton inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+    width: legend-button.preferred-width + 20px;
+    height: 26px;
+    border-radius: 13px;
+    background: Tokens.canvas-card;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #0000008c;
+    legend-button := Text { text: "Legend ▴"; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+    TouchArea { enabled: !MapState.wheel-open; mouse-cursor: pointer; clicked => { MapState.legend-folded = false; root.done(); } }
+}
+
+export component MapArea inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    // Overlays (portal outlines, handles, labels) near the edge
+    // must not spill over the toolbar or the panels.
+    clip: true;
+    // Islands: the map is a card too; its corners are cut
+    // out of the map drawn underneath.
+    if LayoutState.islands: CardCorner { x: 0; y: 0; commands: "M0 0 L1 0 A1 1 0 0 0 0 1 Z"; }
+    if LayoutState.islands: CardCorner { x: parent.width - self.width; y: 0; commands: "M1 0 L1 1 A1 1 0 0 0 0 0 Z"; }
+    if LayoutState.islands: CardCorner { x: 0; y: parent.height - self.height; commands: "M0 1 L0 0 A1 1 0 0 0 1 1 Z"; }
+    if LayoutState.islands: CardCorner { x: parent.width - self.width; y: parent.height - self.height; commands: "M1 1 L0 1 A1 1 0 0 0 1 0 Z"; }
+    TouchArea {
+        mouse-cursor: MapState.cursor == 1 ? MouseCursor.crosshair : MapState.cursor == 2 ? MouseCursor.grab : MouseCursor.default;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.done();
+                MapState.press(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+            } else if (event.kind == PointerEventKind.up) {
+                MapState.release(event.button, self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+            } else if (event.kind == PointerEventKind.move) {
+                MapState.move(self.mouse-x, self.mouse-y, event.modifiers.shift, event.modifiers.control);
+            }
+        }
+        scroll-event(event) => {
+            // The active tool first (e.g. Shift + wheel turns stamps;
+            // Shift + wheel often arrives as horizontal scrolling).
+            if (ToolState.wheel(event.delta-y != 0 ? event.delta-y : event.delta-x, event.modifiers.shift, event.modifiers.alt)) {
+                return accept;
+            }
+            MapState.zoom(self.mouse-x, self.mouse-y, event.delta-y);
+            accept
+        }
+    }
+    if MapState.box-visible: Rectangle {
+        x: MapState.box-x;
+        y: MapState.box-y;
+        width: MapState.box-width;
+        height: MapState.box-height;
+        background: Tokens.canvas-select.with-alpha(0.125);
+        border-color: Tokens.canvas-select;
+        border-width: 1px;
+    }
+    if ViewState.show-walls && ViewState.wall-check && MapState.overlap-path != "": OverlayPath {
+        commands: MapState.overlap-path;
+        stroke: Tokens.canvas-warning;
+        stroke-width: 4px;
+    }
+    if ViewState.show-walls && ViewState.wall-check && MapState.narrow-path != "": OverlayPath {
+        commands: MapState.narrow-path;
+        stroke: Tokens.canvas-notice;
+        stroke-width: 5px;
+    }
+    if MapState.highlight-path != "": OverlayPath {
+        commands: MapState.highlight-path;
+        stroke: Tokens.canvas-select;
+        stroke-width: 2px;
+    }
+    if MapState.tool-paths.selection != "": OverlayPath {
+        commands: MapState.tool-paths.selection;
+        fill: Tokens.canvas-select.with-alpha(0.125);
+        stroke: Tokens.canvas-select;
+        stroke-width: 1px;
+    }
+    if MapState.tool-paths.guides != "": OverlayPath {
+        commands: MapState.tool-paths.guides;
+        stroke: Tokens.canvas-draft;
+        stroke-width: 1px;
+    }
+    if MapState.tool-paths.brush-edge != "": OverlayPath {
+        commands: MapState.tool-paths.brush-edge;
+        stroke: Tokens.canvas-brush-edge;
+        stroke-width: 1px;
+    }
+    if MapState.tool-paths.brush != "": OverlayPath {
+        commands: MapState.tool-paths.brush;
+        stroke: Tokens.canvas-brush;
+        stroke-width: 1.5px;
+    }
+    if MapState.tool-paths.warning != "": OverlayPath {
+        commands: MapState.tool-paths.warning;
+        stroke: Tokens.canvas-warning;
+        stroke-width: 4px;
+    }
+    if MapState.tool-paths.notice != "": OverlayPath {
+        commands: MapState.tool-paths.notice;
+        stroke: Tokens.canvas-notice;
+        stroke-width: 5px;
+    }
+    if MapState.tool-paths.highlight != "": OverlayPath {
+        commands: MapState.tool-paths.highlight;
+        stroke: Tokens.canvas-select;
+        stroke-width: 2px;
+    }
+    if MapState.tool-paths.next != "": OverlayPath {
+        commands: MapState.tool-paths.next;
+        stroke: Tokens.canvas-draft;
+        stroke-width: 2px;
+        opacity: 0.6;
+    }
+    if MapState.tool-paths.draft != "": OverlayPath {
+        commands: MapState.tool-paths.draft;
+        stroke: Tokens.canvas-draft;
+        stroke-width: 2px;
+    }
+    if MapState.tool-paths.dots != "": OverlayPath {
+        commands: MapState.tool-paths.dots;
+        fill: Tokens.canvas-draft;
+        stroke: Tokens.canvas-draft-dot;
+        stroke-width: 1px;
+    }
+    if MapState.tool-image-visible: Image {
+        source: MapState.tool-image;
+        width: MapState.tool-image-width * MapState.tool-image-cell-pixels * 1px;
+        height: MapState.tool-image-height * MapState.tool-image-cell-pixels * 1px;
+        x: MapState.tool-image-x - MapState.tool-image-origin-x * MapState.tool-image-cell-pixels * 1px;
+        y: MapState.tool-image-y - MapState.tool-image-origin-y * MapState.tool-image-cell-pixels * 1px;
+        transform-origin: { x: MapState.tool-image-origin-x * MapState.tool-image-cell-pixels * 1px, y: MapState.tool-image-origin-y * MapState.tool-image-cell-pixels * 1px };
+        transform-rotation: MapState.tool-image-turn * 1deg;
+        opacity: 0.6;
+    }
+    if MapState.draft-next != "": OverlayPath {
+        commands: MapState.draft-next;
+        stroke: Tokens.canvas-draft;
+        stroke-width: 2px;
+        opacity: 0.6;
+    }
+    if MapState.draft-dots != "": OverlayPath {
+        commands: MapState.draft-dots;
+        fill: Tokens.canvas-draft;
+        stroke: Tokens.canvas-draft-dot;
+        stroke-width: 1px;
+    }
+    if MapState.draft-path != "": OverlayPath {
+        commands: MapState.draft-path;
+        stroke: Tokens.canvas-draft;
+        stroke-width: 2px;
+    }
+    if ViewState.show-walls && ViewState.wall-check: Rectangle {
+        for b in MapState.issue-badges: Rectangle {
+            x: b.x - self.width / 2;
+            y: b.y - 26px;
+            width: badge-text.preferred-width + 10px;
+            height: 18px;
+            border-radius: 9px;
+            background: b.current ? Tokens.canvas-notice : Tokens.canvas-notice-soft;
+            border-color: b.current ? Tokens.canvas-ink : Tokens.canvas-notice-line;
+            border-width: b.current ? 2px : 1px;
+            badge-text := Text {
+                text: b.label;
+                color: Tokens.canvas-ink;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if ViewState.show-portals: Rectangle {
+        for m in MapState.portal-markers: Rectangle {
+            x: m.x;
+            y: m.y;
+            width: m.width;
+            height: m.height;
+            background: m.selected ? Tokens.canvas-portal.with-alpha(0.19) : Tokens.canvas-portal.with-alpha(0.08);
+            border-color: Tokens.canvas-portal;
+            border-width: m.selected ? 2px : 1px;
+            Text {
+                x: 3px;
+                y: 2px;
+                text: m.label;
+                color: Tokens.canvas-link-label;
+                font-size: 10px;
+            }
+        }
+    }
+    for l in MapState.tool-labels: Text {
+        x: l.x + 3px;
+        y: l.y + 2px;
+        text: l.text;
+        color: Tokens.canvas-label;
+        font-size: 10px;
+    }
+    if ViewState.show-portals && MapState.portal-links != "": OverlayPath {
+        commands: MapState.portal-links;
+        stroke: Tokens.canvas-portal;
+        stroke-width: 1.5px;
+    }
+    if ViewState.show-notes: Rectangle {
+        for m in MapState.note-markers: Rectangle {
+            x: m.x - 11px;
+            y: m.y - 11px;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            background: m.selected ? Tokens.canvas-select : Tokens.canvas-card;
+            border-color: Tokens.canvas-select;
+            border-width: 2px;
+            Text {
+                text: m.key;
+                color: m.selected ? Tokens.canvas-on-select : Tokens.canvas-select;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+    }
+    if MapState.guide-v-visible: Rectangle { x: MapState.guide-v; y: 0; width: 1px; height: parent.height; background: Tokens.canvas-draft; }
+    if MapState.guide-h-visible: Rectangle { x: 0; y: MapState.guide-h; width: parent.width; height: 1px; background: Tokens.canvas-draft; }
+    if MapState.handles-visible: SelectionHandles { }
+    // Where you are: the level and the layer for new objects.
+    if MapState.level != "": Rectangle {
+        x: 12px;
+        y: 12px;
+        width: chip-row.preferred-width;
+        height: 26px;
+        border-radius: 13px;
+        background: Tokens.canvas-card;
+        drop-shadow-blur: 16px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #0000008c;
+        chip-row := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 6px;
+            Text { text: MapState.level; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; }
+            Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
+            Text { text: MapState.layer; color: Tokens.canvas-ink; opacity: 0.7; font-size: 12px; vertical-alignment: center; }
+        }
+        TouchArea { enabled: !MapState.wheel-open; mouse-cursor: pointer; clicked => { LayoutState.right-folded = false; root.done(); } }
+    }
+    // The legend (ADR-0072): what the marks' colours mean.
+    if ViewState.show-walls && ViewState.show-legend && MapState.legend-rows.length > 0 && !MapState.legend-folded: Legend {
+        x: 12px;
+        y: parent.height - self.height - 12px;
+        done => { root.done(); }
+    }
+    if ViewState.show-walls && ViewState.show-legend && MapState.legend-rows.length > 0 && MapState.legend-folded: LegendButton {
+        x: 12px;
+        y: parent.height - self.height - 12px;
+        done => { root.done(); }
+    }
+    // The tool wheel (ADR-0105), above everything on the map.
+    if MapState.wheel-open: WheelOverlay {
+        width: parent.width;
+        height: parent.height;
+        wheel: MapState.wheel;
+    }
+    // Print mode (ADR-0093): the preview covers the map.
+    if PrintState.active: PrintPreview {
+        width: parent.width;
+        height: parent.height;
+    }
+}

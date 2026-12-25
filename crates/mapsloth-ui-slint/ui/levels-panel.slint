@@ -1,0 +1,305 @@
+// Levels and layers (ADR-0059): a tree, top level first, the current level's
+// layers below it; then what the current level and layer are.
+
+import { Button, CheckBox, IconButton, MenuSurface, ScrollArea, SectionTitle, Select, Slider, TextField, Tokens, TreeRow } from "@sloth-ui/components.slint";
+import { LayerRow, LevelRow } from "types.slint";
+import { MenuEntry, MenuLine } from "widgets.slint";
+
+export global LevelState {
+    // Whether the tree is unfolded.
+    in-out property <bool> open: true;
+    // The current level's layers, top first.
+    in property <[LayerRow]> layer-rows;
+    // The levels and layers tree's levels, top first.
+    in property <[LevelRow]> level-rows;
+    // Levels: names (bottom first), the current one, and editing them.
+    in property <[string]> level-names;
+    in-out property <int> level-index;
+    in-out property <string> level-name;
+    callback level-switched(int);
+    callback level-added();
+    callback level-added-below();
+    // Elevation and height of the current level, as typed (grid unit).
+    in-out property <string> level-elevation;
+    in-out property <string> level-height;
+    in property <string> level-unit;
+    callback level-heights(string, string);
+    callback level-removed();
+    // Map › Remove this level's terrain… (asks first).
+    callback level-terrain-removed();
+    callback level-renamed(string);
+    // Moves the selection to the level at this index (the current one stays).
+    callback selection-to-level(int);
+    in-out property <int> move-level-index: -1;
+    callback layer-visible-toggled(string);
+    callback layer-locked-toggled(string);
+    callback layer-targeted(string);
+    // The highlighted (target) layer: its name, role and opacity (ADR-0043).
+    in-out property <string> layer-name;
+    in-out property <int> layer-kind-index;
+    in-out property <float> layer-opacity: 1;
+    // The highlighted layer's objects go to VTTs as tiles (ADR-0084); not
+    // for Overhead layers; GM layers' tiles are hidden.
+    in-out property <bool> layer-tiles;
+    in property <bool> layer-tiles-possible: true;
+    // What becomes of its objects in Foundry; the roles' names.
+    in property <string> layer-tiles-note;
+    in property <[string]> layer-kind-names;
+    callback layer-tiles-toggled(bool);
+    in property <bool> can-remove-layer;
+    callback layer-added();
+    callback layer-removed();
+    // +1: up (drawn later), -1: down.
+    callback layer-moved(int);
+    callback layer-renamed(string);
+    callback layer-kind-changed(int);
+    callback layer-opacity-done(float);
+    callback selection-to-layer();
+}
+
+// A layer in the tree.
+component LayerItem inherits Rectangle {
+    in property <LayerRow> layer;
+    // Something was done: the keys go back to the map.
+    callback done();
+    height: Tokens.dense(28px);
+    border-radius: Tokens.radius-md;
+    background: root.layer.target ? Tokens.raised : row-touch.has-hover ? Tokens.raised.with-alpha(0.5) : transparent;
+    row-touch := TouchArea {
+        enabled: root.layer.holds-objects;
+        clicked => { LevelState.layer-targeted(root.layer.id); root.done(); }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.dense(24px);
+        padding-right: Tokens.dense(6px);
+        spacing: Tokens.dense(6px);
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.layer.visible ? "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0z" : "M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c6 0 10 6 10 6a17 17 0 0 1-3.2 3.8M6.6 6.6C3.9 8.3 2 12 2 12s4 6 10 6a9.7 9.7 0 0 0 5.4-1.6";
+                label: root.layer.visible ? "Hide the layer" : "Show the layer";
+                clicked => { LevelState.layer-visible-toggled(root.layer.id); root.done(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: root.layer.locked ? "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11" : "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2";
+                label: root.layer.locked ? "Unlock the layer" : "Lock the layer: nothing on it can be picked or changed";
+                active: root.layer.locked;
+                clicked => { LevelState.layer-locked-toggled(root.layer.id); root.done(); }
+            }
+        }
+        Text {
+            text: root.layer.name;
+            color: !root.layer.visible ? Tokens.ink-muted : root.layer.target ? Tokens.moss : Tokens.ink;
+            font-weight: root.layer.target ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.layer.tiles != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: Tokens.dense(16px);
+                width: badge.preferred-width + 10px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Tokens.line;
+                badge := Text { text: root.layer.tiles; color: Tokens.ink-muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        // Shortened in a narrow dock rather than cut off at its edge.
+        Text {
+            text: root.layer.count != "" ? root.layer.count : root.layer.kind;
+            color: Tokens.ink-muted;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: min(self.preferred-width, 24px);
+        }
+    }
+}
+
+// The current level's properties.
+component LevelProperties inherits VerticalLayout {
+    // Something was done: the keys go back to the map.
+    callback done();
+    spacing: Tokens.dense(2px);
+    SectionTitle { text: "LEVEL"; height: Tokens.dense(26px); vertical-alignment: bottom; }
+    TextField {
+        property <bool> dirty;
+        text <=> LevelState.level-name;
+        placeholder-text: "Level name";
+        edited => { self.dirty = true; }
+        accepted(text) => { self.dirty = false; LevelState.level-renamed(text); root.done(); }
+        changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; LevelState.level-renamed(self.text); } }
+    }
+    HorizontalLayout {
+        spacing: Tokens.dense(4px);
+        Text { text: "Floor at"; color: Tokens.ink; vertical-alignment: center; }
+        TextField {
+            min-width: 48px;
+            horizontal-stretch: 1;
+            input-type: decimal;
+            property <bool> dirty;
+            text <=> LevelState.level-elevation;
+            edited => { self.dirty = true; }
+            accepted => { self.dirty = false; LevelState.level-heights(LevelState.level-elevation, LevelState.level-height); root.done(); }
+            changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; LevelState.level-heights(LevelState.level-elevation, LevelState.level-height); } }
+        }
+        Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
+        TextField {
+            min-width: 48px;
+            horizontal-stretch: 1;
+            input-type: decimal;
+            property <bool> dirty;
+            text <=> LevelState.level-height;
+            edited => { self.dirty = true; }
+            accepted => { self.dirty = false; LevelState.level-heights(LevelState.level-elevation, LevelState.level-height); root.done(); }
+            changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; LevelState.level-heights(LevelState.level-elevation, LevelState.level-height); } }
+        }
+        Text { text: LevelState.level-unit; color: Tokens.ink; vertical-alignment: center; }
+    }
+    if LevelState.level-names.length > 1: HorizontalLayout {
+        spacing: Tokens.dense(4px);
+        Text { text: "Move selection to"; color: Tokens.ink; vertical-alignment: center; }
+        Select {
+            horizontal-stretch: 1;
+            min-width: 80px;
+            model: LevelState.level-names;
+            current-index <=> LevelState.move-level-index;
+        }
+        Button { text: "Move"; clicked => { LevelState.selection-to-level(LevelState.move-level-index); root.done(); } }
+    }
+    HorizontalLayout {
+        alignment: end;
+        Button { text: "Remove level"; kind: "danger"; enabled: LevelState.level-names.length > 1; clicked => { LevelState.level-removed(); root.done(); } }
+    }
+}
+
+// The highlighted layer's properties: new objects go on it.
+component LayerProperties inherits VerticalLayout {
+    // Something was done: the keys go back to the map.
+    callback done();
+    spacing: Tokens.dense(2px);
+    SectionTitle { text: "LAYER"; height: Tokens.dense(26px); vertical-alignment: bottom; }
+    TextField {
+        property <bool> dirty;
+        text <=> LevelState.layer-name;
+        placeholder-text: "Layer name";
+        edited => { self.dirty = true; }
+        accepted(text) => { self.dirty = false; LevelState.layer-renamed(text); root.done(); }
+        changed has-focus => { if (!self.has-focus && self.dirty) { self.dirty = false; LevelState.layer-renamed(self.text); } }
+    }
+    // One per row: side by side they were wider than a
+    // narrow dock.
+    Select {
+        model: LevelState.layer-kind-names;
+        current-index <=> LevelState.layer-kind-index;
+        selected => { LevelState.layer-kind-changed(self.current-index); root.done(); }
+    }
+    HorizontalLayout {
+        spacing: Tokens.dense(6px);
+        Text { text: "Opacity"; color: Tokens.ink; vertical-alignment: center; }
+        Slider {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            minimum: 0;
+            maximum: 1;
+            value <=> LevelState.layer-opacity;
+            released(v) => { LevelState.layer-opacity-done(v); root.done(); }
+        }
+    }
+    CheckBox {
+        text: "Send as tiles (Foundry)";
+        enabled: LevelState.layer-tiles-possible;
+        checked <=> LevelState.layer-tiles;
+        toggled => { LevelState.layer-tiles-toggled(self.checked); root.done(); }
+    }
+    Text {
+        text: LevelState.layer-tiles-note;
+        color: Tokens.ink-muted;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: Tokens.dense(4px);
+        Button { text: "▲"; clicked => { LevelState.layer-moved(1); root.done(); } }
+        Button { text: "▼"; clicked => { LevelState.layer-moved(-1); root.done(); } }
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: "Remove layer"; kind: "danger"; enabled: LevelState.can-remove-layer; clicked => { LevelState.layer-removed(); root.done(); } }
+    }
+    Button { text: "Move selection here"; clicked => { LevelState.selection-to-layer(); root.done(); } }
+}
+
+export component LevelsPanel inherits VerticalLayout {
+    // Something was done: the keys go back to the map.
+    callback done();
+    spacing: Tokens.dense(6px);
+    HorizontalLayout {
+        height: Tokens.dense(28px);
+        spacing: Tokens.dense(4px);
+        Rectangle {
+            horizontal-stretch: 1;
+            TouchArea { clicked => { LevelState.open = !LevelState.open; } }
+            HorizontalLayout {
+                spacing: Tokens.dense(6px);
+                alignment: start;
+                Text { text: LevelState.open ? "▾" : "▸"; color: Tokens.ink-muted; font-size: 10px; vertical-alignment: center; }
+                SectionTitle { text: "LEVELS AND LAYERS"; vertical-alignment: center; }
+                if !LevelState.open: Text { text: LevelState.level-name; color: Tokens.ink-muted; font-size: 11px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: add-button.width;
+                height: add-button.height;
+                add-button := IconButton { glyph: "+"; label: "Add a level or layer"; clicked => { add-menu.show(); } }
+                add-menu := PopupWindow {
+                    x: parent.width - 260px;
+                    y: parent.height + 2px;
+                    width: 260px;
+                    MenuSurface {
+                        MenuEntry { text: "Level above the current one"; activated => { add-menu.close(); LevelState.level-added(); root.done(); } }
+                        MenuEntry { text: "Level below the current one"; activated => { add-menu.close(); LevelState.level-added-below(); root.done(); } }
+                        MenuLine { }
+                        MenuEntry { text: "Layer above the highlighted one"; activated => { add-menu.close(); LevelState.layer-added(); root.done(); } }
+                    }
+                }
+            }
+        }
+    }
+    if LevelState.open: map-scroll := ScrollArea {
+        min-height: 120px;
+        preferred-height: map-section.preferred-height;
+        map-section := VerticalLayout {
+            width: map-scroll.visible-width;
+            spacing: Tokens.dense(2px);
+            for lv in LevelState.level-rows: VerticalLayout {
+                spacing: Tokens.dense(2px);
+                Rectangle {
+                    height: Tokens.dense(28px);
+                    border-radius: Tokens.radius-md;
+                    background: level-touch.has-hover && !lv.current ? Tokens.raised : transparent;
+                    level-touch := TouchArea { clicked => { if !lv.current { LevelState.level-switched(lv.index); } root.done(); } }
+                    TreeRow { caret: lv.current ? "open" : "closed"; text: lv.name; meta: lv.meta; current: lv.current; }
+                }
+                if lv.current: VerticalLayout {
+                    spacing: Tokens.dense(2px);
+                    for layer in LevelState.layer-rows: LayerItem {
+                        layer: layer;
+                        done => { root.done(); }
+                    }
+                }
+            }
+            LevelProperties {
+                done => { root.done(); }
+            }
+            LayerProperties {
+                done => { root.done(); }
+            }
+        }
+    }
+}

@@ -5,9 +5,14 @@ use mapsloth_session::app::SelectionColor;
 use mapsloth_session::domain::{color::Color, geometry::Point, scene::GridKind};
 use mapsloth_session::plugin_api::Handled;
 use mapsloth_session::{Arrange, DARKNESS, Intent, Side, darkness_index};
+use slint::ComponentHandle;
 
 use crate::{
-    MainWindow, Shared, State, action, hosted,
+    MainWindow, Shared, State, action,
+    generated::{
+        DocumentState, EditState, InspectorState, MapState, PaletteState, ToolState, ViewState,
+    },
+    hosted,
     input::Gesture,
     intents::{look, send},
     with_state,
@@ -24,17 +29,20 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
 
 /// Undo and redo.
 fn connect_history(ui: &MainWindow, state: &Shared) {
-    ui.on_undo(action(ui, state, |ui, s| {
-        send(ui, s, Intent::Undo);
-    }));
-    ui.on_redo(action(ui, state, |ui, s| {
-        send(ui, s, Intent::Redo);
-    }));
+    ui.global::<DocumentState>()
+        .on_undo(action(ui, state, |ui, s| {
+            send(ui, s, Intent::Undo);
+        }));
+    ui.global::<DocumentState>()
+        .on_redo(action(ui, state, |ui, s| {
+            send(ui, s, Intent::Redo);
+        }));
 }
 
 /// Grid, map size and darkness.
 fn connect_map_settings(ui: &MainWindow, state: &Shared) {
-    ui.on_grid_kind_changed(with_state(ui, state, |ui, s, index: i32| {
+    let document_state = ui.global::<DocumentState>();
+    document_state.on_grid_kind_changed(with_state(ui, state, |ui, s, index: i32| {
         let kind = match index {
             1 => GridKind::HexRow,
             2 => GridKind::HexColumn,
@@ -53,9 +61,9 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
         };
         send(ui, s, Intent::ResizeMap { side, cells });
     });
-    ui.on_map_edge(move |side, cells| edge((side, cells)));
+    document_state.on_map_edge(move |side, cells| edge((side, cells)));
 
-    ui.on_darkness_changed(with_state(ui, state, |ui, s, index: i32| {
+    document_state.on_darkness_changed(with_state(ui, state, |ui, s, index: i32| {
         if let Some(&darkness) = usize::try_from(index).ok().and_then(|i| DARKNESS.get(i)) {
             send(ui, s, Intent::SetDarkness(darkness));
         }
@@ -64,42 +72,44 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
 
 /// Tool switches and fitting the view.
 fn connect_view(ui: &MainWindow, state: &Shared) {
-    ui.on_tool_changed(action(ui, state, |ui, s| {
-        if hosted::switched(ui, s) {
-            s.status = ui.get_tool_help().to_string();
-        }
-    }));
+    ui.global::<ToolState>()
+        .on_switched(action(ui, state, |ui, s| {
+            if hosted::switched(ui, s) {
+                s.status = ui.global::<ToolState>().get_hint().to_string();
+            }
+        }));
 
-    ui.on_fit_view(action(ui, state, |ui, s| {
+    ui.global::<ViewState>().on_fit(action(ui, state, |ui, s| {
         send(ui, s, Intent::FitView);
     }));
 }
 
 /// Selecting, cancelling, deleting, transforming and arranging the selection.
 fn connect_selection(ui: &MainWindow, state: &Shared) {
-    ui.on_select_all(action(ui, state, |ui, s| {
+    let edit_state = ui.global::<EditState>();
+    edit_state.on_select_all(action(ui, state, |ui, s| {
         send(ui, s, Intent::SelectAll);
     }));
 
-    ui.on_cancel(action(ui, state, |ui, s| {
+    edit_state.on_cancel(action(ui, state, |ui, s| {
         // A drag from the browser continues until release, without a
         // preview.
         if send(ui, s, Intent::Cancel) == Handled::Yes || s.session.dragging_asset() {
             return;
         }
         s.gesture = Gesture::None;
-        ui.set_box_visible(false);
+        ui.global::<MapState>().set_box_visible(false);
     }));
 
-    ui.on_delete_selection(action(ui, state, |ui, s| {
+    edit_state.on_delete(action(ui, state, |ui, s| {
         send(ui, s, Intent::Delete);
     }));
 
-    ui.on_rotate_selection(with_state(ui, state, |ui, s, degrees: f32| {
+    edit_state.on_rotate(with_state(ui, state, |ui, s, degrees: f32| {
         send(ui, s, Intent::Rotate(f64::from(degrees)));
     }));
 
-    ui.on_scale_selection(with_state(ui, state, |ui, s, factor: f32| {
+    edit_state.on_scale(with_state(ui, state, |ui, s, factor: f32| {
         send(ui, s, Intent::Scale(f64::from(factor)));
     }));
 
@@ -110,9 +120,9 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
             Intent::Nudge(Point::new(f64::from(dx), f64::from(dy))),
         );
     });
-    ui.on_nudge_selection(move |dx, dy| nudge((dx, dy)));
+    edit_state.on_nudge(move |dx, dy| nudge((dx, dy)));
 
-    ui.on_arrange_selection(with_state(ui, state, |ui, s, how: i32| {
+    edit_state.on_arrange(with_state(ui, state, |ui, s, how: i32| {
         let how = match how {
             0 => Arrange::Backward,
             1 => Arrange::Forward,
@@ -125,34 +135,45 @@ fn connect_selection(ui: &MainWindow, state: &Shared) {
 
 /// Copy, cut and paste.
 fn connect_clipboard(ui: &MainWindow, state: &Shared) {
-    ui.on_copy_selection(with_state(ui, state, |ui, s, cut: bool| {
-        send(ui, s, Intent::Copy { cut });
-    }));
+    ui.global::<EditState>()
+        .on_copy(with_state(ui, state, |ui, s, cut: bool| {
+            send(ui, s, Intent::Copy { cut });
+        }));
 
-    ui.on_paste(action(ui, state, |ui, s| {
-        // At the cursor over the map.
-        let at = s.hover.map(|(screen, _)| screen);
-        send(ui, s, Intent::Paste(at));
-    }));
+    ui.global::<EditState>()
+        .on_paste(action(ui, state, |ui, s| {
+            // At the cursor over the map.
+            let at = s.hover.map(|(screen, _)| screen);
+            send(ui, s, Intent::Paste(at));
+        }));
 }
 
 /// The palette colour.
 fn connect_color(ui: &MainWindow, state: &Shared) {
-    ui.on_recolor_selected(with_state(ui, state, |ui, s, hex: slint::SharedString| {
-        send(ui, s, Intent::RecolorSelection(Color::from_hex(&hex)));
-    }));
-    ui.on_pick_color(with_state(ui, state, |ui, s, hex: slint::SharedString| {
-        // "" = the asset's original colors.
-        send(ui, s, Intent::PickColor(Color::from_hex(&hex)));
-    }));
+    ui.global::<InspectorState>().on_recolor(with_state(
+        ui,
+        state,
+        |ui, s, hex: slint::SharedString| {
+            send(ui, s, Intent::RecolorSelection(Color::from_hex(&hex)));
+        },
+    ));
+    ui.global::<PaletteState>().on_pick(with_state(
+        ui,
+        state,
+        |ui, s, hex: slint::SharedString| {
+            // "" = the asset's original colors.
+            send(ui, s, Intent::PickColor(Color::from_hex(&hex)));
+        },
+    ));
 }
 
 /// The inspector's Colour row: shown while selected objects take a
 /// colour, with theirs highlighted.
 pub fn show_selection_color(ui: &MainWindow, s: &State) {
     let color = look(ui, s, |session, view| session.selection_color(view));
-    ui.set_inspector_color_shown(color != SelectionColor::Nothing);
-    ui.set_inspector_color(
+    ui.global::<InspectorState>()
+        .set_color_shown(color != SelectionColor::Nothing);
+    ui.global::<InspectorState>().set_color(
         match color {
             SelectionColor::One(c) => c.map(Color::to_hex).unwrap_or_default(),
             SelectionColor::Mixed | SelectionColor::Nothing => "mixed".into(),
@@ -169,6 +190,7 @@ pub fn shown_darkness(s: &State) -> i32 {
 /// Shows the map size in the Map size row when it changed (undo, another
 /// document), leaving what is being typed alone otherwise.
 pub fn show_size(ui: &MainWindow, s: &State) {
+    let document_state = ui.global::<DocumentState>();
     let key = (
         s.session.document().generation(),
         s.session.document().scene().size,
@@ -177,8 +199,8 @@ pub fn show_size(ui: &MainWindow, s: &State) {
         return;
     }
     s.shown_size.set(Some(key));
-    ui.set_map_cells_x(key.1.x.round() as i32);
-    ui.set_map_cells_y(key.1.y.round() as i32);
-    ui.set_new_map_width(key.1.x.round() as i32);
-    ui.set_new_map_height(key.1.y.round() as i32);
+    document_state.set_map_cells_x(key.1.x.round() as i32);
+    document_state.set_map_cells_y(key.1.y.round() as i32);
+    document_state.set_new_map_width(key.1.x.round() as i32);
+    document_state.set_new_map_height(key.1.y.round() as i32);
 }
