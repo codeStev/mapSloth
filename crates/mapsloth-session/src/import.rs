@@ -10,6 +10,9 @@ use mapsloth_application::ports::AssetLibrary;
 
 use crate::{Event, FileFilter, PathRequest, Pending, Session};
 
+/// The pack files the library reads.
+const PACKS: [&str; 2] = ["dungeondraft_pack", "slothpack"];
+
 /// `n source`/`n sources`.
 fn sources(n: usize) -> String {
     format!("{n} source{}", if n == 1 { "" } else { "s" })
@@ -97,11 +100,11 @@ impl Session {
         self.import = Some(view);
     }
 
-    /// Asks for Dungeondraft packs to import.
+    /// Asks for packs to import.
     pub(crate) fn import_packs(&mut self) {
         let filter = FileFilter {
-            name: "Dungeondraft pack".into(),
-            extensions: vec!["dungeondraft_pack".into()],
+            name: "Asset packs".into(),
+            extensions: PACKS.map(String::from).into(),
         };
         self.ask(Event::AskPacks { filter }, Pending::ImportPaths);
     }

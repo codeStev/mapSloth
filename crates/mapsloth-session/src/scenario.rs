@@ -403,7 +403,7 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
                 folder.join(format!("{suggested}.{extension}")),
             )))
         }
-        (Reply::Packs, Event::AskPacks { filter }) => {
+        (Reply::Packs, Event::AskPacks { filter } | Event::AskImages { filter }) => {
             let mut packs: Vec<_> = fs::read_dir(folder)
                 .into_iter()
                 .flatten()

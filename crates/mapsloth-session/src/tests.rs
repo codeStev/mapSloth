@@ -39,6 +39,7 @@ use mapsloth_plugin_api::{
 };
 
 use super::*;
+use crate::pack_tests::NotePackBuilder;
 
 /// Whether writing fails (a full disk).
 type Broken = Arc<AtomicBool>;
@@ -404,6 +405,8 @@ pub(crate) struct Fixture {
     pub(crate) recovery: Arc<MemoryRecoveryStore>,
     /// The map collections.
     pub(crate) collections: Arc<SharedCollections>,
+    /// The packs built.
+    pub(crate) packs: Arc<NotePackBuilder>,
     broken: Broken,
     /// The saved stamps, shared with the session.
     pub(crate) prefabs: MemoryPrefabStore,
@@ -440,6 +443,7 @@ impl Fixture {
             MemoryCollectionStore::with_maps(Arc::clone(&repository)),
             Arc::clone(&broken),
         ));
+        let packs = Arc::<NotePackBuilder>::default();
         let prefabs = MemoryPrefabStore::default();
         let exporter = Arc::new(NoteExporter::default());
         let link = Arc::new(FakeLink::default());
@@ -453,6 +457,7 @@ impl Fixture {
             )),
             recovery: Box::new(SharedRecovery(Arc::clone(&recovery), Arc::clone(&broken))),
             collections: collections.clone(),
+            packs: packs.clone(),
             importers: vec![Arc::new(OtherImporter)],
             tools,
             prefabs: Box::new(prefabs.clone()),
@@ -474,6 +479,7 @@ impl Fixture {
             repository,
             recovery,
             collections,
+            packs,
             broken,
             prefabs,
             exporter,
