@@ -3,6 +3,7 @@ package app.mapsloth
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -141,6 +143,24 @@ class PhoneLayoutTest {
         compose.mainClock.advanceTimeBy(STATUS_GONE_MS)
         settle()
         compose.onNodeWithTag("status").assertDoesNotExist()
+    }
+
+    @Test
+    fun dialogsShowTheirButtonsAndFields() {
+        press("more")
+        press("export")
+        for (tag in listOf("export-confirm", "export-format", "export-images", "export-resolution")) {
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Cancel").performClick()
+        settle()
+        press("more")
+        compose.onNodeWithTag("map-settings").performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        for (tag in listOf("map-settings-close", "resize-add", "grid", "darkness")) {
+            compose.onNodeWithTag(tag).assertIsDisplayed()
+        }
+        press("map-settings-close")
     }
 
     private companion object {

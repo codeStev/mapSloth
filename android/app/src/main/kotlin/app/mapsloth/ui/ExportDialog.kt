@@ -3,6 +3,7 @@ package app.mapsloth.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -40,36 +41,10 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
     var name by remember { mutableStateOf(core.title.removeSuffix(" *")) }
     val view = remember(core.exporting, format, resolution) { core.exports.view(format, resolution) }
     val named = isFileName(name)
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Export the map") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                OptionMenu(view.formats.getOrElse(format) { "" }, view.formats, "export-format") { format = it }
-                OptionMenu(
-                    "Images: ${view.images.getOrElse(images) { "" }}",
-                    view.images,
-                    "export-images"
-                ) { images = it }
-                val sizes = view.resolutions.map { "$it px per cell" }
-                OptionMenu(sizes.getOrElse(resolution) { "" }, sizes, "export-resolution") { resolution = it }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Name") },
-                    supportingText = {
-                        Text(if (named) "In Documents/MapSloth/Exports/${name.trim()}" else NOT_A_NAME)
-                    },
-                    isError = !named,
-                    singleLine = true,
-                    modifier = Modifier.testTag("export-name"),
-                )
-                view.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Issues(core.checklist?.issues?.toInt() ?: 0, "export-check", onCheck)
-                if (view.running) Text("An export is still running.", color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        confirmButton = {
+    FormDialog(
+        "Export the map",
+        onClose,
+        confirm = {
             Button(
                 onClick = {
                     onClose()
@@ -79,8 +54,33 @@ fun ExportDialog(core: Core, onCheck: () -> Unit, onClose: () -> Unit) {
                 enabled = named && !view.running,
             ) { Text("Export") }
         },
-        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
-    )
+        dismiss = { TextButton(onClick = onClose) { Text("Cancel") } },
+        beside = {
+            view.summary.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Issues(core.checklist?.issues?.toInt() ?: 0, "export-check", onCheck)
+            if (view.running) Text("An export is still running.", color = MaterialTheme.colorScheme.primary)
+        },
+    ) {
+        OptionMenu(view.formats.getOrElse(format) { "" }, view.formats, "export-format") { format = it }
+        OptionMenu(
+            "Images: ${view.images.getOrElse(images) { "" }}",
+            view.images,
+            "export-images"
+        ) { images = it }
+        val sizes = view.resolutions.map { "$it px per cell" }
+        OptionMenu(sizes.getOrElse(resolution) { "" }, sizes, "export-resolution") { resolution = it }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text("Name") },
+            supportingText = {
+                Text(if (named) "In Documents/MapSloth/Exports/${name.trim()}" else NOT_A_NAME)
+            },
+            isError = !named,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("export-name"),
+        )
+    }
 }
 
 /** How many things the checklist says need a look; a tap shows them. */
