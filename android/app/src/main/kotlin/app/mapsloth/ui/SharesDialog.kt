@@ -3,21 +3,32 @@ package app.mapsloth.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,12 +40,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.mapsloth.bridge.KnownServer
 import app.mapsloth.bridge.NetworkShares
 import app.mapsloth.bridge.ShareEntry
@@ -56,38 +71,75 @@ fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit)
     }
 }
 
+/**
+ * A dialog with as much room as there is: all of a phone, a large card on a
+ * tablet. The [content] gets everything below the one line of the bar.
+ */
+@Composable
+private fun RoomyDialog(
+    title: String,
+    close: () -> Unit,
+    onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val low = lowScreen()
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            if (low) Modifier.fillMaxSize() else Modifier.padding(32.dp).widthIn(max = 840.dp).fillMaxSize(),
+            shape = RoundedCornerShape(if (low) 0.dp else 28.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) {
+                        IconButton(onBack, Modifier.testTag("share-up")) {
+                            Icon(pathIcon(AppIcons.BACK), contentDescription = "Up")
+                        }
+                    }
+                    Text(
+                        title,
+                        Modifier.weight(1f).padding(horizontal = 8.dp).testTag("shares-title"),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        // The end of a path says where one is.
+                        overflow = TextOverflow.StartEllipsis,
+                    )
+                    TextButton(close, Modifier.testTag("shares-close")) { Text("Close") }
+                    actions()
+                }
+                content()
+            }
+        }
+    }
+}
+
 /** The servers known, and the fields for another one. */
 @Composable
 private fun ServersDialog(shares: NetworkShares, importing: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text("Network shares") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Packs on a Windows (SMB) share are read from there. Images you used stay on the tablet.",
-                    style = MaterialTheme.typography.bodySmall,
+    RoomyDialog("Network shares", close, onBack = null, actions = {}) {
+        Note(shares)
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            shares.all.forEach { known ->
+                ServerRow(
+                    known,
+                    ready = !shares.busy,
+                    importing = importing,
+                    onBrowse = { scope.launch { shares.browse(known.server) } },
+                    // Importing shows in the status line: the dialog is done once it starts.
+                    onRefresh = { scope.launch { if (shares.refresh(known)) close() } },
+                    onRemove = { shares.remove(known) },
                 )
-                shares.all.forEach { known ->
-                    ServerRow(
-                        known,
-                        ready = !shares.busy,
-                        importing = importing,
-                        onBrowse = { scope.launch { shares.browse(known.server) } },
-                        // Importing shows in the status line: the dialog is done once it starts.
-                        onRefresh = { scope.launch { if (shares.refresh(known)) close() } },
-                        onRemove = { shares.remove(known) },
-                    )
-                }
-                NewServer(!shares.busy) { address, port, user, password ->
-                    scope.launch { shares.connect(address, port, user, password) }
-                }
-                Note(shares)
             }
-        },
-        confirmButton = { TextButton(close, Modifier.testTag("shares-close")) { Text("Close") } },
-    )
+            NewServer(!shares.busy) { address, port, user, password ->
+                scope.launch { shares.connect(address, port, user, password) }
+            }
+            Text(
+                "Packs on a Windows (SMB) share are read from there. Images you used stay on the tablet.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
 }
 
 @Composable
@@ -159,19 +211,21 @@ private fun NewServer(
             modifier = Modifier.width(120.dp).testTag("share-port"),
         )
     }
-    OutlinedTextField(
-        value = user,
-        onValueChange = { user = it },
-        label = { Text("User") },
-        supportingText = { Text("Empty for a guest") },
-        singleLine = true,
-        modifier = Modifier.fillMaxWidth().testTag("share-user"),
-    )
-    OutlinedSecureTextField(
-        state = password,
-        label = { Text("Password") },
-        modifier = Modifier.fillMaxWidth().testTag("share-password"),
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = user,
+            onValueChange = { user = it },
+            label = { Text("User") },
+            supportingText = { Text("Empty for a guest") },
+            singleLine = true,
+            modifier = Modifier.weight(1f).testTag("share-user"),
+        )
+        OutlinedSecureTextField(
+            state = password,
+            label = { Text("Password") },
+            modifier = Modifier.weight(1f).testTag("share-password"),
+        )
+    }
     OutlinedButton(
         onClick = { onConnect(address, port, user, password.text.toString()) },
         Modifier.testTag("share-connect"),
@@ -185,57 +239,59 @@ private fun NewServer(
 @Composable
 private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: Boolean, close: () -> Unit) {
     val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = close,
-        title = { Text(listOf(folder.server.host, folder.path).filter { it.isNotEmpty() }.joinToString("/")) },
-        text = {
-            Column {
-                Text(
-                    "Tap a folder to open it. Tick packs, or folders to import all packs in them.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                TextButton(
-                    { if (folder.path.isEmpty()) shares.leave() else scope.launch { shares.up() } },
-                    Modifier.testTag("share-up"),
-                    enabled = !shares.busy,
-                ) { Text(if (folder.path.isEmpty()) "‹ Servers" else "‹ Up") }
-                Note(shares)
-                // Each folder shows from its top.
-                key(folder.path) {
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                        if (folder.entries.isEmpty()) Text("No folders or packs here.")
-                        folder.entries.forEach { entry ->
-                            EntryRow(entry, entry.path in shares.picked, { shares.pick(entry.path) }) {
-                                scope.launch { shares.browse(folder.server, entry.path) }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
+    val up = {
+        if (folder.path.isEmpty()) shares.leave() else scope.launch { shares.up() }
+        Unit
+    }
+    RoomyDialog(
+        listOf(folder.server.host, folder.path).filter { it.isNotEmpty() }.joinToString("/"),
+        close,
+        up,
+        actions = {
             val count = shares.picked.size
-            TextButton(
+            Button(
                 // Importing shows in the status line: the dialog is done once it starts.
                 { scope.launch { if (shares.importPicked()) close() } },
                 Modifier.testTag("share-import"),
                 enabled = count > 0 && !shares.busy && !importing,
             ) { Text(if (count == 0) "Import" else "Import ($count)") }
         },
-        dismissButton = { TextButton(close, Modifier.testTag("shares-close")) { Text("Close") } },
-    )
+    ) {
+        Note(shares)
+        // Each folder shows from its top.
+        key(folder.path) {
+            LazyColumn(Modifier.weight(1f).testTag("share-entries")) {
+                items(folder.entries, key = { it.path }) { entry ->
+                    EntryRow(entry, entry.path in shares.picked, { shares.pick(entry.path) }) {
+                        scope.launch { shares.browse(folder.server, entry.path) }
+                    }
+                }
+                item {
+                    Text(
+                        if (folder.entries.isEmpty()) {
+                            "This folder is empty."
+                        } else {
+                            "Tap a folder to open it. Tick packs, or folders to import all packs in them."
+                        },
+                        Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun EntryRow(entry: ShareEntry, ticked: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
     // A pack has nothing to open: all of its row ticks it.
-    val row = if (entry.folder) {
-        Modifier.clickable(onClick = onOpen)
-    } else {
-        Modifier.toggleable(ticked, role = Role.Checkbox) { onTick() }
+    val row = when {
+        entry.folder -> Modifier.clickable(onClick = onOpen)
+        entry.pack -> Modifier.toggleable(ticked, role = Role.Checkbox) { onTick() }
+        else -> Modifier
     }
     Row(
-        Modifier.fillMaxWidth().testTag("share-entry:${entry.path}").then(row),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("share-entry:${entry.path}").then(row),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (entry.folder) {
@@ -248,8 +304,13 @@ private fun EntryRow(entry: ShareEntry, ticked: Boolean, onTick: () -> Unit, onO
             Text(entry.name, Modifier.weight(1f))
             Text("›", Modifier.padding(horizontal = 12.dp))
         } else {
-            Checkbox(ticked, onCheckedChange = null, Modifier.padding(12.dp))
-            Text(entry.name, Modifier.weight(1f))
+            Checkbox(ticked, onCheckedChange = null, Modifier.padding(12.dp), enabled = entry.pack)
+            // Other files show too, so a folder without packs doesn't look empty.
+            Text(
+                if (entry.pack) entry.name else "${entry.name} (no Dungeondraft pack)",
+                Modifier.weight(1f),
+                color = if (entry.pack) Color.Unspecified else MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }

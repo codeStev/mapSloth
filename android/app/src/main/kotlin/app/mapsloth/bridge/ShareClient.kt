@@ -5,6 +5,9 @@ import java.io.IOException
 /** How the address of a file on a network share starts. */
 internal const val SMB = "smb://"
 
+/** How the name of a Dungeondraft pack ends. */
+internal const val PACK = ".dungeondraft_pack"
+
 /** A server with network shares, and the login for it (ADR-0117). */
 data class Server(
     /** Its name or IP address, with `:port` unless it is SMB's own. */
@@ -24,7 +27,10 @@ data class Server(
 }
 
 /** What lies in a folder of a server: another folder (or share), or a file. */
-data class ShareEntry(val name: String, val path: String, val folder: Boolean)
+data class ShareEntry(val name: String, val path: String, val folder: Boolean) {
+    /** Whether it can be imported by itself. */
+    val pack: Boolean = !folder && name.endsWith(PACK, ignoreCase = true)
+}
 
 /** The server can't be reached. */
 class OfflineException(message: String, cause: Throwable? = null) : IOException(message, cause)
