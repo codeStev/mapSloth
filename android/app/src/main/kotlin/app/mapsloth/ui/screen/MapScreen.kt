@@ -77,6 +77,7 @@ import app.mapsloth.ui.MapKeys
 import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
+import app.mapsloth.ui.ModsDialog
 import app.mapsloth.ui.MoreAndViewMenu
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.NamedIconButton
@@ -161,6 +162,7 @@ private fun Dialogs(core: Core, window: MapWindow) {
     }
     if (core.vtt.connecting) ConnectionsDialog(core)
     if (core.buildingPack) PackBuilderDialog(core)
+    if (core.showingMods) ModsDialog(core)
 }
 
 /** What a panel shows below the tool's widgets: the selection's colour, the selected portal's link, the asset's file. */

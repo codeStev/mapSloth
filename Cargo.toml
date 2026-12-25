@@ -16,6 +16,7 @@ members = [
     "crates/mapsloth-import-dungeondraft",
     "crates/mapsloth-tools",
     "crates/mapsloth-mcp",
+    "crates/mapsloth-mods",
     "crates/mapsloth-session",
     "crates/mapsloth-ui-slint",
     "crates/mapsloth-wiring",
@@ -26,7 +27,7 @@ members = [
     "xtask",
 ]
 # Spikes live only on feature branches (ADR-0016).
-exclude = ["spikes", "xtask/fixtures"]
+exclude = ["spikes", "xtask/fixtures", "mods"]
 
 [workspace.package]
 version = "0.2.0"
@@ -58,6 +59,7 @@ mapsloth-import-dungeondraft = { path = "crates/mapsloth-import-dungeondraft" }
 mapsloth-ui-slint = { path = "crates/mapsloth-ui-slint" }
 sloth-ui = { path = "crates/sloth-ui", default-features = false }
 mapsloth-tools = { path = "crates/mapsloth-tools" }
+mapsloth-mods = { path = "crates/mapsloth-mods" }
 mapsloth-mcp = { path = "crates/mapsloth-mcp" }
 mapsloth-session = { path = "crates/mapsloth-session" }
 mapsloth-wiring = { path = "crates/mapsloth-wiring" }
@@ -104,6 +106,9 @@ keyring = "4.2"
 rodio = { version = "0.23", default-features = false, features = ["playback"] }
 lewton = "0.10"
 sha2 = "0.11.3"
+# Runs mods (ADR-0134): Cranelift compiles them, for the CPU or, on
+# Android, for Wasmtime's interpreter Pulley.
+wasmtime = { version = "36.0.25", default-features = false, features = ["runtime", "std", "cranelift", "component-model", "pulley"] }
 # Test-only (1.x, broad use; ADR-0018 needs no ADR for it).
 proptest = "1.12"
 tempfile = "3"

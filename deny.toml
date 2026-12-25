@@ -152,6 +152,10 @@ crate = "mapsloth-mcp"
 allow = ["GPL-3.0-or-later"]
 
 [[licenses.exceptions]]
+crate = "mapsloth-mods"
+allow = ["GPL-3.0-or-later"]
+
+[[licenses.exceptions]]
 crate = "mapsloth-render"
 allow = ["GPL-3.0-or-later"]
 
@@ -207,6 +211,8 @@ deny = [
     { name = "rusqlite", wrappers = ["mapsloth-adapter-assets"] },
     # Print PDFs only in their adapter (ADR-0092).
     { name = "pdf-writer", wrappers = ["mapsloth-export-pdf"] },
+    # Mods run in their adapter only (ADR-0134).
+    { name = "wasmtime", wrappers = ["mapsloth-mods"] },
     # (`image` too: Slint depends on it, so `external-libraries.adl` keeps it to
     # the asset adapter, the exporters and the MCP plugin; ADR-0025.)
     # The MCP stack lives in its plugin crate only (ADR-0038, ADR-0039).
@@ -224,7 +230,8 @@ deny = [
     { name = "mapsloth-export-image", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-export-pdf", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     # (what the exporters and the MCP server share, ADR-0118)
-    { name = "mapsloth-image-encoding", wrappers = ["mapsloth-export-uvtt", "mapsloth-export-foundry", "mapsloth-export-image", "mapsloth-mcp"] },
+    { name = "mapsloth-image-encoding", wrappers = ["mapsloth-export-uvtt", "mapsloth-export-foundry", "mapsloth-export-image", "mapsloth-mcp", "mapsloth-mods"] },
+    { name = "mapsloth-mods", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-import-dungeondraft", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     { name = "mapsloth-tools", wrappers = ["mapsloth-app", "mapsloth-wiring"] },
     # (and the scenario runners' window, behind its test-support feature, ADR-0108)

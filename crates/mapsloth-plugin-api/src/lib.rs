@@ -1,5 +1,5 @@
 //! Published plugin surface of MapSloth: Tool, Service, Exporter, MapPackager, PrintWriter,
-//! VttLink, Importer
+//! VttLink, Importer, ModRuntime, MapCommand
 //! (AssetSource to come).
 //!
 //! Built-in features implement these traits too (ADR-0007). Implementors are
@@ -8,6 +8,7 @@
 
 mod export;
 mod link;
+mod mods;
 mod package;
 mod print;
 mod service;
@@ -15,6 +16,7 @@ mod tool;
 
 pub use export::*;
 pub use link::*;
+pub use mods::*;
 pub use package::*;
 pub use print::*;
 pub use service::*;

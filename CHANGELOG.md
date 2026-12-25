@@ -5,6 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- **Mods**: *Mods › Installed mods…* (Android: **⋮ › Mods…**) installs `.slothmod` files that add tools, commands and map formats. Mods run sandboxed, without files or internet, and may only do what you allow when installing; each can be switched off or removed. How to make one: [docs/modding.md](docs/modding.md).
 - **Better textured walls**: a wall's free ends get the pack's end piece where it has one (`…_end`), walls can cast a **soft shadow** (Wall tool, for new and selected walls; Dungeondraft maps keep theirs), and new walls look like the textured walls already on their level. The assistant can set shadows too (MCP `draw_wall`, `edit_wall`).
 - Wall, path, floor and terrain textures are sharper in the editor when zoomed in.
 - **A map collection as a Foundry module** (File › Foundry module of all maps…, on Android in the collection panel): one zip with all maps, their images and an adventure to import, in folders like the collection's categories; portals between its maps move tokens.

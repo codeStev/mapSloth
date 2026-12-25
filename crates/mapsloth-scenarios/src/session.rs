@@ -37,6 +37,7 @@ impl Run {
             recovery,
             collections,
             packs,
+            mods,
             settings: _,
             importers,
             tools,
@@ -52,6 +53,7 @@ impl Run {
                 recovery,
                 collections,
                 packs,
+                mods,
                 importers,
                 tools,
                 prefabs,
@@ -109,6 +111,7 @@ fn intents(id: &str) -> Vec<Intent> {
             VIEW.y / 2.0,
         ))],
         "import-packs" => vec![Intent::ImportPacks],
+        "install-mod" => vec![Intent::InstallMod],
         "done" => vec![Intent::ToolKey(ToolKey::Enter)],
         "undo-point" => vec![Intent::Delete],
         "cancel" => vec![Intent::Cancel],
@@ -138,6 +141,7 @@ fn asks(event: &Event) -> bool {
             | Event::AskPacks { .. }
             | Event::AskImages { .. }
             | Event::AskMaps { .. }
+            | Event::AskInstallMod { .. }
             | Event::AskImportRestricted { .. }
             | Event::AskUpdateScene { .. }
             | Event::AskReplaceScene { .. }

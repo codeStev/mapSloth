@@ -145,3 +145,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0131](0131-the-pack-builder.md) | The pack builder | Proposed |
 | [0132](0132-map-collections-as-foundry-modules.md) | Map collections as Foundry modules | Proposed |
 | [0133](0133-wall-ends-shadows-and-detail.md) | Wall ends, shadows and detailed textures | Proposed |
+| [0134](0134-mods-as-webassembly-components.md) | Mods as WebAssembly components | Proposed |

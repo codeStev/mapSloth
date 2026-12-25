@@ -14,7 +14,8 @@
 [[difference]]
 item = "Intent::RunCommand"
 platform = "desktop"
-reason = "The desktop's menus are Slint menus with their own callbacks and its palette runs rows (Intent::RunPaletteRow); the registry's ids are run directly by the Android app bar."
+partial = true
+reason = "The desktop runs only mods' commands by id (its Mods menu); its other menus are Slint menus with their own callbacks and its palette runs rows (Intent::RunPaletteRow); the registry's ids are run directly by the Android app bar."
 
 [[difference]]
 item = "MapCard.modified"
@@ -100,11 +101,6 @@ reason = "The Rust bridge lends the asset library and images to the session itse
 item = "Command.detail"
 platform = "android"
 reason = "The palette's rows carry it (PaletteRow.detail); a menu on a tablet has no use for the keys it names."
-
-[[difference]]
-item = "Command.group"
-platform = "android"
-reason = "The palette's rows carry it (PaletteRow.group); the menu shows commands of one group only."
 
 [[difference]]
 item = "ToolInfo.is_brush"

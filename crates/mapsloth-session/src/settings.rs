@@ -38,6 +38,7 @@ impl Session {
             self.restore_collection(Path::new(path));
         }
         self.restore_vtt_settings(settings.links.clone());
+        self.restore_mods(settings);
         self.restore_print_form(PrintForm::restored(&settings.layout));
     }
 
@@ -65,6 +66,7 @@ impl Session {
             collection.unwrap_or_default().into_owned(),
         );
         settings.links = self.vtt_settings();
+        self.store_mods(settings);
         self.print_form().store(&mut settings.layout);
     }
 }

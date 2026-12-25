@@ -1,0 +1,347 @@
+//! The example mods in `mods/`, as built by `cargo xtask mods`, run by the
+//! real runtime: compiled as on the desktop and interpreted as on Android.
+
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    slice,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use mapsloth_application::{
+    bake::{BakeOptions, bake_levels},
+    camera::Camera,
+    document::new_scene_of,
+    editor::SceneEditor,
+    ports::{AssetError, AssetImages, AssetLibrary, DecodedImage, IdGenerator, NoAssets},
+    selection::Selection,
+    snap::{SnapMode, SnapSettings},
+    testing::EmptyAssetLibrary,
+};
+use mapsloth_domain::{
+    geometry::Point,
+    scene::{ContentHash, Scene},
+};
+use mapsloth_mods::WasmModRuntime;
+use mapsloth_plugin_api::{
+    Button, Capability, MapCommand, ModError, ModParts, ModRuntime, Modifiers, PanelEvent,
+    PointerEvent, PointerKind, PointerPhase, Shape, Tool, ToolContext, ToolView, Widget,
+};
+use tempfile::TempDir;
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+/// Ids counted up, the same count for maps and mods.
+struct Counting;
+
+static LAST_ID: AtomicU64 = AtomicU64::new(1000);
+
+impl IdGenerator for Counting {
+    fn next_id(&mut self) -> u128 {
+        LAST_ID.fetch_add(1, Ordering::Relaxed).into()
+    }
+}
+
+struct NoImages;
+
+impl AssetImages for NoImages {
+    fn decode(&self, _: &ContentHash, _: u32) -> Result<DecodedImage, AssetError> {
+        Err(AssetError::Io("no images here".into()))
+    }
+}
+
+fn built(name: &str) -> PathBuf {
+    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/built");
+    mods.join(format!("{name}.slothmod"))
+}
+
+/// The runtime of the desktop and the one of Android.
+fn both() -> [(TempDir, WasmModRuntime); 2] {
+    [WasmModRuntime::new, WasmModRuntime::interpreting].map(|make| {
+        let folder = tempfile::tempdir().unwrap();
+        let runtime = make(
+            folder.path().join("mods"),
+            Arc::new(|| Ok(Box::new(EmptyAssetLibrary) as Box<dyn AssetLibrary + Send>)),
+            Arc::new(|| Box::new(Counting)),
+        );
+        (folder, runtime.unwrap())
+    })
+}
+
+/// Installs and starts the built mod `name`, allowed what it wants.
+fn start(runtime: &WasmModRuntime, name: &str) -> ModParts {
+    let info = runtime.install(&built(name)).unwrap();
+    runtime.start(&info.id, &info.capabilities).unwrap()
+}
+
+/// What a host keeps around commands and tools.
+struct Harness {
+    editor: SceneEditor,
+    selection: Selection,
+    camera: Camera,
+    status: String,
+}
+
+impl Harness {
+    fn new(size: f64) -> Self {
+        let scene = new_scene_of(&mut Counting, Point::new(size, size));
+        Self {
+            editor: SceneEditor::new(scene),
+            selection: Selection::default(),
+            camera: Camera {
+                center: Point::new(10.0, 10.0),
+                zoom: 32.0,
+            },
+            status: String::new(),
+        }
+    }
+
+    fn scene(&self) -> &Scene {
+        self.editor.scene()
+    }
+
+    fn with<R>(&mut self, f: impl FnOnce(&mut ToolContext) -> R) -> R {
+        let target_layer = self.scene().layers.first().map(|l| l.id);
+        let (mut door, mut sound) = (None, None);
+        f(&mut ToolContext {
+            editor: &mut self.editor,
+            selection: &mut self.selection,
+            camera: &mut self.camera,
+            ids: &mut Counting,
+            view_size: Point::new(640.0, 640.0),
+            snap: SnapSettings {
+                mode: SnapMode::Cells,
+                objects: false,
+                threshold: 0.0,
+            },
+            assets: &NoAssets,
+            picked_asset: None,
+            color: None,
+            target_layer,
+            finger: false,
+            touch: false,
+            status: &mut self.status,
+            preview_door: &mut door,
+            preview_sound: &mut sound,
+        })
+    }
+
+    fn view<R>(&mut self, f: impl FnOnce(&ToolView) -> R) -> R {
+        self.with(|cx| f(&cx.view()))
+    }
+
+    fn pointer(&mut self, tool: &mut dyn Tool, phase: PointerPhase, x: f64, y: f64) {
+        let world = Point::new(x, y);
+        let event = PointerEvent {
+            phase,
+            button: Button::Left,
+            world,
+            screen: self.camera.world_to_screen(world, Point::new(640.0, 640.0)),
+            modifiers: Modifiers::default(),
+            pressure: None,
+            kind: PointerKind::Mouse,
+        };
+        self.with(|cx| tool.pointer(cx, &event));
+    }
+
+    fn run(&mut self, command: &mut dyn MapCommand) -> Result<String, ModError> {
+        self.with(|cx| command.run(cx))
+    }
+}
+
+#[test]
+fn a_command_fills_the_map_in_one_step_to_undo() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let command = parts.commands[0].as_mut();
+        assert_eq!(command.id(), "mod:example.dungeon-rooms:make-rooms");
+        assert_eq!(command.title(), "Make dungeon rooms");
+        let mut h = Harness::new(20.0);
+        let said = h.run(command).unwrap();
+        let doors = h.scene().doors.len();
+        assert_eq!(said, format!("Made {} rooms", doors + 1));
+        assert!(doors > 3);
+        assert_eq!(h.scene().walls.len(), doors + 1);
+        h.editor.undo().unwrap();
+        assert!(h.scene().walls.is_empty() && h.scene().doors.is_empty());
+    }
+}
+
+#[test]
+fn a_tool_draws_while_dragging_and_its_panel_changes_what_it_makes() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "round-room");
+        let tool = parts.tools[0].as_mut();
+        let mut h = Harness::new(20.0);
+        h.with(|cx| tool.activate(cx));
+        let panel = h.view(|v| tool.panel(v));
+        assert!(matches!(&panel.widgets[0], Widget::Number { value, .. } if *value == 24.0));
+        for event in [
+            PanelEvent::Slider {
+                id: "corners".into(),
+                value: 6.0,
+            },
+            PanelEvent::SliderDone {
+                id: "corners".into(),
+            },
+        ] {
+            h.with(|cx| tool.panel_event(cx, &event));
+        }
+        h.pointer(tool, PointerPhase::Press, 10.1, 9.9);
+        h.pointer(tool, PointerPhase::Drag, 13.0, 10.1);
+        assert!(tool.drafting());
+        let shapes = h.view(|v| tool.overlay(v));
+        assert!(matches!(&shapes[..], [Shape::Circle { radius, .. }] if *radius == 3.0));
+        h.pointer(tool, PointerPhase::Release, 13.0, 10.1);
+        assert!(!tool.drafting());
+        assert_eq!(h.scene().walls[0].points.len(), 7, "six corners, closed");
+        assert_eq!(h.status, "Round room drawn");
+        h.editor.undo().unwrap();
+        assert!(h.scene().walls.is_empty());
+    }
+}
+
+const TEXT: &str = "#######\n#..#..#\n#..+..#\n#..#..#\n#######\n";
+
+#[test]
+fn a_map_format_opens_and_is_written_the_same() {
+    for (folder, runtime) in both() {
+        let parts = start(&runtime, "text-map");
+        let file = folder.path().join("two rooms.txt");
+        fs::write(&file, TEXT).unwrap();
+        let imported = parts.importers[0]
+            .import(&file, &mut Counting, &EmptyAssetLibrary)
+            .unwrap();
+        let scene = imported.scene;
+        assert_eq!(scene.name, "two rooms");
+        assert_eq!(scene.size, Point::new(7.0, 5.0));
+        assert_eq!(scene.doors.len(), 1);
+        let info = runtime.installed().remove(0);
+        assert_eq!(runtime.log(&info.id), ["Read two rooms: 7 × 5, 12 walls"]);
+
+        let options = BakeOptions {
+            pixels_per_cell: 16,
+        };
+        let baked = bake_levels(&scene, &NoAssets, &NoImages, options).unwrap();
+        let out = folder.path().join("out.txt");
+        let exporter = &parts.exporters[0];
+        assert_eq!(exporter.files(&scene, &out), slice::from_ref(&out));
+        exporter.export(&scene, &baked, &out).unwrap();
+        assert_eq!(fs::read_to_string(&out).unwrap(), TEXT);
+
+        fs::write(&file, [0xff, 0xfe]).unwrap();
+        let refused = parts.importers[0].import(&file, &mut Counting, &EmptyAssetLibrary);
+        assert!(refused.unwrap_err().to_string().contains("UTF-8"));
+    }
+}
+
+#[test]
+fn what_a_failing_or_crashing_mod_changed_is_taken_back_and_it_can_run_again() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "misbehaving");
+        let mut h = Harness::new(20.0);
+        for (i, says) in [(0, "changed my mind"), (1, "stopped"), (2, "stopped")] {
+            let e = h.run(parts.commands[i].as_mut()).unwrap_err();
+            assert!(matches!(&e, ModError::Failed(_)), "{e}");
+            if i == 0 {
+                assert!(e.to_string().contains(says));
+            }
+            assert!(h.scene().lights.is_empty(), "command {i}");
+        }
+        let said = h.run(parts.commands[3].as_mut()).unwrap();
+        assert_eq!(said, "all refused");
+        assert_eq!(h.scene().lights.len(), 1);
+        let log = runtime.log("example.misbehaving").join("\n");
+        assert!(log.contains("running crash"), "{log}");
+    }
+}
+
+#[test]
+fn a_tool_that_hangs_is_stopped() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "misbehaving");
+        let mut h = Harness::new(20.0);
+        let tool = parts.tools[0].as_mut();
+        h.pointer(tool, PointerPhase::Press, 3.0, 3.0);
+        assert!(h.status.starts_with("Hang: the mod failed"), "{}", h.status);
+        assert!(h.scene().lights.is_empty());
+    }
+}
+
+#[test]
+fn an_export_writes_only_the_files_it_announced() {
+    let [(folder, runtime), _] = both();
+    let parts = start(&runtime, "misbehaving");
+    let scene = new_scene_of(&mut Counting, Point::new(4.0, 4.0));
+    let out = folder.path().join("map.bin");
+    let exporter = &parts.exporters[0];
+    assert_eq!(exporter.files(&scene, &out).len(), 2);
+    let e = exporter.export(&scene, &[], &out).unwrap_err();
+    assert!(e.to_string().contains("didn't announce"), "{e}");
+    assert!(!out.exists(), "nothing is written then");
+}
+
+/// The built mod `name` with another `mod.json`.
+fn with_manifest(folder: &Path, name: &str, change: impl Fn(String) -> String) -> PathBuf {
+    let mut zip = ZipArchive::new(fs::File::open(built(name)).unwrap()).unwrap();
+    let mut read = |name: &str| {
+        let mut bytes = Vec::new();
+        zip.by_name(name).unwrap().read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    let manifest = change(String::from_utf8(read("mod.json")).unwrap());
+    let code = read("mod.wasm");
+    let path = folder.join("changed.slothmod");
+    let mut out = ZipWriter::new(fs::File::create(&path).unwrap());
+    for (name, bytes) in [("mod.json", manifest.as_bytes()), ("mod.wasm", &code)] {
+        out.start_file(name, SimpleFileOptions::default()).unwrap();
+        out.write_all(bytes).unwrap();
+    }
+    out.finish().unwrap();
+    path
+}
+
+#[test]
+fn a_mod_gets_only_what_it_asks_for_and_was_allowed() {
+    let [(folder, runtime), _] = both();
+    let quiet = with_manifest(folder.path(), "dungeon-rooms", |m| {
+        m.replace("\"read-map\", \"edit-map\"", "\"read-map\"")
+    });
+    let e = runtime.install(&quiet).unwrap_err();
+    assert!(e.to_string().contains("without asking for it"), "{e}");
+    assert!(runtime.installed().is_empty());
+
+    runtime.install(&built("dungeon-rooms")).unwrap();
+    let refused = runtime.start("example.dungeon-rooms", &[Capability::ReadMap]);
+    assert!(matches!(refused, Err(ModError::Invalid(_))));
+}
+
+#[test]
+fn files_that_are_no_mods_are_refused_and_mods_are_removed() {
+    let [(folder, runtime), _] = both();
+    let odd = [(
+        "api",
+        with_manifest(folder.path(), "round-room", |m| {
+            m.replace("\"api\": 1", "\"api\": 2")
+        }),
+    )];
+    for (what, path) in odd {
+        assert!(runtime.inspect(&path).is_err(), "{what}");
+    }
+    let outside = with_manifest(folder.path(), "round-room", |m| {
+        m.replace("example.round-room", "../evil")
+    });
+    assert!(runtime.install(&outside).is_err());
+    let text = folder.path().join("text.slothmod");
+    fs::write(&text, "hello").unwrap();
+    assert!(runtime.inspect(&text).is_err());
+
+    let info = runtime.install(&built("round-room")).unwrap();
+    assert_eq!(runtime.installed(), [info]);
+    runtime.remove("example.round-room").unwrap();
+    assert!(runtime.installed().is_empty());
+    assert!(runtime.remove("../text").is_err());
+}

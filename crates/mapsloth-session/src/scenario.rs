@@ -33,11 +33,15 @@
 //!   for texts worded per UI, ADR-0109), waited for up to [`WAIT`] (background jobs, e.g. an
 //!   import, finish in their time).
 
-use std::{fs, path::Path, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use mapsloth_domain::geometry::Point;
 
-use crate::{Answer, Event, PathRequest, ToolWheel};
+use crate::{Answer, Event, FileFilter, PathRequest, ToolWheel};
 
 /// How long an `expect` waits for its text (background jobs).
 pub const WAIT: Duration = Duration::from_secs(10);
@@ -158,6 +162,11 @@ pub const ELEMENTS: &[Element] = &[
         about: "Imports asset packs into the library (asks which ones).",
     },
     Element {
+        id: "install-mod",
+        kind: Kind::Action,
+        about: "Installs a mod (asks which one, then whether it may).",
+    },
+    Element {
         id: "next-wall-issue",
         kind: Kind::Action,
         about: "Shows Wall check's next finding (there only with findings).",
@@ -217,6 +226,10 @@ pub enum Reply {
     SaveAsSuggested,
     /// Which packs to import: those in the runner's folder.
     Packs,
+    /// Which mod to install: the one in the runner's folder.
+    Mod,
+    /// Whether the mod may be installed: yes.
+    Allow,
 }
 
 /// How an expected text is compared.
@@ -341,6 +354,8 @@ pub fn parse(name: &str, text: &str) -> Result<Scenario, String> {
             "answer" => match rest {
                 "save" => Step::Answer(Reply::SaveAsSuggested),
                 "packs" => Step::Answer(Reply::Packs),
+                "mod" => Step::Answer(Reply::Mod),
+                "allow" => Step::Answer(Reply::Allow),
                 _ => return Err(format!("line {n}: can't answer `{rest}`")),
             },
             "expect" => {
@@ -390,6 +405,23 @@ pub fn all(dir: &Path) -> Result<Vec<Scenario>, String> {
     Ok(out)
 }
 
+/// The files in `folder` that `filter` lets through, by name.
+fn files_of(folder: &Path, filter: &FileFilter) -> Vec<PathBuf> {
+    let mut files: Vec<_> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| filter.extensions.iter().any(|x| x == e))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
 /// The answer `reply` gives to `question`, with files in `folder`; `None`
 /// when it doesn't answer that question.
 pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
@@ -404,20 +436,13 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
             )))
         }
         (Reply::Packs, Event::AskPacks { filter } | Event::AskImages { filter }) => {
-            let mut packs: Vec<_> = fs::read_dir(folder)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.extension()
-                        .and_then(|e| e.to_str())
-                        .is_some_and(|e| filter.extensions.iter().any(|x| x == e))
-                })
-                .collect();
-            packs.sort();
-            Some(Answer::Paths(packs))
+            Some(Answer::Paths(files_of(folder, filter)))
         }
+        (Reply::Mod, Event::AskPath(PathRequest::Mod { filters })) => {
+            let mods = files_of(folder, filters.first()?);
+            Some(Answer::Path(Some(mods.into_iter().next()?)))
+        }
+        (Reply::Allow, Event::AskInstallMod { .. }) => Some(Answer::InstallMod(true)),
         _ => None,
     }
 }

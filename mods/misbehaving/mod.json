@@ -1,0 +1,9 @@
+{
+  "id": "example.misbehaving",
+  "name": "Misbehaving",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "Not an example: it does what mods shouldn't, for MapSloth's tests.",
+  "capabilities": ["edit-map"]
+}

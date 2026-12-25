@@ -30,6 +30,7 @@ import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.ImportView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
+import uniffi.mapsloth_session.ModRow
 import uniffi.mapsloth_session.NoteMark
 import uniffi.mapsloth_session.PackView
 import uniffi.mapsloth_session.PaletteRow
@@ -175,6 +176,16 @@ class Core(
     /** The first image picked in it. */
     var packPicture by mutableStateOf<Pixels?>(null)
         private set
+
+    /** The mod manager is open (ADR-0134). */
+    var showingMods by mutableStateOf(false)
+
+    /** The installed mods. */
+    var mods by mutableStateOf<List<ModRow>>(emptyList())
+        private set
+
+    /** The session's mods revision shown. */
+    private var modsShown: ULong? = null
 
     /** The open map collection (ADR-0119). */
     var collection by mutableStateOf<CollectionView?>(null)
@@ -371,7 +382,6 @@ class Core(
     val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
 
     init {
-        tools = session.tools()
         snapMode = session.snapMode()
         refresh()
         main.postDelayed(autosave, autosaveMillis)
@@ -557,6 +567,7 @@ class Core(
             vtt.view = session.vttView()
             vtt.connections = session.connView()
         }
+        refreshMods()
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()
@@ -573,5 +584,14 @@ class Core(
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled
+    }
+
+    /** The mods and the tools they add, when they changed. */
+    private fun refreshMods() {
+        val revision = session.modsRevision()
+        if (revision == modsShown) return
+        modsShown = revision
+        mods = session.mods()
+        tools = session.tools()
     }
 }

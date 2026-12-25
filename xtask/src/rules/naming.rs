@@ -1,4 +1,4 @@
-// ADL: docs/architecture/naming.adl sha256=8393316f2ea8c87976e92579c0b83b3fbbe366735246f35b0ae7af74ca550dd5
+// ADL: docs/architecture/naming.adl sha256=7a36eb2e407c33ff39f2060d96101fa613555d1d422c92d76e63d68cc46dbfc0
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007,
 //! ADR-0029, ADR-0034, ADR-0073, ADR-0078, ADR-0091, ADR-0119,
 //! ADR-0131, ADR-0132).
@@ -111,6 +111,16 @@ pub fn rules(r: &mut Rules) {
             "ASSERT(CLASSES that implement MapPackager are named *MapPackager)",
             "mapsloth_plugin_api::(.*::)?MapPackager",
             "MapPackager",
+        ),
+        (
+            "ASSERT(CLASSES that implement MapCommand are named *MapCommand)",
+            "mapsloth_plugin_api::(.*::)?MapCommand",
+            "MapCommand",
+        ),
+        (
+            "ASSERT(CLASSES that implement ModRuntime are named *ModRuntime)",
+            "mapsloth_plugin_api::(.*::)?ModRuntime",
+            "ModRuntime",
         ),
     ] {
         r.assert(quote, |b, n| named_after(b, sev, n, trait_path, suffix));

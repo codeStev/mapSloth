@@ -22,6 +22,8 @@ const ASSETS: usize = 6;
 pub enum CommandGroup {
     /// Tools and what the menus do.
     Commands,
+    /// What mods add (ADR-0134).
+    Mods,
     /// Saved stamps.
     Stamps,
     /// Assets of the library.
@@ -33,6 +35,7 @@ impl CommandGroup {
     pub fn label(self) -> &'static str {
         match self {
             Self::Commands => "Commands",
+            Self::Mods => "Mods",
             Self::Stamps => "Stamps",
             Self::Assets => "Assets",
         }
@@ -46,7 +49,7 @@ pub struct Command {
     /// What [`Intent::RunCommand`](crate::Intent::RunCommand) names it by:
     /// `tool:<id>`, `level:<n>`, `grid:<n>`, `darkness:<n>`, `send:<n>`,
     /// `stamp:<key>`, `asset:<hash>`, `select:<pick>`, `collection:<what>`,
-    /// `fix-walls`, or a
+    /// `mod:<mod>:<command>`, `fix-walls`, or a
     /// window command's name.
     pub id: String,
     /// Where it belongs.
@@ -173,7 +176,7 @@ pub const DARKNESS_NAMES: [&str; DARKNESS.len()] = ["Daylight", "Dusk", "Night",
 
 /// Commands the window does itself (dialogs, view switches): label, key
 /// and name.
-const WINDOW: [(&str, &str, &str); 21] = [
+const WINDOW: [(&str, &str, &str); 22] = [
     ("New map…", "Ctrl+N", "new-map"),
     ("Open…", "Ctrl+O", "open"),
     ("Save", "Ctrl+S", "save"),
@@ -182,6 +185,7 @@ const WINDOW: [(&str, &str, &str); 21] = [
     ("Update in Foundry VTT", "Ctrl+Shift+U", "vtt-update"),
     ("VTT connections…", "relay and API key", "vtt-connections"),
     ("Pack builder…", "own asset packs", "pack-builder"),
+    ("Mods…", "own tools and formats", "mods"),
     ("Ready for the VTT?", "checklist", "check"),
     ("Undo", "Ctrl+Z", "undo"),
     ("Redo", "Ctrl+Y", "redo"),
@@ -283,6 +287,12 @@ impl Session {
             command.enabled = enabled;
             out.push(command);
         }
+        for (id, title) in self.mod_commands() {
+            out.push(Command {
+                group: CommandGroup::Mods,
+                ..Command::new(id, title, "")
+            });
+        }
         out.push(Command::new(
             "fix-walls",
             "Fix overlapping walls",
@@ -365,8 +375,14 @@ impl Session {
         let p = &mut self.palette;
         p.generation += 1;
         p.revision += 1;
-        let mut shown: Vec<Command> = rank(&p.commands, query, PER_GROUP)
+        let (mods, commands): (Vec<_>, Vec<_>) = p
+            .commands
+            .iter()
+            .cloned()
+            .partition(|c| c.group == CommandGroup::Mods);
+        let mut shown: Vec<Command> = rank(&commands, query, PER_GROUP)
             .into_iter()
+            .chain(rank(&mods, query, PER_GROUP))
             .cloned()
             .collect();
         let query = query.trim().to_string();
@@ -467,6 +483,7 @@ impl Session {
                 "add-maps" => self.add_maps_to_collection(),
                 _ => self.save_all_maps(),
             },
+            "mod" => self.run_mod_command(id, cx),
             "fix-walls" => self.fix_walls(cx),
             _ => self.events.push_back(Event::WindowCommand(id.to_string())),
         }

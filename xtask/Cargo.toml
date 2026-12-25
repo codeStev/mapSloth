@@ -10,6 +10,8 @@ license.workspace = true
 [dependencies]
 cargo_pup_lint_config = "0.1.9"
 sha2.workspace = true
+wit-component = "0.264"
+zip.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,21 @@
+# Example mods (ADR-0134): a workspace of their own, built for WebAssembly
+# by `cargo xtask mods`. MIT, like the interface they use.
+[workspace]
+resolver = "3"
+members = ["dungeon-rooms", "misbehaving", "round-room", "text-map"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+wit-bindgen = "0.61"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

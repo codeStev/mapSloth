@@ -24,7 +24,10 @@ use mapsloth_export_image::ImageExporter;
 use mapsloth_export_pdf::PdfPrintWriter;
 use mapsloth_export_uvtt::UvttExporter;
 use mapsloth_import_dungeondraft::DungeondraftImporter;
-use mapsloth_plugin_api::{Exporter, Importer, MapPackager, PrintWriter, Tool, VttLink};
+use mapsloth_mods::WasmModRuntime;
+use mapsloth_plugin_api::{
+    Exporter, Importer, MapPackager, ModRuntime, PrintWriter, Tool, VttLink,
+};
 use mapsloth_session::OpenLibrary;
 use uuid::Uuid;
 
@@ -43,6 +46,11 @@ impl Dirs {
     /// Where the stamps are saved (ADR-0034).
     pub fn prefabs(&self) -> PathBuf {
         self.data.join("prefabs")
+    }
+
+    /// The installed mods.
+    fn mods(&self) -> PathBuf {
+        self.data.join("mods")
     }
 
     /// Where autosave keeps its recovery copies (ADR-0029).
@@ -85,6 +93,8 @@ pub struct Wired {
     pub collections: Arc<dyn CollectionStore>,
     /// Builds asset packs.
     pub packs: Arc<dyn PackBuilder>,
+    /// Keeps and runs mods (ADR-0134).
+    pub mods: Arc<dyn ModRuntime>,
     /// Keeps user settings.
     pub settings: Box<dyn SettingsStore>,
     /// Map formats of other tools that open as new maps.
@@ -126,6 +136,18 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
             .map(|l| Box::new(l) as Box<dyn AssetLibrary + Send>)
     });
     let prefabs = dirs.prefabs();
+    // Android's processes don't share their signal handlers and code
+    // memory well with a compiler's: mods are interpreted there.
+    let runtime = if cfg!(target_os = "android") {
+        WasmModRuntime::interpreting
+    } else {
+        WasmModRuntime::new
+    };
+    let mods = runtime(
+        dirs.mods(),
+        Arc::clone(&open_library),
+        Arc::new(|| Box::new(RandomIdGenerator)),
+    )?;
     Ok(Wired {
         repository: Arc::new(FileSceneRepository),
         ids: Box::new(RandomIdGenerator),
@@ -140,6 +162,7 @@ pub fn wire(dirs: &Dirs, roots: Option<Roots>, files: Files) -> Result<Wired, St
         recovery: Box::new(FileRecoveryStore::new(dirs.recovery())),
         collections: Arc::new(FileCollectionStore),
         packs: Arc::new(FilePackBuilder),
+        mods: Arc::new(mods),
         settings: Box::new(settings_store(dirs)),
         importers: vec![Arc::new(DungeondraftImporter)],
         prefabs: Box::new(FilePrefabStore::new(prefabs)),
@@ -179,6 +202,8 @@ mod tests {
         assert_ne!(wired.ids.next_id(), wired.ids.next_id());
         assert!(wired.prefabs.list().unwrap().is_empty());
         assert_eq!(dirs.prefabs(), root.path().join("data/prefabs"));
+        assert!(wired.mods.installed().is_empty());
+        assert_eq!(dirs.mods(), root.path().join("data/mods"));
         assert_eq!(dirs.recovery(), root.path().join("data/recovery"));
         assert_eq!(dirs.settings(), root.path().join("config/settings.json"));
     }

@@ -85,6 +85,9 @@ class ScenarioTest(private val name: String) {
     @get:Rule val tmp = TemporaryFolder()
 
     companion object {
+        /** How long background jobs may take, in ms. */
+        private const val WAIT = 10_000L
+
         /** Elements inside the library sheet. */
         private val IN_LIBRARY = setOf("import-packs")
 
@@ -120,6 +123,10 @@ class ScenarioTest(private val name: String) {
     private fun press(id: String) {
         if (id == "tool-wheel") return Pen(compose).clickButton()
         if (id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
+        if (id == "install-mod") {
+            compose.onNodeWithTag("more").performClick()
+            compose.onNodeWithTag("mods").performScrollTo().performClick()
+        }
         if (id in IN_LEVELS) {
             if (compose.onAllNodesWithTag("levels-panel").fetchSemanticsNodes().isEmpty()) {
                 compose.onNodeWithTag("levels").performClick()
@@ -137,9 +144,19 @@ class ScenarioTest(private val name: String) {
         if (id in IN_WALL_CHECK && !core.switches.wallCheck) core.show(core.switches.copy(wallCheck = true))
         compose.waitForIdle()
         compose.onNodeWithTag(id).performClick()
+        // Picked in the shared folder, then allowed (`answer mod`, `answer allow`).
+        if (id == "install-mod") installMod()
         // The new map's dialog suggests a size, the export dialog the map's name.
         if (id == "new-map") compose.onNodeWithTag("create-map").performClick()
         if (id == "export") compose.onNodeWithTag("export-confirm").performClick()
+    }
+
+    private fun installMod() {
+        val picked = "pick-mod:round-room"
+        compose.waitUntil(WAIT) { compose.onAllNodesWithTag(picked).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(picked).performClick()
+        compose.onNodeWithTag("install-mod-yes").performClick()
+        compose.onNodeWithTag("mods-close").performClick()
     }
 
     /** Taps the open wheel's entry that runs [command] (the map gets the tap). */
@@ -160,7 +177,7 @@ class ScenarioTest(private val name: String) {
         // Background jobs (an import) finish in their time; the session's
         // change signal posts the poll.
         try {
-            compose.waitUntil(10_000) {
+            compose.waitUntil(WAIT) {
                 shadowOf(Looper.getMainLooper()).idle()
                 fits(text(step.id))
             }
@@ -176,6 +193,7 @@ class ScenarioTest(private val name: String) {
         val folder = tmp.newFolder("maps")
         // The synthetic scenario packs, where Android looks for packs.
         File(dir, "packs").listFiles()?.forEach { it.copyTo(File(folder, it.name)) }
+        File(dir, "../mods/built/round-room.slothmod").copyTo(File(folder, "round-room.slothmod"))
         core = testCore(ApplicationProvider.getApplicationContext<Context>().filesDir, folder)
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
@@ -210,7 +228,8 @@ class ScenarioTest(private val name: String) {
                 // (Core), so `packs` needs no reply.
                 is Step.Answer -> when (step.reply) {
                     "save" -> saves++
-                    "packs" -> {}
+                    // Pressing Install does both.
+                    "packs", "mod", "allow" -> {}
                     else -> error("can't answer `${step.reply}`")
                 }
                 is Step.Expect -> expect(step)

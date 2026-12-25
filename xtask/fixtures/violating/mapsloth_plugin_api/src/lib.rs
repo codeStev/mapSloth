@@ -10,6 +10,8 @@ pub trait Service {}
 pub trait VttLink {}
 pub trait PrintWriter {}
 pub trait MapPackager {}
+pub trait MapCommand {}
+pub trait ModRuntime {}
 
 /// naming assert_3: a Tool not named *Tool.
 pub struct Pencil;
@@ -38,3 +40,11 @@ impl PrintWriter for Pdf {}
 /// naming assert_16: a MapPackager not named *MapPackager.
 pub struct Bundle;
 impl MapPackager for Bundle {}
+
+/// naming assert_17: a MapCommand not named *MapCommand.
+pub struct Entry;
+impl MapCommand for Entry {}
+
+/// naming assert_18: a ModRuntime not named *ModRuntime.
+pub struct Machine;
+impl ModRuntime for Machine {}

@@ -1,0 +1,11 @@
+# Mods (ADR-0134): the example mod is installed once it is allowed, and its
+# tool, a real WebAssembly component, draws a round room. One step to undo.
+press new-map
+answer mod
+answer allow
+press install-mod
+expect status "Installed Round room"
+tool mod:example.round-room:round-room
+tap 8,8
+expect status "Round room drawn"
+press undo

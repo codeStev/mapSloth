@@ -116,6 +116,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mapsloth_mods"
+version = "0.0.0"
+dependencies = [
+ "mapsloth_app",
+ "mapsloth_session",
+]
+
+[[package]]
 name = "mapsloth_plugin_api"
 version = "0.0.0"
 dependencies = [
@@ -154,6 +162,7 @@ dependencies = [
  "rodio",
  "slint",
  "ureq",
+ "wasmtime",
 ]
 
 [[package]]
@@ -224,6 +233,10 @@ dependencies = [
 
 [[package]]
 name = "ureq"
+version = "0.0.0"
+
+[[package]]
+name = "wasmtime"
 version = "0.0.0"
 
 [[package]]

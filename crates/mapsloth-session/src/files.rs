@@ -73,7 +73,7 @@ impl Session {
             After::NewMap(size) => self.new_map(size, cx),
             After::Open => {
                 let mut filters = vec![map_filter()];
-                filters.extend(self.ports.importers.iter().map(|i| FileFilter {
+                filters.extend(self.importers().map(|i| FileFilter {
                     name: i.name().into(),
                     extensions: vec![i.extension().into()],
                 }));
@@ -166,9 +166,7 @@ impl Session {
             .and_then(|e| e.to_str())
             .map(str::to_lowercase);
         let importer = self
-            .ports
-            .importers
-            .iter()
+            .importers()
             .find(|i| extension.as_deref() == Some(i.extension()))
             .cloned();
         if let Some(importer) = importer {

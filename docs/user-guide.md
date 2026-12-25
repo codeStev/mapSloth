@@ -203,6 +203,15 @@ On Android tablets, **Export…** in the app bar asks for the format, the resolu
 
 On Android tablets, **⋮ › Print…** opens print mode with the same settings and preview; **Back to map** or Back leaves it. **Print…** opens Android's print dialog, with the paper and both sides already set. **Save PDF…** writes to `Documents/MapSloth/Exports`; then **Print…** opens Android's print dialog and **Share…** hands the PDF to another app. In the print dialog, choose the paper you chose under **Pieces** and no scaling, and check the calibration bar on the cover page.
 
+## Mods
+Mods add tools, commands and map formats. A mod is a `.slothmod` file that works on the desktop and on Android.
+
+- **Install:** *Mods › Installed mods…*, then *Install mod…* (Android: **⋮ › Mods…**; copy the file to `Documents/MapSloth` first). MapSloth shows what the mod may do and asks before installing it. Installing a newer version replaces the older one.
+- **Use:** a mod's tools stand with the others, its commands in the *Mods* menu (Android: **⋮**) and in the command palette, its formats in *Open* and *Export*. Everything a command does is one step to undo.
+- **Switch off or remove** a mod in the same dialog. **Log** shows what it reported; if a mod can't run, the reason stands there too.
+
+Mods run on their own: they can't reach your files, the internet or other programs, and a mod that hangs is stopped. Mods aren't checked by anyone, so the author's name is only what the file says. [Making mods](modding.md) explains how to write one.
+
 ## AI assistants (MCP)
 MapSloth can let an AI assistant such as Claude look at and edit the open map through the Model Context Protocol. Switch on **MCP server** in the status bar; the status bar shows the address (`http://127.0.0.1:7350/mcp`). It only accepts connections from this computer and stays on across restarts until you switch it off. In Claude Code:
 
