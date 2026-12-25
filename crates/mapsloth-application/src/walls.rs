@@ -496,9 +496,18 @@ pub struct WallArt {
     /// The texture's end piece at ends that meet no other wall, if its pack
     /// has one (ADR-0133); drawn over the strip.
     pub ends: Vec<PlacedObject>,
-    /// It casts a shadow; whether that is round at its start and end (not
-    /// where another wall goes on).
-    pub shadow: Option<[bool; 2]>,
+    /// The shadow it casts, if it does.
+    pub shadow: Option<Shadow>,
+}
+
+/// Where a piece of a wall casts its shadow (ADR-0133).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shadow {
+    /// The wall's own points: joined ends aren't closed as the art's are,
+    /// or the shadows of two walls would show each other's corners.
+    pub points: Vec<Point>,
+    /// Whether it ends round at its start and end (at doors it is cut).
+    pub round: [bool; 2],
 }
 
 impl WallArt {
@@ -506,16 +515,21 @@ impl WallArt {
     /// before any wall's art: [`SHADOW`] dark where `across` is halfway,
     /// fading to its edges like a path with [`WallArt::shadow_fade`].
     pub fn shadow_strip(&self) -> Vec<StripVertex> {
-        let points = &self.path.points;
-        let n = points.len();
-        let Some(round) = self.shadow.filter(|_| n > 1) else {
+        let Some(Shadow { points, round }) = &self.shadow else {
             return Vec::new();
         };
-        let mut path = self.path.clone();
-        path.width = self.shadow_width();
+        let n = points.len();
+        if n < 2 {
+            return Vec::new();
+        }
+        let path = Path {
+            points: points.clone(),
+            width: self.shadow_width(),
+            ..self.path.clone()
+        };
         let mut out = paths::strip(&path);
         let ends = [(points[0], points[1]), (points[n - 1], points[n - 2])];
-        for ((end, from), _) in ends.into_iter().zip(round).filter(|(_, round)| *round) {
+        for ((end, from), _) in ends.into_iter().zip(round).filter(|(_, round)| **round) {
             round_end(&mut out, end, from, path.width / 2.0);
         }
         out
@@ -633,8 +647,9 @@ fn meets_a_wall(scene: &Scene, wall: &Wall, p: Point) -> bool {
 
 /// The end piece `texture` beyond a wall's end at `end` (which comes from
 /// `from`), as high as the wall is thick. The image's left side joins the
-/// wall; at a wall's `start` it is mirrored, so its top stays where the
-/// wall's is.
+/// wall, and its top is where the wall texture's is: strips have it on the
+/// right of the way they go ([`paths::strip`]), so the image is turned half
+/// way round, and mirrored at the wall's end but not at its `start`.
 fn end_piece(
     assets: &dyn AssetLookup,
     texture: ContentHash,
@@ -651,9 +666,9 @@ fn end_piece(
     let along = if start { (-dx, -dy) } else { (dx, dy) };
     let transform = Transform {
         position: Point::new(end.x + dx * long / 2.0, end.y + dy * long / 2.0),
-        rotation: along.1.atan2(along.0).to_degrees(),
+        rotation: along.1.atan2(along.0).to_degrees() + 180.0,
         scale: Point::new(scale, scale),
-        mirror: start,
+        mirror: !start,
     };
     art::object(&texture, transform)
 }
@@ -719,16 +734,17 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
             };
             let n = points.len();
             let mut ends = Vec::new();
-            let mut round = [true; 2];
+            let shadow = wall.shadow.then(|| Shadow {
+                points: points.clone(),
+                round: [free_start, free_end],
+            });
             for (free, i, next) in [(free_start, 0, 1), (free_end, n - 1, n - 2)] {
                 if !free {
                     continue;
                 }
                 let (end, from) = (points[i], points[next]);
-                let joined = meets_a_wall(scene, wall, end);
-                round[usize::from(i > 0)] = !joined;
                 match &end_texture {
-                    Some(t) if !joined => {
+                    Some(t) if !meets_a_wall(scene, wall, end) => {
                         let start = i == 0;
                         ends.push(end_piece(assets, t.clone(), (end, from), thickness, start));
                     }
@@ -749,7 +765,7 @@ pub fn art(scene: &Scene, assets: &dyn AssetLookup, wall: &Wall) -> Vec<WallArt>
                 },
                 ragged,
                 ends,
-                shadow: wall.shadow.then_some(round),
+                shadow,
             })
         })
         .collect()
@@ -1070,9 +1086,9 @@ mod tests {
         assert_eq!(end.transform.scale, Point::new(2.0, 2.0));
         assert_eq!(
             (start.transform.rotation, end.transform.rotation),
-            (0.0, 0.0)
+            (180.0, 180.0)
         );
-        assert!(start.transform.mirror && !end.transform.mirror);
+        assert!(!start.transform.mirror && end.transform.mirror);
 
         // Another wall goes on there: no end piece, the corner closes.
         styled(&mut doc, &mut ids, &[grid(5.0, 1.0), grid(5.0, 4.0)]);
@@ -1080,7 +1096,10 @@ mod tests {
         let pieces = art(scene, &Ended, scene.wall(id).unwrap());
         assert_eq!(pieces[0].ends.len(), 1);
         assert_eq!(pieces[0].path.points[1], Point::new(5.5, 1.0));
-        assert_eq!(pieces[0].shadow, Some([true, false]));
+        // Its shadow keeps to the wall's own points.
+        let shadow = pieces[0].shadow.as_ref().unwrap();
+        assert_eq!(shadow.points, scene.wall(id).unwrap().points);
+        assert_eq!(shadow.round, [true, true]);
     }
 
     #[test]
