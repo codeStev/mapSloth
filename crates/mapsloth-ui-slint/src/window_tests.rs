@@ -498,6 +498,7 @@ fn a_background_job_s_result_reaches_the_window() {
                 session.dispatch(Intent::Answer(answer), cx);
             });
             assert!(s.session.importing());
+            refresh(&app.ui, &s);
         }
         assert!(app.ui.global::<LibraryState>().get_importing());
         assert_eq!(
