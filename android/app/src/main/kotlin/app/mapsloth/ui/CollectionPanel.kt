@@ -9,11 +9,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -46,27 +42,7 @@ private const val NEW_CATEGORY = "New category"
 @Composable
 fun CollectionPanel(core: Core, onNewMap: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val view = core.collection
-    val focus = LocalFocusManager.current
-    // A name being typed applies first, to its category.
-    val send: (Intent) -> Unit = {
-        focus.clearFocus()
-        core.send(it)
-    }
-    Column(
-        modifier.background(MaterialTheme.colorScheme.surface).imePadding()
-            .verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Collection", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(
-                onClick = {
-                    focus.clearFocus()
-                    onClose()
-                },
-                Modifier.testTag("collection-hide"),
-            ) { Text("Close") }
-        }
+    SidePanel(core, "Collection", "collection-hide", onClose, modifier) { send ->
         if (view == null) {
             NoCollection(send)
         } else {

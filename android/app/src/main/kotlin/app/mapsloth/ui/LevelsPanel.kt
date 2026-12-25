@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,27 +57,7 @@ import uniffi.mapsloth_session.TargetLayer
 @Composable
 fun LevelsPanel(core: Core, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val view = core.levels ?: return
-    val focus = LocalFocusManager.current
-    // A field being typed in applies first, to what it belongs to.
-    val send: (Intent) -> Unit = {
-        focus.clearFocus()
-        core.send(it)
-    }
-    Column(
-        modifier.background(MaterialTheme.colorScheme.surface).imePadding()
-            .verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Levels and layers", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            TextButton(
-                onClick = {
-                    focus.clearFocus()
-                    onClose()
-                },
-                Modifier.testTag("levels-close"),
-            ) { Text("Close") }
-        }
+    SidePanel(core, "Levels and layers", "levels-close", onClose, modifier) { send ->
         Tree(view, send)
         AddButtons(send)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

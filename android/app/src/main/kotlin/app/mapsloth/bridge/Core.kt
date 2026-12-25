@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import uniffi.mapsloth_android.ChecklistView
 import uniffi.mapsloth_android.DarknessChoice
 import uniffi.mapsloth_android.Dirs
-import uniffi.mapsloth_android.ExportView
 import uniffi.mapsloth_android.FileView
 import uniffi.mapsloth_android.Frame
 import uniffi.mapsloth_android.GridChoice
@@ -241,14 +240,10 @@ class Core(
     /** A map to open once the session asks which one. */
     private var opening: String? = null
 
-    /** What to call the export once the session asks where it goes. */
-    private var exportName: String? = null
-
-    /** Where exports go, each into a folder of its own. */
-    private val exports = File(folder, "Exports")
-
     /** Where a file with [extension] is saved: maps and collections in the shared folder, prints with the exports. */
-    fun saveFolder(extension: String): File = if (extension == MAP || extension == COLLECTION) folder else exports
+    fun saveFolder(
+        extension: String
+    ): File = if (extension == MAP || extension == COLLECTION) folder else exports.folder
 
     /** An export is running. */
     var exporting by mutableStateOf(false)
@@ -285,12 +280,11 @@ class Core(
         )
     }
 
-    /** The export resolution set last (an index into the dialog's). */
-    var exportResolution by mutableIntStateOf(0)
-        private set
+    /** Exporting to files. */
+    val exports = Exports(session, folder) { send(it) }
 
     /** Sending to a running VTT. */
-    val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), ppc(exportResolution)) }
+    val vtt = Vtt({ send(it) }) { session.sendSummary(it.toUInt(), exports.ppc) }
 
     /** Which packs an import takes. */
     val packs: PackPicker = PackPicker(folder, packFiles) { send(Intent.ImportPacks) }
@@ -348,7 +342,6 @@ class Core(
     init {
         tools = session.tools()
         snapMode = session.snapMode()
-        exportResolution = session.exportResolution().toInt()
         refresh()
         main.postDelayed(autosave, autosaveMillis)
         // Copies an earlier run left behind (it ended without saving).
@@ -400,41 +393,15 @@ class Core(
         send(Intent.OpenMap)
     }
 
-    /** Exports and sends at the [index]th resolution from now on. */
-    fun chooseResolution(index: Int) {
-        session.setExportResolution(index.toUInt())
-        exportResolution = index
-    }
-
     /** Sends the map as the send dialog says. */
     fun sendToVtt() {
-        send(Intent.VttSend(vtt.form.copy(ppc = ppc(exportResolution))))
+        send(Intent.VttSend(vtt.form.copy(ppc = exports.ppc)))
     }
 
     /** Sends the map again where it went last, or opens the dialog. */
     fun updateInVtt() {
-        send(Intent.VttQuickSend(ppc(exportResolution)))
+        send(Intent.VttQuickSend(exports.ppc))
     }
-
-    /** The export dialog for [format] at the [resolution]th resolution. */
-    fun exportView(format: Int, resolution: Int): ExportView = session.exportView(format.toUInt(), ppc(resolution))
-
-    /** The image format of the last export (an index into the dialog's). */
-    val exportImages: Int get() = session.exportImages().toInt()
-
-    /** Exports the map as [name] in [format] with the [images]th image format at the [resolution]th resolution. */
-    fun export(format: Int, images: Int, resolution: Int, name: String) {
-        chooseResolution(resolution)
-        session.setExportImages(images.toUInt())
-        exportName = name
-        send(Intent.Export(format.toULong(), images.toULong(), ppc(resolution)))
-        exportName = null
-    }
-
-    /** The [resolution]th resolution in pixels per cell. */
-    private fun ppc(resolution: Int): UInt = resolutions.getOrElse(resolution) { resolutions.first() }
-
-    private val resolutions: List<UInt> by lazy { session.exportView(0u, 1u).resolutions }
 
     /** Hands [pdf] to a printer. */
     fun print(pdf: File) = ports.outputs.printer.print(pdf, null)
@@ -445,8 +412,6 @@ class Core(
     /** Answers the oldest question with [answer]. */
     fun answer(answer: Answer) {
         val question = questions.removeFirstOrNull()
-        // Rust writes the file, not the folder it goes into.
-        if (answer is Answer.Path) answer.v1?.let { File(it).parentFile?.mkdirs() }
         send(Intent.Answer(answer))
         // A restored copy is the open map now: show it.
         if (question is Event.AskRestore && answer == Answer.Restore(true)) opened++
@@ -459,7 +424,7 @@ class Core(
      * The files with [extension] in the shared folder and its folders, the
      * exports left out (reads files: not on the main thread).
      */
-    fun files(extension: String): List<File> = folder.walkTopDown().onEnter { it != exports }
+    fun files(extension: String): List<File> = folder.walkTopDown().onEnter { it != exports.folder }
         .filter { it.isFile && it.extension == extension }.sortedBy { it.path }.toList()
 
     private val pictures = MapPictures(File(files, "map-pictures")) { session.mapPicture(it) }
@@ -474,7 +439,7 @@ class Core(
     fun stampThumbnail(key: String): Pixels? = session.stampThumbnail(key)
 
     /** The folders with images in the shared folder, the exports left out (reads files: not on the main thread). */
-    fun imageFolders(): List<File> = imageFolders(folder, exports)
+    fun imageFolders(): List<File> = imageFolders(folder, exports.folder)
 
     /** Where grid point ([x], [y]) is on the map view, in logical pixels. */
     fun screenPoint(x: Double, y: Double): Point = session.screenPoint(x, y)
@@ -498,11 +463,8 @@ class Core(
                 opening = null
                 send(Intent.Answer(Answer.Path(path)))
             }
-            event is Event.AskPath && event.v1 is PathRequest.Export -> {
-                val extension = event.v1.filters.first().extensions.first()
-                val path = exportName?.let { File(exports, "$it.$extension").path }
-                send(Intent.Answer(Answer.Path(path)))
-            }
+            event is Event.AskPath && event.v1 is PathRequest.Export ->
+                send(Intent.Answer(Answer.Path(exports.path(event.v1))))
             event is Event.AskPacks -> {
                 send(Intent.Answer(Answer.Paths(packs.answer(event.filter.extensions))))
                 // The desktop asks with a file dialog; here nothing to
