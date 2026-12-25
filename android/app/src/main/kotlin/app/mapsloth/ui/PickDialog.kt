@@ -47,6 +47,13 @@ fun PickFileDialog(core: Core, request: PathRequest.Open) {
     PickDialog(core, title, "No $what in Documents/MapSloth yet.", tag) { files(core, extension) }
 }
 
+/** Asks for a mod in the shared folder to install (ADR-0134). */
+@Composable
+fun PickModDialog(core: Core, request: PathRequest.Mod) =
+    PickDialog(core, "Install a mod", "No mods (.slothmod files) in Documents/MapSloth yet.", "pick-mod") {
+        files(core, request.filters.first().extensions.first())
+    }
+
 /** Asks for maps in the shared folder to add to the collection. */
 @Composable
 fun PickMapsDialog(core: Core, extension: String) {

@@ -21,9 +21,9 @@ use mapsloth_render::GlViewport;
 use mapsloth_session::{
     Assets, CheckRow, CollectionView, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event,
     FilterRow, FrameInputs, GRIDS, ImportView, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
-    LevelFields, LevelRow, MapCard, NoteMark, OpenLibrary, PALETTE, PackView, PaletteRow, Pixels,
-    PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp,
-    TargetLayer, ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
+    LevelFields, LevelRow, MapCard, ModRow, NoteMark, OpenLibrary, PALETTE, PackView, PaletteRow,
+    Pixels, PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts,
+    Stamp, TargetLayer, ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
         LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
@@ -455,6 +455,7 @@ impl MapSloth {
             recovery,
             collections,
             packs,
+            mods,
             settings: settings_store,
             importers,
             tools,
@@ -475,6 +476,7 @@ impl MapSloth {
                 recovery,
                 collections,
                 packs,
+                mods,
                 importers,
                 tools,
                 prefabs,
@@ -798,6 +800,17 @@ impl MapSloth {
     /// The pack being built (ADR-0131).
     pub fn pack(&self) -> Option<PackView> {
         self.state().session.pack_view().cloned()
+    }
+
+    /// The installed mods (ADR-0134).
+    pub fn mods(&self) -> Vec<ModRow> {
+        self.state().session.mods()
+    }
+
+    /// Counts up whenever the mods, and with them the tools, may have
+    /// changed.
+    pub fn mods_revision(&self) -> u64 {
+        self.state().session.mods_revision()
     }
 
     /// The first image picked in the pack builder.

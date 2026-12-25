@@ -31,6 +31,7 @@ import uniffi.mapsloth_session.ImportView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.NoteMark
+import uniffi.mapsloth_session.ModRow
 import uniffi.mapsloth_session.PackView
 import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PathRequest
@@ -175,6 +176,16 @@ class Core(
     /** The first image picked in it. */
     var packPicture by mutableStateOf<Pixels?>(null)
         private set
+
+    /** The mod manager is open (ADR-0134). */
+    var showingMods by mutableStateOf(false)
+
+    /** The installed mods. */
+    var mods by mutableStateOf<List<ModRow>>(emptyList())
+        private set
+
+    /** The session's mods revision shown. */
+    private var modsShown: ULong? = null
 
     /** The open map collection (ADR-0119). */
     var collection by mutableStateOf<CollectionView?>(null)
@@ -371,7 +382,6 @@ class Core(
     val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
 
     init {
-        tools = session.tools()
         snapMode = session.snapMode()
         refresh()
         main.postDelayed(autosave, autosaveMillis)
@@ -556,6 +566,12 @@ class Core(
             vttShown = sends
             vtt.view = session.vttView()
             vtt.connections = session.connView()
+        }
+        val changed = session.modsRevision()
+        if (changed != modsShown) {
+            modsShown = changed
+            mods = session.mods()
+            tools = session.tools()
         }
         activeTool = session.activeTool()
         drafting = session.drafting()
