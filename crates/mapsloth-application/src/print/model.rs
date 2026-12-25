@@ -2,7 +2,7 @@
 //! millimetres from the page's top left corner. Print writers and the
 //! preview draw it as it is; they decide nothing.
 
-use super::paper::{Mm, Paper, RectMm};
+use super::paper::{MM_PER_CELL, Mm, Paper, RectMm};
 
 /// A point on paper.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -46,6 +46,23 @@ pub struct MapImage {
     pub rect: RectMm,
     /// What of `rect` is drawn.
     pub clip: RectMm,
+}
+
+impl MapImage {
+    /// How large one cell is on the page (an inch if it says nothing).
+    pub fn cell(&self) -> Mm {
+        let across = if self.turned {
+            self.cells.h
+        } else {
+            self.cells.w
+        };
+        let cell = self.rect.w / across;
+        if cell.is_finite() && cell > 0.0 {
+            cell
+        } else {
+            MM_PER_CELL
+        }
+    }
 }
 
 /// A straight line.

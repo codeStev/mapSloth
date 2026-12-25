@@ -15,7 +15,7 @@ use super::{
     bake::player_copy,
     layout::{PrintError, PrintSettings, marks},
     model::{CellRect, Frame, Item, MapImage, Outline, Page, PageKind, PointMm, Text},
-    paper::{MM_PER_CELL, Mm, Orientation, Paper, RectMm, cells_to_mm},
+    paper::{Mm, Orientation, Paper, RectMm, cells_to_mm},
     sheets::{SheetSettings, sheet_grid},
 };
 use crate::{
@@ -149,6 +149,10 @@ pub struct OverlayLevel {
     pub name: String,
     /// The name of the level it lies on.
     pub over: String,
+    /// That level's key, if it is printed too.
+    pub base: Option<usize>,
+    /// How large one cell is printed (as on that level).
+    pub cell: Mm,
     /// That level's size in cells.
     pub base_width: f64,
     /// See `base_width`.
@@ -222,10 +226,10 @@ fn boxed(overlay: &OverlayLevel, oi: usize, pi: usize, turned: bool) -> Boxed {
         oi,
         pi,
         turned,
-        w: (cells_to_mm(pw) + 2.0 * PAD)
+        w: (pw * overlay.cell + 2.0 * PAD)
             .max(label_width(&title))
             .max(label_width(&place)),
-        h: cells_to_mm(ph) + 2.0 * PAD + LABEL_BAND,
+        h: ph * overlay.cell + 2.0 * PAD + LABEL_BAND,
         title,
         place,
     }
@@ -387,9 +391,10 @@ fn overlay_pages_on(
 /// bleed (turned clockwise if the box is), cut line along the outline.
 fn piece_items(overlay: &OverlayLevel, boxed: &Boxed, x: Mm, y: Mm) -> Vec<Item> {
     let (w, title, place) = (boxed.w, boxed.title.as_str(), boxed.place.as_str());
+    let mm = |cells: f64| cells * overlay.cell;
     let piece = &overlay.pieces[boxed.pi];
     let b = piece.bounds;
-    let pad = PAD / MM_PER_CELL;
+    let pad = PAD / overlay.cell;
     let cells = CellRect {
         x: b.x - pad,
         y: b.y - pad,
@@ -402,19 +407,16 @@ fn piece_items(overlay: &OverlayLevel, boxed: &Boxed, x: Mm, y: Mm) -> Vec<Item>
         (b.w, cells.w, cells.h)
     };
     // The piece's top left corner on the page (as turned).
-    let ox = x + (w - cells_to_mm(pw)) / 2.0;
+    let ox = x + (w - mm(pw)) / 2.0;
     let oy = y + LABEL_BAND + PAD;
-    let rect = RectMm::new(ox - PAD, oy - PAD, cells_to_mm(cw), cells_to_mm(ch));
+    let rect = RectMm::new(ox - PAD, oy - PAD, mm(cw), mm(ch));
     // Turned clockwise: the map's x runs down, its y runs left.
     let turned = boxed.turned;
     let to_page = |p: &Point| {
         if turned {
-            PointMm::new(
-                ox + cells_to_mm(b.y + b.h - p.y),
-                oy + cells_to_mm(p.x - b.x),
-            )
+            PointMm::new(ox + mm(b.y + b.h - p.y), oy + mm(p.x - b.x))
         } else {
-            PointMm::new(ox + cells_to_mm(p.x - b.x), oy + cells_to_mm(p.y - b.y))
+            PointMm::new(ox + mm(p.x - b.x), oy + mm(p.y - b.y))
         }
     };
     let label = |dy: Mm, text: &str, bold: bool| {
@@ -458,12 +460,13 @@ fn split(
     pi: usize,
     s: &PrintSettings,
 ) -> Result<Vec<Page>, PrintError> {
+    let mm = |cells: f64| cells * overlay.cell;
     let piece = &overlay.pieces[pi];
     let b = piece.bounds;
-    let pad = PAD / MM_PER_CELL;
+    let pad = PAD / overlay.cell;
     // Piece-local millimetres, from its bounds' corner less the padding.
     let origin = Point::new(b.x - pad, b.y - pad);
-    let result = Paper::new(cells_to_mm(b.w + 2.0 * pad), cells_to_mm(b.h + 2.0 * pad));
+    let result = Paper::new(mm(b.w + 2.0 * pad), mm(b.h + 2.0 * pad));
     // What it covers, in half cells, so sheets outside it are left out.
     let mut occupied = Vec::new();
     let step = 0.5;
@@ -473,10 +476,10 @@ fn split(
         while cx < b.x + b.w {
             if inside(&piece.rings, Point::new(cx + step / 2.0, cy + step / 2.0)) {
                 occupied.push(RectMm::new(
-                    cells_to_mm(cx - origin.x),
-                    cells_to_mm(cy - origin.y),
-                    cells_to_mm(step),
-                    cells_to_mm(step),
+                    mm(cx - origin.x),
+                    mm(cy - origin.y),
+                    mm(step),
+                    mm(step),
                 ));
             }
             cx += step;
@@ -498,7 +501,7 @@ fn split(
             .iter()
             .map(|r| {
                 r.iter()
-                    .map(|p| PointMm::new(cells_to_mm(p.x - origin.x), cells_to_mm(p.y - origin.y)))
+                    .map(|p| PointMm::new(mm(p.x - origin.x), mm(p.y - origin.y)))
                     .collect()
             })
             .collect(),
@@ -512,10 +515,10 @@ fn split(
         .map(|sheet| {
             let p = sheet.printed;
             let cells = CellRect {
-                x: origin.x + p.x / MM_PER_CELL,
-                y: origin.y + p.y / MM_PER_CELL,
-                w: p.w / MM_PER_CELL,
-                h: p.h / MM_PER_CELL,
+                x: origin.x + p.x / overlay.cell,
+                y: origin.y + p.y / overlay.cell,
+                w: p.w / overlay.cell,
+                h: p.h / overlay.cell,
             };
             let mut items = vec![
                 Item::Map(MapImage {

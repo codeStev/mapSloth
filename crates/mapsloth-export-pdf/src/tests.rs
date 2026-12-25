@@ -38,6 +38,7 @@ fn small_print(duplex: bool) -> Vec<Page> {
         name: format!("Level {key}"),
         width: w,
         height: h,
+        cell: 25.4,
     };
     let back: Vec<PrintLevel> = if duplex {
         vec![level(1, 5.0, 4.0)]
