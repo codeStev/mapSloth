@@ -36,6 +36,7 @@ use mapsloth_session::plugin_api::{
     PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
     World,
 };
+use slint::platform::WindowEvent;
 use slint::{
     ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
@@ -177,14 +178,9 @@ fn hover(app: &App, label: &str) {
         .next()
         .unwrap_or_else(|| panic!("{label} shows"));
     let (at, size) = (element.absolute_position(), element.size());
-    app.ui
-        .window()
-        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
-            position: slint::LogicalPosition::new(
-                at.x + size.width / 2.0,
-                at.y + size.height / 2.0,
-            ),
-        });
+    app.ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+    });
     settle();
 }
 
