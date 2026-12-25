@@ -1,5 +1,5 @@
 TYPE Structural
-DESCRIPTION Hexagonal dependency rule: adapters -> session -> application -> domain; one composition root per platform (ADR-0002, ADR-0098, ADR-0100, ADR-0118)
+DESCRIPTION Hexagonal dependency rule: adapters -> session -> application -> domain; one composition root per platform (ADR-0002, ADR-0005, ADR-0098, ADR-0100, ADR-0118)
 REQUIRES cargo-pup, rules in xtask/src/rules/hexagonal.rs (ADR-0017)
 PROMPT Based on this pseudo-code, write cargo-pup module lints with restricted imports in Rust
 DEFINE SYSTEM MapSloth AS mapsloth
@@ -14,6 +14,7 @@ DEFINE DOMAIN DesktopRoot AS mapsloth_app
 DEFINE DOMAIN AndroidRoot AS mapsloth_android
 DEFINE DOMAIN Wiring AS mapsloth_wiring
 DEFINE DOMAIN UiAdapter AS mapsloth_ui_slint
+DEFINE DOMAIN FileAdapter AS mapsloth_adapter_file
 DEFINE LIBRARY SlothFormat AS sloth_format
 ASSERT(Domain has NO DEPENDENCY on {Application, PluginApi, Session, Adapters, App, SlothFormat})
 ASSERT(Application has NO DEPENDENCY on {PluginApi, Session, Adapters, App, SlothFormat})
@@ -27,3 +28,7 @@ ASSERT(Session has NO DEPENDENCY on {Adapters, App, SlothFormat})
 ASSERT(UiAdapter has NO DEPENDENCY on {Domain, Application, PluginApi})
 ASSERT(Wiring has NO DEPENDENCY on {DesktopRoot, AndroidRoot, UiAdapter})
 ASSERT(AndroidRoot has NO DEPENDENCY on {DesktopRoot, UiAdapter})
+FOREACH $X IN Adapters except UiAdapter DO
+   ASSERT($X has NO DEPENDENCY on Session)
+END
+ASSERT(only FileAdapter DEPENDS ON SlothFormat)

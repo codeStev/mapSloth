@@ -1,7 +1,7 @@
 #![allow(dead_code, missing_docs, unused_imports)]
 //! Violates hexagonal assert_3 and external-libraries assert_1, and the naming rules.
 use glow as _;
-use mapsloth_adapter_file as _;
+use mapsloth_app as _;
 
 pub trait Tool {}
 pub trait Exporter {}

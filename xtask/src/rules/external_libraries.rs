@@ -1,11 +1,11 @@
-// ADL: docs/architecture/external-libraries.adl sha256=988788a821677335bd8c3eafc68c4d1b3cb035f5e5f8d10a652a8ff92162b2d4
+// ADL: docs/architecture/external-libraries.adl sha256=d788ab03b5805c4ec1a3c9fdec763327f4acdaeeeea2822bf1aa052bc08aedf4
 //! Platform libraries stay in their adapters (ADR-0002, ADR-0005, ADR-0098, ADR-0014,
 //! ADR-0015, ADR-0022, ADR-0025, ADR-0038, ADR-0073, ADR-0078, ADR-0085,
 //! ADR-0092, ADR-0118).
 
-use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
+use cargo_pup_lint_config::ModuleLintExt;
 
-use crate::{Rules, krate, krates};
+use crate::{Rules, krate, krates, rules::only};
 
 const CORE: &[&str] = &[
     "mapsloth_domain",
@@ -14,23 +14,6 @@ const CORE: &[&str] = &[
     "mapsloth_tools",
     "mapsloth_session",
 ];
-
-/// All MapSloth crates except `allowed` may not import any of `libraries`.
-fn only(b: &mut LintBuilder, sev: Severity, name: String, allowed: &[&str], libraries: &[&str]) {
-    let allowed = krates(allowed);
-    b.module_lint()
-        .lint_named(name)
-        .matching(move |m| {
-            let mut node = m.module("^(mapsloth_|sloth_format)");
-            for a in &allowed {
-                node = node.and(m.module(a.clone()).not());
-            }
-            node
-        })
-        .with_severity(sev)
-        .restrict_imports(None, Some(krates(libraries)))
-        .build();
-}
 
 pub fn rules(r: &mut Rules) {
     let sev = r.severity();
@@ -77,7 +60,7 @@ pub fn rules(r: &mut Rules) {
         |b, name| only(b, sev, name, &["mapsloth_adapter_assets"], &["rusqlite"]),
     );
     r.assert(
-        "ASSERT(only AssetAdapter, ExportAdapters, ImageEncoding and McpAdapter DEPEND ON Image)",
+        "ASSERT(only AssetAdapter, ExportAdapters and ImageEncoding DEPEND ON Image)",
         |b, name| {
             only(
                 b,
@@ -90,7 +73,6 @@ pub fn rules(r: &mut Rules) {
                     "mapsloth_export_image",
                     "mapsloth_export_pdf",
                     "mapsloth_image_encoding",
-                    "mapsloth_mcp",
                 ],
                 &["image"],
             )

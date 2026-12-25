@@ -1,10 +1,10 @@
-// ADL: docs/architecture/hexagonal.adl sha256=eba74287b9644eae664efabb426d010e5b9c4f08b60351fe92fb03e45e00800b
-//! Hexagonal dependency rule (ADR-0002, ADR-0098), one composition root
+// ADL: docs/architecture/hexagonal.adl sha256=f70bcae4e37f7863afb4c78d49d233887c4800432c1cb5ea474d760e4b2aac7c
+//! Hexagonal dependency rule (ADR-0002, ADR-0005, ADR-0098), one composition root
 //! per platform (ADR-0100); the exporters share an encoder (ADR-0118).
 
 use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
 
-use crate::{Rules, krate, krates};
+use crate::{Rules, krate, krates, rules::only};
 
 const ADAPTERS: &[&str] = &[
     "mapsloth_adapter_file",
@@ -163,5 +163,19 @@ pub fn rules(r: &mut Rules) {
                 krates(&["mapsloth_app", "mapsloth_ui_slint"]),
             )
         },
+    );
+    let without_ui: Vec<&str> = ADAPTERS
+        .iter()
+        .copied()
+        .filter(|a| *a != "mapsloth_ui_slint")
+        .collect();
+    r.assert_each(
+        "ASSERT($X has NO DEPENDENCY on Session)",
+        &without_ui,
+        |b, name, adapter| deny(b, sev, name, adapter, krates(&["mapsloth_session"])),
+    );
+    r.assert(
+        "ASSERT(only FileAdapter DEPENDS ON SlothFormat)",
+        |b, name| only(b, sev, name, &["mapsloth_adapter_file"], &["sloth_format"]),
     );
 }

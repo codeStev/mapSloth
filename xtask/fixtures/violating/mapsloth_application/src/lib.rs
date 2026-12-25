@@ -27,6 +27,12 @@ pub mod ports {
     /// naming assert_9: a PrefabStore not named *PrefabStore.
     pub struct Stamps;
     impl PrefabStore for Stamps {}
+
+    pub trait CollectionStore {}
+
+    /// naming assert_13: a CollectionStore not named *CollectionStore.
+    pub struct Campaigns;
+    impl CollectionStore for Campaigns {}
 }
 
 pub mod settings {
@@ -35,4 +41,12 @@ pub mod settings {
     /// naming assert_10: a SettingsStore not named *SettingsStore.
     pub struct Preferences;
     impl SettingsStore for Preferences {}
+}
+
+pub mod secrets {
+    pub trait SecretStore {}
+
+    /// naming assert_14: a SecretStore not named *SecretStore.
+    pub struct Keys;
+    impl SecretStore for Keys {}
 }

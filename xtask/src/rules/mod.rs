@@ -6,7 +6,9 @@ mod hexagonal;
 mod naming;
 mod suite_ui;
 
-use crate::Rules;
+use cargo_pup_lint_config::{LintBuilder, ModuleLintExt, Severity};
+
+use crate::{Rules, krates};
 
 /// One ADL file and the rules implementing it.
 pub struct RulesFile {
@@ -41,3 +43,26 @@ pub const FILES: &[RulesFile] = &[
         rules: suite_ui::rules,
     },
 ];
+
+/// All MapSloth crates except `allowed` may not import any of `libraries`.
+pub fn only(
+    b: &mut LintBuilder,
+    sev: Severity,
+    name: String,
+    allowed: &[&str],
+    libraries: &[&str],
+) {
+    let allowed = krates(allowed);
+    b.module_lint()
+        .lint_named(name)
+        .matching(move |m| {
+            let mut node = m.module("^(mapsloth_|sloth_format)");
+            for a in &allowed {
+                node = node.and(m.module(a.clone()).not());
+            }
+            node
+        })
+        .with_severity(sev)
+        .restrict_imports(None, Some(krates(libraries)))
+        .build();
+}

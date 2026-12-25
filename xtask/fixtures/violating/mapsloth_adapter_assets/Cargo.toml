@@ -7,3 +7,4 @@ publish = false
 [dependencies]
 mapsloth_app = { path = "../mapsloth_app" }
 glow = { path = "../glow" }
+mapsloth_session = { path = "../mapsloth_session" }

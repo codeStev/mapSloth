@@ -12,3 +12,5 @@ use ureq as _;
 use keyring as _;
 use rodio as _;
 use pdf_writer as _;
+// hexagonal assert_11: only the UI goes through the session.
+use mapsloth_session as _;
