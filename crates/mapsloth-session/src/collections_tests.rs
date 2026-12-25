@@ -51,12 +51,12 @@ fn pick(f: &mut Fixture, name: &str) -> Vec<Event> {
     f.send(Intent::PickCollectionRow(row))
 }
 
-fn status(f: &mut Fixture) -> String {
+pub(crate) fn status(f: &mut Fixture) -> String {
     f.session.take_status().unwrap_or_default()
 }
 
 /// A new collection "campaign" with `maps`, none of them shown.
-fn campaign(maps: &[&str]) -> Fixture {
+pub(crate) fn campaign(maps: &[&str]) -> Fixture {
     let mut f = Fixture::new();
     for name in maps {
         let mut scene = new_scene(&mut f.ids);

@@ -48,6 +48,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
 | `AssetLibrary` | `SqliteAssetLibrary` (`mapsloth-adapter-assets`, ADR-0023/0024) |
 | `AssetImages` | `AssetImageDecoder` (`mapsloth-adapter-assets`, ADR-0025) |
 | `PackBuilder` (`application::pack_builder`) | `FilePackBuilder` (`mapsloth-adapter-assets`, ADR-0131) |
+| `MapPackager` (plugin API) | `FoundryMapPackager` (`mapsloth-export-foundry`, ADR-0132) |
 | `AssetLookup` | the UI's asset cache; `LibraryLookup` for baking |
 | `Viewport` | `GlViewport` (`mapsloth-render`) |
 | `IdGenerator` | `RandomIdGenerator` (`mapsloth-wiring`); `SequentialIdGenerator` in tests |

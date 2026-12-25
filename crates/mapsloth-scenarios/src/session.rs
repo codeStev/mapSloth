@@ -43,6 +43,7 @@ impl Run {
             prefabs,
             links,
             printer,
+            packager,
         } = wire(&crate::dirs(root), None, Files::default()).expect("the adapters start");
         let cache = ImageCache::new(Arc::clone(&images), 1, 64 << 20);
         let session = Session::with_new_map(
@@ -58,6 +59,7 @@ impl Run {
                 open_library,
                 images,
                 printer,
+                packager,
                 links,
                 secrets: Arc::new(MemorySecretStore::default()),
                 services: Vec::new(),

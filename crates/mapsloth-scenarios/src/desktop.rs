@@ -52,6 +52,7 @@ fn services(root: &std::path::Path) -> Services {
         prefabs,
         links,
         printer,
+        packager,
     } = wire(&crate::dirs(root), None, Files::default()).expect("the adapters start");
     Services {
         repository,
@@ -73,6 +74,7 @@ fn services(root: &std::path::Path) -> Services {
         links,
         secrets: Some(Arc::new(MemorySecretStore::default())),
         printer,
+        packager,
     }
 }
 

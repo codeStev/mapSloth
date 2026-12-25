@@ -36,6 +36,7 @@ mod library;
 mod maps;
 mod marks;
 mod pack;
+mod package;
 mod portals;
 mod print;
 pub mod scenario;
@@ -112,8 +113,8 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
-    Exporter, Handled, Importer, Modifiers, PanelEvent, PrintWriter, Service, Tool, ToolKey,
-    VttLink,
+    Exporter, Handled, Importer, MapPackager, Modifiers, PanelEvent, PrintWriter, Service, Tool,
+    ToolKey, VttLink,
 };
 pub use marks::NoteMark;
 pub use pack::{PackEdit, PackForm, PackPicked, PackRow, PackTagSet, PackView};
@@ -190,6 +191,14 @@ pub enum Intent {
     /// Writes the collection with its maps as one file, asking where
     /// (ADR-0120).
     PackCollection,
+    /// Writes the collection as one file a VTT installs, e.g. a Foundry
+    /// module, asking where (ADR-0132).
+    PackageCollection {
+        /// The images' format, an index of `Session::export_images`.
+        images: usize,
+        /// Pixels per grid cell.
+        ppc: u32,
+    },
     /// Offer the recovery copies left by an earlier run, one after another.
     OfferRecoveries,
     /// The autosave timer fired (ADR-0029).
@@ -788,6 +797,8 @@ pub struct SessionPorts {
     pub open_library: OpenLibrary,
     /// Decodes asset images (for baking).
     pub images: Arc<dyn AssetImages>,
+    /// Writes collections as one file for a VTT (ADR-0132).
+    pub packager: Arc<dyn MapPackager>,
     /// Writes printed posters (ADR-0091).
     pub printer: Arc<dyn PrintWriter>,
     /// Running VTTs a map can be sent to (ADR-0073).
@@ -856,6 +867,8 @@ enum Pending {
     OpenCollection,
     /// Where the packed collection goes.
     PackCollection,
+    /// Where the collection's package for a VTT goes.
+    PackageCollection(package::PendingPackage),
     /// The maps to add to the collection.
     CollectionMaps,
     /// Where this missing map is now.
@@ -1048,6 +1061,7 @@ impl Session {
             Intent::LocateCollectionMap => self.locate_collection_map(),
             Intent::SaveAllMaps => self.save_all_maps(),
             Intent::PackCollection => self.pack_collection(),
+            Intent::PackageCollection { images, ppc } => self.package_collection(images, ppc),
             Intent::OfferRecoveries => self.offer_recoveries(),
             Intent::AutosaveTick => self.autosave_tick(),
             Intent::Answer(answer) => self.answer(answer, cx),
@@ -1271,6 +1285,9 @@ impl Session {
             (Pending::PackCollection, Answer::Path(Some(path))) => {
                 self.pack_collection_picked(path);
             }
+            (Pending::PackageCollection(pending), Answer::Path(Some(path))) => {
+                self.package_path_picked(pending, path);
+            }
             (Pending::OpenCollection, Answer::Path(Some(path))) => {
                 self.open_collection_picked(&path);
             }
@@ -1350,6 +1367,8 @@ mod levels_tests;
 mod library_tests;
 #[cfg(test)]
 mod pack_tests;
+#[cfg(test)]
+mod package_tests;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]

@@ -51,7 +51,7 @@ fun CollectionPanel(core: Core, onNewMap: () -> Unit, onClose: () -> Unit, modif
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Picked(core, view, send)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Whole(view, send)
+            Whole(core, view, send)
         }
     }
 }
@@ -160,13 +160,16 @@ private fun Picked(core: Core, view: CollectionView, send: (Intent) -> Unit) {
 }
 
 @Composable
-private fun Whole(view: CollectionView, send: (Intent) -> Unit) {
+private fun Whole(core: Core, view: CollectionView, send: (Intent) -> Unit) {
     val unsaved = view.unsaved.toInt()
     val save = if (unsaved == 0) "Save all maps" else "Save all maps ($unsaved unsaved)"
     Wide(save, tag = "save-all", enabled = unsaved > 0) {
         send(Intent.SaveAllMaps)
     }
     Wide("Pack into one file…", tag = "pack-collection") { send(Intent.PackCollection) }
+    Wide("Foundry module of all maps…", tag = "package-collection") {
+        send(Intent.PackageCollection(core.exports.images.toULong(), core.exports.ppc))
+    }
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
     TextButton({ send(Intent.CloseCollection) }, Modifier.testTag("close-collection")) { Text("Close the collection") }

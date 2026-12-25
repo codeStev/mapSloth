@@ -979,6 +979,13 @@
                 MustBeNamed("^.*PackBuilder$", Error),
             ],
         )),
+        Struct((
+            name: "naming::assert_16",
+            matches: ImplementsTrait("^mapsloth_plugin_api::(.*::)?MapPackager$"),
+            rules: [
+                MustBeNamed("^.*MapPackager$", Error),
+            ],
+        )),
         Module((
             name: "suite-ui::assert_1",
             matches: Module("^sloth_ui(::|$)"),

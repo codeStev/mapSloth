@@ -38,6 +38,7 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
         "slothmap" -> "Save the map" to ""
         "slothcollection" -> "Save the collection" to ""
         "pdf" -> "Save the print" to "/Exports"
+        "zip" -> "Save the Foundry module" to "/Exports"
         else -> "Save the pack" to "/Packs"
     }
     var name by remember(request) { mutableStateOf(freeName(folder, request.suggested, extension)) }

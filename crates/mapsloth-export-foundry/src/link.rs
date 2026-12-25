@@ -25,11 +25,9 @@ use mapsloth_plugin_api::{
 };
 use serde_json::{Value, json};
 
+pub(crate) use self::documents::{fnv, marked, rename_source};
 use self::{
-    documents::{
-        fnv, keep_theirs, marked, rename_source, retarget, sent_by_mapsloth, sources, stale,
-        without_unchanged_tiles,
-    },
+    documents::{keep_theirs, retarget, sent_by_mapsloth, sources, stale, without_unchanged_tiles},
     relay::{Encoded, Relay},
 };
 use crate::{
@@ -270,7 +268,7 @@ impl Images<'_> {
     }
 }
 
-fn file_name(file: &Path) -> String {
+pub(crate) fn file_name(file: &Path) -> String {
     file.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -431,7 +429,7 @@ fn supported(version: &str) -> bool {
 /// A folder name safe in Foundry's user data: letters, digits, `-`, `_`;
 /// German umlauts and ß are written out (`ü` → `ue`), anything else
 /// becomes `-`.
-fn folder_name(name: &str) -> String {
+pub(crate) fn folder_name(name: &str) -> String {
     let safe: String = name
         .trim()
         .chars()
@@ -515,7 +513,7 @@ fn encode(image: &DecodedImage, smaller: bool) -> Result<Encoded, LinkError> {
 }
 
 /// The scene list's preview of `image`: 400 pixels wide at most.
-fn thumbnail(image: &DecodedImage) -> DecodedImage {
+pub(crate) fn thumbnail(image: &DecodedImage) -> DecodedImage {
     const WIDTH: u32 = 400;
     let Some(rgba) = RgbaImage::from_raw(image.width, image.height, image.rgba.clone()) else {
         return image.clone();

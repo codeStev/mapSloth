@@ -31,6 +31,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     Intent.RemoveFromCollection -> "CollectionPanel.kt"
     Intent.LocateCollectionMap -> "CollectionPanel.kt"
     Intent.PackCollection -> "CollectionPanel.kt"
+    is Intent.PackageCollection -> "CollectionPanel.kt"
     Intent.OpenPackBuilder -> "PackBuilderDialog.kt"
     Intent.NewPack -> "PackBuilderDialog.kt"
     Intent.OpenPack -> "PackBuilderDialog.kt"

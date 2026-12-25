@@ -164,7 +164,7 @@ fn stem(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn maps_text(count: usize) -> String {
+pub(crate) fn maps_text(count: usize) -> String {
     match count {
         1 => "1 map".into(),
         n => format!("{n} maps"),
@@ -251,6 +251,19 @@ impl Session {
     /// The open collection's file.
     pub(crate) fn collection_path(&self) -> Option<&Path> {
         self.collections.open.as_ref().map(|o| o.path.as_path())
+    }
+
+    /// The open collection.
+    pub(crate) fn open_collection_ref(&self) -> Option<&Collection> {
+        self.collections.open.as_ref().map(|o| &o.collection)
+    }
+
+    /// The map in `path` if it is open or set aside, as it is now.
+    pub(crate) fn open_document(&self, path: &Path) -> Option<&Document> {
+        if self.document.path() == Some(path) {
+            return Some(&self.document);
+        }
+        self.aside(path).map(Aside::document)
     }
 
     /// The files of the collection's maps.

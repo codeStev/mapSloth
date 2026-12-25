@@ -35,9 +35,9 @@ use mapsloth_application::{
 use mapsloth_session::domain::scene::{ContentHash, Scene};
 use mapsloth_session::domain::{color::Appearance, geometry::Point};
 use mapsloth_session::plugin_api::{
-    Connection, Destination, ExportError, Exporter, LinkError, Panel, PanelEvent, PointerEvent,
-    PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget,
-    World,
+    Connection, Destination, ExportError, Exporter, ImageFormat, LinkError, MapPackage,
+    MapPackager, PackageInfo, Panel, PanelEvent, PointerEvent, PrintWriter, SceneState, Sent,
+    ToolContext, ToolView, VttFolder, VttLink, VttStructure, Widget, World,
 };
 use slint::platform::WindowEvent;
 use slint::{
@@ -93,6 +93,7 @@ fn services() -> Services {
         secrets: Some(Arc::new(MemorySecretStore::default())),
         printer: Arc::new(NoPrintWriter),
         packs: Arc::new(FakePackBuilder),
+        packager: Arc::new(NoMapPackager),
     }
 }
 
@@ -1285,6 +1286,30 @@ impl PrintWriter for NoPrintWriter {
         _: &mut dyn FnMut(usize, usize),
     ) -> Result<(), ExportError> {
         Ok(())
+    }
+}
+
+/// Packages nothing.
+struct NoMapPackager;
+
+impl MapPackager for NoMapPackager {
+    fn name(&self) -> &str {
+        "Nothing"
+    }
+    fn extension(&self) -> &str {
+        "zip"
+    }
+    fn exporter(&self) -> &dyn Exporter {
+        &NoExporter
+    }
+    fn with_images(&self, _: ImageFormat) -> Arc<dyn MapPackager> {
+        Arc::new(Self)
+    }
+    fn start(&self, _: &PackageInfo, path: &Path) -> Result<Box<dyn MapPackage>, ExportError> {
+        Err(ExportError::Io(format!(
+            "no packages at {}",
+            path.display()
+        )))
     }
 }
 

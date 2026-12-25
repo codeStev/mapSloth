@@ -1,7 +1,7 @@
-// ADL: docs/architecture/naming.adl sha256=83f2e92c7c007175e8a3d71c1bfdad55b73feb2aa64eaa19b34ed9845cd1a88f
+// ADL: docs/architecture/naming.adl sha256=8393316f2ea8c87976e92579c0b83b3fbbe366735246f35b0ae7af74ca550dd5
 //! Implementors of core traits are named after the trait (ADR-0006, ADR-0007,
 //! ADR-0029, ADR-0034, ADR-0073, ADR-0078, ADR-0091, ADR-0119,
-//! ADR-0131).
+//! ADR-0131, ADR-0132).
 
 use cargo_pup_lint_config::{LintBuilder, Severity, StructLintExt};
 
@@ -106,6 +106,11 @@ pub fn rules(r: &mut Rules) {
             "ASSERT(CLASSES that implement PackBuilder are named *PackBuilder)",
             "mapsloth_application::pack_builder::PackBuilder",
             "PackBuilder",
+        ),
+        (
+            "ASSERT(CLASSES that implement MapPackager are named *MapPackager)",
+            "mapsloth_plugin_api::(.*::)?MapPackager",
+            "MapPackager",
         ),
     ] {
         r.assert(quote, |b, n| named_after(b, sev, n, trait_path, suffix));

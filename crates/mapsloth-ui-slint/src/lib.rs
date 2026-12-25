@@ -63,7 +63,7 @@ use mapsloth_session::app::{
 };
 use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
 use mapsloth_session::plugin_api::{
-    Exporter, Importer, PrintWriter, Service, Tool as PluginTool, VttLink,
+    Exporter, Importer, MapPackager, PrintWriter, Service, Tool as PluginTool, VttLink,
 };
 use mapsloth_session::{Session, SessionPorts};
 use slint::{BackendSelector, ComponentHandle, ModelRc};
@@ -122,6 +122,8 @@ pub struct Services {
     pub links: Vec<Arc<dyn VttLink>>,
     /// Writes printed posters (ADR-0091), e.g. as PDF.
     pub printer: Arc<dyn PrintWriter>,
+    /// Writes map collections for a VTT (ADR-0132).
+    pub packager: Arc<dyn MapPackager>,
     /// Where the connections' API keys are kept (ADR-0078; `None`: in
     /// memory only).
     pub secrets: Option<Arc<dyn SecretStore>>,
@@ -278,6 +280,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         links,
         secrets,
         printer,
+        packager,
     } = services;
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
@@ -321,6 +324,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             open_library: services.open_library.clone(),
             images: Arc::clone(&services.images),
             printer: Arc::clone(&services.printer),
+            packager,
             links,
             secrets: secrets.unwrap_or_else(|| Arc::new(MemorySecretStore::default())),
             services: service_plugins,

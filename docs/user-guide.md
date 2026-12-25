@@ -123,6 +123,14 @@ A collection keeps the maps of a campaign together, in categories you can nest (
 
 **Sharing and backups:** **File › Pack into one file…** (on Android at the bottom of the panel) writes the collection with all its maps as one file. Maps go in as last saved, so **Save all** first. Assets are not in it: whoever opens it needs the same asset packs. Opening a packed file with **Open collection…** unpacks it into a new folder beside it and opens the collection there.
 
+**For Foundry VTT:** **File › Foundry module of all maps…** (on Android **Foundry module of all maps…** at the bottom of the panel) writes the whole collection as one zip that Foundry v14 installs as a module; no relay is needed. Unsaved changes go along. Resolution and image format are the ones last chosen in the export dialog; **WebP** keeps the file small. In Foundry:
+
+1. Unpack the zip into the `Data/modules` folder of your Foundry server and restart Foundry.
+2. Switch the module on in your world (**Manage Modules**).
+3. Open its compendium and import the adventure. It makes every map's scene, in folders like your categories.
+
+Portals between maps of the collection move tokens from scene to scene. Importing a newer version of the module updates the scenes it made before. The images contain your assets, so check their licence before you pass a module on.
+
 Maps remain ordinary `.slothmap` files. The collection notes where they are relative to itself, so you can move or sync the whole folder. Changes to a collection are saved at once and can't be undone. Portals whose map file has moved find it through the collection.
 
 On Android tablets, **⋮ › Map collection…** opens the panel at the right; while a collection is open, **Maps** in the app bar does too. Collections are saved in `Documents/MapSloth`.

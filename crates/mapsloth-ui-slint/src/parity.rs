@@ -32,6 +32,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::RemoveFromCollection => "collection.rs",
         Intent::LocateCollectionMap => "collection.rs",
         Intent::PackCollection => "collection.rs",
+        Intent::PackageCollection { .. } => "collection.rs",
         Intent::OpenPackBuilder => "pack.rs",
         Intent::NewPack => "pack.rs",
         Intent::OpenPack => "pack.rs",
