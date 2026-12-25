@@ -97,6 +97,85 @@ fn a_map_can_be_fitted_onto_one_sheet() {
     assert!(preview.summary[0].ends_with("1 square = 12.5 mm"));
 }
 
+/// The corner of the first level on the joined poster.
+fn corner(f: &Fixture) -> (f64, f64) {
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    let c = preview.joined[0].places[0].corner;
+    (c.x, c.y)
+}
+
+fn by_hand(f: &Fixture) -> bool {
+    let preview = f.session.print_preview().unwrap().as_ref().unwrap();
+    preview.by_hand
+}
+
+#[test]
+fn levels_can_be_arranged_by_hand() {
+    let mut f = Fixture::new();
+    // On an A0 there is room beside the level.
+    let form = PrintForm {
+        result: 1,
+        scale: 2,
+        cell: "10".into(),
+        ..form()
+    };
+    f.send(Intent::EnterPrint(form.clone()));
+    // Unknown yet where it lies: nothing to move.
+    f.send(Intent::TurnPrintLevel(0));
+    wait_for_preview(&mut f);
+    assert!(!by_hand(&f));
+    assert_eq!(corner(&f), (0.0, 0.0));
+
+    f.send(Intent::MovePrintLevel {
+        level: 0,
+        x: 250.0,
+        y: 340.0,
+    });
+    wait_for_preview(&mut f);
+    assert!(by_hand(&f));
+    assert_eq!(corner(&f), (250.0, 340.0));
+    // Its look changes, its place doesn't.
+    f.send(Intent::PrintChanged(PrintForm {
+        colour: 1,
+        overlap: "12".into(),
+        ..form.clone()
+    }));
+    wait_for_preview(&mut f);
+    assert_eq!(corner(&f), (250.0, 340.0));
+
+    f.send(Intent::TurnPrintLevel(0));
+    wait_for_preview(&mut f);
+    assert!(by_hand(&f));
+
+    f.send(Intent::ArrangePrintLevels);
+    wait_for_preview(&mut f);
+    assert!(!by_hand(&f));
+    assert_eq!(corner(&f), (0.0, 0.0));
+}
+
+#[test]
+fn another_poster_size_arranges_the_levels_anew() {
+    let mut f = Fixture::new();
+    let a0 = PrintForm {
+        result: 1,
+        scale: 2,
+        cell: "10".into(),
+        ..form()
+    };
+    f.send(Intent::EnterPrint(a0.clone()));
+    wait_for_preview(&mut f);
+    f.send(Intent::MovePrintLevel {
+        level: 0,
+        x: 250.0,
+        y: 340.0,
+    });
+    wait_for_preview(&mut f);
+    f.send(Intent::PrintChanged(PrintForm { result: 2, ..a0 }));
+    wait_for_preview(&mut f);
+    assert!(!by_hand(&f));
+    assert_eq!(corner(&f), (0.0, 0.0));
+}
+
 #[test]
 fn leaving_drops_a_preview_still_underway() {
     let mut f = Fixture::new();

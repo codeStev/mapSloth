@@ -2,12 +2,15 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.App
@@ -75,6 +78,31 @@ class PrintTest {
         press("export-done")
         press("print-leave")
         compose.onNodeWithTag("map").assertExists()
+    }
+
+    private fun preview() = core.print.view?.takeIf { !it.busy }?.preview
+
+    @Test
+    fun aLevelIsMovedAndTurnedOnThePoster() {
+        press("more")
+        press("print")
+        waitUntil { preview() != null }
+        val start = preview()!!.joined.first().places.first()
+        press("print-turn-level:${start.level}")
+        waitUntil { preview() != null }
+        // The other way round, it may not fit onto the poster suggested.
+        if (preview()!!.byHand) press("print-arrange")
+        waitUntil { preview()?.byHand == false }
+        // Plenty of room on a larger poster.
+        press("print-poster")
+        compose.onNodeWithText("A0").performClick()
+        waitUntil { preview()?.joined?.first()?.title == "Poster: A0" }
+        compose.onNodeWithTag("print-place:${start.level}").performTouchInput {
+            swipe(center, center + Offset(120f, 90f))
+        }
+        waitUntil { preview()?.byHand == true }
+        val moved = preview()!!.joined.first().places.first().corner
+        assertTrue("$moved", moved.x > 0.0 && moved.y > 0.0)
     }
 
     @Test

@@ -825,6 +825,21 @@ fn print_mode_lays_out_the_map_and_follows_its_settings() {
         assert!(first[0].contains("poster"), "{first:?}");
         assert!(p.get_sheets().row_count() > 0, "the sheets are previewed");
         assert!(p.get_assembled().row_count() > 0, "the joined poster too");
+        // Where the level lies can be changed, and is shown.
+        let place = |app: &App| {
+            let p = app.ui.global::<PrintState>();
+            let poster = p.get_assembled().row_data(0).unwrap();
+            poster.places.row_data(0).unwrap()
+        };
+        let turned = place(&app).height;
+        p.invoke_turn_level(place(&app).level);
+        settle_until(|| !p.get_busy());
+        if p.get_by_hand() {
+            assert_eq!(place(&app).width, turned);
+            p.invoke_arrange();
+            settle_until(|| !p.get_busy());
+        }
+        assert!(!p.get_by_hand());
         // Larger pieces: fewer pages.
         p.set_piece(1);
         p.invoke_changed();

@@ -6,6 +6,29 @@ use std::collections::BTreeMap;
 use super::PrintForm;
 
 impl PrintForm {
+    /// Whether `other` arranges levels the same way: levels arranged by
+    /// hand can stay.
+    pub(crate) fn arranges_like(&self, other: &Self) -> bool {
+        let poster = |f: &Self| {
+            (
+                (f.result, f.result_turn),
+                (f.result_width.clone(), f.result_height.clone()),
+                (f.scale, f.cell.clone()),
+                (f.grouping, f.turn_levels),
+            )
+        };
+        let sheet = |f: &Self| {
+            (
+                (f.piece, f.piece_turn),
+                (f.piece_width.clone(), f.piece_height.clone()),
+                f.margin.clone(),
+            )
+        };
+        // Fitted to one sheet, the sheet is the poster.
+        let one_sheet = self.scale == 1 && self.result == 0;
+        poster(self) == poster(other) && (!one_sheet || sheet(self) == sheet(other))
+    }
+
     /// What a user starts with: a suggested poster from A4 at 300 dpi.
     pub fn starting() -> Self {
         Self::restored(&BTreeMap::new())

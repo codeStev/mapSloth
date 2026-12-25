@@ -11,7 +11,7 @@ use mapsloth_plugin_api::Picture;
 use mapsloth_application::{
     ports::DecodedImage,
     print::{
-        layout::PrintLayout,
+        layout::{Placed, PrintLayout},
         model::{CellRect, Frame, Item, Line, MapImage, Outline, Page, PageKind, PointMm, Text},
         overlay::OverlayLevel,
         paper::{Mm, Paper, RectMm, cells_to_mm},
@@ -39,6 +39,35 @@ pub struct Composed {
     pub strokes: Vec<PageStroke>,
     /// The texts on the page.
     pub texts: Vec<PageText>,
+    /// The levels on it that can be moved and turned (joined posters).
+    pub places: Vec<PagePlace>,
+}
+
+/// Where a level lies on a joined poster, in millimetres.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PagePlace {
+    /// Names it in the intents that move and turn it.
+    pub level: usize,
+    /// Its name.
+    pub name: String,
+    /// Its top left corner.
+    pub corner: PointMm,
+    /// Its size as it lies.
+    pub size: Paper,
+}
+
+/// Where `placed` lie.
+pub fn places(placed: &[Placed]) -> Vec<PagePlace> {
+    placed
+        .iter()
+        .map(|p| PagePlace {
+            level: p.level.key,
+            name: p.level.name.clone(),
+            corner: PointMm::new(p.map.x, p.map.y),
+            size: Paper::new(p.map.w, p.map.h),
+        })
+        .collect()
 }
 
 /// Lines of one width and grey on a previewed page.
@@ -350,6 +379,7 @@ pub fn compose(
             })
             .collect(),
         texts,
+        places: Vec::new(),
     }
 }
 
