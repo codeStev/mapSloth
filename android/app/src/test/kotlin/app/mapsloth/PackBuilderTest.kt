@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.MapSlothTheme
+import app.mapsloth.ui.Questions
 import app.mapsloth.ui.screen.MapScreen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,7 +56,12 @@ class PackBuilderTest {
         core.send(Intent.NewMap(Point(30.0, 20.0)))
         // A focused text field's cursor would keep the clock from getting idle.
         compose.mainClock.autoAdvance = false
-        compose.setContent { MapSlothTheme { MapScreen(core, onBack = {}) } }
+        compose.setContent {
+            MapSlothTheme {
+                MapScreen(core, onBack = {})
+                Questions(core)
+            }
+        }
         settle()
         press("more")
         press("pack-builder")
@@ -113,6 +119,11 @@ class PackBuilderTest {
         scrollTo("pack-colorable")
         press("pack-colorable")
         compose.onNodeWithTag("pack-colorable").assertIsOn()
+        type("pack-new-set", "Materials")
+        type("pack-new-tags", "Wood, Stone")
+        scrollTo("pack-add-set")
+        press("pack-add-set")
+        assertEquals(listOf("Materials"), core.pack!!.tagSets.map { it.name })
         type("pack-name", "Mossy ruins")
         press("pack-save")
         compose.onNodeWithTag("save-name").assertTextContains("Mossy ruins")

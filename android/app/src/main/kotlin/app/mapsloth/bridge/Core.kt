@@ -31,8 +31,8 @@ import uniffi.mapsloth_session.ImportView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.NoteMark
-import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PackView
+import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point

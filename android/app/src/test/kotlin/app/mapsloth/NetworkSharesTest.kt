@@ -80,7 +80,10 @@ private class FakeServer(private val files: File) : ShareClient {
     }
 
     override fun find(server: Server, path: String, extensions: List<String>): List<String> =
-        file(server, path).walk().filter { file -> extensions.any { file.name.endsWith(it) } }.map(::path).sorted().toList()
+        file(
+            server,
+            path
+        ).walk().filter { file -> extensions.any { file.name.endsWith(it) } }.map(::path).sorted().toList()
 
     override fun size(server: Server, path: String): Long = file(server, path).length()
 

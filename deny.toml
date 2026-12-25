@@ -232,7 +232,7 @@ deny = [
     { name = "mapsloth-mcp", wrappers = ["mapsloth-app"] },
     # The format library sits behind the file adapter (ADR-0020); its own
     # integration tests use it too, for its `test-support` feature.
-    { name = "sloth-format", wrappers = ["mapsloth-adapter-file", "sloth-format"] },
+    { name = "sloth-format", wrappers = ["mapsloth-adapter-assets", "mapsloth-adapter-file", "sloth-format"] },
 ]
 
 [sources]
