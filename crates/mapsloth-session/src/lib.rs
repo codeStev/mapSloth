@@ -114,10 +114,11 @@ use mapsloth_domain::{
     scene::{ContentHash, GridKind, LayerKind},
 };
 use mapsloth_plugin_api::{
-    Capability, Exporter, Handled, Importer, MapPackager, ModRuntime, Modifiers, PanelEvent,
-    PrintWriter, Service, Tool, ToolKey, VttLink,
+    Exporter, Handled, Importer, MapPackager, ModRuntime, Modifiers, PanelEvent, PrintWriter,
+    Service, Tool, ToolKey, VttLink,
 };
 pub use marks::NoteMark;
+use mods::ModRequest;
 pub use mods::ModRow;
 pub use pack::{PackEdit, PackForm, PackPicked, PackRow, PackTagSet, PackView};
 pub use portals::{PortalLink, PortalMarker, PortalView};
@@ -591,7 +592,7 @@ pub enum Answer {
     RemoveTerrain(bool),
     /// To [`Event::AskReplaceFiles`]: replace them (`true`).
     ReplaceFiles(bool),
-    /// To [`Event::AskPacks`], [`Event::AskImages`] and [`Event::AskMaps`]: the files picked (none: cancelled).
+    /// To [`Event::AskPacks`], [`Event::AskImages`], [`Event::AskMaps`] and [`Event::AskMods`]: the files picked (none: cancelled).
     Paths(Vec<PathBuf>),
     /// To [`Event::AskImportRestricted`]: import them anyway (`true`).
     ImportRestricted(bool),
@@ -666,6 +667,12 @@ pub enum Event {
     AskImportRestricted {
         /// The packs' names.
         packs: Vec<String>,
+    },
+    /// Ask for mods to install (several files of this kind); answer with
+    /// [`Answer::Paths`].
+    AskMods {
+        /// The kind of file.
+        filter: FileFilter,
     },
     /// Ask whether to install a mod and let it do what it wants; answer
     /// with [`Answer::InstallMod`].
@@ -785,11 +792,6 @@ pub enum PathRequest {
     },
     /// A folder of images to import.
     Folder,
-    /// A mod to install, of one of these kinds.
-    Mod {
-        /// The kinds of file.
-        filters: Vec<FileFilter>,
-    },
     /// Where to save the map.
     Save {
         /// The file name suggested.
@@ -936,10 +938,10 @@ enum Pending {
     ImportFolder,
     /// Whether to import these, some asking not to be read.
     ImportRestricted(Vec<PathBuf>),
-    /// The mod to install.
-    ModPath,
-    /// Whether to install this mod and allow it this.
-    InstallMod(PathBuf, Vec<Capability>),
+    /// The mods to install.
+    ModPaths,
+    /// Whether to install a mod.
+    InstallMod(ModRequest),
     /// Another map to print levels of.
     PrintMap,
     /// Where to save the print.
@@ -1379,9 +1381,9 @@ impl Session {
             (Pending::ImportRestricted(paths), Answer::ImportRestricted(import)) => {
                 self.import_restricted_answered(paths, import);
             }
-            (Pending::ModPath, Answer::Path(Some(path))) => self.mod_picked(path),
-            (Pending::InstallMod(path, granted), Answer::InstallMod(install)) => {
-                self.install_mod_answered(path, granted, install, cx);
+            (Pending::ModPaths, Answer::Paths(paths)) => self.mods_picked(paths),
+            (Pending::InstallMod(request), Answer::InstallMod(install)) => {
+                self.install_mod_answered(request, install, cx);
             }
             (Pending::PrintMap, Answer::Path(Some(path))) => self.print_map_picked(path),
             (Pending::PortalMap, Answer::Path(Some(path))) => self.portal_map_picked(&path),

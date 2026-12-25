@@ -206,7 +206,8 @@ On Android tablets, **⋮ › Print…** opens print mode with the same settings
 ## Mods
 Mods add tools, commands and map formats. A mod is a `.slothmod` file that works on the desktop and on Android.
 
-- **Install:** *Mods › Installed mods…*, then *Install mod…* (Android: **⋮ › Mods…**; copy the file to `Documents/MapSloth` first). MapSloth shows what the mod may do and asks before installing it. Installing a newer version replaces the older one.
+- **Install:** *Mods › Installed mods…*, then *Install mods…*: pick one or more files, also from a network drive. On Android, **⋮ › Mods… › Install mods** offers the files in `Documents/MapSloth`, **Choose mods…** (Android's file picker: any folder, SD card or cloud drive) and **Network share…** (tick mods, or folders for all mods in them; the servers are the same as for packs). MapSloth shows what each mod may do and asks before installing it. Installing a newer version replaces the older one.
+- **The mods folder:** installed mods are copied into a folder that MapSloth looks after: `Documents/MapSloth/Mods` on Android, `mods` in the data folder on the desktop (**Open folder** in the dialog shows it). The files you picked stay where they are and aren't needed any more. A mod you put into that folder yourself is listed, switched off, after the next start.
 - **Use:** a mod's tools stand with the others, its commands in the *Mods* menu (Android: **⋮**) and in the command palette, its formats in *Open* and *Export*. Everything a command does is one step to undo.
 - **Switch off or remove** a mod in the same dialog. **Log** shows what it reported; if a mod can't run, the reason stands there too.
 

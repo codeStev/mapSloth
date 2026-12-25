@@ -165,6 +165,7 @@ fn event(event: &Event) -> &'static str {
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",
+        Event::AskMods { .. } => "files.rs",
         Event::AskInstallMod { .. } => "files.rs",
         Event::AskMaps { .. } => "files.rs",
         Event::AskPacks { .. } => "files.rs",

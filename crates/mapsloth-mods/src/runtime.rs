@@ -41,6 +41,8 @@ pub struct WasmModRuntime {
     logs: Mutex<BTreeMap<String, Log>>,
     /// The clock that stops slow mods runs ([`WasmModRuntime::run_clock`]).
     clock: Mutex<bool>,
+    /// Held while a mod is copied into the folder: one at a time.
+    installing: Mutex<()>,
 }
 
 impl WasmModRuntime {
@@ -82,6 +84,7 @@ impl WasmModRuntime {
             new_ids,
             logs: Mutex::default(),
             clock: Mutex::default(),
+            installing: Mutex::default(),
         })
     }
 
@@ -166,7 +169,14 @@ fn check_import(name: &str, granted: &[Capability]) -> Result<(), ModError> {
 }
 
 impl ModRuntime for WasmModRuntime {
+    fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     fn installed(&self) -> Vec<ModInfo> {
+        // There from the start, so that it can be found; installing makes
+        // it too, and tells if that fails.
+        let _ = fs::create_dir_all(&self.folder);
         let Ok(entries) = fs::read_dir(&self.folder) else {
             return Vec::new();
         };
@@ -176,8 +186,13 @@ impl ModRuntime for WasmModRuntime {
             .filter_map(|e| {
                 let path = e.path();
                 let info = file::info(&path).ok()?;
-                // Only files where `install` puts them.
-                (self.path(&info.id).ok()? == path && seen.insert(info.id.clone())).then_some(info)
+                let place = self.path(&info.id).ok()?;
+                // One the user put there gets the name `install` gives,
+                // unless that mod is installed already.
+                if place != path && (place.exists() || fs::rename(&path, &place).is_err()) {
+                    return None;
+                }
+                seen.insert(info.id.clone()).then_some(info)
             })
             .collect();
         mods.sort_by_key(|m| (m.name.to_lowercase(), m.id.clone()));
@@ -193,6 +208,10 @@ impl ModRuntime for WasmModRuntime {
         // Compiled once, so that a broken mod isn't installed.
         self.compile(&info.id, &code, &info.capabilities)?;
         let io = |e: io::Error| ModError::Io(e.to_string());
+        let _one = self
+            .installing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         fs::create_dir_all(&self.folder).map_err(io)?;
         let to = self.path(&info.id)?;
         let partial = to.with_extension("partial");

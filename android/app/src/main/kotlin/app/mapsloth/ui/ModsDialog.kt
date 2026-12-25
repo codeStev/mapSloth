@@ -1,6 +1,9 @@
 package app.mapsloth.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -25,6 +29,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.Sought
+import kotlinx.coroutines.launch
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.Intent
@@ -37,9 +43,7 @@ fun ModsDialog(core: Core) {
         "Mods",
         "mods-close",
         { core.showingMods = false },
-        actions = {
-            Button({ core.send(Intent.InstallMod) }, Modifier.testTag("install-mod")) { Text("Install mod…") }
-        },
+        actions = { InstallMenu(core) },
     ) {
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
@@ -51,13 +55,41 @@ fun ModsDialog(core: Core) {
             if (core.mods.isEmpty()) {
                 item {
                     Text(
-                        "No mods installed. A mod is a .slothmod file: copy it to Documents/MapSloth first.",
+                        "No mods installed. A mod is a .slothmod file.",
                         Modifier.padding(vertical = 16.dp),
                     )
                 }
             }
             items(core.mods, key = { it.id }) { ModCard(core, it) }
+            item {
+                Faint("Installed mods are copied to Documents/MapSloth/${core.modsFolder.relativeTo(core.folder)}.")
+            }
         }
+    }
+}
+
+/** The ways to install mods, as the library's for packs; each mod is asked about then. */
+@Composable
+private fun InstallMenu(core: Core) {
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
+        scope.launch { core.modPicker.pick(uris.map { it.toString() }) }
+    }
+    var open by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    if (sharing) SharesDialog(core.shares, importing = null) { sharing = false }
+    val entries = listOf(
+        MenuEntry(tag = "install-mod", "From Documents/MapSloth…") { core.send(Intent.InstallMod) },
+        // Mods have no type of their own: all files show.
+        MenuEntry("choose-mods", "Choose mods…") { picker.launch(arrayOf("*/*")) },
+        MenuEntry("mods-share", "Network share…") {
+            core.shares.seek(Sought.MODS)
+            sharing = true
+        },
+    )
+    Box {
+        Button({ open = true }, Modifier.testTag("install-mods")) { Text("Install mods ▾") }
+        MenuEntries(entries, open) { open = false }
     }
 }
 

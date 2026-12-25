@@ -51,5 +51,6 @@ fn dirs(root: &Path) -> Dirs {
         data: root.join("data"),
         config: root.join("config"),
         assets: root.join("assets"),
+        mods: root.join("mods"),
     }
 }

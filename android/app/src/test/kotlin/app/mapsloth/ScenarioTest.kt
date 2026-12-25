@@ -126,6 +126,7 @@ class ScenarioTest(private val name: String) {
         if (id == "install-mod") {
             compose.onNodeWithTag("more").performClick()
             compose.onNodeWithTag("mods").performScrollTo().performClick()
+            compose.onNodeWithTag("install-mods").performClick()
         }
         if (id in IN_LEVELS) {
             if (compose.onAllNodesWithTag("levels-panel").fetchSemanticsNodes().isEmpty()) {
@@ -152,9 +153,10 @@ class ScenarioTest(private val name: String) {
     }
 
     private fun installMod() {
-        val picked = "pick-mod:round-room"
+        val picked = "pick-mods:round-room"
         compose.waitUntil(WAIT) { compose.onAllNodesWithTag(picked).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag(picked).performClick()
+        compose.onNodeWithTag("pick-mods-add").performClick()
         compose.onNodeWithTag("install-mod-yes").performClick()
         compose.onNodeWithTag("mods-close").performClick()
     }

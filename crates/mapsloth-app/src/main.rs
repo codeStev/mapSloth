@@ -67,6 +67,7 @@ fn dirs() -> Dirs {
     let data = data_dir();
     Dirs {
         assets: env("MAPSLOTH_ASSETS_DIR").unwrap_or_else(|| data.join("assets")),
+        mods: data.join("mods"),
         data,
         config: config_dir(),
     }

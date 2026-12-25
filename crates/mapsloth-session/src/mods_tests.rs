@@ -1,7 +1,11 @@
 //! Tests of the mods: installing with what they may do, switching on and
 //! off, and what running ones add.
 
-use std::{collections::BTreeMap, path::Path, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 use mapsloth_application::settings::Settings;
 use mapsloth_domain::scene::ContentHash;
@@ -10,9 +14,7 @@ use mapsloth_plugin_api::{
     Tool, ToolContext, ToolView,
 };
 
-use crate::{
-    Answer, Event, Intent, ModRow, PathRequest, SELECT_TOOL, ViewSwitches, tests::Fixture,
-};
+use crate::{Answer, Event, Intent, ModRow, SELECT_TOOL, ViewSwitches, tests::Fixture};
 
 /// Mods whose file name says what they are: `cave`, `cave-2` (a newer
 /// version that wants more), `broken` (doesn't start).
@@ -44,6 +46,10 @@ fn info(path: &Path) -> Result<ModInfo, ModError> {
 }
 
 impl ModRuntime for NoteModRuntime {
+    fn folder(&self) -> &Path {
+        Path::new("/mods")
+    }
+
     fn installed(&self) -> Vec<ModInfo> {
         self.installed.lock().unwrap().values().cloned().collect()
     }
@@ -143,14 +149,16 @@ fn has_tool(f: &Fixture) -> bool {
     f.session.tools().iter().any(|t| t.id == "mod:cave:dig")
 }
 
-/// Picks `file` in the question *Install mod…* asks; what comes out.
+/// Picks `file` in the question *Install mods…* asks; what comes out.
 fn pick(f: &mut Fixture, file: &str) -> Vec<Event> {
+    pick_all(f, &[file])
+}
+
+fn pick_all(f: &mut Fixture, files: &[&str]) -> Vec<Event> {
     let asked = f.send(Intent::InstallMod);
-    assert!(
-        matches!(&asked[..], [Event::AskPath(PathRequest::Mod { filters })]
-            if filters[0].extensions == ["slothmod"])
-    );
-    f.send(Intent::Answer(Answer::Path(Some(file.into()))))
+    assert!(matches!(&asked[..], [Event::AskMods { filter }] if filter.extensions == ["slothmod"]));
+    let files = files.iter().map(PathBuf::from).collect();
+    f.send(Intent::Answer(Answer::Paths(files)))
 }
 
 /// Waits until `done` holds.
@@ -202,6 +210,31 @@ fn a_mod_is_installed_once_the_user_allows_what_it_wants() {
     assert!(row.on && row.problem.is_empty());
     assert_eq!(row.log, "cave says hello");
     assert_eq!(commands(&f), ["Dig it all", "Fail"]);
+}
+
+#[test]
+fn several_mods_are_asked_about_one_after_the_other() {
+    let mut f = Fixture::new();
+    assert!(pick_all(&mut f, &[]).is_empty(), "cancelled");
+    let files = ["/holiday.slothmod", "/cave.slothmod", "/broken.slothmod"];
+    let told = pick_all(&mut f, &files);
+    let [
+        Event::Error { title, .. },
+        Event::AskInstallMod { name, .. },
+    ] = &told[..]
+    else {
+        panic!("{told:?}");
+    };
+    assert_eq!(title, "Could not install holiday.slothmod");
+    assert_eq!(name, "The cave");
+    let next = f.send(Intent::Answer(Answer::InstallMod(false)));
+    assert!(
+        matches!(&next[..], [Event::AskInstallMod { name, .. }] if name == "The broken"),
+        "a no is only about that one: {next:?}"
+    );
+    assert!(f.send(Intent::Answer(Answer::InstallMod(true))).is_empty());
+    wait(&mut f, |f| !f.session.mods().is_empty());
+    assert_eq!(row(&f).id, "broken");
 }
 
 #[test]

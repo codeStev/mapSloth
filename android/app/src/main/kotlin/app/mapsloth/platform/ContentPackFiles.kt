@@ -16,6 +16,8 @@ import java.io.EOFException
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 
 /** Android's provider for the tablet's storage and SD cards. */
@@ -26,6 +28,9 @@ private const val NAME = "#/"
 
 /** Packs kept open: opening one asks another app, reading doesn't. */
 private const val OPEN_FILES = 8
+
+/** How much is copied at once, in bytes. */
+private const val BLOCK = 64 * 1024
 
 /** What Android's file picker gives, through the apps that provide it. */
 class ContentPackFiles(private val context: Context) : PackFiles {
@@ -70,6 +75,32 @@ class ContentPackFiles(private val context: Context) : PackFiles {
             if (channel.read(bytes, offset + bytes.position()) < 0) throw EOFException("the file is too short")
         }
         return bytes.array()
+    }
+
+    /** As a stream: what a cloud drive only streams, or allows only once, is enough for a copy. */
+    override fun copy(uri: String, folder: File, most: Long): File {
+        val document = uri.toUri()
+        val copy = File(folder, name(document))
+        try {
+            val from = resolver.openInputStream(document)
+                ?: throw FileNotFoundException("the app it comes from is gone")
+            from.use { copy.outputStream().use { to -> copy(from, to, most) } }
+        } catch (e: SecurityException) {
+            throw IOException("MapSloth may not read it", e)
+        }
+        return copy
+    }
+
+    private fun copy(from: InputStream, to: OutputStream, most: Long) {
+        val block = ByteArray(BLOCK)
+        var copied = 0L
+        while (true) {
+            val read = from.read(block)
+            if (read < 0) return
+            copied += read
+            if (copied > most) throw IOException("the file is too large")
+            to.write(block, 0, read)
+        }
     }
 
     private fun channel(address: String) = synchronized(open) {

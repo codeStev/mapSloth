@@ -19,6 +19,7 @@ import app.mapsloth.bridge.OfflineException
 import app.mapsloth.bridge.Server
 import app.mapsloth.bridge.ShareClient
 import app.mapsloth.bridge.ShareEntry
+import app.mapsloth.bridge.Sought
 import app.mapsloth.bridge.UnlistedException
 import app.mapsloth.platform.SmbShareClient
 import app.mapsloth.ui.App
@@ -151,7 +152,8 @@ class NetworkSharesTest {
         shares.browse(shares.shown!!.server, "maps")
         val inOrder = listOf("caves", "towns", "d.dungeondraft_pack", "note.txt")
         assertEquals("folders, packs, the rest", inOrder, shares.names())
-        assertEquals(listOf("d.dungeondraft_pack"), shares.shown!!.entries.filter { it.pack }.map { it.name })
+        val packsThere = shares.shown!!.entries.filter { Sought.PACKS.takes(it) }
+        assertEquals(listOf("d.dungeondraft_pack"), packsThere.map { it.name })
         shares.pick("maps/caves")
         shares.browse(shares.shown!!.server, "maps/towns")
         shares.pick("maps/towns/c.dungeondraft_pack")
@@ -274,6 +276,57 @@ class NetworkSharesTest {
         assertFalse("packs are read on the main thread", server.askedOnMainThread)
         assertEquals(listOf(pack), core.shares.all.single().places)
     }
+
+    private fun modsAreCopiedFromAShare() {
+        val files = tmp.newFolder("files")
+        val built = File(System.getProperty("mapsloth.scenarios")!!, "../mods/built")
+        for (mod in listOf("round-room", "text-map")) {
+            File(built, "$mod.slothmod").copyTo(File(files, "maps/mods/$mod.slothmod"))
+        }
+        scenarioPack.copyTo(File(files, "maps/a.dungeondraft_pack"))
+        val data = ApplicationProvider.getApplicationContext<Context>().filesDir
+        val server = FakeServer(files)
+        val shared = tmp.newFolder("maps")
+        val core = testCore(data, shared, shares = server)
+        compose.setContent { MapSlothTheme { App(core) } }
+        press("new-map")
+        press("create-map")
+        press("more")
+        compose.onNodeWithTag("mods").performScrollTo()
+        press("mods")
+        press("install-mods")
+        press("mods-share")
+        compose.onNodeWithTag("share-address").performScrollTo().performTextInput("nas/maps")
+        compose.onNodeWithTag("share-password").performScrollTo().performTextInput("secret")
+        compose.onNodeWithTag("share-connect").performScrollTo()
+        press("share-connect")
+        waitFor { compose.onAllNodesWithTag("share-tick:maps/mods").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("a.dungeondraft_pack (no mod)").assertExists()
+        press("share-tick:maps/mods")
+        server.askedOnMainThread = false
+        press("share-import")
+        // Each is asked about.
+        repeat(2) {
+            waitFor { compose.onAllNodesWithTag("install-mod-yes").fetchSemanticsNodes().isNotEmpty() }
+            press("install-mod-yes")
+        }
+        waitFor { core.mods.size == 2 }
+        assertFalse("mods are read on the main thread", server.askedOnMainThread)
+        val installed = listOf("example.round-room.slothmod", "example.text-map.slothmod")
+        assertEquals(installed, File(shared, "Mods").list()!!.sorted())
+        assertEquals("only packs are refreshed", emptyList<String>(), core.shares.all.single().places)
+
+        // They run without the server.
+        server.down = true
+        waitFor { core.tools.any { it.id == "mod:example.round-room:round-room" } }
+    }
+
+    @Test
+    fun modsAreCopiedFromAShareOnATablet() = modsAreCopiedFromAShare()
+
+    @Test
+    @Config(qualifiers = "w780dp-h318dp-land-mdpi")
+    fun modsAreCopiedFromAShareOnAPhone() = modsAreCopiedFromAShare()
 
     /** The list once had room for a single row there, with the packs below it. */
     @Test

@@ -320,6 +320,27 @@ fn a_mod_gets_only_what_it_asks_for_and_was_allowed() {
 }
 
 #[test]
+fn a_mod_put_into_the_folder_by_hand_counts_as_installed() {
+    let [(_, runtime), _] = both();
+    assert!(runtime.installed().is_empty());
+    let kept = runtime.folder().join("example.round-room.slothmod");
+    fs::copy(
+        built("round-room"),
+        runtime.folder().join("my mod.slothmod"),
+    )
+    .unwrap();
+    assert_eq!(runtime.installed().len(), 1);
+    assert!(kept.exists(), "it has its own name now");
+
+    // A second file of the same mod changes nothing.
+    fs::copy(built("round-room"), runtime.folder().join("copy.slothmod")).unwrap();
+    assert_eq!(runtime.installed().len(), 1);
+    runtime
+        .start("example.round-room", &Capability::ALL)
+        .unwrap();
+}
+
+#[test]
 fn files_that_are_no_mods_are_refused_and_mods_are_removed() {
     let [(folder, runtime), _] = both();
     let odd = [(

@@ -141,6 +141,7 @@ fn asks(event: &Event) -> bool {
             | Event::AskPacks { .. }
             | Event::AskImages { .. }
             | Event::AskMaps { .. }
+            | Event::AskMods { .. }
             | Event::AskInstallMod { .. }
             | Event::AskImportRestricted { .. }
             | Event::AskUpdateScene { .. }

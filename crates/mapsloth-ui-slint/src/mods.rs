@@ -1,7 +1,7 @@
 //! Mods (ADR-0134) in the window: the session keeps and runs them; this
 //! shows the mod manager and the Mods menu and sends intents.
 
-use std::cell::Cell;
+use std::{cell::Cell, path::Path};
 
 use mapsloth_session::{CommandGroup, Intent, ViewSwitches};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -11,6 +11,7 @@ use crate::{
     generated::{ModCommand, ModRow, ModState},
     hosted,
     intents::send,
+    location::open_folder,
     with_state,
 };
 
@@ -59,6 +60,12 @@ pub fn show(ui: &MainWindow, s: &State) {
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
     let m = ui.global::<ModState>();
+    m.set_folder(state.borrow().session.mods_folder().into());
+    m.on_show_folder(action(ui, state, |_, s| {
+        if let Err(e) = open_folder(Path::new(&s.session.mods_folder())) {
+            s.status = format!("Could not open the mods folder: {e}");
+        }
+    }));
     m.on_install(action(ui, state, |ui, s| {
         send(ui, s, Intent::InstallMod);
     }));

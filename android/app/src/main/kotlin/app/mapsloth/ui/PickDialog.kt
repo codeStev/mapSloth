@@ -47,44 +47,67 @@ fun PickFileDialog(core: Core, request: PathRequest.Open) {
     PickDialog(core, title, "No $what in Documents/MapSloth yet.", tag) { files(core, extension) }
 }
 
-/** Asks for a mod in the shared folder to install (ADR-0134). */
-@Composable
-fun PickModDialog(core: Core, request: PathRequest.Mod) =
-    PickDialog(core, "Install a mod", "No mods (.slothmod files) in Documents/MapSloth yet.", "pick-mod") {
-        files(core, request.filters.first().extensions.first())
-    }
-
 /** Asks for maps in the shared folder to add to the collection. */
 @Composable
-fun PickMapsDialog(core: Core, extension: String) {
+fun PickMapsDialog(core: Core, extension: String) = PickFilesDialog(
+    core,
+    "Add maps to the collection",
+    "No maps in Documents/MapSloth yet.",
+    "Add",
+    "pick-maps",
+    extension,
+)
+
+/** Asks for mods in the shared folder to install (ADR-0135). */
+@Composable
+fun PickModsDialog(core: Core, extension: String) = PickFilesDialog(
+    core,
+    "Install mods",
+    "No mods (.$extension files) in Documents/MapSloth. They can also come from another folder or app " +
+        "(Choose mods…) or from a network share.",
+    "Install",
+    "pick-mods",
+    extension,
+)
+
+/** Any number of the files with [extension] in the shared folder, or [none]. */
+@Composable
+private fun PickFilesDialog(
+    core: Core,
+    title: String,
+    none: String,
+    confirm: String,
+    tag: String,
+    extension: String,
+) {
     val found by produceState<List<Pickable>?>(null) { value = withContext(Dispatchers.IO) { files(core, extension) } }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     FormDialog(
-        "Add maps to the collection",
+        title,
         { core.answer(Answer.Paths(emptyList())) },
         confirm = {
             TextButton(
                 { core.answer(Answer.Paths(found.orEmpty().map { it.path }.filter { it in picked })) },
-                Modifier.testTag("pick-maps-add"),
+                Modifier.testTag("$tag-add"),
                 enabled = picked.isNotEmpty(),
-            ) { Text("Add") }
+            ) { Text(confirm) }
         },
         dismiss = { TextButton({ core.answer(Answer.Paths(emptyList())) }) { Text("Cancel") } },
         gap = 0.dp,
     ) {
-        if (found?.isEmpty() == true) Text("No maps in Documents/MapSloth yet.")
-        found?.forEach { map ->
-            val on = map.path in picked
+        if (found?.isEmpty() == true) Text(none)
+        found?.forEach { file ->
+            val on = file.path in picked
             Row(
-                Modifier.fillMaxWidth().testTag("pick-maps:${map.name}")
+                Modifier.fillMaxWidth().testTag("$tag:${file.name}")
                     .toggleable(on, role = Role.Checkbox) {
-                        picked = if (on) picked - map.path else picked + map.path
+                        picked = if (on) picked - file.path else picked + file.path
                     }
                     .padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Checkbox(checked = on, onCheckedChange = null)
-                Text(map.name)
+                Text(file.name)
             }
         }
     }

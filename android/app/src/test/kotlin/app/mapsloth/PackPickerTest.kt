@@ -79,6 +79,11 @@ class PackPickerTest {
         assertEquals("01", files.read(address, 0, 2).decodeToString())
         assertThrows(IOException::class.java) { files.read(address, 8, 5) }
 
+        val copy = files.copy(DOCUMENT, tmp.root, most = 10)
+        assertEquals("Forest.dungeondraft_pack", copy.name)
+        assertEquals("0123456789", copy.readText())
+        assertThrows(IOException::class.java) { files.copy(DOCUMENT, tmp.root, most = 9) }
+
         card.delete()
         assertThrows(FileNotFoundException::class.java) { ContentPackFiles(context).size(address) }
     }
@@ -95,6 +100,8 @@ class PackPickerTest {
             override fun size(address: String) = 0L
 
             override fun read(address: String, offset: Long, length: Int) = ByteArray(0)
+
+            override fun copy(uri: String, folder: File, most: Long) = File(uri)
         }
         val answers = mutableListOf<List<String>>()
         lateinit var picker: PackPicker

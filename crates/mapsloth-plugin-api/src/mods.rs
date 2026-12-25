@@ -114,6 +114,9 @@ pub struct ModParts {
 
 /// Keeps the installed mods and runs them. Named `*ModRuntime`.
 pub trait ModRuntime: Send + Sync {
+    /// The folder the installed mods are kept in.
+    fn folder(&self) -> &Path;
+
     /// The installed mods, by name; files that can't be read are left out.
     fn installed(&self) -> Vec<ModInfo>;
 

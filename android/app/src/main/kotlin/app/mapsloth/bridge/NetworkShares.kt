@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -21,6 +22,9 @@ private const val PAUSE_MILLIS = 30_000L
 /** How long a server that didn't answer gets before it counts as unreachable: Wi-Fi drops out for moments. */
 private const val HICCUP_MILLIS = 2_000L
 
+/** How much of a file is copied at once, in bytes. */
+private const val BLOCK = 1 shl 20
+
 /** A server the user connected to, and what was imported from it: paths of folders and packs. */
 data class KnownServer(val server: Server, val places: List<String>)
 
@@ -29,20 +33,25 @@ data class ShareFolder(val server: Server, val path: String, val entries: List<S
 
 /**
  * The servers asset packs come from (ADR-0117, ADR-0129). They are kept in
- * [vault], [found] imports packs by their addresses, [say] tells the user
- * that a server is gone.
+ * [vault], [found] imports packs by their addresses, [foundMods] installs
+ * mods by theirs (ADR-0135), [say] tells the user that a server is gone.
  */
 class NetworkShares(
     private val client: ShareClient,
     vault: Vault,
     private val found: (List<String>) -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val foundMods: suspend (List<String>) -> Unit = {},
     private val say: (String) -> Unit,
 ) : PackFiles {
     private val logins = ServerLogins(vault)
 
     /** The servers, the last added one last. */
     var all by mutableStateOf(logins.kept())
+        private set
+
+    /** What is looked for. */
+    var sought by mutableStateOf(Sought.PACKS)
         private set
 
     /** The folder being looked at, if any. */
@@ -63,6 +72,12 @@ class NetworkShares(
 
     /** Unreachable servers, and when they were asked last. */
     private val offline = ConcurrentHashMap<String, Long>()
+
+    /** From now on, [what] is looked for. */
+    fun seek(what: Sought) {
+        leave()
+        sought = what
+    }
 
     /** Connects to [address] (`nas`, or `nas/maps` to start there) and shows what is there; keeps the login then. */
     suspend fun connect(address: String, port: String, user: String, password: String) {
@@ -102,15 +117,37 @@ class NetworkShares(
         note = null
     }
 
-    /** Ticks the folder or pack at [path], or takes the tick away. */
+    /** Ticks the folder or file at [path], or takes the tick away. */
     fun pick(path: String) {
         picked = if (path in picked) picked - path else picked + path
     }
 
-    /** Imports what is ticked, folders with all packs in them. Whether there were packs. */
+    /** Imports what is ticked, folders with all packs (or mods) in them. Whether there were any. */
     suspend fun importPicked(): Boolean {
         val server = shown?.server ?: return false
-        return import(server, picked.sorted()).also { if (it) leave() }
+        val places = picked.sorted()
+        val done = if (sought == Sought.MODS) install(server, places) else import(server, places)
+        return done.also { if (it) leave() }
+    }
+
+    /** Mods are copied from [server], so nothing about where they were is kept. */
+    private suspend fun install(server: Server, places: List<String>): Boolean {
+        var done = false
+        asking("Copying mods…") {
+            val mods = find(server, places)
+            if (mods.isEmpty()) return@asking
+            foundMods(mods)
+            done = true
+        }
+        return done
+    }
+
+    /** The addresses of what is sought at [places]; says so if there is nothing. */
+    private suspend fun find(server: Server, places: List<String>): List<String> {
+        val found = withContext(io) { places.flatMap { filesAt(server, it) } }.distinct()
+        offline.remove(server.host)
+        if (found.isEmpty()) note = "There are no ${sought.word}s (${sought.extensions.joinToString()})."
+        return found.map(server::address)
     }
 
     /** Imports again what was imported from [known]: new packs come in, missing images are tried again. */
@@ -120,21 +157,18 @@ class NetworkShares(
     private suspend fun import(server: Server, places: List<String>): Boolean {
         var packs = emptyList<String>()
         asking("Looking for packs…") {
-            packs = withContext(io) { places.flatMap { packsAt(server, it) } }.distinct()
-            offline.remove(server.host)
-            if (packs.isEmpty()) {
-                note = "There are no packs (${PACKS.joinToString()})."
-            } else {
+            packs = find(server, places)
+            if (packs.isNotEmpty()) {
                 keep(all.map { if (it.server.host == server.host) it.copy(places = joined(it.places, places)) else it })
-                found(packs.map(server::address))
+                found(packs)
             }
         }
         return packs.isNotEmpty()
     }
 
-    /** The packs at [place], none if it was moved away since. */
-    private fun packsAt(server: Server, place: String): List<String> = try {
-        if (isPack(place)) listOf(place) else client.find(server, place, PACKS)
+    /** What is sought at [place], none if it was moved away since. */
+    private fun filesAt(server: Server, place: String): List<String> = try {
+        if (sought.takes(place)) listOf(place) else client.find(server, place, sought.extensions)
     } catch (_: FileNotFoundException) {
         emptyList()
     }
@@ -149,7 +183,8 @@ class NetworkShares(
         val entries = withContext(io) { if (path.isEmpty()) sharesOf(server) else client.list(server, path) }
         offline.remove(server.host)
         if (shown?.server != server) picked = emptySet()
-        shown = ShareFolder(server, path, entries.sortedWith(compareBy({ !it.folder }, { !it.pack }, { it.name.lowercase() })))
+        val order = compareBy<ShareEntry>({ !it.folder }, { !sought.takes(it) }, { it.name.lowercase() })
+        shown = ShareFolder(server, path, entries.sortedWith(order))
     }
 
     /** The shares of [server]; if it doesn't tell them, those packs were imported from. */
@@ -194,6 +229,18 @@ class NetworkShares(
 
     override fun read(address: String, offset: Long, length: Int): ByteArray =
         ask(address) { server, path -> client.read(server, path, offset, length) }
+
+    override fun copy(uri: String, folder: File, most: Long): File {
+        val copy = File(folder, uri.substringAfterLast('/'))
+        val size = size(uri)
+        if (size > most) throw IOException("${copy.name} is too large")
+        copy.outputStream().use { to ->
+            for (at in 0 until size step BLOCK.toLong()) {
+                to.write(read(uri, at, minOf(size - at, BLOCK.toLong()).toInt()))
+            }
+        }
+        return copy
+    }
 
     /** Asks the server that [address] is on, unless it was just unreachable. */
     private fun <T> ask(address: String, ask: (Server, String) -> T): T {

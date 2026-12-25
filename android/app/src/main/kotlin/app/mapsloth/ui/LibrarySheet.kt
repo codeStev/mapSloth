@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.Shelf
+import app.mapsloth.bridge.Sought
 import uniffi.mapsloth_android.LibraryView
 import uniffi.mapsloth_session.AssetSummary
 import uniffi.mapsloth_session.Intent
@@ -256,7 +257,10 @@ private fun imports(core: Core): List<MenuEntry> {
         MenuEntry(tag = "import-packs", "Import packs", !importing) { core.send(Intent.ImportPacks) },
         // Packs have no type of their own: all files show.
         MenuEntry("choose-packs", "Choose packs…", !importing) { picker.launch(arrayOf("*/*")) },
-        MenuEntry("network-shares", "Network share…") { sharing = true },
+        MenuEntry("network-shares", "Network share…") {
+            core.shares.seek(Sought.PACKS)
+            sharing = true
+        },
         MenuEntry("import-folder", "Import images…", !importing) { core.send(Intent.ImportFolder) },
     )
 }
