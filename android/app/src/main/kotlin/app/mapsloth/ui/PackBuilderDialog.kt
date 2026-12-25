@@ -24,9 +24,11 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,8 +63,10 @@ fun PackBuilderDialog(core: Core) {
     LaunchedEffect(Unit) { core.send(Intent.OpenPackBuilder) }
     val pack = core.pack ?: return
     val focus = LocalFocusManager.current
-    // A field applies once it is left: a button doesn't take the focus.
+    val typed = remember { Typed() }
+    // What is typed applies before anything else happens: a button doesn't take the focus.
     val send: (Intent) -> Unit = { intent ->
+        typed.apply()
         focus.clearFocus()
         core.send(intent)
     }
@@ -70,7 +74,7 @@ fun PackBuilderDialog(core: Core) {
         if (pack.unsaved) "Pack builder · unsaved" else "Pack builder",
         "pack-close",
         {
-            focus.clearFocus()
+            typed.apply()
             core.buildingPack = false
         },
         actions = { Actions(pack, send) },
@@ -82,9 +86,11 @@ fun PackBuilderDialog(core: Core) {
                 Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).testTag("pack-fields"),
                 Arrangement.spacedBy(8.dp),
             ) {
-                PickedImages(core, pack, send)
-                AboutThePack(pack.form) { core.send(Intent.SetPackForm(it)) }
-                TagSets(pack.tagSets, send)
+                CompositionLocalProvider(LocalTyped provides typed) {
+                    PickedImages(core, pack, send)
+                    AboutThePack(pack.form) { core.send(Intent.SetPackForm(it)) }
+                    TagSets(pack.tagSets, send)
+                }
             }
         }
     }
@@ -194,7 +200,7 @@ private fun ColumnScope.PickedImages(core: Core, pack: PackView, send: (Intent) 
     Section(if (picked.count == 1UL) "Picked image" else "${picked.count} picked images")
     // Anew for each choice of images: what was typed belongs to the ones before.
     val which = pack.rows.withIndex().filter { it.value.picked }.map { it.index }.hashCode().toUInt().toULong()
-    val edit = { change: PackEdit -> core.send(Intent.EditPackImages(change)) }
+    val edit: (PackEdit) -> Unit = { core.send(Intent.EditPackImages(it)) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         core.packPicture?.let { pixels ->
             val picture = remember(pixels) { pixels.bitmap() }
@@ -272,10 +278,8 @@ private fun TagSets(sets: List<PackTagSet>, send: (Intent) -> Unit) {
     }
     var name by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
-    // Emptied once added.
-    val added = sets.size.toULong()
-    CommitField("New set", name, added, "pack-new-set", Modifier.fillMaxWidth()) { name = it }
-    CommitField("Its tags, with commas", tags, added, "pack-new-tags", Modifier.fillMaxWidth()) { tags = it }
+    NewSetField("New set", name, "pack-new-set") { name = it }
+    NewSetField("Its tags, with commas", tags, "pack-new-tags") { tags = it }
     OutlinedButton(
         {
             send(Intent.SetPackTagSet(name, tags))
@@ -286,6 +290,16 @@ private fun TagSets(sets: List<PackTagSet>, send: (Intent) -> Unit) {
         enabled = name.isNotBlank() && tags.isNotBlank(),
     ) { Text("Add the set") }
 }
+
+/** A field whose text counts while it is typed: **Add the set** waits for it. */
+@Composable
+private fun NewSetField(label: String, value: String, tag: String, onChange: (String) -> Unit) = OutlinedTextField(
+    value,
+    onChange,
+    Modifier.fillMaxWidth().testTag(tag),
+    label = { Text(label) },
+    singleLine = true,
+)
 
 @Composable
 private fun Check(label: String, on: Boolean, tag: String, onChange: (Boolean) -> Unit) {
