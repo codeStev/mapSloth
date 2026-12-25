@@ -140,3 +140,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0126](0126-arranging-printed-levels-by-hand.md) | Arranging printed levels by hand | Proposed |
 | [0127](0127-printing-directly.md) | Printing directly | Proposed |
 | [0128](0128-assistants-write-prints-but-do-not-print.md) | Assistants write prints but do not print | Proposed |
+| [0129](0129-browsing-network-shares.md) | Browsing network shares | Proposed |
