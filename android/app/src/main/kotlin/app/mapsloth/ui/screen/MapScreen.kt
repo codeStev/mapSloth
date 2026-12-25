@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,7 @@ import app.mapsloth.ui.MapKeys
 import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
+import app.mapsloth.ui.MoreAndViewMenu
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.NoteMarks
@@ -88,6 +90,7 @@ import app.mapsloth.ui.WheelOverlay
 import app.mapsloth.ui.lowScreen
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
+import kotlinx.coroutines.delay
 import uniffi.mapsloth_session.Arrange
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.SelectionColor
@@ -109,13 +112,17 @@ private fun BoxScope.OnTheMap(core: Core, window: MapWindow) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MapCards(core)
-        Row(
-            Modifier.align(Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (lowScreen() && !window.panel) PanelButton(core, window)
-            HintPill(core, Modifier.weight(1f, fill = false))
+        if (lowScreen()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) { StatusCard(core) }
+                if (!window.panel) PanelButton(core, window)
+                HintPill(core, Modifier)
+            }
+        } else {
+            HintPill(core, Modifier.align(Alignment.End))
         }
     }
 }
@@ -188,17 +195,54 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
             ToolRail(core, window)
             if (lowScreen()) PanelsOverMap(core, window) else PanelsBesideMap(core, window)
         }
-        // One line; a tap shows all of a longer one.
-        var whole by remember(core.status) { mutableStateOf(false) }
-        Text(
-            core.status,
-            Modifier.testTag("status").clickable { whole = !whole }.fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = if (whole) Int.MAX_VALUE else 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // On a phone it shows on the map, while it is new.
+        if (!lowScreen()) StatusLine(core)
     }
+}
+
+@Composable
+private fun StatusLine(core: Core) {
+    // One line; a tap shows all of a longer one.
+    var whole by remember(core.status) { mutableStateOf(false) }
+    Text(
+        core.status,
+        Modifier.testTag("status").clickable { whole = !whole }.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = if (whole) Int.MAX_VALUE else 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** How long a phone shows a new status. */
+private const val STATUS_MS = 6_000L
+
+/**
+ * A new status on a phone's map, for a while; a tap shows all of it and
+ * keeps it, another drops it. The tool's hint is behind its own button.
+ */
+@Composable
+private fun StatusCard(core: Core) {
+    val status = core.status
+    var shown by remember(status) { mutableStateOf(status.isNotEmpty() && status != core.activeTool?.hint) }
+    var whole by remember(status) { mutableStateOf(false) }
+    LaunchedEffect(status, whole) {
+        if (!whole) {
+            delay(STATUS_MS)
+            shown = false
+        }
+    }
+    if (!shown) return
+    Text(
+        status,
+        Modifier.testTag("status").clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .clickable { if (whole) shown = false else whole = true }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = if (whole) Int.MAX_VALUE else 2,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** The map with everything drawn on it. */
@@ -301,8 +345,9 @@ private fun ShownPanel(core: Core, window: MapWindow, panel: RightPanel, modifie
 
 @Composable
 private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
+    val low = lowScreen()
     Row(
-        Modifier.fillMaxWidth().height(64.dp).background(MaterialTheme.colorScheme.surface)
+        Modifier.fillMaxWidth().height(if (low) 48.dp else 64.dp).background(MaterialTheme.colorScheme.surface)
             .padding(start = 8.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -329,7 +374,7 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
         ) {
             Text(core.levels?.level?.name.orEmpty(), Modifier.testTag("level"), maxLines = 1)
         }
-        if (core.collection != null) {
+        if (core.collection != null && !low) {
             OutlinedButton(
                 onClick = {
                     window.right = if (window.right == RightPanel.COLLECTION) null else RightPanel.COLLECTION
@@ -338,10 +383,14 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
             ) { Text("Maps") }
         }
         OutlinedButton(onClick = { window.library = true }, Modifier.testTag("library")) { Text("Library") }
-        ViewMenu(core)
-        TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
-        Button(onClick = { window.export = true }, Modifier.testTag("export")) { Text("Export…") }
-        MoreMenu(more(core, window))
+        if (low) {
+            MoreAndViewMenu(core, moreOnPhone(core, window))
+        } else {
+            ViewMenu(core)
+            TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
+            Button(onClick = { window.export = true }, Modifier.testTag("export")) { Text("Export…") }
+            MoreMenu(more(core, window))
+        }
     }
 }
 
@@ -353,19 +402,19 @@ private fun title(tool: ToolInfo): String {
     return "${tool.name} (${key.uppercase()})"
 }
 
-/** The tools as a navigation rail, a line between their groups; the active one highlighted. */
+/** The tools as a navigation rail, a line between their groups; the active one highlighted. A phone shows no names. */
 @Composable
 private fun ToolRail(core: Core, window: MapWindow) {
     val low = lowScreen()
     Column(
-        Modifier.width(88.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
+        Modifier.width(if (low) 56.dp else 88.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
             .verticalScroll(rememberScrollState()).padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for ((index, tool) in core.tools.withIndex()) {
             if (index > 0 && core.tools[index - 1].group != tool.group) {
-                HorizontalDivider(Modifier.width(48.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(Modifier.width(if (low) 32.dp else 48.dp), color = MaterialTheme.colorScheme.outlineVariant)
             }
             val active = tool.id == core.activeTool?.id
             RailItem(tool, active) {
@@ -381,8 +430,9 @@ private fun ToolRail(core: Core, window: MapWindow) {
 @Composable
 private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
     val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    val low = lowScreen()
     Column(
-        Modifier.width(80.dp).height(64.dp).clip(RoundedCornerShape(12.dp))
+        Modifier.width(if (low) 48.dp else 80.dp).height(if (low) 44.dp else 64.dp).clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .testTag("tool:${tool.id}")
             .semantics {
@@ -394,7 +444,7 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            Modifier.width(56.dp).height(32.dp).clip(RoundedCornerShape(16.dp))
+            Modifier.width(if (low) 44.dp else 56.dp).height(32.dp).clip(RoundedCornerShape(16.dp))
                 .background(if (active) ink.copy(alpha = 0.14f) else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
@@ -404,6 +454,7 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
                 Text(tool.name.take(1), color = ink)
             }
         }
+        if (low) return@Column
         Spacer(Modifier.height(4.dp))
         Text(tool.name, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }

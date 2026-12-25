@@ -9,14 +9,18 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.MapSlothTheme
 import app.mapsloth.ui.screen.MapScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -118,8 +122,31 @@ class PhoneLayoutTest {
         compose.onNodeWithTag("levels-panel").assertDoesNotExist()
     }
 
+    @Test
+    fun theBarsLeaveMostOfTheScreenToTheMap() {
+        val map = compose.onNodeWithTag("map").getBoundsInRoot()
+        val screen = compose.onRoot().getBoundsInRoot()
+        val share = (map.width * map.height.value).value / (screen.width * screen.height.value).value
+        assertTrue("the map has $share of the screen", share > MAP_SHARE)
+        press("more")
+        press("view")
+        compose.onNodeWithTag("light-preview").assertIsDisplayed()
+    }
+
+    @Test
+    fun aStatusShowsWhileItIsNew() {
+        core.send(Intent.AddLevel(below = false))
+        settle()
+        compose.onNodeWithTag("status").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(STATUS_GONE_MS)
+        settle()
+        compose.onNodeWithTag("status").assertDoesNotExist()
+    }
+
     private companion object {
         const val FRAMES = 6
+        const val MAP_SHARE = 0.75f
+        const val STATUS_GONE_MS = 7_000L
         const val FRAME_MS = 300L
     }
 }
