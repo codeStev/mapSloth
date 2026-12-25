@@ -19,7 +19,8 @@ pub trait RemoteFiles: Send + Sync {
     /// The length in bytes of the file at `address` (`NotFound`: it is gone).
     fn size(&self, address: &str) -> Result<u64>;
 
-    /// Exactly `length` bytes from `offset` on (any thread, several at once).
+    /// Exactly `length` bytes from `offset` on, any thread, several at once
+    /// (`NotFound`: the file is gone; it is an error if it is too short).
     fn read(&self, address: &str, offset: u64, length: u32) -> Result<Vec<u8>>;
 }
 
@@ -27,8 +28,10 @@ pub trait RemoteFiles: Send + Sync {
 #[derive(Clone, Default)]
 pub struct Files(Option<Arc<dyn RemoteFiles>>);
 
-/// Read ahead at once from a remote file: each call has its price.
-const BLOCK: usize = 256 * 1024;
+/// Read at once from a file, unless a single asset is larger: each request
+/// to a remote file has its price, and SMB servers answer up to this much
+/// with one (ADR-0136).
+pub const AT_ONCE: u64 = 1 << 20;
 
 /// The address in `path`, unless it is a path of the file system.
 pub fn address(path: &Path) -> Option<&str> {
@@ -62,7 +65,11 @@ impl Files {
         };
         if let Some(address) = address(file) {
             let remote = self.remote()?;
-            check(remote.size(address)?)?;
+            // Asking for the size is a request of its own; a read past the
+            // end fails without it, and this much memory is no risk.
+            if length > AT_ONCE {
+                check(remote.size(address)?)?;
+            }
             let length = u32::try_from(length).map_err(|_| outside())?;
             let bytes = remote.read(address, offset, length)?;
             return (bytes.len() == length as usize)
@@ -113,7 +120,7 @@ struct Blocks {
 impl Read for Blocks {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.used == self.block.len() {
-            let length = (self.size - self.next).min(BLOCK as u64);
+            let length = (self.size - self.next).min(AT_ONCE);
             if length == 0 {
                 return Ok(0);
             }
@@ -169,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_remote_file_can_be_read_from_anywhere() {
-        let size = 2 * BLOCK as u64 + 5;
+        let size = 2 * AT_ONCE + 5;
         let files = Files::with_remote(Arc::new(Digits(size)));
         let (mut file, _) = files.open(Path::new("content://a/b")).unwrap();
         let mut at = |to| {
@@ -180,8 +187,8 @@ mod tests {
         };
         assert_eq!(at(SeekFrom::Start(4)), "456");
         assert_eq!(at(SeekFrom::Current(-2)), "567");
-        assert_eq!(at(SeekFrom::Start(300_001)), "123");
-        assert_eq!(at(SeekFrom::End(-3)), "012");
+        assert_eq!(at(SeekFrom::Start(1_200_001)), "123");
+        assert_eq!(at(SeekFrom::End(-3)), "456");
         assert_eq!(at(SeekFrom::Start(0)), "012");
         assert!(file.seek(SeekFrom::Current(-9)).is_err());
     }

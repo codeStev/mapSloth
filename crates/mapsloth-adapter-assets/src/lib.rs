@@ -10,12 +10,17 @@ mod files;
 mod index;
 mod pck;
 mod pck_writer;
+mod runs;
 mod sources;
 
 use std::{
     io::Cursor,
     path::Path,
-    sync::{Mutex, PoisonError, mpsc},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     time::{Duration, Instant},
 };
 
@@ -66,8 +71,9 @@ impl SqliteAssetLibrary {
 /// How often progress is told: packs on a network share are slow to read.
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
-/// Hashes and measures every asset in parallel. Assets that aren't decodable
-/// images are skipped. `progress(done, total)` runs on the calling thread.
+/// Hashes and measures every asset on several threads. Assets that aren't
+/// decodable images are skipped. `progress(done, total)` runs on the calling
+/// thread.
 fn hash_assets(
     files: &Files,
     assets: Vec<sources::SourceAsset>,
@@ -76,24 +82,29 @@ fn hash_assets(
     let total = assets.len();
     let workers = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
-        .min(16);
-    let chunk = total.div_ceil(workers).max(1);
+        .clamp(4, 16);
+    let runs = &runs::runs(assets);
+    let next = &AtomicUsize::new(0);
     let (tx, rx) = mpsc::channel::<Result<Option<index::Row>, AssetError>>();
     let mut rows = Vec::with_capacity(total);
     std::thread::scope(|scope| {
-        for part in assets.chunks(chunk) {
+        for _ in 0..workers {
             let tx = tx.clone();
             scope.spawn(move || {
-                for asset in part {
-                    let row = asset
-                        .location
-                        .read(files)
-                        .map_err(|e| {
-                            AssetError::Io(format!("{}: {e}", asset.location.file.display()))
-                        })
-                        .map(|bytes| measure(asset, &bytes));
-                    if tx.send(row).is_err() {
-                        return;
+                // The next run in the file's order, whoever is free.
+                while let Some(run) = runs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let bytes = match run.read(files) {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            let failed = format!("{}: {e}", run.file().display());
+                            let _ = tx.send(Err(AssetError::Io(failed)));
+                            return;
+                        }
+                    };
+                    for (asset, bytes) in run.parts(&bytes) {
+                        if tx.send(Ok(measure(asset, bytes))).is_err() {
+                            return;
+                        }
                     }
                 }
             });
