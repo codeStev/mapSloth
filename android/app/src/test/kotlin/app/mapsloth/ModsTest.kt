@@ -61,8 +61,12 @@ class ModsTest {
 
     private fun fromTheMenu(entry: String) {
         press("more")
-        compose.onNodeWithTag(entry).performScrollTo()
-        press(entry)
+        scrollAndPress(entry)
+    }
+
+    private fun scrollAndPress(tag: String) {
+        compose.onNodeWithTag(tag).performScrollTo()
+        press(tag)
     }
 
     private fun press(tag: String) {
@@ -100,10 +104,10 @@ class ModsTest {
 
         // Switched off, the tool is gone; removed, the mod is.
         fromTheMenu("mods")
-        press("mod-on:example.round-room")
+        scrollAndPress("mod-on:example.round-room")
         compose.onNodeWithTag("mod-on:example.round-room").assertIsOff()
         assertTrue(core.tools.none { it.id == ROUND_ROOM })
-        press("mod-remove:example.round-room")
+        scrollAndPress("mod-remove:example.round-room")
         assertEquals(listOf("example.dungeon-rooms"), core.mods.map { it.id })
     }
 
@@ -126,6 +130,7 @@ class ModsTest {
     }
 
     private companion object {
+        const val PHONE = "w780dp-h318dp-land-mdpi"
         const val ROUND_ROOM = "mod:example.round-room:round-room"
     }
 }

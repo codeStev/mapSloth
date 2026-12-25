@@ -77,12 +77,12 @@ import app.mapsloth.ui.MapKeys
 import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapSettingsDialog
 import app.mapsloth.ui.MapView
+import app.mapsloth.ui.ModsDialog
 import app.mapsloth.ui.MoreAndViewMenu
 import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.NamedIconButton
 import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.NoteMarks
-import app.mapsloth.ui.ModsDialog
 import app.mapsloth.ui.PackBuilderDialog
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn

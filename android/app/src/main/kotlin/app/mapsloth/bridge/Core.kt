@@ -30,8 +30,8 @@ import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.ImportView
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
-import uniffi.mapsloth_session.NoteMark
 import uniffi.mapsloth_session.ModRow
+import uniffi.mapsloth_session.NoteMark
 import uniffi.mapsloth_session.PackView
 import uniffi.mapsloth_session.PaletteRow
 import uniffi.mapsloth_session.PathRequest
@@ -567,12 +567,7 @@ class Core(
             vtt.view = session.vttView()
             vtt.connections = session.connView()
         }
-        val changed = session.modsRevision()
-        if (changed != modsShown) {
-            modsShown = changed
-            mods = session.mods()
-            tools = session.tools()
-        }
+        refreshMods()
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()
@@ -589,5 +584,14 @@ class Core(
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled
+    }
+
+    /** The mods and the tools they add, when they changed. */
+    private fun refreshMods() {
+        val revision = session.modsRevision()
+        if (revision == modsShown) return
+        modsShown = revision
+        mods = session.mods()
+        tools = session.tools()
     }
 }
