@@ -1,15 +1,19 @@
 package app.mapsloth
 
 import app.mapsloth.bridge.OfflineException
-import app.mapsloth.bridge.Share
+import app.mapsloth.bridge.Server
 import app.mapsloth.bridge.ShareClient
+import app.mapsloth.bridge.ShareEntry
 
 /** No network. */
 object NoShares : ShareClient {
-    override fun list(share: Share, extension: String): List<String> = throw OfflineException("no network")
+    override fun list(server: Server, path: String): List<ShareEntry> = throw OfflineException("no network")
 
-    override fun size(share: Share, address: String): Long = throw OfflineException("no network")
+    override fun find(server: Server, path: String, extension: String): List<String> =
+        throw OfflineException("no network")
 
-    override fun read(share: Share, address: String, offset: Long, length: Int): ByteArray =
+    override fun size(server: Server, path: String): Long = throw OfflineException("no network")
+
+    override fun read(server: Server, path: String, offset: Long, length: Int): ByteArray =
         throw OfflineException("no network")
 }

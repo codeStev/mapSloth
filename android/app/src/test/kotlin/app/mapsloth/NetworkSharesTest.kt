@@ -3,16 +3,20 @@ package app.mapsloth
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import app.mapsloth.bridge.KnownServer
 import app.mapsloth.bridge.NetworkShares
 import app.mapsloth.bridge.OfflineException
-import app.mapsloth.bridge.Share
+import app.mapsloth.bridge.Server
 import app.mapsloth.bridge.ShareClient
+import app.mapsloth.bridge.ShareEntry
+import app.mapsloth.bridge.UnlistedException
 import app.mapsloth.platform.SmbShareClient
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
@@ -40,30 +44,37 @@ import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
-/** A server with the files of the folder [files], in the share `maps`, until it is [down]. */
+/** A server with the folders in [files] as its shares, until it is [down]. */
 private class FakeServer(private val files: File) : ShareClient {
     var down = false
+    var secretive = false
     var asked = 0
 
-    private fun file(address: String): File {
+    private fun file(server: Server, path: String): File {
         asked++
         if (down) throw OfflineException("no route")
-        return File(files, address.substringAfter("/maps/")).also {
-            if (!it.exists()) throw FileNotFoundException(address)
-        }
+        if (server.password != "secret") throw IOException("wrong password")
+        return existing(path)
     }
 
-    override fun list(share: Share, extension: String): List<String> {
-        if (down) throw OfflineException("no route")
-        if (share.password != "secret") throw IOException("wrong password")
-        return files.walk().filter { it.name.endsWith(extension) }
-            .map { "smb://${share.server}/maps/${it.relativeTo(files).path}" }.toList()
+    private fun existing(path: String) =
+        File(files, path).also { if (!it.exists()) throw FileNotFoundException(path) }
+
+    private fun path(file: File) = file.relativeTo(files).path
+
+    override fun list(server: Server, path: String): List<ShareEntry> {
+        val folder = file(server, path)
+        if (secretive && path.isEmpty()) throw UnlistedException("not told")
+        return folder.listFiles().orEmpty().map { ShareEntry(it.name, path(it), it.isDirectory) }
     }
 
-    override fun size(share: Share, address: String): Long = file(address).length()
+    override fun find(server: Server, path: String, extension: String): List<String> =
+        file(server, path).walk().filter { it.name.endsWith(extension) }.map(::path).sorted().toList()
 
-    override fun read(share: Share, address: String, offset: Long, length: Int): ByteArray =
-        file(address).readBytes().copyOfRange(offset.toInt(), offset.toInt() + length)
+    override fun size(server: Server, path: String): Long = file(server, path).length()
+
+    override fun read(server: Server, path: String, offset: Long, length: Int): ByteArray =
+        file(server, path).readBytes().copyOfRange(offset.toInt(), offset.toInt() + length)
 }
 
 /** Passes connections on to [target], until it cuts them. */
@@ -105,26 +116,97 @@ class NetworkSharesTest {
 
     private val scenarioPack = File(System.getProperty("mapsloth.scenarios")!!, "packs/synthetic.dungeondraft_pack")
 
-    @Test
-    fun addressesAreReadAsPeopleWriteThem() {
-        for (text in listOf("nas/maps/my packs", "\\\\nas\\maps\\my packs", "smb://nas/maps/my packs/")) {
-            assertEquals("smb://nas/maps/my packs", Share.at(text, "", "")?.address)
+    /** Shares `maps` (two folders with packs, one pack beside them, a note) and `films`. */
+    private fun files(): File = tmp.newFolder("files").also { files ->
+        for (pack in listOf("maps/caves/a", "maps/caves/deep/b", "maps/towns/c", "maps/d")) {
+            File(files, "$pack.dungeondraft_pack").apply { parentFile!!.mkdirs() }.writeText("0123456789")
         }
-        assertEquals(null, Share.at("nas", "", ""))
+        File(files, "maps/note.txt").writeText("no pack")
+        File(files, "films").mkdir()
+    }
+
+    private fun NetworkShares.names() = shown!!.entries.map { it.name }
+
+    @Test
+    fun foldersAndPacksArePickedOnTheWayThroughAServer() = runBlocking {
+        val vault = MemoryVault()
+        val found = mutableListOf<String>()
+        val shares = NetworkShares(FakeServer(files()), vault, { found += it }, Dispatchers.Unconfined) {}
+        shares.connect(" nas ", "4450", "me", "secret")
+        assertEquals(listOf("films", "maps"), shares.names())
+        shares.browse(shares.shown!!.server, "maps")
+        assertEquals("folders first, only packs", listOf("caves", "towns", "d.dungeondraft_pack"), shares.names())
+        shares.pick("maps/caves")
+        shares.browse(shares.shown!!.server, "maps/towns")
+        shares.pick("maps/towns/c.dungeondraft_pack")
+        shares.up()
+        assertEquals("maps", shares.shown!!.path)
+        shares.pick("maps/d.dungeondraft_pack")
+        shares.pick("maps/d.dungeondraft_pack")
+
+        assertTrue(shares.importPicked())
+        val packs = listOf("caves/a", "caves/deep/b", "towns/c").map { "smb://nas:4450/maps/$it.dungeondraft_pack" }
+        assertEquals(packs, found)
+        assertEquals(null, shares.shown)
+
+        // A server is there once, whatever is imported from it, also after a restart.
+        shares.browse(shares.all.single().server, "maps")
+        shares.pick("maps/towns")
+        assertTrue(shares.importPicked())
+        val restarted = NetworkShares(FakeServer(tmp.root), vault, {}, Dispatchers.Unconfined) {}
+        val server = Server("nas:4450", "me", "secret")
+        assertEquals(listOf(KnownServer(server, listOf("maps/caves", "maps/towns"))), restarted.all)
+    }
+
+    @Test
+    fun addressesAreReadAsPeopleWriteThem() = runBlocking {
+        val files = files()
+        val addresses = listOf("nas/maps/caves", "\\\\nas\\maps\\caves", "smb://nas/maps/caves/", "nas:445/maps/caves")
+        for (address in addresses) {
+            val shares = NetworkShares(FakeServer(files), MemoryVault(), {}, Dispatchers.Unconfined) {}
+            shares.connect(address, "445", "", "secret")
+            assertEquals("smb://nas/maps/caves", shares.shown!!.run { server.address(path) })
+        }
+    }
+
+    @Test
+    fun aServerThatDoesNotTellItsSharesShowsThoseUsed() = runBlocking {
+        val client = FakeServer(files()).apply { secretive = true }
+        val shares = NetworkShares(client, MemoryVault(), {}, Dispatchers.Unconfined) {}
+        shares.connect("nas", "", "me", "secret")
+        assertEquals("not told", shares.note)
+        shares.connect("nas/maps", "", "me", "secret")
+        shares.pick("maps/caves")
+        assertTrue(shares.importPicked())
+        shares.browse(shares.all.single().server)
+        assertEquals(listOf("maps"), shares.names())
+    }
+
+    @Test
+    fun sharesKeptByFolderBecomeOneServer() {
+        val vault = MemoryVault()
+        val old = listOf("maps/caves", "maps/towns").joinToString { path ->
+            """{"address":"smb://nas/$path","user":"me","password":"secret"}"""
+        }
+        vault.set("network-shares", "[$old]")
+        val shares = NetworkShares(NoShares, vault, {}, Dispatchers.Unconfined) {}
+        val places = listOf("maps/caves", "maps/towns")
+        assertEquals(listOf(KnownServer(Server("nas", "me", "secret"), places)), shares.all)
     }
 
     @Test
     fun aServerThatIsGoneIsToldOnceAndNotAskedForEveryImage() = runBlocking {
-        val files = tmp.newFolder("files").also { File(it, "a.dungeondraft_pack").writeText("0123456789") }
-        val server = FakeServer(files)
+        val server = FakeServer(files())
         val vault = MemoryVault()
         val said = mutableListOf<String>()
         val found = mutableListOf<String>()
         val shares = NetworkShares(server, vault, { found += it }, Dispatchers.Unconfined) { said += it }
-        assertFalse(shares.add("nas/maps", "me", "wrong"))
+        shares.connect("nas", "", "me", "wrong")
         assertEquals("wrong password", shares.note)
-        assertEquals("not kept", emptyList<Share>(), shares.all)
-        assertTrue(shares.add("nas/maps", "me", "secret"))
+        assertEquals("not kept", emptyList<KnownServer>(), shares.all)
+        shares.connect("nas/maps", "", "me", "secret")
+        shares.pick("maps/towns")
+        assertTrue(shares.importPicked())
         val address = found.single()
         assertEquals("234", shares.read(address, 2, 3).decodeToString())
         assertThrows(FileNotFoundException::class.java) { shares.size("smb://other/maps/a") }
@@ -138,7 +220,7 @@ class NetworkSharesTest {
         server.down = false
         val restarted = NetworkShares(server, vault, {}, Dispatchers.Unconfined) {}
         assertEquals(10L, restarted.size(address))
-        assertTrue("importing again tries at once", shares.import(shares.all.single()))
+        assertTrue("refreshing tries at once", shares.refresh(shares.all.single()))
         assertEquals(10L, shares.size(address))
         shares.remove(shares.all.single())
         assertThrows(FileNotFoundException::class.java) { shares.size(address) }
@@ -146,9 +228,10 @@ class NetworkSharesTest {
     }
 
     @Test
-    fun theDialogImportsAShareIntoTheLibrary() {
+    fun theDialogImportsATickedPackIntoTheLibrary() {
         val files = tmp.newFolder("files")
-        scenarioPack.copyTo(File(files, "packs/scenario.dungeondraft_pack"))
+        val pack = "maps/packs/scenario.dungeondraft_pack"
+        scenarioPack.copyTo(File(files, pack))
         val data = ApplicationProvider.getApplicationContext<Context>().filesDir
         val core = testCore(data, tmp.newFolder("maps"), shares = FakeServer(files))
         compose.setContent { MapSlothTheme { App(core) } }
@@ -156,15 +239,22 @@ class NetworkSharesTest {
         press("create-map")
         compose.onNodeWithText("Library").performClick()
         press("network-shares")
-        compose.onNodeWithTag("share-address").performTextInput("nas/maps")
+        compose.onNodeWithTag("share-address").performTextInput("nas")
         compose.onNodeWithTag("share-password").performTextInput("secret")
-        compose.onNodeWithTag("share-add").performScrollTo()
-        press("share-add")
-        compose.waitUntil(20_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            core.library?.assets?.isNotEmpty() == true
+        compose.onNodeWithTag("share-connect").performScrollTo()
+        press("share-connect")
+        for (entry in listOf("maps", "maps/packs", pack)) {
+            waitFor { compose.onAllNodesWithTag("share-entry:$entry").fetchSemanticsNodes().isNotEmpty() }
+            press("share-entry:$entry")
         }
-        assertEquals("smb://nas/maps", core.shares.all.single().address)
+        press("share-import")
+        waitFor { core.library?.assets?.isNotEmpty() == true }
+        assertEquals(listOf(pack), core.shares.all.single().places)
+    }
+
+    private fun waitFor(done: () -> Boolean) = compose.waitUntil(20_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        done()
     }
 
     private fun press(tag: String) {
@@ -175,32 +265,38 @@ class NetworkSharesTest {
     /** Against a real server, which `android/test-samba.sh` starts; CI does. */
     @Test
     fun packsAreReadFromASambaServer() {
-        val server = System.getenv("MAPSLOTH_TEST_SMB").orEmpty()
-        assumeTrue("no server", server.isNotEmpty())
+        val host = System.getenv("MAPSLOTH_TEST_SMB").orEmpty()
+        assumeTrue("no server", host.isNotEmpty())
         val client = SmbShareClient()
-        val share = Share.at("$server/packs/deep", "sloth", "slow-secret")!!
-        val address = client.list(share, ".dungeondraft_pack").single()
-        assertEquals("smb://$server/packs/deep/er/scenario pack.dungeondraft_pack", address)
+        val server = Server(host, "sloth", "slow-secret")
+        assertEquals(listOf(ShareEntry("packs", "packs", folder = true)), client.list(server, ""))
+        assertEquals(listOf(ShareEntry("deep", "packs/deep", folder = true)), client.list(server, "packs"))
+        val pack = "packs/deep/er/scenario pack.dungeondraft_pack"
+        assertEquals(
+            listOf(ShareEntry("scenario pack.dungeondraft_pack", pack, folder = false)),
+            client.list(server, "packs/deep/er"),
+        )
+        assertEquals(listOf(pack), client.find(server, "packs", ".dungeondraft_pack"))
         val bytes = scenarioPack.readBytes()
-        assertEquals(bytes.size.toLong(), client.size(share, address))
-        assertArrayEquals(bytes, client.read(share, address, 0, bytes.size))
-        assertArrayEquals(bytes.copyOfRange(7, 107), client.read(share, address, 7, 100))
-        assertThrows(IOException::class.java) { client.read(share, address, bytes.size - 1L, 5) }
-        assertThrows(FileNotFoundException::class.java) { client.size(share, "${share.address}/no") }
+        assertEquals(bytes.size.toLong(), client.size(server, pack))
+        assertArrayEquals(bytes, client.read(server, pack, 0, bytes.size))
+        assertArrayEquals(bytes.copyOfRange(7, 107), client.read(server, pack, 7, 100))
+        assertThrows(IOException::class.java) { client.read(server, pack, bytes.size - 1L, 5) }
+        assertThrows(FileNotFoundException::class.java) { client.size(server, "packs/deep/no") }
 
-        val cable = Cable(server.substringAfter(':').toInt())
-        val far = Share.at("127.0.0.1:${cable.port}/packs/deep", "sloth", "slow-secret")!!
-        val there = client.list(far, ".dungeondraft_pack").single()
-        assertEquals(bytes.size.toLong(), client.size(far, there))
+        val cable = Cable(host.substringAfter(':').toInt())
+        val far = server.copy(host = "127.0.0.1:${cable.port}")
+        assertEquals(bytes.size.toLong(), client.size(far, pack))
         cable.cut()
-        assertArrayEquals("on a new connection", bytes, client.read(far, there, 0, bytes.size))
+        assertArrayEquals("on a new connection", bytes, client.read(far, pack, 0, bytes.size))
 
-        val stranger = Share.at("$server/packs", "sloth", "wrong")!!
-        val refused = assertThrows(IOException::class.java) { client.list(stranger, "") }
-        assertTrue(refused.message, refused.message!!.contains("password"))
-        val nowhere = Share.at("$server/nothing", "sloth", "slow-secret")!!
-        val unknown = assertThrows(IOException::class.java) { client.list(nowhere, "") }
+        val stranger = server.copy(password = "wrong")
+        for (path in listOf("", "packs")) {
+            val refused = assertThrows(IOException::class.java) { client.list(stranger, path) }
+            assertTrue(refused.message, refused.message!!.contains("password"))
+        }
+        val unknown = assertThrows(IOException::class.java) { client.list(server, "nothing") }
         assertTrue(unknown.message, unknown.message!!.contains("no share"))
-        assertThrows(OfflineException::class.java) { client.list(Share.at("127.0.0.1:1/packs", "", "")!!, "") }
+        assertThrows(OfflineException::class.java) { client.list(Server("127.0.0.1:1", "", ""), "") }
     }
 }
