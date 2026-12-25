@@ -120,6 +120,21 @@ class PhoneLayoutTest {
     }
 
     @Test
+    fun aPenOverAToolShowsItsName() {
+        val pen = Pen(compose)
+        val (first, second) = core.tools
+        for (tool in listOf(first, second)) {
+            pen.hoverOver("tool:${tool.id}")
+            settle()
+            compose.onNodeWithTag("hover-name").assertIsDisplayed()
+            compose.onNodeWithText(tool.name).assertIsDisplayed()
+        }
+        pen.hoverOver("map")
+        settle()
+        compose.onNodeWithTag("hover-name").assertDoesNotExist()
+    }
+
+    @Test
     fun onePanelShowsAtATime() {
         pickWall()
         press("levels")

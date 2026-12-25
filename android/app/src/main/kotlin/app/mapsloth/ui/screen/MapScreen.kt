@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +70,7 @@ import app.mapsloth.ui.CollectionPanel
 import app.mapsloth.ui.CommandPalette
 import app.mapsloth.ui.ConnectionsDialog
 import app.mapsloth.ui.ExportDialog
+import app.mapsloth.ui.HoverName
 import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
 import app.mapsloth.ui.MapCards
@@ -402,7 +405,7 @@ private fun title(tool: ToolInfo): String {
     return "${tool.name} (${key.uppercase()})"
 }
 
-/** The tools as a navigation rail, a line between their groups; the active one highlighted. A phone shows no names. */
+/** The tools as a navigation rail, a line between their groups; the active one highlighted. A phone shows names on hover. */
 @Composable
 private fun ToolRail(core: Core, window: MapWindow) {
     val low = lowScreen()
@@ -434,9 +437,10 @@ private fun ToolRail(core: Core, window: MapWindow) {
 private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
     val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     val low = lowScreen()
+    val touch = remember { MutableInteractionSource() }
     Column(
         Modifier.width(if (low) 48.dp else 80.dp).height(if (low) 44.dp else 64.dp).clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable(touch, ripple(), onClick = onClick)
             .testTag("tool:${tool.id}")
             .semantics {
                 role = Role.Tab
@@ -457,7 +461,10 @@ private fun RailItem(tool: ToolInfo, active: Boolean, onClick: () -> Unit) {
                 Text(tool.name.take(1), color = ink)
             }
         }
-        if (low) return@Column
+        if (low) {
+            HoverName(title(tool), touch)
+            return@Column
+        }
         Spacer(Modifier.height(4.dp))
         Text(tool.name, color = ink, style = MaterialTheme.typography.labelMedium, maxLines = 1)
     }
