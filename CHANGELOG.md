@@ -59,6 +59,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end, which costs battery.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
 - Android: a new search in the library shows its results from the top, and importing waits until a running import is done.
 - Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.
