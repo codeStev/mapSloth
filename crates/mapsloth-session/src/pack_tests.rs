@@ -236,7 +236,8 @@ fn a_pack_is_saved_to_its_file_and_exported_for_dungeondraft() {
     };
     assert_eq!(suggested, "Ruins.slothpack");
     answer_path(&mut f, "/packs/Ruins v1.2");
-    assert_eq!(view(&f).note, "Saved to /packs/Ruins v1.2.slothpack");
+    let file = Path::new("/packs").join("Ruins v1.2.slothpack");
+    assert_eq!(view(&f).note, format!("Saved to {}", file.display()));
     assert!(!view(&f).unsaved);
     f.send(Intent::EditPackImages(PackEdit::WallMounted(true)));
     assert!(view(&f).unsaved);
@@ -251,10 +252,13 @@ fn a_pack_is_saved_to_its_file_and_exported_for_dungeondraft() {
     let written = f.packs.written.lock().unwrap();
     let files: Vec<_> = written
         .iter()
-        .map(|(p, format, _)| (p.to_str().unwrap(), *format))
+        .map(|(p, format, _)| (p.as_path(), *format))
         .collect();
-    let own = ("/packs/Ruins v1.2.slothpack", PackFormat::Sloth);
-    let other = ("/packs/Ruins.dungeondraft_pack", PackFormat::Dungeondraft);
+    let own = (file.as_path(), PackFormat::Sloth);
+    let other = (
+        Path::new("/packs/Ruins.dungeondraft_pack"),
+        PackFormat::Dungeondraft,
+    );
     assert_eq!(files, [own, own, other]);
 }
 
