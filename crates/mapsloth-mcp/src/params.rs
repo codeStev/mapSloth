@@ -505,6 +505,61 @@ pub struct ExportMap {
     pub overwrite: Option<bool>,
 }
 
+/// A level to print.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrintLevel {
+    /// The level's name.
+    pub level: String,
+    /// "front" (default), "back" of the poster (printed on both sides), or
+    /// "overlay": cut-out pieces to lay on the level below it.
+    pub side: Option<String>,
+    /// Print its roof (Overhead layers) as a lift-off overlay instead of
+    /// on it. Default false.
+    pub roof_overlay: Option<bool>,
+}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PrintMap {
+    /// The PDF to write.
+    pub path: String,
+    /// The levels to print. Default: the current one.
+    pub levels: Option<Vec<PrintLevel>>,
+    /// One poster per level instead of all on one. Default false.
+    pub separate: Option<bool>,
+    /// The size of the glued poster, e.g. "A1" or "ANSI D". Default: the
+    /// smallest that fits.
+    pub poster: Option<String>,
+    /// The paper in the user's printer, e.g. "A4" (default) or "Letter".
+    pub paper: Option<String>,
+    /// Shrink or enlarge the map to fill the poster (without one: a single
+    /// sheet of paper), for maps not played on with miniatures.
+    pub fit: Option<bool>,
+    /// The size of a square in mm. Default 25.4 (one inch, for
+    /// miniatures).
+    pub square_mm: Option<f64>,
+    /// "colour" (default), "greyscale" or "ink_saving" (light greyscale).
+    pub colour: Option<String>,
+    /// 150, 200 or 300 (default) dots per inch.
+    pub dpi: Option<u32>,
+    /// Draw the grid. Default true.
+    pub grid: Option<bool>,
+    /// Draw walls as black lines. Default false.
+    pub wall_lines: Option<bool>,
+    /// Print each level's name below it. Default true.
+    pub names: Option<bool>,
+    /// The border the printer can't print on. Default 5.
+    pub margin_mm: Option<f64>,
+    /// How far sheets overlap for gluing. Default 10.
+    pub glue_mm: Option<f64>,
+    /// Both sides: the printer turns the paper over its short edge.
+    /// Default false (long edge).
+    pub flip_short_edge: Option<bool>,
+    /// Replace an existing file; ask the user first.
+    pub overwrite: Option<bool>,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendMap {

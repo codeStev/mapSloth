@@ -10,6 +10,7 @@ mod ground;
 mod layout;
 mod map;
 mod objects;
+mod print;
 
 use mapsloth_application::{
     arrange::{self, Arrange},
@@ -778,6 +779,7 @@ impl MapSlothMcp {
             + Self::layout_router()
             + Self::assets_router()
             + Self::files_router()
+            + Self::print_router()
     }
 }
 
