@@ -23,10 +23,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
-/**
- * A dialog with as much room as there is: all of a phone, a large card on a
- * tablet. The [content] gets everything below the one line of the bar.
- */
+/** A window with as much room as there is: all of a phone, a large card on a tablet. */
+@Composable
+internal fun RoomyWindow(
+    close: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val low = lowScreen()
+    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            if (low) modifier.fillMaxSize() else modifier.padding(32.dp).widthIn(max = 840.dp).fillMaxSize(),
+            shape = RoundedCornerShape(if (low) 0.dp else 28.dp),
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), content = content)
+        }
+    }
+}
+
+/** A [RoomyWindow] whose [content] gets everything below the one line of the bar. */
 @Composable
 internal fun RoomyDialog(
     title: String,
@@ -36,32 +51,24 @@ internal fun RoomyDialog(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val low = lowScreen()
-    Dialog(close, DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(
-            if (low) Modifier.fillMaxSize() else Modifier.padding(32.dp).widthIn(max = 840.dp).fillMaxSize(),
-            shape = RoundedCornerShape(if (low) 0.dp else 28.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) {
-                        IconButton(onBack, Modifier.testTag("dialog-up")) {
-                            Icon(pathIcon(AppIcons.BACK), contentDescription = "Up")
-                        }
-                    }
-                    Text(
-                        title,
-                        Modifier.weight(1f).padding(horizontal = 8.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        // The end of a path says where one is.
-                        overflow = TextOverflow.StartEllipsis,
-                    )
-                    TextButton(close, Modifier.testTag(closeTag)) { Text("Close") }
-                    actions()
+    RoomyWindow(close) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onBack, Modifier.testTag("dialog-up")) {
+                    Icon(pathIcon(AppIcons.BACK), contentDescription = "Up")
                 }
-                content()
             }
+            Text(
+                title,
+                Modifier.weight(1f).padding(horizontal = 8.dp),
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                // The end of a path says where one is.
+                overflow = TextOverflow.StartEllipsis,
+            )
+            TextButton(close, Modifier.testTag(closeTag)) { Text("Close") }
+            actions()
         }
+        content()
     }
 }
