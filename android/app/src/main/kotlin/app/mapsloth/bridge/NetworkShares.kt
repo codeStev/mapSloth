@@ -18,6 +18,9 @@ private const val SMB_PORT = "445"
 /** How long an unreachable server isn't asked again: each try takes seconds, and a map has many images. */
 private const val PAUSE_MILLIS = 30_000L
 
+/** How long a server that didn't answer gets before it counts as unreachable: Wi-Fi drops out for moments. */
+private const val HICCUP_MILLIS = 2_000L
+
 /** A server the user connected to, and what was imported from it: paths of folders and packs. */
 data class KnownServer(val server: Server, val places: List<String>)
 
@@ -200,7 +203,7 @@ class NetworkShares(
             throw OfflineException("${server.host} can't be reached")
         }
         try {
-            return ask(server, path).also { offline.remove(server.host) }
+            return patiently { ask(server, path) }.also { offline.remove(server.host) }
         } catch (e: OfflineException) {
             if (offline.put(server.host, SystemClock.elapsedRealtime()) == null) {
                 say(
@@ -210,6 +213,14 @@ class NetworkShares(
             }
             throw e
         }
+    }
+
+    /** Asks once more after a moment if the server can't be reached: an import would fail for all packs left. */
+    private fun <T> patiently(ask: () -> T): T = try {
+        ask()
+    } catch (_: OfflineException) {
+        Thread.sleep(HICCUP_MILLIS)
+        ask()
     }
 
     private fun located(address: String): Pair<Server, String> = all.firstNotNullOfOrNull { known ->
