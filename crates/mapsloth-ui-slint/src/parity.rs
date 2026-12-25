@@ -89,6 +89,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::PickPrintMap => "print.rs",
         Intent::DropPrintMap => "print.rs",
         Intent::SavePrint(..) => "print.rs",
+        Intent::PrintNow { .. } => "print.rs",
         Intent::VttOpened(..) => "vtt.rs",
         Intent::VttTargetChanged(..) => "vtt.rs",
         Intent::VttRefresh => "vtt.rs",
@@ -168,6 +169,7 @@ fn event(event: &Event) -> &'static str {
         Event::Exported { .. } => "files.rs",
         Event::AskRemoveTerrain { .. } => "files.rs",
         Event::PreviewSound(..) => "files.rs",
+        Event::PrintReady(..) => "intents.rs",
         Event::Error { .. } => "files.rs",
     }
 }
@@ -355,6 +357,17 @@ fn print_row(v: PrintRow) {
         has_roof,
     } = v;
     let _ = (name, role, roles, roof, has_roof);
+}
+
+/// Every field of [`PrintFile`] the desktop hands on.
+fn print_file(v: PrintFile) {
+    let PrintFile {
+        file,
+        paper,
+        two_sided,
+        short_edge,
+    } = v;
+    let _ = (file, paper, two_sided, short_edge);
 }
 
 /// Every field of [`PrintPreview`] the desktop shows.

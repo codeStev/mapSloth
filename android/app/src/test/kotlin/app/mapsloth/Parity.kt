@@ -88,6 +88,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     Intent.PickPrintMap -> "PrintPanel.kt"
     Intent.DropPrintMap -> "PrintPanel.kt"
     is Intent.SavePrint -> "Print.kt"
+    is Intent.PrintNow -> "Print.kt"
     is Intent.VttOpened -> "Vtt.kt"
     is Intent.VttTargetChanged -> "Vtt.kt"
     Intent.VttRefresh -> "SendDialog.kt"
@@ -165,5 +166,6 @@ fun eventHandledIn(event: Event): String = when (event) {
     is Event.Exported -> "Questions.kt"
     is Event.AskRemoveTerrain -> "Questions.kt"
     is Event.PreviewSound -> "Core.kt"
+    is Event.PrintReady -> "Core.kt"
     is Event.Error -> "Questions.kt"
 }

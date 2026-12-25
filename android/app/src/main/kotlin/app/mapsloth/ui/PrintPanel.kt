@@ -55,11 +55,11 @@ fun PrintPanel(core: Core, view: PrintView, modifier: Modifier = Modifier) {
             view.preview?.summary.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(print::leave, Modifier.testTag("print-leave")) { Text("Back to map") }
-                Button(
-                    print::save,
-                    Modifier.testTag("print-save"),
-                    enabled = view.preview != null && !view.saving,
-                ) { Text(if (view.saving) "Saving…" else "Save PDF…") }
+                val ready = view.preview != null && !view.saving
+                OutlinedButton(print::save, Modifier.testTag("print-save"), enabled = ready) {
+                    Text(if (view.saving) "Writing…" else "Save PDF…")
+                }
+                Button(print::now, Modifier.testTag("print-now"), enabled = ready) { Text("Print…") }
             }
         }
     }

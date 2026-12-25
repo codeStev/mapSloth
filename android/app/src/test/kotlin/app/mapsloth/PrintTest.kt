@@ -2,6 +2,7 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import android.print.PrintAttributes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
+import app.mapsloth.bridge.PrintPaper
+import app.mapsloth.platform.attributes
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertEquals
@@ -39,10 +42,18 @@ class PrintTest {
 
     private var printed: File? = null
 
+    private var paper: PrintPaper? = null
+
     @Before
     fun open() {
         val files = ApplicationProvider.getApplicationContext<Context>().filesDir
-        core = testCore(files, tmp.newFolder("maps"), testOutputs(printer = { printed = it }))
+        core = testCore(
+            files, tmp.newFolder("maps"),
+            testOutputs(printer = { pdf, on ->
+                printed = pdf
+                paper = on
+            })
+        )
         compose.setContent { MapSlothTheme { App(core) } }
         press("new-map")
         // A small poster, soon written.
@@ -78,6 +89,22 @@ class PrintTest {
         press("export-done")
         press("print-leave")
         compose.onNodeWithTag("map").assertExists()
+    }
+
+    @Test
+    fun thePrintDialogOpensWithThePaperChosen() {
+        press("more")
+        press("print")
+        waitUntil { preview() != null }
+        press("print-now")
+        waitUntil { printed != null }
+        assertEquals("%PDF", printed!!.readBytes().decodeToString(0, 4))
+        assertEquals(PrintPaper(210.0, 297.0, twoSided = false, shortEdge = false), paper)
+        val chosen = attributes(paper)
+        assertEquals(PrintAttributes.MediaSize.ISO_A4, chosen.mediaSize)
+        assertEquals(PrintAttributes.DUPLEX_MODE_NONE, chosen.duplexMode)
+        // Nothing to answer: the app shows print mode as before.
+        assertTrue(core.questions.isEmpty())
     }
 
     private fun preview() = core.print.view?.takeIf { !it.busy }?.preview

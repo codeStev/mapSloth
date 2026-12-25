@@ -12,7 +12,10 @@ import app.mapsloth.bridge.SoundPlayer
 import java.io.File
 
 /** Prints and shares with what is given, silently. */
-fun testOutputs(printer: Printer = Printer {}, sharer: Sharer = Sharer {}) = Outputs(printer, sharer, SoundPlayer {})
+fun testOutputs(
+    printer: Printer = Printer { _, _ -> },
+    sharer: Sharer = Sharer {}
+) = Outputs(printer, sharer, SoundPlayer {})
 
 /** A core with its files in [files] and maps in [folder], on a device that keeps nothing. */
 fun testCore(

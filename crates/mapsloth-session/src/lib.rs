@@ -71,6 +71,7 @@ pub mod app {
             AssetLocation, AssetLookup, AssetQuery, AssetSummary, CollectionStore, DecodedImage,
             IdGenerator, Marks, NoAssets, PrefabStore, RecoveryStore, SceneRepository, Viewport,
         },
+        print::paper::Paper,
         secrets::{Kept, MemorySecretStore, Secret, SecretError, SecretStore},
         selection::{Selection, SelectionColor},
         settings::{Settings, SettingsStore},
@@ -113,7 +114,7 @@ use mapsloth_plugin_api::{
 pub use marks::NoteMark;
 pub use portals::{PortalLink, PortalMarker, PortalView};
 pub use print::{
-    PrintForm, PrintPreview, PrintRow,
+    PrintFile, PrintForm, PrintPreview, PrintRow,
     preview::{Composed, PagePlace, PageStroke, PageText},
     print_pieces, print_result_sizes,
 };
@@ -352,6 +353,14 @@ pub enum Intent {
     DropPrintMap,
     /// Save the print (asks where).
     SavePrint(PrintForm),
+    /// Write the print into `folder`, for a printer
+    /// ([`Event::PrintReady`]).
+    PrintNow {
+        /// What the panel asks for.
+        form: PrintForm,
+        /// Where the UI keeps files on their way to a printer.
+        folder: PathBuf,
+    },
     /// The send dialog opened on target `target` (0: File, then the
     /// connections; the UI keeps which one is chosen).
     VttOpened(usize),
@@ -537,7 +546,7 @@ pub enum SaveChoice {
 }
 
 /// Something the UI shows, or asks the user.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Event {
     /// Ask whether to save the changes to map `map` first; answer with
@@ -649,6 +658,8 @@ pub enum Event {
         /// The files, all in the export's own folder.
         files: Vec<PathBuf>,
     },
+    /// A print is written: hand it to a printer.
+    PrintReady(PrintFile),
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].
     AskRemoveTerrain {
@@ -1048,6 +1059,7 @@ impl Session {
             Intent::PickPrintMap => self.pick_print_map(),
             Intent::DropPrintMap => self.drop_print_map(),
             Intent::SavePrint(form) => self.save_print(form),
+            Intent::PrintNow { form, folder } => self.print_now(form, &folder),
             Intent::VttOpened(target) => self.vtt_opened(target),
             Intent::VttTargetChanged(target) => self.vtt_target_changed(target),
             Intent::VttRefresh => self.vtt_refresh(),
