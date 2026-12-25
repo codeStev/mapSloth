@@ -159,6 +159,25 @@ pub fn surfaces(
 /// Mixed into a level's id for its surface region's id.
 const SURFACE_ID: u64 = 0x5355_5246_4143_4500;
 
+/// What the region of `p` does.
+fn behavior(p: &Portal, kind: &str, system: Value) -> Value {
+    json!({ "name": p.label, "type": kind, "system": system,
+            // Only the GM moves tokens: off until switched on.
+            "disabled": !p.active || p.trigger == Trigger::Gm })
+}
+
+/// `p` moves tokens to region `to` of the scene with id `scene`.
+pub fn teleport(p: &Portal, scene: &str, to: &str) -> Value {
+    behavior(
+        p,
+        "teleportToken",
+        json!({
+            "destinations": [format!("Scene.{scene}.Region.{to}")],
+            "choice": p.trigger == Trigger::Interact,
+        }),
+    )
+}
+
 /// Portals as regions (Foundry v14): stairs with both ends at the same spot
 /// on two levels become one Change Level region on both; other same-map
 /// links become Teleport Token regions pointing at each other; links to
@@ -177,21 +196,7 @@ pub fn portals(
                 "rotation": 0, "hole": false })
     };
     let info = |id: LevelId| levels.iter().map(|l| &l.info).find(|i| i.id == id);
-    let behavior = |p: &Portal, kind: &str, system: Value| {
-        json!({ "name": p.label, "type": kind, "system": system,
-                // Only the GM moves tokens: off until switched on.
-                "disabled": !p.active || p.trigger == Trigger::Gm })
-    };
-    let teleport = |p: &Portal, to: &str| {
-        behavior(
-            p,
-            "teleportToken",
-            json!({
-                "destinations": [format!("Scene.{scene_id}.Region.{to}")],
-                "choice": p.trigger == Trigger::Interact,
-            }),
-        )
-    };
+    let teleport = |p: &Portal, to: &str| teleport(p, scene_id, to);
     let mut out = Vec::new();
     for p in &scene.portals {
         let start = doc_id(p.anchor.id.0);

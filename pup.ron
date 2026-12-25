@@ -863,7 +863,7 @@
         )),
         Module((
             name: "hexagonal::assert_12",
-            matches: AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_file(::|$)"))),
+            matches: AndMatches(AndMatches(Module("^(mapsloth_|sloth_format)"), NotMatch(Module("^mapsloth_adapter_file(::|$)"))), NotMatch(Module("^mapsloth_adapter_assets(::|$)"))),
             rules: [
                 RestrictImports(
                     allowed_only: None,
@@ -970,6 +970,20 @@
             matches: ImplementsTrait("^mapsloth_application::secrets::SecretStore$"),
             rules: [
                 MustBeNamed("^.*SecretStore$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_15",
+            matches: ImplementsTrait("^mapsloth_application::pack_builder::PackBuilder$"),
+            rules: [
+                MustBeNamed("^.*PackBuilder$", Error),
+            ],
+        )),
+        Struct((
+            name: "naming::assert_16",
+            matches: ImplementsTrait("^mapsloth_plugin_api::(.*::)?MapPackager$"),
+            rules: [
+                MustBeNamed("^.*MapPackager$", Error),
             ],
         )),
         Module((

@@ -21,7 +21,7 @@ const COLLECTIONS: [(&str, &str); 5] = [
 /// The scene data marked as MapSloth's (ADR-0073): every embedded
 /// document carries `flags.mapsloth.hash`, a hash of its data; walls and
 /// lights without an id get one from that hash, so unchanged ones keep it.
-pub(super) fn marked(mut document: Value) -> Value {
+pub(crate) fn marked(mut document: Value) -> Value {
     for (collection, _) in COLLECTIONS {
         let Some(docs) = document[collection].as_array_mut() else {
             continue;
@@ -127,7 +127,7 @@ fn content_hash(doc: &Map<String, Value>) -> String {
 }
 
 /// FNV-1a, 64 bits: stable across runs and builds.
-pub(super) fn fnv(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })
@@ -190,7 +190,7 @@ pub(super) fn sources(scene: &Value) -> HashSet<String> {
 }
 
 /// Replaces image source `from` by `to` wherever `document` names it.
-pub(super) fn rename_source(document: &mut Value, from: &str, to: &str) {
+pub(crate) fn rename_source(document: &mut Value, from: &str, to: &str) {
     match document {
         Value::String(s) if s == from => *s = to.to_string(),
         Value::Array(items) => items.iter_mut().for_each(|v| rename_source(v, from, to)),

@@ -17,6 +17,7 @@ DEFINE COMPONENT Exporter AS mapsloth_plugin_api::Exporter
 DEFINE COMPONENT Importer AS mapsloth_plugin_api::Importer
 DEFINE COMPONENT Service AS mapsloth_plugin_api::Service
 DEFINE COMPONENT VttLink AS mapsloth_plugin_api::VttLink
+DEFINE COMPONENT MapPackager AS mapsloth_plugin_api::MapPackager
 DEFINE COMPONENT PrintWriter AS mapsloth_plugin_api::PrintWriter
 ASSERT(CLASSES that implement Command are named *Command)
 ASSERT(CLASSES that implement SceneRepository are named *SceneRepository)
@@ -33,3 +34,4 @@ ASSERT(CLASSES that implement PrintWriter are named *PrintWriter)
 ASSERT(CLASSES that implement CollectionStore are named *CollectionStore)
 ASSERT(CLASSES that implement SecretStore are named *SecretStore)
 ASSERT(CLASSES that implement PackBuilder are named *PackBuilder)
+ASSERT(CLASSES that implement MapPackager are named *MapPackager)

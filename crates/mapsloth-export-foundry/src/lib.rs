@@ -6,7 +6,9 @@
 //! per segment (door spans become door walls), lights become ambient
 //! lights. Coordinates are pixels; light radii are in the grid's units.
 
+mod leveldb;
 mod link;
+mod packager;
 mod regions;
 mod scene;
 mod tiles;
@@ -27,6 +29,7 @@ use mapsloth_application::{
 use mapsloth_domain::scene::{ContentHash, Scene};
 use mapsloth_image_encoding::{encode, fitting};
 use mapsloth_plugin_api::{ExportError, Exporter, ImageFormat, VttData, level_path, level_paths};
+pub use packager::FoundryMapPackager;
 pub use scene::{FOUNDRY_CORE_VERSION, foundry};
 use walls::DoorTextures;
 
