@@ -35,7 +35,7 @@ The first option each time.
 
 ## Consequences
 - Mods in any language with component tooling (Rust, C, Go, JavaScript, Python), one file for all platforms.
-- `wasmtime` adds about 40 crates and some megabytes to the app, and needs updating for its security fixes; each release is supported for a limited time.
+- `wasmtime` adds about 40 crates and some megabytes to the app, and needs updating for its security fixes. We use its long-term releases (every twelfth: now 48), which get fixes for two years; `cargo deny` tells when one is out.
 - A mod sees a simplified map: terrain, liquids, portals and prefabs aren't in 1.0.
 - Mods aren't signed; the author named is what the file says. The sandbox, not trust, is the protection.
 - There is no place yet to find mods.

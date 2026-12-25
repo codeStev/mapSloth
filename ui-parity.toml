@@ -103,11 +103,6 @@ platform = "android"
 reason = "The palette's rows carry it (PaletteRow.detail); a menu on a tablet has no use for the keys it names."
 
 [[difference]]
-item = "Command.group"
-platform = "android"
-reason = "The palette's rows carry it (PaletteRow.group); the menu shows commands of one group only."
-
-[[difference]]
 item = "ToolInfo.is_brush"
 platform = "android"
 reason = "The Rust bridge uses it (the vision preview keeps its place while brushing)."
