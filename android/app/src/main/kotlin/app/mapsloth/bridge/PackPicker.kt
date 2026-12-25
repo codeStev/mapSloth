@@ -33,7 +33,7 @@ class PackPicker(private val folder: File, private val files: PackFiles, private
             note = if (chosen == null) {
                 "No packs in Documents/MapSloth yet: copy them there, or use Choose packs…"
             } else {
-                "Those are no Dungeondraft packs (${extensions.joinToString { ".$it" }})."
+                "Those are no packs (${extensions.joinToString { ".$it" }})."
             }
         }
         return packs

@@ -47,6 +47,7 @@ fun Questions(core: Core) {
             is PathRequest.Export -> {}
         }
         is Event.AskMaps -> PickMapsDialog(core, question.filter.extensions.first())
+        is Event.AskImages -> PickImagesDialog(core)
         is Event.Error -> AlertDialog(
             onDismissRequest = { core.questions.removeFirstOrNull() },
             title = { Text(question.title) },

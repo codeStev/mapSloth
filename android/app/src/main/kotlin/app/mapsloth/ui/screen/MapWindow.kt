@@ -44,6 +44,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
         "print" to { core.print.enter() },
         "vtt-update" to { core.updateInVtt() },
         "vtt-connections" to { core.vtt.openConnections() },
+        "pack-builder" to { core.buildingPack = true },
         "check" to { right = RightPanel.CHECKLIST },
         "undo" to { send(Intent.Undo) },
         "redo" to { send(Intent.Redo) },

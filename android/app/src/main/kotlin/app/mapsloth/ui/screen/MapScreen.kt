@@ -82,6 +82,7 @@ import app.mapsloth.ui.MoreMenu
 import app.mapsloth.ui.NamedIconButton
 import app.mapsloth.ui.NewMapDialog
 import app.mapsloth.ui.NoteMarks
+import app.mapsloth.ui.PackBuilderDialog
 import app.mapsloth.ui.PaletteRow
 import app.mapsloth.ui.PanelColumn
 import app.mapsloth.ui.PanelParts
@@ -159,6 +160,7 @@ private fun Dialogs(core: Core, window: MapWindow) {
         }
     }
     if (core.vtt.connecting) ConnectionsDialog(core)
+    if (core.buildingPack) PackBuilderDialog(core)
 }
 
 /** What a panel shows below the tool's widgets: the selection's colour, the selected portal's link, the asset's file. */

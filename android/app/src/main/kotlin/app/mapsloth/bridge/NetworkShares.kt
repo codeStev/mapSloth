@@ -123,7 +123,7 @@ class NetworkShares(
             packs = withContext(io) { places.flatMap { packsAt(server, it) } }.distinct()
             offline.remove(server.host)
             if (packs.isEmpty()) {
-                note = "There are no Dungeondraft packs ($PACK)."
+                note = "There are no packs (${PACKS.joinToString()})."
             } else {
                 keep(all.map { if (it.server.host == server.host) it.copy(places = joined(it.places, places)) else it })
                 found(packs.map(server::address))
@@ -134,7 +134,7 @@ class NetworkShares(
 
     /** The packs at [place], none if it was moved away since. */
     private fun packsAt(server: Server, place: String): List<String> = try {
-        if (place.endsWith(PACK, ignoreCase = true)) listOf(place) else client.find(server, place, PACK)
+        if (isPack(place)) listOf(place) else client.find(server, place, PACKS)
     } catch (_: FileNotFoundException) {
         emptyList()
     }

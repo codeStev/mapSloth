@@ -5,8 +5,11 @@ import java.io.IOException
 /** How the address of a file on a network share starts. */
 internal const val SMB = "smb://"
 
-/** How the name of a Dungeondraft pack ends. */
-internal const val PACK = ".dungeondraft_pack"
+/** How the names of packs end: Dungeondraft's, and MapSloth's own (ADR-0131). */
+internal val PACKS = listOf(".dungeondraft_pack", ".slothpack")
+
+/** Whether [name] is one of a pack. */
+internal fun isPack(name: String): Boolean = PACKS.any { name.endsWith(it, ignoreCase = true) }
 
 /** A server with network shares, and the login for it (ADR-0117). */
 data class Server(
@@ -29,7 +32,7 @@ data class Server(
 /** What lies in a folder of a server: another folder (or share), or a file. */
 data class ShareEntry(val name: String, val path: String, val folder: Boolean) {
     /** Whether it can be imported by itself. */
-    val pack: Boolean = !folder && name.endsWith(PACK, ignoreCase = true)
+    val pack: Boolean = !folder && isPack(name)
 }
 
 /** The server can't be reached. */
@@ -47,9 +50,9 @@ interface ShareClient {
     @Throws(IOException::class)
     fun list(server: Server, path: String): List<ShareEntry>
 
-    /** The paths of the files at [path] whose name ends in [extension], in subfolders too. */
+    /** The paths of the files at [path] whose name ends in one of [extensions], in subfolders too. */
     @Throws(IOException::class)
-    fun find(server: Server, path: String, extension: String): List<String>
+    fun find(server: Server, path: String, extensions: List<String>): List<String>
 
     /** The length in bytes of the file at [path]. */
     @Throws(IOException::class)

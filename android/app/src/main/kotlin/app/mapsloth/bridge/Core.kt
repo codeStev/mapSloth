@@ -32,6 +32,7 @@ import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.MapCard
 import uniffi.mapsloth_session.NoteMark
 import uniffi.mapsloth_session.PaletteRow
+import uniffi.mapsloth_session.PackView
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.Pixels
 import uniffi.mapsloth_session.Point
@@ -164,6 +165,17 @@ class Core(
     var levels by mutableStateOf<LevelsView?>(null)
         private set
 
+    /** The pack builder is open (ADR-0131). */
+    var buildingPack by mutableStateOf(false)
+
+    /** The pack in it, as last shown. */
+    var pack by mutableStateOf<PackView?>(null)
+        private set
+
+    /** The first image picked in it. */
+    var packPicture by mutableStateOf<Pixels?>(null)
+        private set
+
     /** The open map collection (ADR-0119). */
     var collection by mutableStateOf<CollectionView?>(null)
         private set
@@ -256,10 +268,13 @@ class Core(
     /** A map to open once the session asks which one. */
     private var opening: String? = null
 
-    /** Where a file with [extension] is saved: maps and collections in the shared folder, prints with the exports. */
-    fun saveFolder(
-        extension: String
-    ): File = if (extension == MAP || extension == COLLECTION) folder else exports.folder
+    /** Where a file with [extension] is saved: maps and collections in the shared folder, packs in one in there. */
+    fun saveFolder(extension: String): File = when {
+        extension == MAP || extension == COLLECTION -> folder
+        PACKS.any { it == ".$extension" } -> File(folder, "Packs").apply { mkdirs() }
+        // Prints.
+        else -> exports.folder
+    }
 
     /** An export is running. */
     var exporting by mutableStateOf(false)
@@ -457,6 +472,9 @@ class Core(
     /** The folders with images in the shared folder, the exports left out (reads files: not on the main thread). */
     fun imageFolders(): List<File> = imageFolders(folder, exports.folder)
 
+    /** The images in the shared folder, the exports left out (reads files: not on the main thread). */
+    fun images(): List<File> = images(folder, exports.folder)
+
     /** Where grid point ([x], [y]) is on the map view, in logical pixels. */
     fun screenPoint(x: Double, y: Double): Point = session.screenPoint(x, y)
 
@@ -518,6 +536,10 @@ class Core(
         }
         levels = session.levels()
         collection = session.collection()
+        if (buildingPack) {
+            pack = session.pack()
+            packPicture = session.packPicture()
+        }
         exporting = session.exporting()
         switches = session.switches()
         mapInfo = session.mapInfo()

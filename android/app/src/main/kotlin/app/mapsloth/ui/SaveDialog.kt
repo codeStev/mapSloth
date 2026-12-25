@@ -33,8 +33,13 @@ const val NOT_A_NAME = "A file can't have this name (not empty or very long, no 
 fun SaveDialog(core: Core, request: PathRequest.Save) {
     val extension = request.filter.extensions.first()
     val folder = core.saveFolder(extension)
-    // Maps and collections; a print goes with the exports, where Share and Print find it.
-    val map = folder == core.folder
+    // A print goes with the exports, where Share and Print find it.
+    val (title, place) = when (extension) {
+        "slothmap" -> "Save the map" to ""
+        "slothcollection" -> "Save the collection" to ""
+        "pdf" -> "Save the print" to "/Exports"
+        else -> "Save the pack" to "/Packs"
+    }
     var name by remember(request) { mutableStateOf(freeName(folder, request.suggested, extension)) }
     val file: File? = mapFile(folder, name, extension)
     val taken = file?.exists() == true
@@ -42,13 +47,7 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
     AlertDialog(
         onDismissRequest = { core.answer(Answer.Path(null)) },
         title = {
-            Text(
-                when {
-                    !map -> "Save the print"
-                    extension == "slothmap" -> "Save the map"
-                    else -> "Save the collection"
-                },
-            )
+            Text(title)
         },
         text = {
             OutlinedTextField(
@@ -60,8 +59,7 @@ fun SaveDialog(core: Core, request: PathRequest.Save) {
                         when {
                             file == null -> NOT_A_NAME
                             taken -> "There is a file with this name already: saving replaces it."
-                            map -> "Saved in Documents/MapSloth"
-                            else -> "Saved in Documents/MapSloth/Exports"
+                            else -> "Saved in Documents/MapSloth$place"
                         },
                     )
                 },

@@ -16,6 +16,7 @@ internal fun more(core: Core, window: MapWindow): List<MenuEntry> = listOfNotNul
     MenuEntry("commands", "Find a command…") { window.commands = true },
     entry(core, "save-as", "save-as"),
     MenuEntry("collection-panel", "Map collection…") { window.right = RightPanel.COLLECTION },
+    entry(core, "pack-builder", "pack-builder"),
     MenuEntry("send", "Send to Foundry VTT…") { core.vtt.openSend() },
     entry(core, "send-update", "vtt-update"),
     entry(core, "connections", "vtt-connections"),

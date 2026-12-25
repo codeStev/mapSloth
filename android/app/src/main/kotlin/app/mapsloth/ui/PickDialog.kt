@@ -39,13 +39,12 @@ private fun files(core: Core, extension: String) = core.files(extension).map {
 @Composable
 fun PickFileDialog(core: Core, request: PathRequest.Open) {
     val extension = request.filters.first().extensions.first()
-    val map = extension == "slothmap"
-    PickDialog(
-        core,
-        if (map) "Pick a map" else "Open a collection",
-        if (map) "No maps in Documents/MapSloth yet." else "No collections in Documents/MapSloth yet.",
-        if (map) "pick-map" else "pick-collection",
-    ) { files(core, extension) }
+    val (title, what, tag) = when (extension) {
+        "slothmap" -> Triple("Pick a map", "maps", "pick-map")
+        "slothpack" -> Triple("Open a pack", "own packs", "pick-pack")
+        else -> Triple("Open a collection", "collections", "pick-collection")
+    }
+    PickDialog(core, title, "No $what in Documents/MapSloth yet.", tag) { files(core, extension) }
 }
 
 /** Asks for maps in the shared folder to add to the collection. */
@@ -88,7 +87,7 @@ fun PickMapsDialog(core: Core, extension: String) {
 @Composable
 fun PickFolderDialog(core: Core) = PickDialog(
     core,
-    "Import a folder of images",
+    "Choose a folder of images",
     "No folders with images in Documents/MapSloth yet: copy one there first.",
     "pick-folder",
 ) {

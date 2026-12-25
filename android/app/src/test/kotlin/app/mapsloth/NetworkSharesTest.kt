@@ -79,8 +79,8 @@ private class FakeServer(private val files: File) : ShareClient {
         return folder.listFiles().orEmpty().map { ShareEntry(it.name, path(it), it.isDirectory) }
     }
 
-    override fun find(server: Server, path: String, extension: String): List<String> =
-        file(server, path).walk().filter { it.name.endsWith(extension) }.map(::path).sorted().toList()
+    override fun find(server: Server, path: String, extensions: List<String>): List<String> =
+        file(server, path).walk().filter { file -> extensions.any { file.name.endsWith(it) } }.map(::path).sorted().toList()
 
     override fun size(server: Server, path: String): Long = file(server, path).length()
 
@@ -315,7 +315,7 @@ class NetworkSharesTest {
             listOf(ShareEntry("scenario pack.dungeondraft_pack", pack, folder = false)),
             client.list(server, "packs/deep/er"),
         )
-        assertEquals(listOf(pack), client.find(server, "packs", ".dungeondraft_pack"))
+        assertEquals(listOf(pack), client.find(server, "packs", listOf(".dungeondraft_pack")))
         val bytes = scenarioPack.readBytes()
         assertEquals(bytes.size.toLong(), client.size(server, pack))
         assertArrayEquals(bytes, client.read(server, pack, 0, bytes.size))
