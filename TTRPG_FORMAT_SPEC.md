@@ -218,7 +218,9 @@ history.json                                       # optional version history
   "styles": { "walls": [], "doors": [], "lights": [], "fluids": [], "terrain": [], "paths": [] }
 }
 ```
-`license.allows` is machine-readable. Exporters must enforce it (bake instead of embed when `embedInSharedFiles` is false).
+`license.allows` is machine-readable. A tool that would put pack images into shared files as they are must bake them instead when `embedInSharedFiles` is false.
+
+Images (`assets/…`) are stored in the zip **uncompressed** (method *stored*): they are compressed formats already, and readers use them in place, as ranges of the file. `pack.json` may be compressed.
 
 ### Asset entry
 ```json
@@ -228,6 +230,8 @@ history.json                                       # optional version history
   "tileable": false, "colorMask": "sha256-…" | null,
   "variants": ["sha256-…"], "origin": { "path": "original/path/in/source.png" } }
 ```
+`origin.path` is where the image lies in the pack as browsed (`textures/<folder>/<name>.<ext>`, the folders named as in a Dungeondraft pack). The tags `Colorable` and `Wall Mounted` mark images to be coloured and objects that snap to walls.
+
 An end's `asset` is an image filling its area, turned by its `facing` (stairs, a ladder, a trapdoor; ADR-0066).
 
 ### Typed styles (assets with semantics)
