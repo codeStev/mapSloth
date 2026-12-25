@@ -157,7 +157,7 @@ Floors and ground areas covered with a repeating texture, on raster layers, in d
 { "id": "uuid", "layer": "layer-id", "polygon": [[0,0],[12,0],[12,8],[0,8]], "holes": [],
   "texture": "sha256-…", "scale": 1.0, "tint": "#ffffff" }
 ```
-`scale` 1.0 repeats the texture at its native size (256 px per grid cell). `holes` is reserved.
+`scale` 1.0 repeats the texture at its native size (256 px per grid cell). Optional `rotation` turns the texture (not the outline) around the map's origin, in degrees clockwise, and `shade` (0 to 1) draws it darker, multiplied after the tint (ADR-0124); both are 0 when left out. `holes` is reserved.
 
 ### Fluids
 ```json

@@ -455,6 +455,8 @@ fn fill(f: &FillDto) -> Result<Fill> {
         texture: ContentHash::parse(&f.texture)
             .ok_or_else(|| format!("invalid texture hash {:?}", f.texture))?,
         scale: f.scale,
+        rotation: f.rotation,
+        shade: f.shade.clamp(0.0, 1.0),
         tint: f.tint.as_deref().and_then(Color::from_hex),
         opaque: opaque(f.extra.clone()),
     })
@@ -1021,6 +1023,8 @@ fn fill_dto(f: &Fill) -> Result<FillDto> {
         polygon: f.polygon.iter().map(|p| [p.x, p.y]).collect(),
         texture: f.texture.as_str().to_string(),
         scale: f.scale,
+        rotation: f.rotation,
+        shade: f.shade,
         tint: f.tint.map(Color::to_hex),
         extra: extra(&f.opaque)?,
     })

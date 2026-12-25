@@ -21,6 +21,12 @@ pub struct Fill {
     pub texture: ContentHash,
     /// Texture scale: 1.0 repeats the texture at its native size.
     pub scale: f64,
+    /// How far the texture is turned, in degrees clockwise (the outline
+    /// stays), e.g. roof tiles along their ridge.
+    pub rotation: f64,
+    /// How much darker the texture is drawn: 0.0 as it is, 1.0 black. Unlike
+    /// `tint` it keeps the texture's colours (a roof side in the shade).
+    pub shade: f64,
     /// Color multiplied onto the texture.
     pub tint: Option<Color>,
     /// File content not modeled by the domain (e.g. `holes`).
@@ -68,6 +74,8 @@ mod tests {
             polygon,
             texture: ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap(),
             scale: 1.0,
+            rotation: 0.0,
+            shade: 0.0,
             tint: None,
             opaque: Opaque::default(),
         }

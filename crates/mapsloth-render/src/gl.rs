@@ -270,18 +270,24 @@ layout(location = 2) in vec2 uv_size;
 layout(location = 3) in vec2 tile;
 layout(location = 4) in float layer;
 layout(location = 5) in vec4 color;
+layout(location = 6) in vec2 turn_light;
 out vec2 v_tiles;
 flat out vec2 v_uv_min;
 flat out vec2 v_uv_size;
 flat out float v_layer;
 flat out vec4 v_color;
+flat out float v_light;
 void main() {
     gl_Position = to_clip(world);
-    v_tiles = world / tile;
+    // Turned back into the texture's own directions.
+    float s = sin(turn_light.x);
+    float c = cos(turn_light.x);
+    v_tiles = vec2(world.x * c + world.y * s, world.y * c - world.x * s) / tile;
     v_uv_min = uv_min;
     v_uv_size = uv_size;
     v_layer = layer;
     v_color = color;
+    v_light = turn_light.y;
 }
 "#;
 const FILL_FS: &str = r#"
@@ -291,13 +297,14 @@ flat in vec2 v_uv_min;
 flat in vec2 v_uv_size;
 flat in float v_layer;
 flat in vec4 v_color;
+flat in float v_light;
 out vec4 o;
 void main() {
     if (v_layer < 0.0) {
         // Texture not loaded yet: a soft checkerboard.
         vec2 cell = floor(v_tiles * 2.0);
         float check = mod(cell.x + cell.y, 2.0);
-        o = v_color * (0.75 + 0.25 * check);
+        o = vec4(v_color.rgb * v_light, v_color.a) * (0.75 + 0.25 * check);
         return;
     }
     // Stay half a texel inside the slot so filtering never reads neighbors.
@@ -311,7 +318,7 @@ void main() {
     // masks alike take the tint (their brightest channel is the shade).
     vec3 rgb = t.rgb;
     if (any(notEqual(v_color.rgb, vec3(v_color.a)))) rgb = vec3(max(t.r, max(t.g, t.b)));
-    o = vec4(rgb * t.a, t.a) * v_color;
+    o = vec4(rgb * t.a * v_light, t.a) * v_color;
 }
 "#;
 
@@ -1067,6 +1074,7 @@ unsafe fn vertex_buffer(gl: &glow::Context) -> Result<(glow::VertexArray, glow::
             (3, 2, 24),
             (4, 1, 32),
             (5, 4, 36),
+            (6, 2, 52),
         ] {
             gl.enable_vertex_attrib_array(location);
             gl.vertex_attrib_pointer_f32(location, size, glow::FLOAT, false, stride, offset);

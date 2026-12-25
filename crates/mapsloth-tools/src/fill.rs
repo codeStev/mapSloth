@@ -5,9 +5,14 @@
 //! picks another (objects go on the Layers list's target layer instead);
 //! the selected fill's texture and layer can be changed below.
 
-use mapsloth_application::{fills, layers, selection::Element, snap};
+use mapsloth_application::{
+    fills::{self, FillLook},
+    layers,
+    selection::Element,
+    snap,
+};
 use mapsloth_domain::{
-    fill::rectangle,
+    fill::{Fill, rectangle},
     geometry::{Point, Rect},
     id::{LayerId, SceneId},
     scene::{ContentHash, Scene},
@@ -37,6 +42,10 @@ pub struct FillTool {
     /// The layer chosen for new fills and the map it was chosen in
     /// (`None`, another map or gone: the first Floor layer).
     layer: Option<(SceneId, LayerId)>,
+    /// How far new fills turn their texture (degrees clockwise).
+    rotation: f64,
+    /// A slider of the selected fill is moving (one undo step per drag).
+    adjusting: bool,
 }
 
 /// The layer new fills go on: `chosen` if it is one of this map's, else
@@ -53,27 +62,42 @@ fn point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     snap::snap_point_on(view.scene.grid.kind, world, view.snap(modifiers).mode)
 }
 
-/// Adds a fill with `texture` on `layer` (see [`fill_layer`]; grey textures
-/// meant to be tinted take the palette color).
-fn create(
-    cx: &mut ToolContext,
-    texture: Option<ContentHash>,
-    layer: Option<(SceneId, LayerId)>,
-    polygon: Vec<Point>,
-) {
-    let Some(texture) = texture.or_else(|| cx.picked_asset.cloned()) else {
+/// The widget turning a fill's texture.
+fn rotation_widget(id: &str, degrees: f64) -> Widget {
+    Widget::Number {
+        id: id.into(),
+        label: "Turn texture".into(),
+        min: 0.0,
+        max: 360.0,
+        limit: 360.0,
+        value: degrees,
+        scale: 1.0,
+        unit: "° clockwise".into(),
+    }
+}
+
+/// Adds a fill like `tool`'s settings say (its layer: see [`fill_layer`];
+/// grey textures meant to be tinted take the palette color).
+fn create(cx: &mut ToolContext, tool: &FillTool, polygon: Vec<Point>) {
+    let Some(texture) = tool.texture.clone().or_else(|| cx.picked_asset.cloned()) else {
         cx.say(cx.view().says(
             "Put a floor texture into the Fill tool's slot first (click or drop an asset)",
             "Put a floor texture into the Fill tool's slot first (tap an asset in the Library)",
         ));
         return;
     };
-    let Some(layer) = fill_layer(cx.scene(), layer) else {
+    let Some(layer) = fill_layer(cx.scene(), tool.layer) else {
         cx.say("The level has no layer");
         return;
     };
     let tint = cx.view().appearance(&texture).tint;
-    let message = match fills::add_fill_on(cx.editor, cx.ids, layer, texture, polygon, 1.0, tint) {
+    let look = FillLook {
+        texture,
+        scale: 1.0,
+        rotation: tool.rotation,
+        tint,
+    };
+    let message = match fills::add_fill_on(cx.editor, cx.ids, layer, polygon, look) {
         Ok(id) => {
             cx.selection.set_fill(Some(id));
             "Fill added – change it under Selected fill, Delete removes it".to_string()
@@ -145,6 +169,27 @@ impl FillTool {
         });
     }
 
+    /// A slider of the selected fill moved (one undo step per drag).
+    fn adjust_selected(&mut self, cx: &mut ToolContext, change: impl FnOnce(&mut Fill)) {
+        let Some(id) = cx.selection.fill() else {
+            return;
+        };
+        if !self.adjusting {
+            cx.editor.begin_transaction("change floor");
+            self.adjusting = true;
+        }
+        if let Err(e) = fills::edit_fill(cx.editor, id, change) {
+            cx.say(format!("Could not change the fill: {e}"));
+        }
+    }
+
+    /// The slider was let go: the drag becomes one undo step.
+    fn adjusted(&mut self, cx: &mut ToolContext) {
+        if std::mem::take(&mut self.adjusting) {
+            cx.editor.commit_transaction();
+        }
+    }
+
     /// Turns the polygon being drawn into a fill.
     fn finish(&mut self, cx: &mut ToolContext) {
         let polygon = std::mem::take(&mut self.draft);
@@ -152,7 +197,7 @@ impl FillTool {
             cx.say("A fill needs at least three points");
             return;
         }
-        create(cx, self.texture.clone(), self.layer, polygon);
+        create(cx, self, polygon);
     }
 
     /// A click: adds a polygon point; the first point (closing it) or the
@@ -222,7 +267,8 @@ impl Tool for FillTool {
         matches!(element, Element::Fill(_))
     }
 
-    fn deactivate(&mut self, _cx: &mut ToolContext) {
+    fn deactivate(&mut self, cx: &mut ToolContext) {
+        self.adjusted(cx);
         self.draft.clear();
         self.press = None;
         self.rect = None;
@@ -279,7 +325,7 @@ impl Tool for FillTool {
                         if rect.max.x - rect.min.x < 1e-6 || rect.max.y - rect.min.y < 1e-6 {
                             cx.say("The rectangle is empty – drag across at least one cell");
                         } else {
-                            create(cx, self.texture.clone(), self.layer, rectangle(rect));
+                            create(cx, self, rectangle(rect));
                         }
                     }
                     _ if !click.dragged() => self.click(cx, event),
@@ -346,6 +392,7 @@ impl Tool for FillTool {
             },
             Widget::Hint("Layer (the first Floor layer unless you pick another):".into()),
             layer_menu("layer", view, target),
+            rotation_widget("rotation", self.rotation),
             Widget::Button {
                 id: "fill-map".into(),
                 label: "Fill the whole map".into(),
@@ -364,6 +411,14 @@ impl Tool for FillTool {
                 },
                 Widget::Hint("Its layer:".into()),
                 layer_menu("sel-layer", view, Some(fill.layer)),
+                rotation_widget("sel-rotation", fill.rotation.rem_euclid(360.0)),
+                Widget::Slider {
+                    id: "sel-shade".into(),
+                    label: "Shade (darker, e.g. a roof side away from the sun)".into(),
+                    min: 0.0,
+                    max: 1.0,
+                    value: fill.shade,
+                },
             ]);
         }
         panel
@@ -401,14 +456,21 @@ impl Tool for FillTool {
                     Err(e) => format!("Could not move the fill: {e}"),
                 });
             }
+            PanelEvent::Slider { id, value } if id == "rotation" => {
+                self.rotation = value.rem_euclid(360.0);
+            }
+            PanelEvent::Slider { id, value } if id == "sel-rotation" => {
+                self.adjust_selected(cx, |f| f.rotation = value.rem_euclid(360.0));
+            }
+            PanelEvent::Slider { id, value } if id == "sel-shade" => {
+                self.adjust_selected(cx, |f| f.shade = value.clamp(0.0, 1.0));
+            }
+            PanelEvent::SliderDone { id } if id == "sel-rotation" || id == "sel-shade" => {
+                self.adjusted(cx);
+            }
             PanelEvent::Button { id } if id == "fill-map" => {
                 let size = cx.scene().size;
-                create(
-                    cx,
-                    self.texture.clone(),
-                    self.layer,
-                    rectangle(Rect::spanning(Point::default(), size)),
-                );
+                create(cx, self, rectangle(Rect::spanning(Point::default(), size)));
             }
             _ => {}
         }
@@ -465,6 +527,34 @@ mod tests {
         h.picked_asset = floor();
         h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
         assert_eq!(h.scene().fills[0].texture, stone);
+    }
+
+    #[test]
+    fn textures_turn_for_new_and_selected_fills() {
+        let mut h = Harness::new();
+        let mut tool = FillTool {
+            texture: floor(),
+            ..FillTool::default()
+        };
+        let slide = |id: &str, value| PanelEvent::Slider {
+            id: id.into(),
+            value,
+        };
+        h.panel_event(&mut tool, slide("rotation", 30.0));
+        h.drag_from(&mut tool, (1.0, 1.0), (4.0, 4.0));
+        assert_eq!(h.scene().fills[0].rotation, 30.0);
+        for value in [40.0, 90.0] {
+            h.panel_event(&mut tool, slide("sel-rotation", value));
+        }
+        let done = |id: &str| PanelEvent::SliderDone { id: id.into() };
+        h.panel_event(&mut tool, done("sel-rotation"));
+        h.panel_event(&mut tool, slide("sel-shade", 0.4));
+        h.panel_event(&mut tool, done("sel-shade"));
+        let fill = &h.scene().fills[0];
+        assert_eq!((fill.rotation, fill.shade), (90.0, 0.4));
+        assert!(h.editor.undo().unwrap());
+        assert!(h.editor.undo().unwrap());
+        assert_eq!(h.scene().fills[0].rotation, 30.0, "a drag is one undo step");
     }
 
     #[test]

@@ -64,6 +64,8 @@ fn roof_fill(id: u128, x0: f64, y0: f64, x1: f64, y1: f64) -> Fill {
         ],
         texture: ContentHash::parse(&format!("sha256-{}", "ab".repeat(32))).expect("hash"),
         scale: 1.0,
+        rotation: 0.0,
+        shade: 0.0,
         tint: None,
         opaque: Opaque::default(),
     }

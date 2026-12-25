@@ -7,6 +7,7 @@
 //! levels), is listed as a warning. Dungeondraft uses 256 pixels per cell.
 
 mod godot;
+mod roofs;
 
 use std::path::Path;
 
@@ -107,6 +108,12 @@ impl Assets<'_> {
             self.missing.push(reference.to_string());
         }
         found
+    }
+
+    /// [`Assets::find`] for a file that needn't be there: no warning.
+    fn find_optional(&self, reference: &str) -> Option<ContentHash> {
+        let (pack, path) = reference.strip_prefix("res://packs/")?.split_once('/')?;
+        self.library.find(pack, path).ok().flatten()
     }
 
     /// Base size in cells of an asset (1 × 1 if unknown).
@@ -346,7 +353,7 @@ fn level_art(
     objects(&mut part, level, ids, assets, &map);
     walls(&mut part, level, ids, assets);
     patterns(&mut part, level, ids, assets, &map);
-    roofs(&mut part, level, ids, assets, map.roofs);
+    roofs::roofs(&mut part, level, ids, assets, map.roofs);
     // Dungeondraft enables terrain on every level: above the ground, an
     // unpainted one (the same everywhere) or a copy of the ground's is
     // no floor and would cover the levels below it in a VTT.
@@ -400,6 +407,8 @@ struct LeftOut {
     elements: [usize; 3],
     /// Levels with a painted cave.
     caves: usize,
+    /// Hip roofs: imported like gable roofs.
+    hip_roofs: usize,
 }
 
 impl LeftOut {
@@ -407,6 +416,7 @@ impl LeftOut {
         for (slot, key) in ["texts", "paths", "portals"].into_iter().enumerate() {
             self.elements[slot] += level.get(key).and_then(Value::as_array).map_or(0, Vec::len);
         }
+        self.hip_roofs += roofs::hip_roofs(level);
         if level
             .get("cave")
             .and_then(|c| c.get("bitmap"))
@@ -426,6 +436,12 @@ impl LeftOut {
             if count > 0 {
                 warnings.push(format!("{count} {what} not imported yet"));
             }
+        }
+        if self.hip_roofs > 0 {
+            warnings.push(format!(
+                "{} hip roof(s) came with straight ends",
+                self.hip_roofs
+            ));
         }
         if self.caves > 0 {
             warnings.push("Caves were not imported".into());
@@ -743,130 +759,20 @@ fn patterns(
             polygon,
             texture,
             scale: 1.0,
+            rotation: 0.0,
+            shade: 0.0,
             tint,
             opaque: Opaque::default(),
         });
     }
 }
 
-/// Dungeondraft's splat has 4 × 4 samples per cell at cell-centered
-/// positions; MapSloth's terrain samples the cell corners, so each sample
-/// takes the nearest Dungeondraft sample.
-/// Roofs: a ridge line with a width per side and a tile texture. Each
-/// side becomes a fill on the Roofs layer; with Dungeondraft's shading on,
-/// the side turned from the sun is darker. Ridge and edge strips aren't
-/// drawn yet.
-fn roofs(
-    scene: &mut Scene,
-    level: &Value,
-    ids: &mut dyn IdGenerator,
-    assets: &mut Assets,
-    layer: LayerId,
-) {
-    let Some(settings) = level.get("roofs") else {
-        return;
-    };
-    let number = |key: &str, default: f64| {
-        settings
-            .get(key)
-            .and_then(|v| {
-                v.as_f64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-            })
-            .unwrap_or(default)
-    };
-    let shade = settings
-        .get("shade")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let contrast = number("shade_contrast", 0.5).clamp(0.0, 1.0);
-    let sun = number("sun_direction", 45.0).to_radians();
-    let sun = Point::new(sun.cos(), sun.sin());
-    for roof in settings
-        .get("roofs")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let Some(texture) = roof
-            .get("texture")
-            .and_then(Value::as_str)
-            .and_then(|t| assets.find(t))
-        else {
-            continue;
-        };
-        let place = node_transform(roof);
-        let ridge: Vec<Point> = roof
-            .get("points")
-            .and_then(Value::as_str)
-            .map(points)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| cells(place(p)))
-            .collect();
-        let half =
-            roof.get("width").and_then(Value::as_f64).unwrap_or(256.0) / ASSET_PIXELS_PER_CELL;
-        if ridge.len() < 2 || half <= 0.0 {
-            continue;
-        }
-        for side in [1.0, -1.0] {
-            let edge = offset(&ridge, half * side);
-            let mut polygon = ridge.clone();
-            polygon.extend(edge.iter().rev());
-            // How much this side faces the sun: its mean outward normal.
-            let (a, b) = (ridge[0], ridge[ridge.len() - 1]);
-            let along = Point::new(b.x - a.x, b.y - a.y);
-            let l = along.x.hypot(along.y).max(1e-9);
-            let normal = Point::new(-along.y / l * side, along.x / l * side);
-            let facing = normal.x * sun.x + normal.y * sun.y;
-            let brightness = 1.0 - contrast * 0.8 * (1.0 - facing) / 2.0;
-            let tint = (shade && brightness < 0.995).then(|| {
-                let v = (brightness * 255.0).round() as u8;
-                Color::rgb(v, v, v)
-            });
-            scene.fills.push(Fill {
-                id: FillId(ids.next_id()),
-                layer,
-                polygon,
-                texture: texture.clone(),
-                scale: 1.0,
-                tint,
-                opaque: Opaque::default(),
-            });
-        }
-    }
-}
-
-/// `line` moved sideways by `by` (left of its direction when positive),
-/// with mitred corners.
-fn offset(line: &[Point], by: f64) -> Vec<Point> {
-    let normal = |a: Point, b: Point| {
-        let l = b.distance(a).max(1e-9);
-        Point::new(-(b.y - a.y) / l, (b.x - a.x) / l)
-    };
-    (0..line.len())
-        .map(|i| {
-            let before = (i > 0).then(|| normal(line[i - 1], line[i]));
-            let after = (i + 1 < line.len()).then(|| normal(line[i], line[i + 1]));
-            let n = match (before, after) {
-                (Some(a), Some(b)) => {
-                    let m = Point::new(a.x + b.x, a.y + b.y);
-                    let l = m.x.hypot(m.y).max(1e-9);
-                    let m = Point::new(m.x / l, m.y / l);
-                    let scale = 1.0 / (m.x * a.x + m.y * a.y).max(0.5);
-                    Point::new(m.x * scale, m.y * scale)
-                }
-                (Some(a), None) | (None, Some(a)) => a,
-                (None, None) => Point::new(0.0, 0.0),
-            };
-            Point::new(line[i].x + n.x * by, line[i].y + n.y * by)
-        })
-        .collect()
-}
-
 /// Terrain slots per Dungeondraft splat map (`splat`, then `splat2`).
 const DD_SLOTS: usize = 4;
 
+/// Dungeondraft's splat has 4 × 4 samples per cell at cell-centered
+/// positions; MapSloth's terrain samples the cell corners, so each sample
+/// takes the nearest Dungeondraft sample.
 fn terrain(scene: &mut Scene, level: &Value, assets: &mut Assets) {
     let Some(t) = level.get("terrain") else {
         return;

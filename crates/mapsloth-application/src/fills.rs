@@ -11,6 +11,19 @@ use mapsloth_domain::{
 
 use crate::{editor::SceneEditor, layers, ports::IdGenerator};
 
+/// How a new fill looks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FillLook {
+    /// The repeated texture.
+    pub texture: ContentHash,
+    /// Its scale (1.0: its native size).
+    pub scale: f64,
+    /// How far it is turned, in degrees clockwise.
+    pub rotation: f64,
+    /// Colour for colorable textures.
+    pub tint: Option<Color>,
+}
+
 /// Covers `polygon` with `texture` (repeated at `scale`, `tint`ed) on the
 /// first Floor layer, on top of the existing fills. One undo step.
 pub fn add_fill(
@@ -22,27 +35,33 @@ pub fn add_fill(
     tint: Option<Color>,
 ) -> Result<FillId, CommandError> {
     let layer = layers::fill_layer(editor.scene()).ok_or(CommandError::UnknownLayer(LayerId(0)))?;
-    add_fill_on(editor, ids, layer, texture, polygon, scale, tint)
+    let look = FillLook {
+        texture,
+        scale,
+        rotation: 0.0,
+        tint,
+    };
+    add_fill_on(editor, ids, layer, polygon, look)
 }
 
-/// [`add_fill`] on `layer` (any layer holds fills, ADR-0043).
+/// Covers `polygon` on `layer` (any layer holds fills, ADR-0043).
 pub fn add_fill_on(
     editor: &mut SceneEditor,
     ids: &mut dyn IdGenerator,
     layer: LayerId,
-    texture: ContentHash,
     polygon: Vec<Point>,
-    scale: f64,
-    tint: Option<Color>,
+    look: FillLook,
 ) -> Result<FillId, CommandError> {
     let id = FillId(ids.next_id());
     let fill = Fill {
         id,
         layer,
         polygon,
-        texture,
-        scale,
-        tint,
+        texture: look.texture,
+        scale: look.scale,
+        rotation: look.rotation,
+        shade: 0.0,
+        tint: look.tint,
         opaque: Default::default(),
     };
     editor.execute(&AddFillCommand { fill, at: None })?;

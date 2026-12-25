@@ -88,6 +88,8 @@ impl MapSlothMcp {
                         json!({
                             "id": id_text(f.id.0),
                             "texture": f.texture.as_str(),
+                            "rotation": f.rotation,
+                            "shade": f.shade,
                             "polygon": f.polygon.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
                         })
                     })

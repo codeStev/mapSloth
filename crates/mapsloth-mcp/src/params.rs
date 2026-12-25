@@ -33,6 +33,8 @@ pub struct AddFill {
     pub rect: Option<[f64; 4]>,
     /// Texture scale; default 1.
     pub scale: Option<f64>,
+    /// Turns the texture (not the outline), degrees clockwise; default 0.
+    pub rotation: Option<f64>,
     /// Tint for grey textures, "#rrggbb".
     pub color: Option<String>,
     /// The layer (by name); default the first floor layer. Fills on upper
@@ -400,6 +402,11 @@ pub struct EditFill {
     pub texture: Option<String>,
     /// Texture scale.
     pub scale: Option<f64>,
+    /// Turns the texture (not the outline), degrees clockwise.
+    pub rotation: Option<f64>,
+    /// 0 to 1: how much darker it is drawn, keeping its colours (e.g. the
+    /// roof side away from the sun).
+    pub shade: Option<f64>,
     /// Tint "#rrggbb", or "none" to remove it.
     pub color: Option<String>,
 }
