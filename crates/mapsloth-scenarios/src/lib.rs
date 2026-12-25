@@ -28,7 +28,7 @@ fn all() -> Vec<Scenario> {
     all
 }
 
-/// Makes the runner's maps folder, with the scenario packs in it.
+/// Makes the runner's maps folder, with the scenario packs and an example mod in it.
 #[cfg(test)]
 fn prepare(folder: &Path) {
     std::fs::create_dir_all(folder).expect("the maps folder");
@@ -39,6 +39,9 @@ fn prepare(folder: &Path) {
     {
         std::fs::copy(entry.path(), folder.join(entry.file_name())).expect("a pack copied");
     }
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/built/round-room.slothmod");
+    std::fs::copy(example, folder.join("round-room.slothmod")).expect("a mod copied");
 }
 
 /// The platform directories, in `root`.
