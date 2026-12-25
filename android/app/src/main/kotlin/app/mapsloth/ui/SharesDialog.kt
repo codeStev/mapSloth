@@ -1,14 +1,19 @@
 package app.mapsloth.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -17,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,24 +30,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import app.mapsloth.bridge.KnownServer
 import app.mapsloth.bridge.NetworkShares
-import app.mapsloth.bridge.Share
+import app.mapsloth.bridge.ShareEntry
+import app.mapsloth.bridge.ShareFolder
 import kotlinx.coroutines.launch
 
-/** *Network shares* (ADR-0117): where packs come from besides the tablet. */
+/** *Network shares* (ADR-0117, ADR-0129): where packs come from besides the tablet. */
 @Composable
 fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val ready = !importing && !shares.busy
-    // Importing shows in the status line: the dialog is done once it starts.
-    val import = { ask: suspend () -> Boolean ->
-        scope.launch { if (ask()) onClose() }
-        Unit
+    val close = {
+        shares.leave()
+        onClose()
     }
+    val folder = shares.shown
+    if (folder == null) {
+        ServersDialog(shares, importing, close)
+    } else {
+        FolderDialog(shares, folder, importing, close)
+    }
+}
+
+/** The servers known, and the fields for another one. */
+@Composable
+private fun ServersDialog(shares: NetworkShares, importing: Boolean, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
     AlertDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = close,
         title = { Text("Network shares") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
@@ -49,54 +69,96 @@ fun SharesDialog(shares: NetworkShares, importing: Boolean, onClose: () -> Unit)
                     "Packs on a Windows (SMB) share are read from there. Images you used stay on the tablet.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                shares.all.forEach { ShareRow(shares, it, ready) { import { shares.import(it) } } }
-                NewShare(ready) { address, user, password -> import { shares.add(address, user, password) } }
-                val note = if (shares.busy) "Looking for packs…" else shares.note
-                note?.let { Text(it, Modifier.testTag("share-note")) }
+                shares.all.forEach { known ->
+                    ServerRow(
+                        known,
+                        ready = !shares.busy,
+                        importing = importing,
+                        onBrowse = { scope.launch { shares.browse(known.server) } },
+                        // Importing shows in the status line: the dialog is done once it starts.
+                        onRefresh = { scope.launch { if (shares.refresh(known)) close() } },
+                        onRemove = { shares.remove(known) },
+                    )
+                }
+                NewServer(!shares.busy) { address, port, user, password ->
+                    scope.launch { shares.connect(address, port, user, password) }
+                }
+                Note(shares)
             }
         },
-        confirmButton = { TextButton(onClose, Modifier.testTag("shares-close")) { Text("Close") } },
+        confirmButton = { TextButton(close, Modifier.testTag("shares-close")) { Text("Close") } },
     )
 }
 
 @Composable
-private fun ShareRow(shares: NetworkShares, share: Share, ready: Boolean, onImport: () -> Unit) {
-    val address = share.address.substringAfter("//")
+private fun Note(shares: NetworkShares) {
+    val note = if (shares.busy) "Asking the server…" else shares.note
+    note?.let { Text(it, Modifier.testTag("share-note")) }
+}
+
+@Composable
+private fun ServerRow(
+    known: KnownServer,
+    ready: Boolean,
+    importing: Boolean,
+    onBrowse: () -> Unit,
+    onRefresh: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val host = known.server.host
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(address)
+            Text(host)
             Text(
-                share.user.ifEmpty { "Guest" },
+                (listOf(known.server.user.ifEmpty { "Guest" }) + known.places).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        OutlinedButton(onImport, Modifier.testTag("share-import:$address"), enabled = ready) { Text("Import") }
-        TextButton({ shares.remove(share) }, Modifier.testTag("share-remove:$address"), enabled = ready) {
-            Text("Remove")
+        OutlinedButton(onBrowse, Modifier.testTag("share-browse:$host"), enabled = ready) { Text("Browse") }
+        if (known.places.isNotEmpty()) {
+            TextButton(onRefresh, Modifier.testTag("share-refresh:$host"), enabled = ready && !importing) {
+                Text("Refresh")
+            }
         }
+        TextButton(onRemove, Modifier.testTag("share-remove:$host"), enabled = ready) { Text("Remove") }
     }
 }
 
 @Composable
-private fun NewShare(ready: Boolean, onAdd: (address: String, user: String, password: String) -> Unit) {
+private fun NewServer(
+    ready: Boolean,
+    onConnect: (address: String, port: String, user: String, password: String) -> Unit,
+) {
     var address by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     // Not saveable: Android would write the password to disk.
     val password = remember { TextFieldState() }
-    OutlinedTextField(
-        value = address,
-        onValueChange = { address = it },
-        label = { Text("Address") },
-        supportingText = { Text("Server, share and folder, like nas/maps/packs") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        modifier = Modifier.fillMaxWidth().testTag("share-address"),
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            value = address,
+            onValueChange = { address = it },
+            label = { Text("Server") },
+            supportingText = { Text("Name or IP address") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.weight(1f).testTag("share-address"),
+        )
+        OutlinedTextField(
+            value = port,
+            onValueChange = { typed -> port = typed.filter(Char::isDigit) },
+            label = { Text("Port") },
+            supportingText = { Text("Empty: 445") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.width(120.dp).testTag("share-port"),
+        )
+    }
     OutlinedTextField(
         value = user,
         onValueChange = { user = it },
@@ -111,10 +173,83 @@ private fun NewShare(ready: Boolean, onAdd: (address: String, user: String, pass
         modifier = Modifier.fillMaxWidth().testTag("share-password"),
     )
     OutlinedButton(
-        onClick = { onAdd(address, user, password.text.toString()) },
-        Modifier.testTag("share-add"),
+        onClick = { onConnect(address, port, user, password.text.toString()) },
+        Modifier.testTag("share-connect"),
         enabled = ready && address.isNotBlank(),
     ) {
-        Text("Connect and import")
+        Text("Connect")
+    }
+}
+
+/** What is in [folder]: folders open with a tap, folders and packs are ticked for importing. */
+@Composable
+private fun FolderDialog(shares: NetworkShares, folder: ShareFolder, importing: Boolean, close: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(listOf(folder.server.host, folder.path).filter { it.isNotEmpty() }.joinToString("/")) },
+        text = {
+            Column {
+                Text(
+                    "Tap a folder to open it. Tick packs, or folders to import all packs in them.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(
+                    { if (folder.path.isEmpty()) shares.leave() else scope.launch { shares.up() } },
+                    Modifier.testTag("share-up"),
+                    enabled = !shares.busy,
+                ) { Text(if (folder.path.isEmpty()) "‹ Servers" else "‹ Up") }
+                Note(shares)
+                // Each folder shows from its top.
+                key(folder.path) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        if (folder.entries.isEmpty()) Text("No folders or packs here.")
+                        folder.entries.forEach { entry ->
+                            EntryRow(entry, entry.path in shares.picked, { shares.pick(entry.path) }) {
+                                scope.launch { shares.browse(folder.server, entry.path) }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val count = shares.picked.size
+            TextButton(
+                // Importing shows in the status line: the dialog is done once it starts.
+                { scope.launch { if (shares.importPicked()) close() } },
+                Modifier.testTag("share-import"),
+                enabled = count > 0 && !shares.busy && !importing,
+            ) { Text(if (count == 0) "Import" else "Import ($count)") }
+        },
+        dismissButton = { TextButton(close, Modifier.testTag("shares-close")) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun EntryRow(entry: ShareEntry, ticked: Boolean, onTick: () -> Unit, onOpen: () -> Unit) {
+    // A pack has nothing to open: all of its row ticks it.
+    val row = if (entry.folder) {
+        Modifier.clickable(onClick = onOpen)
+    } else {
+        Modifier.toggleable(ticked, role = Role.Checkbox) { onTick() }
+    }
+    Row(
+        Modifier.fillMaxWidth().testTag("share-entry:${entry.path}").then(row),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (entry.folder) {
+            Checkbox(
+                ticked,
+                { onTick() },
+                Modifier.testTag("share-tick:${entry.path}")
+                    .semantics { contentDescription = "Import all of ${entry.name}" },
+            )
+            Text(entry.name, Modifier.weight(1f))
+            Text("›", Modifier.padding(horizontal = 12.dp))
+        } else {
+            Checkbox(ticked, onCheckedChange = null, Modifier.padding(12.dp))
+            Text(entry.name, Modifier.weight(1f))
+        }
     }
 }

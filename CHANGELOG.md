@@ -39,7 +39,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Exports: choose how the images are written: **PNG**, **WebP** (smaller, no loss) or **JPEG** (smallest). It applies to the Foundry VTT, Universal VTT and image exports.
 - **Map collections**: keep the maps of a campaign together in nested categories (**File › New collection…**; on Android **⋮ › Map collection…**) and switch between them with a click. Unsaved changes and undo steps stay with each map, and **Save all** saves them together. The maps remain ordinary files.
 - **Pack into one file…** writes a collection with all its maps as one file, to share or back up a campaign (assets are not in it). Opening such a file unpacks it into a folder of its own.
-- Android: **Network share…** in the library imports asset packs from a Windows (SMB) share. Images already used stay on the tablet; when the server is off, the app says so.
+- Android: **Network share…** in the library imports asset packs from a Windows (SMB) share: enter the server, then go through its shares and tick folders and `.dungeondraft_pack` files, as many as you like. Images already used stay on the tablet; when the server is off, the app says so.
 - Images of a pack that was missing appear after importing it again, without restarting the app.
 - Android: **themes**. **View** offers the desktop's themes (Moss Dark, Parchment Light, Islands Dark, High Contrast or the system's dark or light mode) and your own from `Documents/MapSloth/Themes`.
 - Android: the start screen shows a picture of each map, and **New map** asks for its size.
@@ -59,6 +59,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android: the map's title, the status line and other texts and icons were black on the dark background; they are light now.
 - Android: saving a new map asks for its name and suggests one no other map has. Every new map used to be saved as “Untitled map” without asking, replacing the one before. A map already there is only replaced by pressing **Replace**, and **Save as…** saves a copy under another name.
 - Changing the role of the layer new objects go on (e.g. making the Objects layer a GM layer) before ever picking a layer no longer leaves the map without one: it stays the layer new objects go on.
+- Android: on small screens such as a phone held sideways, the card with the tool's hint no longer covers the map, and its snapping switch and **Fit** can be reached. The hint is behind a **?** there.
 
 ## [0.2.0] - 2026-12-12
 The workbench release: a new desktop layout with docks, a menu bar, a command palette, themes and a checklist before exporting, and maps sent straight into a running Foundry VTT world, with doors, lights, walls and tiles that Foundry plays.
