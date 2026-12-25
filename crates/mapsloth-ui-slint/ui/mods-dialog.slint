@@ -36,7 +36,8 @@ component ModCard inherits Rectangle {
     in property <ModRow> mod;
     property <bool> log-shown;
 
-    background: Tokens.raised;
+    border-width: 1px;
+    border-color: Tokens.line;
     border-radius: Tokens.radius-md;
     VerticalLayout {
         padding: Tokens.dense(10px);

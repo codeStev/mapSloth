@@ -222,6 +222,8 @@ export component ToolButton inherits Rectangle {
             font-size: 10px;
             color: root.active ? Tokens.moss : Tokens.ink-muted;
             horizontal-alignment: center;
+            // A plugin's tool may have a long name.
+            overflow: elide;
         }
     }
     if !root.compact: Text {
