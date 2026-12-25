@@ -19,7 +19,7 @@ Textured walls ([0042](0042-wall-art.md)) end in a straight cut, although packs 
 ## Decision
 Option 1 everywhere.
 - **End pieces** are drawn at ends where no other wall goes on, as high as the wall is thick. Their left side joins the wall, so at the start of a wall they are mirrored. Joined ends are closed as before. The map stores nothing: the piece is looked up (`AssetLibrary::wall_end`), and without the pack the end is a straight cut.
-- **Shadows** (`shadow` in the format) reach 0.3 cells beyond the wall and fade out. They lie under all wall art; where several meet, the darkest counts in the bake.
+- **Shadows** (`shadow` in the format) reach 0.3 cells beyond the wall and fade out. They lie under all wall art; where several meet, the darkest counts in the bake. A closed wall's shadow goes around without ends.
 - **The level's look** counts until the user chooses texture, thickness or shadow on that level.
 - **Detail** is for textures that repeat over the map (walls, paths, fills, terrain): up to 2048 px on the longest side, in at most four slots. If the atlas has no room, the 512 px image is used.
 
