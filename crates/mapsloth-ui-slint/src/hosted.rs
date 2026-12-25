@@ -21,7 +21,9 @@ use slint::{ComponentHandle, FilterModel, Model, ModelRc, SharedString, VecModel
 use crate::{
     MainWindow, Shared, State,
     assets::{slint_image, thumbnail},
-    generated::{PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow},
+    generated::{
+        LayoutState, MapState, PanelWidget, ToolEntry, ToolGroup, ToolLabel, ToolRow, ToolState,
+    },
     intents::{look, send},
     stamps, with_state,
 };
@@ -111,7 +113,7 @@ pub fn settle(ui: &MainWindow, s: &mut State) {
 /// session switches to it. `false` if it was active already.
 pub fn switched(ui: &MainWindow, s: &mut State) -> bool {
     s.hosted.typing = None;
-    let id = ui.get_tool().to_string();
+    let id = ui.global::<ToolState>().get_current().to_string();
     send(ui, s, Intent::SelectTool(id)) == Handled::Yes
 }
 
@@ -191,7 +193,8 @@ fn show_panel(ui: &MainWindow, s: &State) {
     };
     // Rows from `footer` to `split` stay at the bottom of the tools dock.
     let footer = panel.footer_from.unwrap_or(split).min(split);
-    ui.set_tool_widgets_inspect(target.is_some_and(|(_, inspects)| inspects));
+    ui.global::<ToolState>()
+        .set_widgets_inspect(target.is_some_and(|(_, inspects)| inspects));
     let hosted = &s.hosted;
     let mut shown = hosted.shown.borrow_mut();
     let same_shape = shown.0 == target.map(|(i, _)| i)
@@ -261,6 +264,7 @@ fn show_panel(ui: &MainWindow, s: &State) {
 
 /// Draws the active tool's overlay.
 fn show_overlay(ui: &MainWindow, s: &State) {
+    let map_state = ui.global::<MapState>();
     let drawn = look(ui, s, |session, cx| {
         session.tool_view(cx).map(|view| {
             let v = &view;
@@ -306,26 +310,26 @@ fn show_overlay(ui: &MainWindow, s: &State) {
         })
     });
     let (paths, picture, zoom, handles, labels) = drawn.unwrap_or_default();
-    ui.set_tool_paths(paths);
-    ui.set_tool_labels(ModelRc::new(VecModel::from(labels)));
-    ui.set_handles_visible(handles.is_some());
+    map_state.set_tool_paths(paths);
+    map_state.set_tool_labels(ModelRc::new(VecModel::from(labels)));
+    map_state.set_handles_visible(handles.is_some());
     if let Some(h) = handles {
-        ui.set_handles_x(h.min.x as f32);
-        ui.set_handles_y(h.min.y as f32);
-        ui.set_handles_width((h.max.x - h.min.x) as f32);
-        ui.set_handles_height((h.max.y - h.min.y) as f32);
+        map_state.set_handles_x(h.min.x as f32);
+        map_state.set_handles_y(h.min.y as f32);
+        map_state.set_handles_width((h.max.x - h.min.x) as f32);
+        map_state.set_handles_height((h.max.y - h.min.y) as f32);
     }
-    ui.set_tool_image_visible(picture.is_some());
+    map_state.set_tool_image_visible(picture.is_some());
     if let Some((picture, at, origin, size, rotation)) = picture {
-        ui.set_tool_image(image(s, &picture));
-        ui.set_tool_image_x(at.x as f32);
-        ui.set_tool_image_y(at.y as f32);
-        ui.set_tool_image_origin_x(origin.x as f32);
-        ui.set_tool_image_origin_y(origin.y as f32);
-        ui.set_tool_image_width(size.x as f32);
-        ui.set_tool_image_height(size.y as f32);
-        ui.set_tool_image_turn(rotation as f32);
-        ui.set_tool_image_cell_pixels(zoom as f32);
+        map_state.set_tool_image(image(s, &picture));
+        map_state.set_tool_image_x(at.x as f32);
+        map_state.set_tool_image_y(at.y as f32);
+        map_state.set_tool_image_origin_x(origin.x as f32);
+        map_state.set_tool_image_origin_y(origin.y as f32);
+        map_state.set_tool_image_width(size.x as f32);
+        map_state.set_tool_image_height(size.y as f32);
+        map_state.set_tool_image_turn(rotation as f32);
+        map_state.set_tool_image_cell_pixels(zoom as f32);
     }
 }
 
@@ -381,7 +385,7 @@ fn show_again(s: &State, id: &str) {
 /// The panel widget (row, entry) under window point `p` that takes
 /// dropped assets.
 fn drop_target(ui: &MainWindow, s: &State, p: Point) -> Option<DropSpot> {
-    if !ui.get_tool_panel_open() {
+    if !ui.global::<LayoutState>().get_tool_panel_open() {
         return None;
     }
     let (row, rect) = s
@@ -488,6 +492,7 @@ fn group_title(group: &str) -> String {
 
 /// The tools column, the tools dock and the tools' shortcuts.
 fn connect_tools(ui: &MainWindow, state: &Shared) {
+    let tool_state = ui.global::<ToolState>();
     {
         let tools = state.borrow().session.tools();
         let buttons: Vec<ToolEntry> = tools
@@ -513,8 +518,8 @@ fn connect_tools(ui: &MainWindow, state: &Shared) {
                 gap: i > 0 && tools[i - 1].group != t.group,
             })
             .collect();
-        ui.set_tool_groups(ModelRc::new(VecModel::from(tool_groups(&tools, &buttons))));
-        ui.set_tool_buttons(ModelRc::new(VecModel::from(buttons)));
+        tool_state.set_groups(ModelRc::new(VecModel::from(tool_groups(&tools, &buttons))));
+        tool_state.set_buttons(ModelRc::new(VecModel::from(buttons)));
     }
     let shortcut = {
         let (weak, state) = (ui.as_weak(), state.clone());
@@ -528,7 +533,7 @@ fn connect_tools(ui: &MainWindow, state: &Shared) {
             used
         }
     };
-    ui.on_tool_shortcut(shortcut);
+    tool_state.on_shortcut(shortcut);
 }
 
 /// Starts in the Select tool.
@@ -553,7 +558,7 @@ fn connect_input(ui: &MainWindow, state: &Shared) {
             areas.push((row, rect));
         }
     };
-    ui.on_tool_drop_area(area);
+    ui.global::<ToolState>().on_drop_area(area);
     let key = {
         let (weak, state) = (ui.as_weak(), state.clone());
         move |text: SharedString| {
@@ -566,7 +571,7 @@ fn connect_input(ui: &MainWindow, state: &Shared) {
             used
         }
     };
-    ui.on_tool_key(key);
+    ui.global::<ToolState>().on_key(key);
     let wheel = {
         let (weak, state) = (ui.as_weak(), state.clone());
         move |delta: f32, shift: bool, alt: bool| {
@@ -585,11 +590,12 @@ fn connect_input(ui: &MainWindow, state: &Shared) {
             used == Handled::Yes
         }
     };
-    ui.on_tool_wheel(wheel);
+    ui.global::<ToolState>().on_wheel(wheel);
 }
 
 /// The tool panel's widgets: lists, menus, sliders, buttons, text fields.
 fn connect_panel(ui: &MainWindow, state: &Shared) {
+    let tool_state = ui.global::<ToolState>();
     let remove = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(
@@ -601,21 +607,21 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             },
         );
     });
-    ui.on_tool_remove(move |id, index| remove((id, index)));
+    tool_state.on_remove(move |id, index| remove((id, index)));
     let model = state.borrow().hosted.model.clone();
-    ui.set_tool_widgets(ModelRc::from(model.clone()));
+    tool_state.set_widgets(ModelRc::from(model.clone()));
     // The tools dock shows the settings for new things, the inspector the
     // "Selected …" part (rows keep their order, so the inspector's rows
     // start at the dock's count).
-    ui.set_tool_widgets_new(ModelRc::new(FilterModel::new(
+    tool_state.set_widgets_new(ModelRc::new(FilterModel::new(
         model.clone(),
         |w: &PanelWidget| !w.inspector && !w.footer,
     )));
-    ui.set_tool_widgets_footer(ModelRc::new(FilterModel::new(
+    tool_state.set_widgets_footer(ModelRc::new(FilterModel::new(
         model.clone(),
         |w: &PanelWidget| w.footer,
     )));
-    ui.set_tool_widgets_selected(ModelRc::new(FilterModel::new(model, |w: &PanelWidget| {
+    tool_state.set_widgets_selected(ModelRc::new(FilterModel::new(model, |w: &PanelWidget| {
         w.inspector
     })));
     let menu = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
@@ -629,7 +635,7 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             },
         );
     });
-    ui.on_tool_menu(move |id, index| menu((id, index)));
+    tool_state.on_menu(move |id, index| menu((id, index)));
     let slider = with_state(ui, state, |ui, s, (id, value): (SharedString, f32)| {
         let value = f64::from(value);
         panel_event(
@@ -641,11 +647,11 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             },
         );
     });
-    ui.on_tool_slider(move |id, value| slider((id, value)));
-    ui.on_tool_slider_done(with_state(ui, state, |ui, s, id: SharedString| {
+    tool_state.on_slider(move |id, value| slider((id, value)));
+    tool_state.on_slider_done(with_state(ui, state, |ui, s, id: SharedString| {
         panel_event(ui, s, PanelEvent::SliderDone { id: id.into() });
     }));
-    ui.on_tool_button(with_state(ui, state, |ui, s, id: SharedString| {
+    tool_state.on_button(with_state(ui, state, |ui, s, id: SharedString| {
         panel_event(ui, s, PanelEvent::Button { id: id.into() });
     }));
     let text = with_state(
@@ -662,7 +668,7 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             );
         },
     );
-    ui.on_tool_text(move |id, t| text((id, t)));
+    tool_state.on_text(move |id, t| text((id, t)));
     let done = with_state(
         ui,
         state,
@@ -677,7 +683,7 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             );
         },
     );
-    ui.on_tool_text_done(move |id, t| done((id, t)));
+    tool_state.on_text_done(move |id, t| done((id, t)));
     let typed = with_state(
         ui,
         state,
@@ -692,7 +698,7 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             show_again(s, &id);
         },
     );
-    ui.on_tool_number(move |id, t| typed((id, t)));
+    tool_state.on_number(move |id, t| typed((id, t)));
     let pick = with_state(ui, state, |ui, s, (id, index): (SharedString, i32)| {
         let index = usize::try_from(index).unwrap_or(0);
         panel_event(
@@ -704,5 +710,5 @@ fn connect_panel(ui: &MainWindow, state: &Shared) {
             },
         );
     });
-    ui.on_tool_list_pick(move |id, index| pick((id, index)));
+    tool_state.on_list_pick(move |id, index| pick((id, index)));
 }

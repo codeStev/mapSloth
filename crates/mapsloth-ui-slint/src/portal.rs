@@ -4,10 +4,13 @@
 
 use mapsloth_session::Intent;
 use mapsloth_session::domain::geometry::Point;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    MainWindow, Shared, State, action, generated::PortalMarker, intents::send, with_state,
+    MainWindow, Shared, State, action,
+    generated::{MapState, PortalMarker, PortalState},
+    intents::send,
+    with_state,
 };
 
 /// Pushes portal outlines, same-map link lines and the panel.
@@ -40,26 +43,29 @@ pub fn show(ui: &MainWindow, s: &State) {
             format!("M {:.1} {:.1} L {:.1} {:.1} ", from.x, from.y, to.x, to.y)
         })
         .collect();
-    ui.set_portal_markers(ModelRc::new(VecModel::from(markers)));
-    ui.set_portal_links(links.into());
-    ui.set_portal_selected(view.selected);
+    ui.global::<MapState>()
+        .set_portal_markers(ModelRc::new(VecModel::from(markers)));
+    ui.global::<MapState>().set_portal_links(links.into());
+    ui.global::<PortalState>().set_selected(view.selected);
     if view.selected {
-        ui.set_portal_target(view.target.into());
+        ui.global::<PortalState>().set_target(view.target.into());
     }
     let choices: Vec<SharedString> = view.link_choices.into_iter().map(Into::into).collect();
-    ui.set_link_choices(ModelRc::new(VecModel::from(choices)));
+    ui.global::<PortalState>()
+        .set_link_choices(ModelRc::new(VecModel::from(choices)));
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_portal_choose_map(action(ui, state, |ui, s| {
+    let portal_state = ui.global::<PortalState>();
+    portal_state.on_choose_map(action(ui, state, |ui, s| {
         send(ui, s, Intent::PortalChooseMap);
     }));
-    ui.on_portal_link(with_state(ui, state, |ui, s, index: i32| {
+    portal_state.on_link(with_state(ui, state, |ui, s, index: i32| {
         if let Ok(index) = usize::try_from(index) {
             send(ui, s, Intent::PortalLink(index));
         }
     }));
-    ui.on_portal_follow(action(ui, state, |ui, s| {
+    portal_state.on_follow(action(ui, state, |ui, s| {
         send(ui, s, Intent::PortalFollow);
     }));
 }

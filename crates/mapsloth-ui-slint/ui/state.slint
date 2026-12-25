@@ -1,0 +1,159 @@
+// What several parts of the window share: the open map, editing, the view,
+// the tools and the docks. The Rust side fills it.
+
+import { Tokens } from "@sloth-ui/components.slint";
+import { PanelWidget, ToolEntry, ToolGroup } from "types.slint";
+
+export global DocumentState {
+    // The map's name.
+    in property <string> title;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    // Map darkness for VTT export (index into the menu: day, dusk, night, pitch dark).
+    in property <int> darkness-index;
+    callback darkness-changed(int);
+    // Grid kind (index: square, hex rows, hex columns, none), from the map.
+    in property <int> grid-kind;
+    callback grid-kind-changed(int);
+    // The New map dialog's size in cells, and the open map's size.
+    callback new-map(int, int);
+    in-out property <int> new-map-width: 40;
+    in-out property <int> new-map-height: 30;
+    in-out property <int> map-cells-x: 40;
+    in-out property <int> map-cells-y: 30;
+    // Adds (positive) or removes (negative) cells at a side: 0 left,
+    // 1 right, 2 top, 3 bottom; content moves along at the left and top.
+    callback map-edge(int, int);
+    in-out property <int> map-edge-side: 1;
+    in-out property <int> map-edge-cells: 1;
+    callback open();
+    callback save();
+    callback save-as();
+    callback undo();
+    callback redo();
+}
+
+export global EditState {
+    // O: open or close the selected door, or switch the selected light.
+    callback toggle-selected();
+    // [ and ]: shrink or grow the selected light.
+    callback resize-light(float);
+    // Enter: finish what is being drawn.
+    callback confirm();
+    callback select-all();
+    callback cancel();
+    callback delete();
+    // 0 one step back, 1 one step forward, 2 to the back, 3 to the front.
+    callback arrange(int);
+    // true: cut.
+    callback copy(bool);
+    callback paste();
+    callback rotate(float);
+    callback scale(float);
+    callback nudge(float, float);
+}
+
+export global ToolState {
+    // The active tool's id, and the tools in toolbar order.
+    in-out property <string> current;
+    in property <[ToolEntry]> buttons;
+    // The same tools by group, in rows, for the tools dock.
+    in property <[ToolGroup]> groups;
+    // A key that may switch tools; true if it did.
+    callback shortcut(string) -> bool;
+    // Whether the tool has settings, and whether its panel shows at all
+    // (also for what is selected).
+    out property <bool> has-options: root.widgets.length > 0 && !root.widgets-inspect;
+    out property <bool> panel-shown: root.widgets.length > 0;
+    // The panel split in two (ADR-0059): settings for new things in the
+    // tools dock, the "Selected …" part in the inspector.
+    in property <[PanelWidget]> widgets-new;
+    in property <[PanelWidget]> widgets-selected;
+    // The panel's footer (e.g. where a brush paints), below the settings.
+    in property <[PanelWidget]> widgets-footer;
+    // The panel of the active tool, or of the tool that edits the selected
+    // element in the Select tool (`widgets-inspect`), described by the
+    // tool (plugin API, ADR-0036).
+    in property <[PanelWidget]> widgets;
+    in property <bool> widgets-inspect;
+    callback menu(string, int);
+    callback slider(string, float);
+    callback slider-done(string);
+    callback button(string);
+    callback text(string, string);
+    callback text-done(string, string);
+    callback number(string, string);
+    callback list-pick(string, int);
+    callback remove(string, int);
+    // Where widget n of the panel is (window coordinates), for dropping assets.
+    callback drop-area(int, length, length, length, length);
+    // A character key for the active tool; true if it used it.
+    callback key(string) -> bool;
+    // How the active tool works.
+    in property <string> hint;
+    // Its name and key for the tool panel's title.
+    in property <string> title;
+    // The mouse wheel over the map for the active tool (delta, Shift, Alt);
+    // true if it used it (else the view zooms).
+    callback wheel(length, bool, bool) -> bool;
+    // Switching tools puts its how-to into the status bar.
+    callback switched();
+    changed current => { root.switched(); }
+}
+
+export global ViewState {
+    // Snapping: index into the snap menu, and object snapping.
+    in-out property <int> snap-mode: 1;
+    in-out property <bool> snap-objects: true;
+    // Themes (ADR-0063): "Follow the system", then the themes; the chosen
+    // entry.
+    in property <[string]> theme-names;
+    in property <int> theme-index;
+    callback theme-picked(int);
+    // Density (ADR-0063): Compact draws gaps and controls smaller.
+    in property <bool> compact;
+    callback density-picked(bool);
+    // The mouse button that opens the tool wheel (ADR-0105): 0 Back,
+    // 1 Forward, 2 another; saved with the layout.
+    in-out property <int> wheel-button;
+    // Mark walls lying on other walls and narrow doors.
+    in-out property <bool> wall-check: true;
+    // Draw the light preview.
+    in-out property <bool> light-preview: true;
+    // Draw the editor's marks: wall lines, doors, lights, Wall check,
+    // portals and notes (off: the map as it will look).
+    in-out property <bool> editor-marks: true;
+    // What is shown of them: all with editor marks on, else what the
+    // current tool works on.
+    out property <bool> show-walls: root.editor-marks || ToolState.current == "mapsloth.wall" || ToolState.current == "mapsloth.door";
+    out property <bool> show-lights: root.editor-marks || ToolState.current == "mapsloth.light";
+    out property <bool> show-portals: root.editor-marks || ToolState.current == "mapsloth.portal";
+    out property <bool> show-notes: root.editor-marks || ToolState.current == "mapsloth.note";
+    // Show the levels below an upper level under it.
+    in-out property <bool> levels-below: true;
+    // Show the legend of the marks' colours (ADR-0072).
+    in-out property <bool> show-legend: true;
+    // Darken what can't be seen from the cursor (walls block sight).
+    in-out property <bool> vision-preview: false;
+    callback fit();
+}
+
+export global LayoutState {
+    // Docks (ADR-0059): widths in logical pixels, the right one folded;
+    // the left one folds with `tool-panel-open`. Saved in the settings.
+    in-out property <length> left-dock-width: 260px;
+    in-out property <length> right-dock-width: 310px;
+    in-out property <bool> right-folded;
+    // The bottom dock with the library: its height, folded (saved with
+    // the layout).
+    in-out property <length> bottom-dock-height: 260px;
+    in-out property <bool> bottom-folded;
+    // The panel style (ADR-0063): islands are docks as rounded cards on
+    // the ground, with gaps (`gap`) between them and around the edges.
+    out property <bool> islands: Tokens.panel-style == "islands";
+    out property <length> gap: root.islands ? 8px : 0px;
+    out property <length> divider: root.islands ? 8px : 5px;
+    out property <length> dock-radius: root.islands ? Tokens.radius-lg : 0px;
+    // The left panel with the current tool's options.
+    in-out property <bool> tool-panel-open: true;
+}

@@ -6,9 +6,15 @@ use mapsloth_session::Intent;
 use mapsloth_session::app::Guide;
 use mapsloth_session::domain::{geometry::Point, scene::ContentHash};
 use mapsloth_session::plugin_api::PointerPhase;
-use slint::{SharedString, platform::PointerEventButton};
+use slint::{ComponentHandle, SharedString, platform::PointerEventButton};
 
-use crate::{MainWindow, Shared, State, hosted, intents::send, with_state};
+use crate::{
+    MainWindow, Shared, State,
+    generated::{LibraryState, MapState, StatusState, ViewState},
+    hosted,
+    intents::send,
+    with_state,
+};
 
 /// A press that moves more than this many logical pixels is a drag.
 const CLICK_SLOP: f64 = 4.0;
@@ -40,20 +46,23 @@ struct Keys {
 
 /// Shows the lines the dragged object snapped to.
 pub fn show_guides(ui: &MainWindow, s: &State) {
-    ui.set_guide_v_visible(false);
-    ui.set_guide_h_visible(false);
+    let map_state = ui.global::<MapState>();
+    map_state.set_guide_v_visible(false);
+    map_state.set_guide_h_visible(false);
     let Some(camera) = s.session.camera() else {
         return;
     };
     for guide in s.session.guides() {
         match *guide {
             Guide::Vertical(x) => {
-                ui.set_guide_v(camera.world_to_screen(Point::new(x, 0.0), s.map_size).x as f32);
-                ui.set_guide_v_visible(true);
+                map_state
+                    .set_guide_v(camera.world_to_screen(Point::new(x, 0.0), s.map_size).x as f32);
+                map_state.set_guide_v_visible(true);
             }
             Guide::Horizontal(y) => {
-                ui.set_guide_h(camera.world_to_screen(Point::new(0.0, y), s.map_size).y as f32);
-                ui.set_guide_h_visible(true);
+                map_state
+                    .set_guide_h(camera.world_to_screen(Point::new(0.0, y), s.map_size).y as f32);
+                map_state.set_guide_h_visible(true);
             }
         }
     }
@@ -70,7 +79,7 @@ fn wheel_button(index: i32) -> PointerEventButton {
 }
 
 fn press(ui: &MainWindow, s: &mut State, button: PointerEventButton, p: Point, keys: Keys) {
-    if button == wheel_button(ui.get_wheel_button()) {
+    if button == wheel_button(ui.global::<ViewState>().get_wheel_button()) {
         // Not in the middle of a stroke or of panning.
         if matches!(s.gesture, Gesture::None) {
             send(ui, s, Intent::ToggleToolWheel(p));
@@ -141,6 +150,7 @@ fn drop_asset(ui: &MainWindow, s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    let map_state = ui.global::<MapState>();
     let on_press = with_state(
         ui,
         state,
@@ -154,7 +164,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             );
         },
     );
-    ui.on_map_press(move |button, x, y, shift, ctrl| on_press((button, x, y, shift, ctrl)));
+    map_state.on_press(move |button, x, y, shift, ctrl| on_press((button, x, y, shift, ctrl)));
 
     let on_move = with_state(
         ui,
@@ -172,10 +182,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             if !hosted::is_brush(s) {
                 s.vision_from = Some(world);
             }
-            ui.set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());
+            ui.global::<StatusState>()
+                .set_cursor_position(format!("x {:.1}  y {:.1}", world.x, world.y).into());
         },
     );
-    ui.on_map_move(move |x, y, shift, ctrl| on_move((x, y, shift, ctrl)));
+    map_state.on_move(move |x, y, shift, ctrl| on_move((x, y, shift, ctrl)));
 
     let on_release = with_state(
         ui,
@@ -184,7 +195,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             release(ui, s, Point::new(x as f64, y as f64), Keys { shift, ctrl });
         },
     );
-    ui.on_map_release(move |button, x, y, shift, ctrl| {
+    map_state.on_release(move |button, x, y, shift, ctrl| {
         // The wheel's button starts no gesture, so it ends none either.
         let extra = [
             PointerEventButton::Back,
@@ -201,7 +212,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         let factor = (f64::from(delta) * 0.0015).exp();
         send(ui, s, Intent::Zoom { at, factor });
     });
-    ui.on_map_zoom(move |x, y, delta| on_zoom((x, y, delta)));
+    map_state.on_zoom(move |x, y, delta| on_zoom((x, y, delta)));
 
     let on_drag_asset = with_state(
         ui,
@@ -210,8 +221,10 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             drag_asset(ui, s, &hash, f64::from(x), f64::from(y), ctrl);
         },
     );
-    ui.on_drag_asset(move |hash, x, y, ctrl| on_drag_asset((hash, x, y, ctrl)));
+    ui.global::<LibraryState>()
+        .on_drag_asset(move |hash, x, y, ctrl| on_drag_asset((hash, x, y, ctrl)));
 
     let on_drop_asset = with_state(ui, state, |ui, s, ()| drop_asset(ui, s));
-    ui.on_drop_asset(move || on_drop_asset(()));
+    ui.global::<LibraryState>()
+        .on_drop_asset(move || on_drop_asset(()));
 }

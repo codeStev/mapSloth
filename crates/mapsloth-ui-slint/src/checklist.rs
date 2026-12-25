@@ -7,7 +7,10 @@ use std::{cell::RefCell, time::Duration};
 use mapsloth_session::{CheckRow, CheckState, Intent};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
-use crate::{MainWindow, Shared, State, action, generated, intents::send, with_state};
+use crate::{
+    MainWindow, Shared, State, action, generated, generated::ChecklistState, intents::send,
+    with_state,
+};
 
 /// How often the checklist looks whether the map changed.
 const INTERVAL: Duration = Duration::from_millis(1500);
@@ -38,20 +41,24 @@ pub fn show(ui: &MainWindow, s: &State) {
             action: r.action.as_str().into(),
         })
         .collect();
-    ui.set_check_rows(ModelRc::new(VecModel::from(shown)));
-    ui.set_check_issues(i32::try_from(s.session.checklist_issues()).unwrap_or(i32::MAX));
+    ui.global::<ChecklistState>()
+        .set_rows(ModelRc::new(VecModel::from(shown)));
+    ui.global::<ChecklistState>()
+        .set_issues(i32::try_from(s.session.checklist_issues()).unwrap_or(i32::MAX));
 }
 
 /// Connects the checklist; keep the returned timer alive.
 pub fn connect(ui: &MainWindow, state: &Shared) -> Timer {
-    ui.on_check_opened(action(ui, state, |ui, s| {
-        send(ui, s, Intent::Check { force: true });
-    }));
-    ui.on_check_action(with_state(ui, state, |ui, s, index: i32| {
-        if let Ok(index) = usize::try_from(index) {
-            send(ui, s, Intent::CheckAction(index));
-        }
-    }));
+    ui.global::<ChecklistState>()
+        .on_opened(action(ui, state, |ui, s| {
+            send(ui, s, Intent::Check { force: true });
+        }));
+    ui.global::<ChecklistState>()
+        .on_action(with_state(ui, state, |ui, s, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                send(ui, s, Intent::CheckAction(index));
+            }
+        }));
     let (weak, state) = (ui.as_weak(), state.clone());
     let timer = Timer::default();
     timer.start(TimerMode::Repeated, INTERVAL, move || {

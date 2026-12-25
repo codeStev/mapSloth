@@ -5,9 +5,14 @@ use std::collections::BTreeMap;
 
 use mapsloth_session::Intent;
 use mapsloth_session::plugin_api::ToolSettings;
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::ServiceRow, intents::send, with_state};
+use crate::{
+    MainWindow, Shared, State,
+    generated::{ServiceRow, StatusState},
+    intents::send,
+    with_state,
+};
 
 /// Lists the services and whether they run.
 pub fn show(ui: &MainWindow, s: &State) {
@@ -21,7 +26,8 @@ pub fn show(ui: &MainWindow, s: &State) {
             on: r.on,
         })
         .collect();
-    ui.set_service_rows(ModelRc::new(VecModel::from(rows)));
+    ui.global::<StatusState>()
+        .set_service_rows(ModelRc::new(VecModel::from(rows)));
 }
 
 /// Takes over the services' options and starts the enabled ones.
@@ -44,9 +50,13 @@ pub fn stop_all(s: &mut State) {
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_service_toggled(with_state(ui, state, |ui, s, id: SharedString| {
-        send(ui, s, Intent::ToggleService(id.into()));
-        show(ui, s);
-    }));
+    ui.global::<StatusState>().on_service_toggled(with_state(
+        ui,
+        state,
+        |ui, s, id: SharedString| {
+            send(ui, s, Intent::ToggleService(id.into()));
+            show(ui, s);
+        },
+    ));
     show(ui, &state.borrow());
 }

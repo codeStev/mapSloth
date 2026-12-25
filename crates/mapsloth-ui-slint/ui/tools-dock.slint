@@ -1,0 +1,119 @@
+// The left dock (ADR-0059): the tools in groups and the current tool's
+// settings, or the print settings (ADR-0093). Folded, a column of the tools.
+
+import { Caption, DockHeader, IconButton, ScrollArea, SectionTitle, Tokens, ToolButton } from "@sloth-ui/components.slint";
+import { ActiveToolPanel } from "active-tool-panel.slint";
+import { PrintPanel, PrintState } from "print.slint";
+import { LayoutState, ToolState } from "state.slint";
+
+export component ToolsDock inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    width: LayoutState.left-dock-width;
+    background: Tokens.panel;
+    border-radius: LayoutState.dock-radius;
+    clip: LayoutState.islands;
+    // Print mode (ADR-0093): the print settings instead of the tools.
+    if PrintState.active: VerticalLayout {
+        DockHeader {
+            title: "PRINT";
+            fold => { LayoutState.tool-panel-open = false; root.done(); }
+        }
+        PrintPanel {
+            vertical-stretch: 1;
+            focus-map => { root.done(); }
+        }
+    }
+    if !PrintState.active: VerticalLayout {
+        DockHeader {
+            title: "TOOLS";
+            fold => { LayoutState.tool-panel-open = false; root.done(); }
+        }
+        VerticalLayout {
+            padding: Tokens.dense(10px);
+            spacing: Tokens.dense(8px);
+            vertical-stretch: 0;
+            for g in ToolState.groups: VerticalLayout {
+                spacing: Tokens.dense(4px);
+                SectionTitle { text: g.name; }
+                for r in g.rows: HorizontalLayout {
+                    spacing: Tokens.dense(4px);
+                    alignment: start;
+                    for t in r.tools: ToolButton {
+                        icon: t.icon;
+                        letter: t.letter;
+                        label: t.name;
+                        key: t.key;
+                        active: ToolState.current == t.id;
+                        clicked => { ToolState.current = t.id; root.done(); }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Tokens.line; }
+        if ToolState.widgets-new.length > 0: ActiveToolPanel {
+            vertical-stretch: 1;
+            has-options: ToolState.has-options;
+            widgets: ToolState.widgets-new;
+            footer: ToolState.widgets-footer;
+            close => { LayoutState.tool-panel-open = false; root.done(); }
+            done => { root.done(); }
+        }
+        if ToolState.widgets-new.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Caption {
+                x: 12px;
+                y: 12px;
+                width: parent.width - 24px;
+                text: "This tool has no settings. What you select can be changed here.";
+            }
+        }
+    }
+}
+
+// The folded dock.
+export component ToolsColumn inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    width: 64px;
+    background: Tokens.panel;
+    border-radius: LayoutState.dock-radius;
+    clip: LayoutState.islands;
+    VerticalLayout {
+        HorizontalLayout {
+            alignment: center;
+            padding-top: Tokens.dense(6px);
+            IconButton { glyph: "›"; label: "Unfold the tools dock"; clicked => { LayoutState.tool-panel-open = true; root.done(); } }
+        }
+        ScrollArea {
+            VerticalLayout {
+                padding-top: Tokens.dense(4px);
+                padding-bottom: Tokens.dense(6px);
+                spacing: Tokens.dense(2px);
+                for t in ToolState.buttons: VerticalLayout {
+                    spacing: Tokens.dense(2px);
+                    if t.gap: HorizontalLayout {
+                        alignment: center;
+                        padding-top: Tokens.dense(3px);
+                        padding-bottom: Tokens.dense(3px);
+                        Rectangle { width: 28px; height: 1px; background: Tokens.line; }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        ToolButton {
+                            icon: t.icon;
+                            letter: t.letter;
+                            label: t.name;
+                            key: t.key;
+                            active: ToolState.current == t.id;
+                            clicked => { ToolState.current = t.id; root.done(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !LayoutState.islands: Rectangle { x: parent.width - 1px; width: 1px; background: Tokens.line; }
+}

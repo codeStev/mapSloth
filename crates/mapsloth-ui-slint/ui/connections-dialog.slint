@@ -1,0 +1,125 @@
+// The VTT connections (ADR-0077): relays, their keys, checking them.
+
+import { Button, CheckBox, Heading, MenuSurface, Select, TextField, Tokens } from "@sloth-ui/components.slint";
+
+export global ConnectionState {
+    // The connections, the one shown, its fields (a kept key is never
+    // shown) and what *Check* found.
+    in property <[string]> names;
+    in-out property <int> index: -1;
+    in-out property <string> name;
+    in property <string> kind;
+    in-out property <string> url;
+    in-out property <string> key;
+    in property <bool> has-key;
+    // Where the kept key is ("Kept in the password store" or in a file).
+    in property <string> kept;
+    // Opaque images as JPEG, about a fifth of the size (ADR-0079).
+    in-out property <bool> smaller;
+    in property <string> note;
+    in property <bool> busy;
+    // Opened from the export dialog: it is shown again on closing.
+    in-out property <bool> from-export;
+    callback opened();
+    callback picked();
+    callback add();
+    callback remove();
+    callback forget-key();
+    callback check();
+    callback apply();
+}
+
+export component ConnectionsDialog inherits PopupWindow {
+    // *Close*: applies what was typed first.
+    callback finish();
+
+    width: 480px;
+    close-policy: no-auto-close;
+    MenuSurface {
+        VerticalLayout {
+            padding: Tokens.dense(12px);
+            spacing: Tokens.dense(10px);
+            Heading { text: "VTT connections"; }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Connection"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    enabled: ConnectionState.names.length > 0;
+                    model: ConnectionState.names;
+                    current-index <=> ConnectionState.index;
+                    selected => { ConnectionState.picked(); }
+                }
+                Button { text: "Add"; clicked => { ConnectionState.add(); } }
+                Button { text: "Remove"; enabled: ConnectionState.index >= 0; clicked => { ConnectionState.remove(); } }
+            }
+            if ConnectionState.index >= 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                TextField {
+                    horizontal-stretch: 1;
+                    text <=> ConnectionState.name;
+                    placeholder-text: "e.g. Home server";
+                    edited => { ConnectionState.apply(); }
+                }
+            }
+            if ConnectionState.index >= 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Type"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Text { text: ConnectionState.kind + " (REST API relay)"; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+            }
+            if ConnectionState.index >= 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Relay"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                TextField {
+                    horizontal-stretch: 1;
+                    text <=> ConnectionState.url;
+                    placeholder-text: "http://host:3010";
+                    edited => { ConnectionState.apply(); }
+                    accepted => { ConnectionState.check(); }
+                }
+            }
+            if ConnectionState.index >= 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "API key"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                TextField {
+                    horizontal-stretch: 1;
+                    text <=> ConnectionState.key;
+                    input-type: password;
+                    placeholder-text: ConnectionState.has-key ? ConnectionState.kept + " · type to replace" : "The relay's API key";
+                    accepted => { ConnectionState.check(); }
+                }
+                if ConnectionState.has-key: Button { text: "Forget"; clicked => { ConnectionState.forget-key(); } }
+            }
+            if ConnectionState.index >= 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Images"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                CheckBox {
+                    text: "Smaller images";
+                    checked <=> ConnectionState.smaller;
+                    toggled => { ConnectionState.apply(); }
+                }
+                Text {
+                    text: "opaque levels as JPEG, about ⅕ the size; else lossless WebP";
+                    color: Tokens.ink-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    wrap: word-wrap;
+                }
+            }
+            if ConnectionState.note != "": Text {
+                text: ConnectionState.note;
+                color: Tokens.ink-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                alignment: end;
+                Button { text: "Check connection"; enabled: ConnectionState.index >= 0 && !ConnectionState.busy; clicked => { ConnectionState.check(); } }
+                Button { text: "Close"; primary: true; clicked => { root.finish(); } }
+            }
+        }
+    }
+}

@@ -5,6 +5,39 @@ import { Button, Slider, TextField as LineEdit, Tokens } from "@sloth-ui/compone
 import { PaletteColor } from "types.slint";
 import { Swatch } from "widgets.slint";
 
+export global PaletteState {
+    // Mask color of colorable assets: for new ones, and the selection.
+    in property <string> current;
+    callback pick(string);
+    // What picking a colour does now (e.g. "Recolours 2 selected objects").
+    in property <string> hint;
+    // The palette's swatches ("" = the assets' original colours).
+    out property <[PaletteColor]> colors: [
+        { hex: "#8a6a4b", fill: #8a6a4b }, { hex: "#5b3a24", fill: #5b3a24 },
+        { hex: "#9b2d2d", fill: #9b2d2d }, { hex: "#2f5d8a", fill: #2f5d8a },
+        { hex: "#3f6b3a", fill: #3f6b3a }, { hex: "#c9a646", fill: #c9a646 },
+        { hex: "#6b4a8a", fill: #6b4a8a }, { hex: "#d8d2c4", fill: #d8d2c4 },
+        { hex: "#3a3a3a", fill: #3a3a3a }, { hex: "", fill: #000000 },
+    ];
+    // The current colour isn't one of the palette's: the wheel shows it.
+    in property <bool> custom-current;
+    in property <color> custom-fill;
+    // Colour wheel: the wheel image, the colour being picked (hue in
+    // degrees, saturation and value 0..1), as hex and as a colour.
+    in property <image> wheel-image;
+    in-out property <float> hue;
+    in-out property <float> saturation;
+    in-out property <float> value: 1;
+    in-out property <string> hex;
+    in property <color> picked;
+    // The wheel opens with the current colour.
+    callback opened();
+    // A press or drag on the wheel at (x, y), the wheel's size.
+    callback wheel-moved(length, length, length);
+    callback value-changed(float);
+    callback hex-entered(string);
+}
+
 export component ColorPalette inherits VerticalLayout {
     // The swatches ("" = the assets' original colours) and the current colour.
     in property <[PaletteColor]> colors;

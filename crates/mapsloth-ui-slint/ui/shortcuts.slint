@@ -1,0 +1,74 @@
+// The window's keys. What it holds takes the focus back with `focus()`
+// once a field or dialog is done.
+
+import { ExportState } from "export-dialog.slint";
+import { LibraryState } from "library-dock.slint";
+import { PrintState } from "print.slint";
+import { DocumentState, EditState, ToolState, ViewState } from "state.slint";
+
+export component Shortcuts inherits FocusScope {
+    // Ctrl+N.
+    callback new-map();
+    // Ctrl+K.
+    callback palette();
+
+    key-pressed(event) => {
+        if (event.text == Key.Escape && LibraryState.located-shown) {
+            LibraryState.located-shown = false;
+            return accept;
+        }
+        if (event.modifiers.control) {
+            if (event.text == "z" && !event.modifiers.shift) { DocumentState.undo(); return accept; }
+            if (event.text == "y" || event.text == "Z" || (event.text == "z" && event.modifiers.shift)) { DocumentState.redo(); return accept; }
+            if (event.text == "s" && !event.modifiers.shift) { DocumentState.save(); return accept; }
+            if (event.text == "S" || (event.text == "s" && event.modifiers.shift)) { DocumentState.save-as(); return accept; }
+            if (event.text == "o") { DocumentState.open(); return accept; }
+            if (event.text == "n") { root.new-map(); return accept; }
+            if (event.text == "U" || (event.text == "u" && event.modifiers.shift)) { ExportState.vtt-quick-send(); return accept; }
+            if (event.text == "k") { root.palette(); return accept; }
+            if (event.text == "p") {
+                if PrintState.active { PrintState.leave(); } else { PrintState.enter(); }
+                return accept;
+            }
+            if (event.text == "a") { EditState.select-all(); return accept; }
+            if (event.text == "c") { EditState.copy(false); return accept; }
+            if (event.text == "x") { EditState.copy(true); return accept; }
+            if (event.text == "v") { EditState.paste(); return accept; }
+            return reject;
+        }
+        // Print mode (ADR-0093): no tools; Esc goes back to the map.
+        if (PrintState.active) {
+            if (event.text == Key.Escape) { PrintState.leave(); return accept; }
+            return reject;
+        }
+        if (ToolState.shortcut(event.text)) { return accept; }
+        if (event.text == "v") { ViewState.vision-preview = !ViewState.vision-preview; return accept; }
+        if (event.text == "h") { ViewState.editor-marks = !ViewState.editor-marks; return accept; }
+        if (event.text == "o") { EditState.toggle-selected(); return accept; }
+        if (event.text == "[" || event.text == "]") {
+            // The active tool first (brush size), else the selected light.
+            if (!ToolState.key(event.text)) {
+                EditState.resize-light(event.text == "[" ? 0.8 : 1.25);
+            }
+            return accept;
+        }
+        if (event.text == Key.Return) { EditState.confirm(); return accept; }
+        if (event.text == "f") { ViewState.fit(); return accept; }
+        if (event.text == "g") { ViewState.snap-mode = mod(ViewState.snap-mode + 1, 4); return accept; }
+        if (event.text == Key.Escape) { EditState.cancel(); return accept; }
+        if (event.text == Key.Delete || event.text == Key.Backspace) { EditState.delete(); return accept; }
+        if (event.text == Key.PageDown) { EditState.arrange(event.modifiers.shift ? 2 : 0); return accept; }
+        if (event.text == Key.PageUp) { EditState.arrange(event.modifiers.shift ? 3 : 1); return accept; }
+        if (event.text == "r") { EditState.rotate(15); return accept; }
+        if (event.text == "R") { EditState.rotate(-15); return accept; }
+        if (event.text == "+" || event.text == "=") { EditState.scale(1.1); return accept; }
+        if (event.text == "-") { EditState.scale(1 / 1.1); return accept; }
+        if (event.text == Key.LeftArrow) { EditState.nudge(event.modifiers.shift ? -0.1 : -0.5, 0); return accept; }
+        if (event.text == Key.RightArrow) { EditState.nudge(event.modifiers.shift ? 0.1 : 0.5, 0); return accept; }
+        if (event.text == Key.UpArrow) { EditState.nudge(0, event.modifiers.shift ? -0.1 : -0.5); return accept; }
+        if (event.text == Key.DownArrow) { EditState.nudge(0, event.modifiers.shift ? 0.1 : 0.5); return accept; }
+        reject
+    }
+
+    @children
+}

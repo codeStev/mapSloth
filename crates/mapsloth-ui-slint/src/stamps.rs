@@ -13,12 +13,12 @@ use mapsloth_session::{
     app::{AssetImages, AssetLookup},
     stamp_thumbnail,
 };
-use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, VecModel};
 
 use crate::{
     MainWindow, Shared, State, action,
     assets::slint_image,
-    generated::{AssetCell, AssetRow},
+    generated::{AssetCell, AssetRow, LibraryState},
     hosted,
     intents::send,
     with_state,
@@ -115,7 +115,7 @@ impl Model for StampShelf {
 /// Reads the stamps again if the Stamps tab shows (after the Stamp tool
 /// saved, renamed or deleted one).
 pub fn refresh_if_shown(ui: &MainWindow, s: &mut State) {
-    if ui.get_library_tab() == 1 {
+    if ui.global::<LibraryState>().get_tab() == 1 {
         send(ui, s, Intent::RefreshStamps);
     }
 }
@@ -125,26 +125,29 @@ pub fn show(ui: &MainWindow, s: &State) {
     s.stamps
         .show(&s.session, s.assets.as_ref(), s.services.images.as_ref());
     let count = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
-    ui.set_stamp_count(count(s.session.stamps_shown().len()));
-    ui.set_stamp_total(count(s.session.stamp_total()));
+    ui.global::<LibraryState>()
+        .set_stamp_count(count(s.session.stamps_shown().len()));
+    ui.global::<LibraryState>()
+        .set_stamp_total(count(s.session.stamp_total()));
 }
 
 /// The Stamps tab's callbacks.
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.set_stamp_rows(ModelRc::from(state.borrow().stamps.clone()));
-    ui.on_library_tab_changed(with_state(ui, state, |ui, s, _tab: i32| {
+    let library_state = ui.global::<LibraryState>();
+    library_state.set_stamp_rows(ModelRc::from(state.borrow().stamps.clone()));
+    library_state.on_tab_changed(with_state(ui, state, |ui, s, _tab: i32| {
         refresh_if_shown(ui, s);
     }));
-    ui.on_search_stamps(with_state(ui, state, |ui, s, text: slint::SharedString| {
+    library_state.on_search_stamps(with_state(ui, state, |ui, s, text: slint::SharedString| {
         send(ui, s, Intent::SearchStamps(text.into()));
     }));
-    ui.on_stamp_columns(with_state(ui, state, |_, s, columns: i32| {
+    library_state.on_stamp_columns(with_state(ui, state, |_, s, columns: i32| {
         s.stamps.set_columns(usize::try_from(columns).unwrap_or(1));
     }));
-    ui.on_pick_stamp(with_state(ui, state, |ui, s, key: slint::SharedString| {
+    library_state.on_pick_stamp(with_state(ui, state, |ui, s, key: slint::SharedString| {
         hosted::prefab_picked(ui, s, &key);
     }));
-    ui.on_open_stamp_tool(action(ui, state, |ui, s| {
+    library_state.on_open_stamp_tool(action(ui, state, |ui, s| {
         hosted::open_prefab_tool(ui, s);
     }));
 }

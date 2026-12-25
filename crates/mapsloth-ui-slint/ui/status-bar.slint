@@ -1,0 +1,140 @@
+// The status bar: what the tool does (two lines, so explanations fit; fixed
+// so the map doesn't jump), the cursor and the view settings.
+
+import { KeyCap, StatusItem, Tokens } from "@sloth-ui/components.slint";
+import { DocumentState, LayoutState, ViewState } from "state.slint";
+import { ServiceRow, StatusWord } from "types.slint";
+
+export global StatusState {
+    in property <string> text;
+    in property <string> cursor-position;
+    // Service plugins (e.g. the MCP server): on/off here.
+    in property <[ServiceRow]> service-rows;
+    callback service-toggled(string);
+    // What Wall check found: a summary, whether there is anything to show,
+    // how many walls lie on others.
+    in property <string> overlap-summary;
+    in property <bool> wall-issues;
+    callback next-wall-issue();
+    in property <int> overlap-count;
+    callback fix-overlaps();
+    // The status text as words and key caps (`hints.rs`).
+    in property <[StatusWord]> words;
+}
+
+export component StatusBar inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    height: Tokens.dense(40px);
+    background: LayoutState.islands ? Tokens.ground : Tokens.panel;
+    if !LayoutState.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
+    // The whole hint, above the status bar, while a cut-off hint is hovered.
+    if hint.overflows && hint-touch.has-hover: Rectangle {
+        x: Tokens.dense(10px) - 8px;
+        y: -self.height - 4px;
+        width: hint.width + 16px;
+        height: full-hint.preferred-height + 20px;
+        background: Tokens.panel;
+        border-width: 1px;
+        border-color: Tokens.edge;
+        border-radius: Tokens.radius-md;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Tokens.shadow;
+        full-hint := FlexboxLayout {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            spacing: 0px;
+            for w in StatusState.words: HorizontalLayout {
+                height: 18px;
+                for p in w.parts: HorizontalLayout {
+                    if p.key: KeyCap { text: p.text; }
+                    if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        padding-left: Tokens.dense(10px);
+        padding-right: Tokens.dense(10px);
+        padding-top: Tokens.dense(3px);
+        spacing: Tokens.dense(14px);
+        // Long texts show their start; the end is elided.
+        // Words and key caps, wrapping onto the second line.
+        // A hint that doesn't fit ends in "…"; hovering shows all of it.
+        hint := Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            out property <bool> overflows: hint-flow.preferred-height > self.height + 1px;
+            hint-flow := FlexboxLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                spacing: 0px;
+                for w in StatusState.words: HorizontalLayout {
+                    height: 18px;
+                    for p in w.parts: HorizontalLayout {
+                        if p.key: KeyCap { text: p.text; }
+                        if !p.key: Text { text: p.text; color: Tokens.ink; font-size: 12px; vertical-alignment: center; }
+                    }
+                }
+            }
+            if hint.overflows: Rectangle {
+                x: parent.width - self.width;
+                // On the last line that fits whole.
+                y: Math.max(0, Math.floor(parent.height / 18px) - 1) * 18px;
+                width: 22px;
+                height: 18px;
+                background: LayoutState.islands ? Tokens.ground : Tokens.panel;
+                Text { text: "…"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+            }
+            hint-touch := TouchArea { }
+        }
+        if ViewState.wall-check && StatusState.wall-issues: StatusItem {
+            text: StatusState.overlap-summary + "  ▶";
+            color: StatusState.overlap-count > 0 ? Tokens.ember : Tokens.torch;
+            clicked => { StatusState.next-wall-issue(); root.done(); }
+        }
+        if ViewState.wall-check && StatusState.overlap-count > 0: StatusItem {
+            text: "Fix overlaps";
+            color: Tokens.rune;
+            clicked => { StatusState.fix-overlaps(); root.done(); }
+        }
+        Text { text: StatusState.cursor-position; font-family: Tokens.font-mono; font-size: 11px; color: Tokens.ink-muted; vertical-alignment: center; }
+        StatusItem {
+            text: ["Snap: off", "Snap: cells", "Snap: half cells", "Snap: centers"][ViewState.snap-mode];
+            on: ViewState.snap-mode != 0;
+            clicked => { ViewState.snap-mode = Math.mod(ViewState.snap-mode + 1, 4); root.done(); }
+        }
+        StatusItem {
+            text: ViewState.snap-objects ? "Objects: snap" : "Objects: free";
+            on: ViewState.snap-objects;
+            clicked => { ViewState.snap-objects = !ViewState.snap-objects; root.done(); }
+        }
+        StatusItem {
+            text: ["Daylight", "Dusk", "Night", "Pitch dark"][DocumentState.darkness-index];
+            clicked => { DocumentState.darkness-changed(Math.mod(DocumentState.darkness-index + 1, 4)); root.done(); }
+        }
+        StatusItem {
+            text: ViewState.light-preview ? "Lights: on" : "Lights: off";
+            on: ViewState.light-preview;
+            clicked => { ViewState.light-preview = !ViewState.light-preview; root.done(); }
+        }
+        StatusItem {
+            text: ViewState.editor-marks ? "Marks: on" : "Marks: off";
+            on: ViewState.editor-marks;
+            clicked => { ViewState.editor-marks = !ViewState.editor-marks; root.done(); }
+        }
+        StatusItem {
+            text: ViewState.wall-check ? "Wall check: on" : "Wall check: off";
+            on: ViewState.wall-check;
+            clicked => { ViewState.wall-check = !ViewState.wall-check; root.done(); }
+        }
+        for svc in StatusState.service-rows: StatusItem {
+            text: svc.name + (svc.on ? ": on" : ": off");
+            on: svc.on;
+            clicked => { StatusState.service-toggled(svc.id); root.done(); }
+        }
+    }
+}

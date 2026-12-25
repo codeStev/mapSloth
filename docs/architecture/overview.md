@@ -29,6 +29,7 @@ MapSloth follows a hexagonal architecture ([ADR-0002](../adr/0002-hexagonal-arch
  mapsloth-wiring      the wiring both composition roots share: which adapter stands behind which port, from a platform's directories (ADR-0100)
  mapsloth-image-encoding  encodes baked images as PNG, WebP or JPEG; and bytes as base64; shared by the exporters and the MCP server, no adapter itself (ADR-0118)
  sloth-format         shared kernel: .slothmap / .slothpack / .slothcollection DTOs, migrations, zip I/O
+ mapsloth-ui-slint    the desktop's window: `ui/main.slint` lays out the parts and connects them; each part is a file with its component and its state in a `global …State`, which the Rust side fills (`ui.global::<LevelState>()`); what several parts share is in `ui/state.slint`
  sloth-ui             the suite's Slint components, design tokens and fonts (ADR-0060); used by mapsloth-ui-slint only
 ```
 

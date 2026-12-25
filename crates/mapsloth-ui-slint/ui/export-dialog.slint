@@ -1,0 +1,232 @@
+// The export dialog: where to (a file or a VTT), format, resolution and a
+// summary of what is written and what reaches the VTT.
+
+import { Button, CheckBox, Heading, Icon, MenuSurface, ScrollArea, Select, TextField, Tokens, TreeRow } from "@sloth-ui/components.slint";
+import { VttRow } from "types.slint";
+
+export global ExportState {
+    // The resolution (an index into the menu), and the export to a file.
+    in-out property <int> resolution: 2;
+    callback run();
+    // The export dialog (UI5): formats, the chosen one, what the export
+    // writes and brings into the VTT, how many things need a look first.
+    // `opened` fills it in (again after a change).
+    in property <[string]> formats;
+    in-out property <int> format;
+    // The formats for its images, and the chosen one (ADR-0118).
+    in property <[string]> images;
+    in-out property <int> image;
+    in property <[string]> summary;
+    in property <int> issues;
+    callback opened();
+    // Send to (ADR-0073): File, or a running VTT through its relay: the
+    // relay's address, a key to keep (the kept one is never shown), the
+    // world to send to, and a line of what is going on.
+    in property <[string]> targets: ["File"];
+    in-out property <int> target;
+    // The scene's name in the VTT: the map's name (renamed on send).
+    in-out property <string> vtt-scene-name;
+    in property <[string]> vtt-worlds;
+    in-out property <int> vtt-world: -1;
+    in property <string> vtt-note;
+    in property <bool> vtt-busy;
+    callback vtt-target-changed();
+    callback vtt-refresh();
+    callback vtt-send();
+    // The picked world's scene folders and scenes (ADR-0076), the row
+    // picked (a folder takes the map's scene, a scene is updated), what
+    // *Send* does, and a new folder's name (made inside the picked one).
+    in property <[VttRow]> vtt-rows;
+    in-out property <int> vtt-row;
+    in property <string> vtt-plan;
+    callback vtt-row-picked();
+    // *Update in Foundry*: send again where it went last.
+    callback vtt-quick-send();
+    in-out property <string> vtt-new-folder;
+    // Send options (ADR-0080), kept with the connection.
+    in-out property <bool> vtt-navigation: true;
+    in-out property <bool> vtt-activate;
+    in-out property <bool> vtt-start-view;
+    in-out property <bool> vtt-adding-folder;
+    callback vtt-world-picked();
+    callback vtt-create-folder();
+    callback vtt-opened();
+    callback vtt-progress(string);
+}
+
+export component ExportDialog inherits PopupWindow {
+    // Something was done: the keys go back to the map.
+    callback done();
+    // *Connections…*: the dialog is closed.
+    callback connections();
+    // These two come from `if` rows: closing the dialog destroys the row, and
+    // nothing after the close runs. So the window closes it last.
+    callback check();
+    callback export();
+
+    width: 440px;
+    close-policy: close-on-click-outside;
+    MenuSurface {
+        VerticalLayout {
+            padding: Tokens.dense(12px);
+            spacing: Tokens.dense(10px);
+            Heading { text: "Export map"; }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Send to"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ExportState.targets;
+                    current-index <=> ExportState.target;
+                    selected => { ExportState.vtt-target-changed(); ExportState.opened(); }
+                }
+                Button { text: "Connections…"; clicked => { root.close(); root.connections(); } }
+            }
+            if ExportState.target == 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ExportState.formats;
+                    current-index <=> ExportState.format;
+                    selected => { ExportState.opened(); }
+                }
+            }
+            if ExportState.target == 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Images"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ExportState.images;
+                    current-index <=> ExportState.image;
+                }
+            }
+            if ExportState.target > 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Scene name"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                TextField {
+                    horizontal-stretch: 1;
+                    text <=> ExportState.vtt-scene-name;
+                    placeholder-text: "The scene's name in the VTT";
+                    edited => { ExportState.vtt-row-picked(); }
+                }
+            }
+            if ExportState.target > 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "World"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ExportState.vtt-worlds;
+                    current-index <=> ExportState.vtt-world;
+                    selected => { ExportState.vtt-world-picked(); }
+                }
+                Button { text: "↻"; enabled: !ExportState.vtt-busy; clicked => { ExportState.vtt-refresh(); } }
+            }
+            if ExportState.target > 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Where"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: Tokens.dense(168px);
+                    border-radius: Tokens.radius-md;
+                    border-width: 1px;
+                    border-color: Tokens.line;
+                    ScrollArea {
+                        for row[i] in ExportState.vtt-rows: Rectangle {
+                            height: tree-row.height;
+                            tree-row := TreeRow {
+                                width: parent.width;
+                                caret: row.folder ? "open" : "";
+                                text: row.label;
+                                meta: row.meta;
+                                depth: row.depth;
+                                selected: i == ExportState.vtt-row;
+                                current: row.meta != "";
+                            }
+                            TouchArea { clicked => { ExportState.vtt-row = i; ExportState.vtt-row-picked(); } }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    Button { text: "New folder…"; enabled: ExportState.vtt-world >= 0; clicked => { ExportState.vtt-adding-folder = !ExportState.vtt-adding-folder; } }
+                }
+            }
+            if ExportState.target > 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Show"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: top; width: 76px; }
+                VerticalLayout {
+                    spacing: Tokens.dense(6px);
+                    CheckBox { text: "In the scene navigation"; checked <=> ExportState.vtt-navigation; }
+                    CheckBox { text: "Activate for the players"; checked <=> ExportState.vtt-activate; }
+                    CheckBox { text: "Start at the map's current view"; checked <=> ExportState.vtt-start-view; }
+                }
+            }
+            if ExportState.target > 0 && ExportState.vtt-plan != "": HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Rectangle { width: 76px; }
+                Text { text: ExportState.vtt-plan; color: Tokens.ink; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+            if ExportState.target > 0 && ExportState.vtt-adding-folder: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Rectangle { width: 76px; }
+                TextField {
+                    horizontal-stretch: 1;
+                    text <=> ExportState.vtt-new-folder;
+                    placeholder-text: "New folder in the picked one";
+                    accepted => { ExportState.vtt-create-folder(); }
+                }
+                Button { text: "Create"; enabled: ExportState.vtt-new-folder != ""; clicked => { ExportState.vtt-create-folder(); } }
+            }
+            if ExportState.target > 0 && ExportState.vtt-note != "": Text {
+                text: ExportState.vtt-note;
+                color: Tokens.ink-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Resolution"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ["50 px per cell", "70 px per cell", "100 px per cell", "140 px per cell", "200 px per cell", "256 px per cell"];
+                    current-index <=> ExportState.resolution;
+                    selected => { ExportState.opened(); }
+                }
+            }
+            Rectangle {
+                border-radius: Tokens.radius-md;
+                background: Tokens.raised;
+                VerticalLayout {
+                    padding: Tokens.dense(10px);
+                    spacing: Tokens.dense(6px);
+                    for line in ExportState.summary: Text { text: line; color: Tokens.ink; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+            if ExportState.issues > 0: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Icon { icon: "M12 3l10 18H2zM12 10v5M12 18h.01"; color: Tokens.torch; size: 16px; y: 4px; }
+                Text {
+                    text: ExportState.issues == 1 ? "1 thing needs a look first" : ExportState.issues + " things need a look first";
+                    color: Tokens.ink;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button { text: "Ready for the VTT?"; clicked => { root.check(); } }
+            }
+            HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                alignment: end;
+                Button { text: "Cancel"; clicked => { root.close(); root.done(); } }
+                if ExportState.target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { root.export(); } }
+                if ExportState.target > 0: Button {
+                    text: "Send";
+                    primary: true;
+                    enabled: !ExportState.vtt-busy && ExportState.vtt-world >= 0;
+                    clicked => { ExportState.vtt-send(); root.done(); }
+                }
+            }
+        }
+    }
+}

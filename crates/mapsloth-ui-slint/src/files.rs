@@ -13,6 +13,7 @@ use slint::{CloseRequestResponse, ComponentHandle};
 use crate::testing;
 use crate::{
     MainWindow, Shared, State, action,
+    generated::DocumentState,
     intents::{send, with_session},
     settings, with_state,
 };
@@ -230,18 +231,19 @@ pub fn open_file(ui: &MainWindow, s: &mut State, path: &Path) -> Result<String, 
 }
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
+    let document_state = ui.global::<DocumentState>();
     let new_map = with_state(ui, state, |ui, s, (width, height): (i32, i32)| {
         let size = Point::new(f64::from(width.max(1)), f64::from(height.max(1)));
         send(ui, s, Intent::NewMap(size));
     });
-    ui.on_new_map(move |width, height| new_map((width, height)));
-    ui.on_open_map(action(ui, state, |ui, s| {
+    document_state.on_new_map(move |width, height| new_map((width, height)));
+    document_state.on_open(action(ui, state, |ui, s| {
         send(ui, s, Intent::OpenMap);
     }));
-    ui.on_save_map(action(ui, state, |ui, s| {
+    document_state.on_save(action(ui, state, |ui, s| {
         send(ui, s, Intent::SaveMap);
     }));
-    ui.on_save_map_as(action(ui, state, |ui, s| {
+    document_state.on_save_as(action(ui, state, |ui, s| {
         send(ui, s, Intent::SaveMapAs);
     }));
 

@@ -189,4 +189,4 @@ reason = "The desktop leaves Export enabled: the session says in the status line
 [[difference]]
 item = "Session::portals_shown"
 platform = "desktop"
-reason = "main.slint works it out (show-portals), so the marks switch without a round trip."
+reason = "state.slint works it out (show-portals), so the marks switch without a round trip."

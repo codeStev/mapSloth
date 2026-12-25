@@ -1,0 +1,217 @@
+// The bottom dock with the library (ADR-0059): the Assets and Stamps tabs.
+
+import { IconButton, MenuSurface, Tab, Tokens } from "@sloth-ui/components.slint";
+import { AssetBrowser, StampBrowser } from "asset-browser.slint";
+import { ColorPalette, PaletteState } from "palette.slint";
+import { LayoutState } from "state.slint";
+import { AssetPlace, AssetRow, FilterRow } from "types.slint";
+import { FilePlaces } from "widgets.slint";
+
+export global LibraryState {
+    // The side of the thumbnails (saved with the layout).
+    in-out property <length> thumb-size: 80px;
+    // The library's width changed: this many assets fit in a row.
+    callback asset-columns(int);
+    // Library filters: the active tool's category, "For this tool" and
+    // "Recent" (saved with the layout).
+    in property <string> tool-category;
+    in-out property <bool> for-tool;
+    in-out property <bool> recent;
+    callback for-tool-toggled(bool);
+    callback recent-toggled(bool);
+    // The library's tab (0 Assets, 1 Stamps; saved with the layout) and
+    // the Stamps tab: the saved stamps as tiles, picking one stamps it.
+    in-out property <int> tab;
+    callback tab-changed(int);
+    in property <[AssetRow]> stamp-rows;
+    in property <int> stamp-count;
+    in property <int> stamp-total;
+    in-out property <string> stamp-query;
+    callback search-stamps(string);
+    callback stamp-columns(int);
+    callback pick-stamp(string);
+    callback open-stamp-tool();
+    // Asset browser.
+    in property <[AssetRow]> asset-rows;
+    in property <string> asset-count;
+    in property <string> selected-asset;
+    in property <bool> importing;
+    // Scroll position of the asset list (0 = top).
+    in-out property <length> asset-scroll;
+    callback search-assets(string);
+    callback pick-asset(string);
+    callback import-packs();
+    callback import-folder();
+    // Drag-and-drop from the browser: window position while dragging, then release.
+    callback drag-asset(string, length, length, bool);
+    callback drop-asset();
+    // Browse tree: rows, active filters, and its callbacks.
+    in property <[FilterRow]> filter-rows;
+    in property <string> filter-summary;
+    in-out property <bool> browse-open: false;
+    callback filter-picked(string);
+    callback filter-toggled(string);
+    callback clear-filters();
+    // Where a right-clicked asset is stored (ADR-0095), and where it was
+    // clicked; `reveal-file` opens the file manager at a file.
+    in property <string> located-name;
+    in property <[AssetPlace]> located-places;
+    in-out property <bool> located-shown;
+    callback locate-asset(string);
+    callback reveal-file(string);
+    in-out property <length> locate-x;
+    in-out property <length> locate-y;
+}
+
+// The palette with the colour new objects get.
+component CurrentPalette inherits ColorPalette {
+    colors: PaletteState.colors;
+    current: PaletteState.current;
+    custom-current: PaletteState.custom-current;
+    custom-fill: PaletteState.custom-fill;
+    hint: PaletteState.hint;
+    wheel-image: PaletteState.wheel-image;
+    hue: PaletteState.hue;
+    saturation: PaletteState.saturation;
+    value <=> PaletteState.value;
+    hex <=> PaletteState.hex;
+    picked: PaletteState.picked;
+    pick(hex) => { PaletteState.pick(hex); }
+    opened => { PaletteState.opened(); }
+    wheel-moved(x, y, size) => { PaletteState.wheel-moved(x, y, size); }
+    value-changed(v) => { PaletteState.value-changed(v); }
+    hex-entered(text) => { PaletteState.hex-entered(text); }
+}
+
+export component LibraryDock inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    height: LayoutState.bottom-folded ? Tokens.dense(34px) : LayoutState.bottom-dock-height;
+    background: Tokens.panel;
+    border-radius: LayoutState.dock-radius;
+    clip: LayoutState.islands;
+    VerticalLayout {
+        // Tabs: Assets and Stamps; the fold button.
+        Rectangle {
+            height: Tokens.dense(34px);
+            background: Tokens.panel;
+            HorizontalLayout {
+                padding-left: Tokens.dense(6px);
+                padding-right: Tokens.dense(6px);
+                spacing: Tokens.dense(2px);
+                Tab {
+                    height: Tokens.dense(34px);
+                    text: "Assets";
+                    active: LibraryState.tab == 0;
+                    clicked => { LibraryState.tab = 0; LibraryState.tab-changed(0); root.done(); }
+                }
+                Tab {
+                    height: Tokens.dense(34px);
+                    text: "Stamps";
+                    active: LibraryState.tab == 1;
+                    clicked => { LibraryState.tab = 1; LibraryState.tab-changed(1); root.done(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        glyph: LayoutState.bottom-folded ? "▴" : "▾";
+                        label: "Fold";
+                        clicked => { LayoutState.bottom-folded = !LayoutState.bottom-folded; root.done(); }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tokens.line; }
+        }
+        if !LayoutState.bottom-folded && LibraryState.tab == 1: StampBrowser {
+            vertical-stretch: 1;
+            rows: LibraryState.stamp-rows;
+            count: LibraryState.stamp-count;
+            total: LibraryState.stamp-total;
+            query <=> LibraryState.stamp-query;
+            thumb-size <=> LibraryState.thumb-size;
+            columns(n) => { LibraryState.stamp-columns(n); }
+            pick(key) => { LibraryState.pick-stamp(key); root.done(); }
+            open-tool => { LibraryState.open-stamp-tool(); root.done(); }
+            search(text) => { LibraryState.search-stamps(text); }
+            CurrentPalette { }
+        }
+        if !LayoutState.bottom-folded && LibraryState.tab == 0: VerticalLayout {
+            vertical-stretch: 1;
+            AssetBrowser {
+                vertical-stretch: 1;
+                thumb-size <=> LibraryState.thumb-size;
+                columns(n) => { LibraryState.asset-columns(n); }
+                tool-category: LibraryState.tool-category;
+                for-tool <=> LibraryState.for-tool;
+                recent <=> LibraryState.recent;
+                for-tool-toggled(on) => { LibraryState.for-tool-toggled(on); }
+                recent-toggled(on) => { LibraryState.recent-toggled(on); }
+                rows: LibraryState.asset-rows;
+                count: LibraryState.asset-count;
+                selected: LibraryState.selected-asset;
+                importing: LibraryState.importing;
+                scroll <=> LibraryState.asset-scroll;
+                browse-open <=> LibraryState.browse-open;
+                filter-rows: LibraryState.filter-rows;
+                filter-summary: LibraryState.filter-summary;
+                import-packs => { LibraryState.import-packs(); }
+                import-folder => { LibraryState.import-folder(); }
+                search(text) => { LibraryState.search-assets(text); }
+                filter-picked(key) => { LibraryState.filter-picked(key); }
+                filter-toggled(key) => { LibraryState.filter-toggled(key); }
+                clear-filters => { LibraryState.clear-filters(); }
+                pick(hash) => { LibraryState.pick-asset(hash); }
+                drag(hash, x, y, ctrl) => { LibraryState.drag-asset(hash, x, y, ctrl); }
+                drop => { LibraryState.drop-asset(); }
+                locate(hash, x, y) => {
+                    // Position first: the Rust side rebuilds the grid this
+                    // tile is in (nothing after that runs) and shows the card.
+                    LibraryState.locate-x = x;
+                    LibraryState.locate-y = y;
+                    LibraryState.locate-asset(hash);
+                }
+                CurrentPalette { }
+            }
+        }
+    }
+}
+
+// Where a right-clicked library asset is stored: a card above the pointer
+// over everything; a click anywhere else closes it.
+export component AssetPlaceCard inherits Rectangle {
+    // Something was done: the keys go back to the map.
+    callback done();
+
+    TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                LibraryState.located-shown = false;
+                root.done();
+            }
+        }
+    }
+    locate-card := MenuSurface {
+        width: 440px;
+        height: locate-body.preferred-height;
+        x: max(8px, min(LibraryState.locate-x, root.width - self.width - 8px));
+        y: max(8px, LibraryState.locate-y - self.height - 4px);
+        // Clicks on the card stay on it.
+        TouchArea { }
+        locate-body := VerticalLayout {
+            padding: Tokens.dense(10px);
+            spacing: Tokens.dense(8px);
+            Text { text: LibraryState.located-name; color: Tokens.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+            if LibraryState.located-places.length == 0: Text {
+                text: "Not in the asset library any more.";
+                color: Tokens.ink-muted;
+                font-size: 12px;
+            }
+            FilePlaces {
+                places: LibraryState.located-places;
+                reveal(file) => { LibraryState.reveal-file(file); }
+            }
+        }
+    }
+}

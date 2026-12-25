@@ -13,7 +13,10 @@ use slint::{
 
 use crate::{
     MainWindow, Shared, State, action,
-    generated::{PreviewPage, PreviewPlace, PreviewStroke, PreviewText, PrintLevelRow, PrintState},
+    generated::{
+        LayoutState, PreviewPage, PreviewPlace, PreviewStroke, PreviewText, PrintLevelRow,
+        PrintState,
+    },
     intents::send,
     printers, settings, with_state,
 };
@@ -180,7 +183,7 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     p.set_pieces(ModelRc::new(VecModel::from(pieces)));
 
     p.on_enter(action(ui, state, |ui, s| {
-        ui.set_tool_panel_open(true);
+        ui.global::<LayoutState>().set_tool_panel_open(true);
         printers::look_up(ui);
         send(ui, s, Intent::EnterPrint(form(ui)));
     }));

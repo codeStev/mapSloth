@@ -11,26 +11,39 @@ use std::{
 use mapsloth_session::app::AssetLocation;
 use mapsloth_session::domain::scene::ContentHash;
 use mapsloth_session::{asset_locations, asset_name};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
-use crate::{MainWindow, Shared, State, generated::AssetPlace, with_state};
+use crate::{
+    MainWindow, Shared, State,
+    generated::{AssetPlace, InspectorState, LibraryState},
+    with_state,
+};
 
 pub fn connect(ui: &MainWindow, state: &Shared) {
-    ui.on_locate_asset(with_state(ui, state, |ui, s, hash: SharedString| {
-        let Some(hash) = ContentHash::parse(&hash) else {
-            return;
-        };
-        let name = asset_name(s.assets.library.borrow().as_ref(), &hash);
-        ui.set_located_name(name.into());
-        ui.set_located_places(places(s, &hash));
-        ui.set_located_shown(true);
-    }));
-    ui.on_reveal_file(with_state(ui, state, |_, s, file: SharedString| {
-        let file = PathBuf::from(file.as_str());
-        if let Err(e) = reveal(&file) {
-            s.status = format!("Could not open the file manager: {e}");
-        }
-    }));
+    ui.global::<LibraryState>().on_locate_asset(with_state(
+        ui,
+        state,
+        |ui, s, hash: SharedString| {
+            let Some(hash) = ContentHash::parse(&hash) else {
+                return;
+            };
+            let name = asset_name(s.assets.library.borrow().as_ref(), &hash);
+            ui.global::<LibraryState>().set_located_name(name.into());
+            ui.global::<LibraryState>()
+                .set_located_places(places(s, &hash));
+            ui.global::<LibraryState>().set_located_shown(true);
+        },
+    ));
+    ui.global::<LibraryState>().on_reveal_file(with_state(
+        ui,
+        state,
+        |_, s, file: SharedString| {
+            let file = PathBuf::from(file.as_str());
+            if let Err(e) = reveal(&file) {
+                s.status = format!("Could not open the file manager: {e}");
+            }
+        },
+    ));
 }
 
 /// The inspector's File row the session asks for (ADR-0098): where the
@@ -50,8 +63,8 @@ pub fn show_selection_file(ui: &MainWindow, s: &State) {
         }
         None => (ModelRc::default(), String::new()),
     };
-    ui.set_inspector_places(places);
-    ui.set_inspector_places_title(title.into());
+    ui.global::<InspectorState>().set_places(places);
+    ui.global::<InspectorState>().set_places_title(title.into());
     *s.located.borrow_mut() = Some(row);
 }
 
