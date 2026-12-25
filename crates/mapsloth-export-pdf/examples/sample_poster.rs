@@ -175,6 +175,7 @@ fn main() {
         name: name.into(),
         width: s.size.x,
         height: s.size.y,
+        cell: 25.4,
     };
     let backs = if double {
         vec![level(1, "Back", &back)]
@@ -188,6 +189,8 @@ fn main() {
     if roof {
         let roof = roof_copy(&front, front.level.id).expect("roof");
         overlays.push(OverlayLevel {
+            base: None,
+            cell: 25.4,
             key: 2,
             name: "Roof".into(),
             over: "Front".into(),

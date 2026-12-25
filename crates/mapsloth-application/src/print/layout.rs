@@ -5,10 +5,12 @@
 //! it) or covered (a glue strip, [`CLEAR_COVER`] away from the edge lying
 //! on it), so nothing but the map shows on the glued poster.
 
+use std::collections::HashMap;
+
 use super::arrange::{self, Arrangement, Item as ArrangeItem};
 use super::model::{CellRect, Frame, Hatch, Item, Line, MapImage, Page, PageKind, PointMm, Text};
 use super::overlay::{OverlayLevel, overlay_pages};
-use super::paper::{MM_PER_CELL, Mm, Orientation, Paper, PaperSize, RectMm, cells_to_mm};
+use super::paper::{MM_PER_CELL, Mm, Orientation, Paper, PaperSize, RectMm};
 use super::sheets::{self, Edge, Sheet, SheetError, SheetGrid, SheetSettings, mirrored};
 
 /// How far marks keep from a cut line, for a cut a little off.
@@ -40,7 +42,31 @@ pub struct PrintLevel {
     pub width: f64,
     /// See `width`.
     pub height: f64,
+    /// How large one cell is printed. [`plan`] sets it as
+    /// [`PrintSettings::scale`] asks.
+    pub cell: Mm,
 }
+
+/// How large the maps are printed (ADR-0125).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Scale {
+    /// One cell is this large; one inch for miniatures.
+    Cell(Mm),
+    /// As large as the result size holds ([`ResultSize::Suggested`]: one
+    /// sheet), at most [`LARGEST_CELL`] a cell.
+    Fit,
+}
+
+impl Default for Scale {
+    fn default() -> Self {
+        Scale::Cell(MM_PER_CELL)
+    }
+}
+
+/// The least a cell is printed: below, nothing can be made out.
+pub const SMALLEST_CELL: Mm = 1.0;
+/// The most a cell is printed.
+pub const LARGEST_CELL: Mm = 100.0;
 
 /// The size of the glued poster.
 #[derive(Debug, Clone, PartialEq)]
@@ -303,6 +329,8 @@ pub enum Flip {
 pub struct PrintSettings {
     /// The glued poster's size.
     pub result: ResultSize,
+    /// How large the maps are printed on it.
+    pub scale: Scale,
     /// The pieces.
     pub sheets: SheetSettings,
     /// How the printer turns the paper (double-sided).
@@ -320,6 +348,7 @@ impl Default for PrintSettings {
     fn default() -> Self {
         Self {
             result: ResultSize::default(),
+            scale: Scale::default(),
             sheets: SheetSettings::default(),
             flip: Flip::default(),
             back_offset: PointMm::default(),
@@ -404,6 +433,16 @@ pub struct PrintLayout {
 }
 
 impl PrintLayout {
+    /// How large one cell is printed.
+    pub fn cell(&self) -> Mm {
+        self.front
+            .iter()
+            .chain(&self.back)
+            .map(|p| p.level.cell)
+            .next()
+            .unwrap_or(MM_PER_CELL)
+    }
+
     /// Whether it is printed on both sides.
     pub fn duplex(&self) -> bool {
         self.grid.cols.duplex
@@ -414,8 +453,8 @@ fn items_for(levels: &[PrintLevel], s: &PrintSettings) -> Vec<ArrangeItem> {
     levels
         .iter()
         .map(|l| ArrangeItem {
-            w: cells_to_mm(l.width),
-            h: cells_to_mm(l.height),
+            w: l.width * l.cell,
+            h: l.height * l.cell,
             turnable: s.turn_levels,
         })
         .collect()
@@ -480,8 +519,128 @@ impl PrintPlan {
     }
 }
 
+/// A cell's size as text: `25.4`, `20` or `7.35`.
+pub fn cell_text(cell: Mm) -> String {
+    let text = format!("{cell:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// `s` with its scale worked out for one poster: how large a cell is and
+/// the result size to lay it out on.
+fn scaled(
+    front: &[PrintLevel],
+    back: &[PrintLevel],
+    s: &PrintSettings,
+) -> Result<(Mm, PrintSettings), PrintError> {
+    if let Scale::Cell(cell) = s.scale {
+        return Ok((cell, s.clone()));
+    }
+    let result = match &s.result {
+        // One sheet: what is left of it within its margins and cut lines.
+        ResultSize::Suggested(o) => {
+            let rim = 2.0 * (s.sheets.margin + s.sheets.bleed);
+            let sheet = s.sheets.piece.portrait();
+            let sheet = Paper::new((sheet.width - rim).max(0.0), (sheet.height - rim).max(0.0));
+            ResultSize::Paper(PaperSize::Custom(sheet), *o)
+        }
+        other => other.clone(),
+    };
+    let (sizes, orientation) = match &result {
+        ResultSize::Paper(size, o) => (vec![*size], *o),
+        ResultSize::Smallest(sizes, o) => (sizes.clone(), *o),
+        ResultSize::Suggested(o) => (Vec::new(), *o),
+    };
+    let room = if s.names { NAME_HEIGHT } else { 0.0 };
+    let fits = |cell: Mm, paper: Paper| {
+        let area = Paper::new(paper.width, (paper.height - room).max(0.0));
+        [front, back].iter().all(|levels| {
+            let items = items_for(&at_scale(levels, cell), s);
+            arrange::arrange(&items, area).fits(area)
+        })
+    };
+    let largest = |paper: Paper| {
+        if !fits(SMALLEST_CELL, paper) {
+            return None;
+        }
+        let (mut low, mut high) = (SMALLEST_CELL, LARGEST_CELL);
+        if fits(high, paper) {
+            return Some(high);
+        }
+        while high - low > 0.005 {
+            let middle = (low + high) / 2.0;
+            if fits(middle, paper) {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Some(low)
+    };
+    sizes
+        .iter()
+        .flat_map(|size| {
+            turns(orientation)
+                .into_iter()
+                .map(|o| size.paper().oriented(o))
+        })
+        .filter_map(largest)
+        .reduce(Mm::max)
+        // Whole hundredths of a millimetre, as the cover says.
+        .map(|cell| ((cell * 100.0).floor() / 100.0).max(SMALLEST_CELL))
+        .map(|cell| {
+            let settings = PrintSettings {
+                result,
+                ..s.clone()
+            };
+            (cell, settings)
+        })
+        .ok_or(PrintError::NoPaperFits)
+}
+
+/// `levels` printed with cells `cell` large.
+fn at_scale(levels: &[PrintLevel], cell: Mm) -> Vec<PrintLevel> {
+    levels
+        .iter()
+        .map(|l| PrintLevel { cell, ..l.clone() })
+        .collect()
+}
+
+/// `overlays` as large as what they lie on is printed on `posters`; those
+/// whose level isn't printed like the first poster, else as `s` says.
+fn overlays_to_scale(
+    overlays: &[OverlayLevel],
+    posters: &[PrintLayout],
+    s: &PrintSettings,
+) -> Vec<OverlayLevel> {
+    let fallback = match (posters.first(), s.scale) {
+        (_, Scale::Cell(cell)) => cell,
+        (Some(poster), Scale::Fit) => poster.cell(),
+        (None, Scale::Fit) => MM_PER_CELL,
+    };
+    let mut cells: HashMap<usize, Mm> = posters
+        .iter()
+        .flat_map(|p| p.front.iter().chain(&p.back))
+        .map(|p| (p.level.key, p.level.cell))
+        .collect();
+    // An overlay may lie on another one.
+    for _ in overlays {
+        for o in overlays {
+            if let Some(cell) = o.base.and_then(|base| cells.get(&base).copied()) {
+                cells.insert(o.key, cell);
+            }
+        }
+    }
+    overlays
+        .iter()
+        .map(|o| OverlayLevel {
+            cell: cells.get(&o.key).copied().unwrap_or(fallback),
+            ..o.clone()
+        })
+        .collect()
+}
+
 /// Lays out `job`: its levels on one poster or one per level, then its
-/// overlays.
+/// overlays, all as large as the settings ask.
 pub fn plan(job: &PrintJob, s: &PrintSettings) -> Result<PrintPlan, PrintError> {
     let (front, back) = (job.front.as_slice(), job.back.as_slice());
     let posters = if front.is_empty() && back.is_empty() {
@@ -502,7 +661,7 @@ pub fn plan(job: &PrintJob, s: &PrintSettings) -> Result<PrintPlan, PrintError> 
             }
         }
     };
-    let overlays = overlay_pages(&job.overlays, s)?;
+    let overlays = overlay_pages(&overlays_to_scale(&job.overlays, &posters, s), s)?;
     if posters.is_empty() && overlays.is_empty() {
         return Err(PrintError::NothingToPrint);
     }
@@ -529,6 +688,9 @@ fn poster(
     if front.is_empty() && back.is_empty() {
         return Err(PrintError::NothingToPrint);
     }
+    let (cell, settings) = scaled(front, back, s)?;
+    let s = &settings;
+    let (front, back) = (&at_scale(front, cell)[..], &at_scale(back, cell)[..]);
     let duplex = !back.is_empty();
     let front_items = items_for(front, s);
     let back_items = items_for(back, s);
@@ -580,7 +742,7 @@ fn placed(levels: &[PrintLevel], arr: &Arrangement) -> Vec<Placed> {
         .iter()
         .map(|p| {
             let l = &levels[p.item];
-            let (w, h) = (cells_to_mm(l.width), cells_to_mm(l.height));
+            let (w, h) = (l.width * l.cell, l.height * l.cell);
             let (mw, mh) = if p.turned { (h, w) } else { (w, h) };
             Placed {
                 level: l.clone(),
@@ -646,17 +808,17 @@ fn content(placed: &[Placed], area: &RectMm) -> Vec<Item> {
                 // Turned clockwise: level x runs down, level y runs left.
                 let h = p.level.height;
                 CellRect {
-                    x: v0 / MM_PER_CELL,
-                    y: h - u1 / MM_PER_CELL,
-                    w: (v1 - v0) / MM_PER_CELL,
-                    h: (u1 - u0) / MM_PER_CELL,
+                    x: v0 / p.level.cell,
+                    y: h - u1 / p.level.cell,
+                    w: (v1 - v0) / p.level.cell,
+                    h: (u1 - u0) / p.level.cell,
                 }
             } else {
                 CellRect {
-                    x: u0 / MM_PER_CELL,
-                    y: v0 / MM_PER_CELL,
-                    w: (u1 - u0) / MM_PER_CELL,
-                    h: (v1 - v0) / MM_PER_CELL,
+                    x: u0 / p.level.cell,
+                    y: v0 / p.level.cell,
+                    w: (u1 - u0) / p.level.cell,
+                    h: (v1 - v0) / p.level.cell,
                 }
             };
             items.push(Item::Map(MapImage {
@@ -1044,8 +1206,11 @@ fn cover(l: &PrintLayout, s: &PrintSettings) -> Page {
         y,
         3.2,
         format!(
-            "Result {} ({:.0} × {:.0} mm) · 1 square = 25.4 mm",
-            l.result_name, l.result.width, l.result.height,
+            "Result {} ({:.0} × {:.0} mm) · 1 square = {} mm",
+            l.result_name,
+            l.result.width,
+            l.result.height,
+            cell_text(l.cell()),
         ),
         false,
     ));

@@ -4,8 +4,12 @@
 /// Millimetres on paper.
 pub type Mm = f64;
 
-/// One grid cell on paper: one inch, so miniatures fit (ADR-0091).
-pub const MM_PER_CELL: Mm = 25.4;
+/// An inch.
+pub const MM_PER_INCH: Mm = 25.4;
+
+/// One grid cell on paper unless the settings ask for another size: one
+/// inch, so miniatures fit (ADR-0091).
+pub const MM_PER_CELL: Mm = MM_PER_INCH;
 
 /// A rectangle on paper, `x`/`y` its top left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -201,7 +205,7 @@ impl PaperSize {
     }
 }
 
-/// The length of `cells` grid cells on paper.
+/// The length of `cells` grid cells at [`MM_PER_CELL`].
 pub fn cells_to_mm(cells: f64) -> Mm {
     cells * MM_PER_CELL
 }

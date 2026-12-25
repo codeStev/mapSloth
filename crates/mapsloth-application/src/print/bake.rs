@@ -1,6 +1,6 @@
 //! Baking the map parts of printed pages (ADR-0091): each part only its
 //! area (`bake::bake_area`), from a clean player copy of its level, at the
-//! print resolution (one cell is one inch, so pixels per cell = dpi), with
+//! print resolution (for the size a cell is printed), with
 //! the grid drawn on, in the chosen colours (`tone`), walls as lines if
 //! asked, and turned as placed. Print writers ask for one part at a time,
 //! so memory stays at one part.
@@ -17,6 +17,7 @@ use mapsloth_domain::{
 
 use super::{
     model::MapImage,
+    paper::{MM_PER_INCH, Mm},
     tone::{ColourMode, Tone},
 };
 use crate::{
@@ -72,7 +73,7 @@ pub fn player_copy(scene: &Scene, level: LevelId) -> Option<Scene> {
 /// How printed map parts look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PrintLook {
-    /// Pixels per inch, so per cell (one cell is one inch).
+    /// Pixels per inch on paper.
     pub dpi: u32,
     /// The grid drawn on.
     pub grid: bool,
@@ -183,8 +184,12 @@ impl PageImages for PrintBaker<'_> {
             .ok_or(PartError::UnknownLevel(map.level))?;
         let c = map.cells;
         let area = [c.x, c.y, c.w, c.h];
+        let cell = map.cell();
+        let ppc = (f64::from(self.look.dpi) * cell / MM_PER_INCH)
+            .round()
+            .max(1.0) as u32;
         let options = BakeOptions {
-            pixels_per_cell: self.look.dpi,
+            pixels_per_cell: ppc,
         };
         let baked = bake_area_transparent(scene, self.assets, self.images, area, options)
             .map_err(PartError::Bake)?;
@@ -217,12 +222,12 @@ impl PageImages for PrintBaker<'_> {
                 &mut image,
                 scene.grid.kind,
                 origin,
-                self.look.dpi,
+                (ppc, cell),
                 drawn.as_deref(),
             );
         }
         if self.look.wall_lines {
-            draw_walls(&mut image, scene, origin, self.look.dpi);
+            draw_walls(&mut image, scene, origin, (ppc, cell));
         }
         Ok(if map.turned {
             turned_clockwise(&image)
@@ -255,12 +260,12 @@ fn cell_of(kind: GridKind, p: Point) -> Point {
 /// Draws the grid's lines onto `image`, whose top left corner is at
 /// `origin` (cells) of the map: a pixel is on a line when a point half a
 /// line width away lies in another cell. With `only` (per pixel), only
-/// where it is true.
+/// where it is true. `ppc` pixels and `cell` millimetres are one cell.
 fn draw_grid(
     image: &mut DecodedImage,
     kind: GridKind,
     origin: Point,
-    ppc: u32,
+    (ppc, cell): (u32, Mm),
     only: Option<&[bool]>,
 ) {
     if kind == GridKind::None {
@@ -268,7 +273,7 @@ fn draw_grid(
     }
     let ppc = f64::from(ppc);
     // At least a pixel wide at low resolutions.
-    let half = (GRID_WIDTH_MM / 2.0 / super::paper::MM_PER_CELL).max(0.51 / ppc);
+    let half = (GRID_WIDTH_MM / 2.0 / cell).max(0.51 / ppc);
     for y in 0..image.height {
         for x in 0..image.width {
             if only.is_some_and(|o| !o[(y * image.width + x) as usize]) {
@@ -293,18 +298,25 @@ fn draw_grid(
 /// Draws the level's walls (those that block movement) as black lines,
 /// doors and windows as thin lines across their opening, secret doors as
 /// wall, broken doors open.
-fn draw_walls(image: &mut DecodedImage, scene: &Scene, origin: Point, ppc: u32) {
+fn draw_walls(image: &mut DecodedImage, scene: &Scene, origin: Point, scale: (u32, Mm)) {
     // The casing first, everywhere, then the lines, so no casing covers a
     // line where two walls meet.
     for casing in [true, false] {
-        draw_wall_pass(image, scene, origin, f64::from(ppc), casing);
+        draw_wall_pass(image, scene, origin, scale, casing);
     }
 }
 
-fn draw_wall_pass(image: &mut DecodedImage, scene: &Scene, origin: Point, ppc: f64, casing: bool) {
+fn draw_wall_pass(
+    image: &mut DecodedImage,
+    scene: &Scene,
+    origin: Point,
+    (ppc, cell): (u32, Mm),
+    casing: bool,
+) {
+    let ppc = f64::from(ppc);
     let grow = if casing { 2.0 * CASING_MM } else { 0.0 };
     let colour = if casing { WHITE } else { BLACK };
-    let mm = |v: f64| (v + grow) / super::paper::MM_PER_CELL;
+    let mm = |v: f64| (v + grow) / cell;
     let stroke =
         |image: &mut DecodedImage, a, b, width| stroke(image, a, b, width, origin, ppc, colour);
     for wall in scene.level_walls() {

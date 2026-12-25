@@ -1,4 +1,4 @@
-use super::*;
+use super::{super::paper::cells_to_mm, *};
 
 fn level(key: usize, w: f64, h: f64) -> PrintLevel {
     PrintLevel {
@@ -6,6 +6,7 @@ fn level(key: usize, w: f64, h: f64) -> PrintLevel {
         name: format!("Level {key}"),
         width: w,
         height: h,
+        cell: 25.4,
     }
 }
 
@@ -685,5 +686,107 @@ mod fewer_sheets {
                 }
             }
         }
+    }
+}
+
+mod scale {
+    use super::*;
+
+    fn fitted(result: ResultSize) -> PrintSettings {
+        PrintSettings {
+            result,
+            scale: Scale::Fit,
+            ..PrintSettings::default()
+        }
+    }
+
+    #[test]
+    fn a_square_is_as_large_as_asked() {
+        let s = PrintSettings {
+            scale: Scale::Cell(10.0),
+            ..PrintSettings::default()
+        };
+        let p = plan(&job(&[level(0, 10.0, 8.0)], &[], Grouping::Together), &s).unwrap();
+        let l = &p.posters[0];
+        assert_eq!(l.cell(), 10.0);
+        assert_eq!((l.front[0].map.w, l.front[0].map.h), (100.0, 80.0));
+        // What the sheets take from the level covers it, cell for cell.
+        for page in &l.pages {
+            for item in &page.items {
+                if let Item::Map(m) = item {
+                    assert!((m.cell() - 10.0).abs() < 1e-6, "{m:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_map_fits_onto_one_sheet() {
+        let s = fitted(ResultSize::default());
+        let p = plan(&job(&[level(0, 60.0, 40.0)], &[], Grouping::Together), &s).unwrap();
+        let l = &p.posters[0];
+        assert_eq!(l.grid.sheets.len(), 1);
+        // An A4 sheet's long side less margins and cut lines: 275 mm.
+        assert!(l.cell() > 4.4 && l.cell() < 4.6, "{}", l.cell());
+    }
+
+    #[test]
+    fn fitting_fills_the_poster_but_stays_on_it() {
+        let paper = PaperSize::A1;
+        let s = fitted(ResultSize::Paper(paper, Orientation::Auto));
+        let two = [level(0, 30.0, 20.0), level(1, 20.0, 20.0)];
+        let p = plan(&job(&two, &[], Grouping::Together), &s).unwrap();
+        let l = &p.posters[0];
+        for placed in &l.front {
+            assert!(placed.map.x >= -1e-6 && placed.map.y >= -1e-6);
+            assert!(placed.map.right() <= l.result.width + 1e-6);
+            assert!(placed.map.bottom() <= l.result.height + 1e-6);
+        }
+        let larger = PrintSettings {
+            scale: Scale::Cell(l.cell() * 1.05),
+            names: false,
+            ..s
+        };
+        assert!(plan(&job(&two, &[], Grouping::Together), &larger).is_err());
+    }
+
+    #[test]
+    fn each_poster_is_fitted_and_overlays_follow_their_level() {
+        let s = fitted(ResultSize::default());
+        let overlay = |key, base| OverlayLevel {
+            key,
+            name: "Roof".into(),
+            over: "Level".into(),
+            base,
+            cell: 25.4,
+            base_width: 20.0,
+            base_height: 10.0,
+            pieces: Vec::new(),
+        };
+        let p = plan(
+            &job(
+                &[level(0, 60.0, 40.0), level(1, 20.0, 10.0)],
+                &[],
+                Grouping::Separately,
+            ),
+            &s,
+        )
+        .unwrap();
+        let (large, small) = (p.posters[0].cell(), p.posters[1].cell());
+        assert!(small > large * 2.0, "{small} {large}");
+        // On level 1, on that overlay, and on a level that isn't printed.
+        let overlays = [overlay(5, Some(1)), overlay(6, Some(5)), overlay(7, None)];
+        let cells: Vec<Mm> = overlays_to_scale(&overlays, &p.posters, &s)
+            .iter()
+            .map(|o| o.cell)
+            .collect();
+        assert_eq!(cells, [small, small, large]);
+    }
+
+    #[test]
+    fn a_squares_size_reads_well() {
+        assert_eq!(cell_text(25.4), "25.4");
+        assert_eq!(cell_text(20.0), "20");
+        assert_eq!(cell_text(7.35), "7.35");
     }
 }

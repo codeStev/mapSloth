@@ -134,6 +134,8 @@ fn under_a_roof_overlay_the_level_is_printed_without_it() {
 
 fn overlay(pieces: Vec<Piece>) -> OverlayLevel {
     OverlayLevel {
+        base: None,
+        cell: 25.4,
         key: 5,
         name: "Roof".into(),
         over: "Tavern".into(),
@@ -235,7 +237,7 @@ fn outer_edges_of_split_pieces_have_no_straight_cut_lines() {
     let pages = split(&o, 0, 0, &s).unwrap();
     // Count dashed straight lines: only seam cuts, none at outer edges.
     let piece = &o.pieces[0];
-    let pad = PAD / MM_PER_CELL;
+    let pad = PAD / 25.4;
     let result = Paper::new(
         cells_to_mm(piece.bounds.w + 2.0 * pad),
         cells_to_mm(piece.bounds.h + 2.0 * pad),
@@ -354,6 +356,8 @@ mod packing {
     fn overlays_share_sheets_and_one_cover() {
         let roof = overlay(vec![rect_piece(1.0, 1.0, 2.0, 2.0)]);
         let upper = OverlayLevel {
+            base: None,
+            cell: 25.4,
             key: 6,
             name: "Upper floor".into(),
             ..overlay(vec![rect_piece(5.0, 1.0, 3.0, 2.0)])
@@ -397,6 +401,8 @@ mod packing {
         let frames = |n: usize| -> Vec<(usize, Vec<RectMm>)> {
             let overlays: Vec<OverlayLevel> = (0..n)
                 .map(|i| OverlayLevel {
+                    base: None,
+                    cell: 25.4,
                     key: i,
                     ..overlay(vec![rect_piece(1.0, 1.0, 2.0, 2.0)])
                 })

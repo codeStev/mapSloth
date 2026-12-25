@@ -193,6 +193,39 @@ fn cell_at(m: &MapImage, p: PointMm) -> (f64, f64) {
     }
 }
 
+/// The most samples a preview pixel averages, across and down.
+const MOST_SAMPLES: u32 = 6;
+
+/// The colour of `level` in the preview pixel around `p`, `size` mm wide:
+/// the average of `samples` × `samples` points, so thin lines (the grid)
+/// don't get lost where the preview is coarser than the level's image.
+fn sampled(
+    level: &LevelImage,
+    m: &MapImage,
+    p: PointMm,
+    (samples, size): (u32, f64),
+) -> Option<[u8; 4]> {
+    let img = &level.image;
+    let mut sum = [0u32; 4];
+    let mut hits = 0;
+    let offset = |i: u32| ((f64::from(i) + 0.5) / f64::from(samples) - 0.5) * size;
+    for sy in 0..samples {
+        for sx in 0..samples {
+            let (cx, cy) = cell_at(m, PointMm::new(p.x + offset(sx), p.y + offset(sy)));
+            let (ix, iy) = ((cx * level.ppc).floor(), (cy * level.ppc).floor());
+            if ix < 0.0 || iy < 0.0 || ix >= f64::from(img.width) || iy >= f64::from(img.height) {
+                continue;
+            }
+            let from = ((iy as u32 * img.width + ix as u32) * 4) as usize;
+            for (s, c) in sum.iter_mut().zip(&img.rgba[from..from + 4]) {
+                *s += u32::from(*c);
+            }
+            hits += 1;
+        }
+    }
+    (hits > 0).then(|| sum.map(|s| (s / hits) as u8))
+}
+
 /// `page` drawn at `px_per_mm`, map parts from `levels`.
 pub fn compose(
     page: &Page,
@@ -211,7 +244,8 @@ pub fn compose(
                 let Some(level) = levels.get(&m.level) else {
                     continue;
                 };
-                let img = &level.image;
+                let finer = level.ppc / (m.cell() * px_per_mm);
+                let samples = (finer.ceil() as u32).clamp(1, MOST_SAMPLES);
                 let x0 = (m.clip.x * px_per_mm).floor().max(0.0) as u32;
                 let y0 = (m.clip.y * px_per_mm).floor().max(0.0) as u32;
                 let x1 = ((m.clip.right() * px_per_mm).ceil() as u32).min(w);
@@ -229,18 +263,10 @@ pub fn compose(
                         {
                             continue;
                         }
-                        let (cx, cy) = cell_at(m, p);
-                        let (ix, iy) = ((cx * level.ppc).floor(), (cy * level.ppc).floor());
-                        if ix < 0.0
-                            || iy < 0.0
-                            || ix >= f64::from(img.width)
-                            || iy >= f64::from(img.height)
-                        {
-                            continue;
+                        if let Some(px) = sampled(level, m, p, (samples, 1.0 / px_per_mm)) {
+                            let to = ((y * w + x) * 4) as usize;
+                            rgba[to..to + 4].copy_from_slice(&px);
                         }
-                        let from = ((iy as u32 * img.width + ix as u32) * 4) as usize;
-                        let to = ((y * w + x) * 4) as usize;
-                        rgba[to..to + 4].copy_from_slice(&img.rgba[from..from + 4]);
                     }
                 }
             }
@@ -539,6 +565,37 @@ mod tests {
         assert_eq!(px(&c, 10, 10), red, "left cell");
         assert_eq!(px(&c, 40, 10), [0, 0, 0, 255], "right cell");
         assert_eq!(px(&c, 55, 55), [255, 255, 255, 255], "paper");
+    }
+
+    #[test]
+    fn thin_lines_show_in_a_coarse_preview() {
+        // Every fourth column of a 4 × 1 cell level at 4 px per cell is
+        // black; the preview has one pixel per cell.
+        let columns = (0..64).map(|i| if i % 4 == 1 { 0u8 } else { 255 });
+        let image = DecodedImage {
+            width: 16,
+            height: 4,
+            rgba: columns.flat_map(|v| [v, v, v, 255]).collect(),
+        };
+        let levels = HashMap::from([(0, LevelImage { image, ppc: 4.0 })]);
+        let mut page = page(false);
+        let rect = RectMm::new(0.0, 0.0, 4.0, 1.0);
+        page.items = vec![Item::Map(MapImage {
+            level: 0,
+            cells: CellRect {
+                x: 0.0,
+                y: 0.0,
+                w: 4.0,
+                h: 1.0,
+            },
+            turned: false,
+            rect,
+            clip: rect,
+        })];
+        let c = compose(&page, "A1".into(), &levels, 1.0);
+        for x in 0..4 {
+            assert_eq!(px(&c, x, 0), [191, 191, 191, 255]);
+        }
     }
 
     #[test]

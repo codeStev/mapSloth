@@ -11,6 +11,7 @@ use super::{
     bake::player_copy,
     layout::{Grouping, PrintJob, PrintLevel},
     overlay::{OverlayLevel, pieces, roof_copy, without_roof},
+    paper::MM_PER_CELL,
 };
 use crate::ports::{AssetImages, AssetLookup};
 
@@ -82,6 +83,8 @@ pub fn has_roof(scene: &Scene, level: LevelId) -> bool {
         .any(|l| {
             view.objects.iter().any(|o| o.layer == l.id)
                 || view.fills.iter().any(|f| f.layer == l.id)
+                || view.paths_on(Some(l.id)).next().is_some()
+                || view.fluids_on(Some(l.id)).next().is_some()
         })
 }
 
@@ -108,6 +111,9 @@ pub fn prepare(
         ..PrintJob::default()
     };
     let mut levels = Vec::new();
+    // Which key each printed level got, and which level each overlay lies on.
+    let mut keys = Vec::new();
+    let mut bases = Vec::new();
     let mut next_key = 0;
     let mut key = || {
         next_key += 1;
@@ -150,7 +156,9 @@ pub fn prepare(
                     name: name.clone(),
                     width: copy.size.x,
                     height: copy.size.y,
+                    cell: MM_PER_CELL,
                 };
+                keys.push((c.source, c.level, k));
                 if c.role == Role::Front {
                     job.front.push(level);
                 } else {
@@ -172,10 +180,14 @@ pub fn prepare(
                 // Its roof, if an overlay of its own, isn't on it twice.
                 let copy = if roofed(c) { without_roof(copy) } else { copy };
                 let k = key();
+                keys.push((c.source, c.level, k));
+                bases.push((c.source, below));
                 job.overlays.push(OverlayLevel {
                     key: k,
                     name: name.clone(),
                     over: name_of(c.source, scene, below),
+                    base: None,
+                    cell: MM_PER_CELL,
                     base_width: copy.size.x,
                     base_height: copy.size.y,
                     pieces: pieces(&copy, assets, images),
@@ -192,10 +204,13 @@ pub fn prepare(
                 continue;
             };
             let k = key();
+            bases.push((c.source, c.level));
             job.overlays.push(OverlayLevel {
                 key: k,
                 name: format!("{name} roof"),
                 over: name.clone(),
+                base: None,
+                cell: MM_PER_CELL,
                 base_width: roof.size.x,
                 base_height: roof.size.y,
                 pieces: pieces(&roof, assets, images),
@@ -206,6 +221,12 @@ pub fn prepare(
                 overlay: true,
             });
         }
+    }
+    for (overlay, (source, level)) in job.overlays.iter_mut().zip(bases) {
+        overlay.base = keys
+            .iter()
+            .find(|(s, l, _)| *s == source && *l == level)
+            .map(|(_, _, key)| *key);
     }
     Prepared { job, levels }
 }
