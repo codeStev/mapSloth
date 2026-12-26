@@ -490,11 +490,17 @@ private fun PanelButton(core: Core, window: MapWindow) {
 /** The tool's other mode, named [label], for fingers: the pen has its button for it. */
 @Composable
 private fun TouchSwitch(core: Core, label: String) {
+    val on = core.touch.other
     FilterChip(
-        selected = core.touch.other,
+        selected = on,
         onClick = { core.touch.switchOther() },
         label = { Text(label, maxLines = 1) },
         modifier = Modifier.testTag("touch-switch"),
+        leadingIcon = if (on) {
+            { Icon(pathIcon(AppIcons.DONE), contentDescription = null, Modifier.size(18.dp)) }
+        } else {
+            null
+        },
     )
 }
 
