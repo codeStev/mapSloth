@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use mapsloth_application::{progress::Cancelled, testing::EmptyAssetLibrary};
 
 use crate::{
-    ActivityState, Answer, Event, Intent, PathRequest,
+    ActivityState, Answer, Event, Intent, PathRequest, SaveChoice,
     activity::{Kind, Outcome},
     import::import_all,
     tests::{Fixture, PackLibrary},
@@ -329,4 +329,53 @@ fn work_that_breaks_down_counts_as_failed() {
     f.send(Intent::Poll);
     assert_eq!(f.activity().state, ActivityState::Failed);
     assert!(!f.session.exporting());
+}
+
+#[test]
+fn closing_asks_about_running_work_and_waits_until_it_stopped() {
+    let mut f = Fixture::new();
+    let task = f
+        .session
+        .begin(Kind::Export, "Export: Cave".into(), "…".into());
+    let asked = |stopping| {
+        [Event::AskStopWork {
+            running: vec!["Export: Cave".into()],
+            stopping,
+        }]
+    };
+    assert_eq!(f.send(Intent::Close), asked(false));
+    f.send(Intent::Answer(Answer::StopWork(false)));
+    assert!(!f.session.take_close_allowed());
+    assert_eq!(f.activity().state, ActivityState::Running, "it goes on");
+
+    f.send(Intent::Close);
+    f.send(Intent::Answer(Answer::StopWork(true)));
+    assert_eq!(f.activity().state, ActivityState::Stopping);
+    assert!(!f.session.take_close_allowed(), "not while it writes");
+    task.end(Outcome::Stopped("Stopped".into()), |_, _| {});
+    f.send(Intent::Poll);
+    assert!(f.session.take_close_allowed());
+}
+
+#[test]
+fn work_that_does_not_stop_need_not_be_waited_for() {
+    let mut f = Fixture::new();
+    f.edit();
+    let _task = f
+        .session
+        .begin(Kind::Other, "Import: forest".into(), "…".into());
+    f.send(Intent::Close);
+    f.send(Intent::Answer(Answer::StopWork(true)));
+    let asked = f.send(Intent::Close);
+    assert!(
+        matches!(asked[..], [Event::AskStopWork { stopping: true, .. }]),
+        "{asked:?}"
+    );
+    let asked = f.send(Intent::Answer(Answer::StopWork(true)));
+    assert!(
+        matches!(asked[..], [Event::AskSaveChanges { .. }]),
+        "the map's changes are asked about all the same: {asked:?}"
+    );
+    f.send(Intent::Answer(Answer::SaveChanges(SaveChoice::Discard)));
+    assert!(f.session.take_close_allowed());
 }

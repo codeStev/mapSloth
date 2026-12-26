@@ -163,6 +163,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
 /** Where the app answers each event. */
 fun eventHandledIn(event: Event): String = when (event) {
     is Event.AskSaveChanges -> "Questions.kt"
+    is Event.AskStopWork -> "ui-parity.toml (not on Android)"
     is Event.AskPath -> "Questions.kt"
     is Event.AskRestore -> "Questions.kt"
     is Event.AskShrinkMap -> "Questions.kt"

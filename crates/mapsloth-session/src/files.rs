@@ -48,6 +48,43 @@ fn ago(saved_at: u64) -> String {
 }
 
 impl Session {
+    /// Closes the app: asks about running work first, then about unsaved
+    /// changes.
+    pub(crate) fn close(&mut self, cx: &mut Context) {
+        let running = self.running();
+        if running.is_empty() {
+            self.confirm(After::Close, cx);
+            return;
+        }
+        let stopping = self.closing;
+        self.ask(
+            Event::AskStopWork { running, stopping },
+            Pending::StopWork { stopping },
+        );
+    }
+
+    /// Cancels the work, then closes once it stopped; at once if it was
+    /// `stopping` already.
+    pub(crate) fn stop_work_and_close(&mut self, stopping: bool, cx: &mut Context) {
+        if stopping {
+            self.closing = false;
+            self.confirm(After::Close, cx);
+            return;
+        }
+        self.stop_all();
+        self.closing = true;
+        self.set_status("MapSloth closes as soon as the work has stopped".into());
+        self.close_when_stopped(cx);
+    }
+
+    /// Goes on closing if that waited for the work, and it is over.
+    pub(crate) fn close_when_stopped(&mut self, cx: &mut Context) {
+        if self.closing && self.running().is_empty() {
+            self.closing = false;
+            self.confirm(After::Close, cx);
+        }
+    }
+
     /// Deals with unsaved changes (asking if there are any), then goes on
     /// with `then`.
     pub(crate) fn confirm(&mut self, then: After, cx: &mut Context) {

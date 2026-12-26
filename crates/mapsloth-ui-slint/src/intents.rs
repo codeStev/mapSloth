@@ -148,5 +148,6 @@ fn poll(weak: slint::Weak<MainWindow>, state: crate::Shared) {
         return;
     };
     send(&ui, &mut s, Intent::Poll);
+    files::close_if_allowed(&ui, &mut s);
     crate::refresh(&ui, &s);
 }

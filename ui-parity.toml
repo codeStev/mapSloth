@@ -133,6 +133,11 @@ platform = "android"
 reason = "Nothing is dragged out of the library on Android (Intent::DragAsset)."
 
 [[difference]]
+item = "Event::AskStopWork"
+platform = "android"
+reason = "Android apps are not quit (Intent::Close); work goes on behind a notification when the app is left (ADR-0138)."
+
+[[difference]]
 item = "Session::take_close_allowed"
 platform = "android"
 reason = "Android apps are not quit (Intent::Close)."

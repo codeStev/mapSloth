@@ -166,6 +166,7 @@ fn intent(intent: &Intent) -> &'static str {
 fn event(event: &Event) -> &'static str {
     match event {
         Event::AskSaveChanges { .. } => "files.rs",
+        Event::AskStopWork { .. } => "files.rs",
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",

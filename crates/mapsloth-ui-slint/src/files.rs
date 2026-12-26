@@ -62,6 +62,23 @@ pub fn show(event: Event) -> Option<Answer> {
                 _ => SaveChoice::Cancel,
             }))
         }
+        Event::AskStopWork { running, stopping } => {
+            let what = running.join("”, “");
+            let text = if stopping {
+                format!(
+                    "“{what}” has not stopped yet. Close MapSloth without waiting? What it was writing may be left unfinished."
+                )
+            } else {
+                format!("“{what}” is still running. Cancel it and close MapSloth?")
+            };
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Warning)
+                .set_title("Work is still running")
+                .set_description(text)
+                .set_buttons(MessageButtons::YesNo)
+                .show();
+            Some(Answer::StopWork(answer == MessageDialogResult::Yes))
+        }
         Event::AskPath(PathRequest::Open { filters }) => {
             let mut dialog = FileDialog::new();
             for f in &filters {
@@ -252,11 +269,21 @@ pub fn show(event: Event) -> Option<Answer> {
     }
 }
 
-/// Asks to save the open map's changes before it is closed or replaced.
-/// Returns `false` if the user cancelled.
+/// Asks about running work and unsaved changes before MapSloth closes.
+/// Returns `false` if it stays open (for now, if work has to stop first:
+/// [`close_if_allowed`]).
 pub fn confirm_discard(ui: &MainWindow, s: &mut State) -> bool {
     send(ui, s, Intent::Close);
     s.session.take_close_allowed()
+}
+
+/// Closes the window if that waited for running work, which is over now.
+pub fn close_if_allowed(ui: &MainWindow, s: &mut State) {
+    if s.session.take_close_allowed() {
+        settings::save(ui, s);
+        // Without a window, the event loop ends.
+        let _ = ui.hide();
+    }
 }
 
 /// Opens the map at `path` without asking about the open one; returns the

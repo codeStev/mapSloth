@@ -136,6 +136,7 @@ fn asks(event: &Event) -> bool {
         event,
         Event::AskPath(..)
             | Event::AskSaveChanges { .. }
+            | Event::AskStopWork { .. }
             | Event::AskRestore { .. }
             | Event::AskShrinkMap { .. }
             | Event::AskPacks { .. }
