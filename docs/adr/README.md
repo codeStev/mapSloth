@@ -148,3 +148,4 @@ Every architecturally relevant decision is recorded here as an ADR in [MADR](htt
 | [0134](0134-mods-as-webassembly-components.md) | Mods as WebAssembly components | Proposed |
 | [0135](0135-installing-mods-like-packs.md) | Installing mods from anywhere into a folder of their own | Proposed |
 | [0136](0136-packs-read-in-large-pieces.md) | Packs are read in large pieces when importing | Proposed |
+| [0137](0137-background-work-as-activities.md) | Background work is shown as activities | Proposed |
