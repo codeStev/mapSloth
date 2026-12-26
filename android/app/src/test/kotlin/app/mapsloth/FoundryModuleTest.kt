@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
@@ -47,6 +48,13 @@ class FoundryModuleTest {
         settle()
     }
 
+    private fun scrollTo(tag: String) {
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithTag(tag).performScrollTo()
+        compose.mainClock.autoAdvance = false
+        settle()
+    }
+
     /** A new map with an unsaved level goes along. */
     private fun theCollectionIsPackaged() {
         val folder = tmp.newFolder("maps")
@@ -66,6 +74,8 @@ class FoundryModuleTest {
         }
         settle()
         press("more")
+        // Below the others: a phone has to scroll to it.
+        scrollTo("collection-panel")
         press("collection-panel")
         compose.onNodeWithTag("package-collection").performSemanticsAction(SemanticsActions.OnClick)
         settle()

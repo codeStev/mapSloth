@@ -64,6 +64,8 @@ class PackBuilderTest {
         }
         settle()
         press("more")
+        // Below the others: a phone has to scroll to it.
+        scrollTo("pack-builder")
         press("pack-builder")
     }
 
