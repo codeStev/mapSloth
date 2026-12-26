@@ -21,6 +21,7 @@ import app.mapsloth.platform.SystemPrinter
 import app.mapsloth.platform.SystemRoots
 import app.mapsloth.platform.SystemSharer
 import app.mapsloth.platform.SystemSoundPlayer
+import app.mapsloth.platform.SystemWorkNotice
 import app.mapsloth.platform.askForFiles
 import app.mapsloth.platform.mayUseFiles
 import app.mapsloth.platform.sharedFolder
@@ -67,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 SystemRoots(),
                 ContentPackFiles(this),
                 SmbShareClient(),
-                Outputs(SystemPrinter(this), SystemSharer(this), SystemSoundPlayer()),
+                Outputs(SystemPrinter(this), SystemSharer(this), SystemSoundPlayer(), SystemWorkNotice(this)),
                 GitHubBuildSource(this),
             ),
         )

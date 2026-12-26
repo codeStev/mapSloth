@@ -181,7 +181,7 @@ class Core(
     var showingMods by mutableStateOf(false)
 
     /** What runs in the background and how it went. */
-    val activities = Activities { send(it) }
+    val activities = Activities(ports.outputs.work) { send(it) }
 
     /** The installed mods. */
     var mods by mutableStateOf<List<ModRow>>(emptyList())

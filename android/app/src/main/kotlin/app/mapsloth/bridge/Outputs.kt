@@ -8,4 +8,6 @@ class Outputs(
     val sharer: Sharer,
     /** Plays door sounds. */
     val sounds: SoundPlayer,
+    /** Tells about background work. */
+    val work: WorkNotice,
 )
