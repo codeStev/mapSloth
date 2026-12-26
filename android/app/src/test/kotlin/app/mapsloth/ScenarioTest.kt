@@ -88,6 +88,9 @@ class ScenarioTest(private val name: String) {
         /** How long background jobs may take, in ms. */
         private const val WAIT = 10_000L
 
+        /** After how long a finger is no longer the hand that holds the pen, in ms. */
+        private const val PEN_AWAY = 2_000L
+
         /** Elements inside the library sheet. */
         private val IN_LIBRARY = setOf("import-packs")
 
@@ -122,7 +125,11 @@ class ScenarioTest(private val name: String) {
 
     /** Presses the element [id], opening the sheet or panel it is in. */
     private fun press(id: String) {
-        if (id == "tool-wheel") return Pen(compose).clickButton()
+        if (id == "tool-wheel") {
+            Pen(compose).clickButton()
+            // The pen is put away; a touch right after would be the hand's (ADR-0139).
+            return compose.mainClock.advanceTimeBy(PEN_AWAY)
+        }
         if (id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
         if (id == "install-mod") {
             compose.onNodeWithTag("more").performClick()
@@ -213,7 +220,7 @@ class ScenarioTest(private val name: String) {
                     check(core.tools.any { it.id == step.id }) { "no tool `${step.id}`" }
                     compose.onNodeWithTag("tool:${step.id}").performScrollTo().performClick()
                 }
-                // One finger, no pen yet: taps go to the tool (MapView).
+                // One finger: taps go to the tool (MapView).
                 is Step.Tap -> for ((x, y) in step.points) {
                     val at = core.screenPoint(x, y)
                     val px = compose.density.density
