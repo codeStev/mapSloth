@@ -16,6 +16,11 @@ export global ExportState {
     // The formats for its images, and the chosen one (ADR-0118).
     in property <[string]> images;
     in-out property <int> image;
+    // The open collection's name ("" without one), whether all its maps are
+    // exported instead of the open one, and the one format for that.
+    in property <string> collection;
+    in-out property <bool> all-maps;
+    in property <string> collection-format;
     in property <[string]> summary;
     in property <int> issues;
     callback opened();
@@ -70,7 +75,7 @@ export component ExportDialog inherits PopupWindow {
         VerticalLayout {
             padding: Tokens.dense(12px);
             spacing: Tokens.dense(10px);
-            Heading { text: "Export map"; }
+            Heading { text: ExportState.target == 0 && ExportState.all-maps ? "Export all maps" : "Export map"; }
             HorizontalLayout {
                 spacing: Tokens.dense(8px);
                 Text { text: "Send to"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
@@ -82,7 +87,23 @@ export component ExportDialog inherits PopupWindow {
                 }
                 Button { text: "Connections…"; clicked => { root.close(); root.connections(); } }
             }
-            if ExportState.target == 0: HorizontalLayout {
+            if ExportState.target == 0 && ExportState.collection != "": HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                Text { text: "Maps"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Select {
+                    horizontal-stretch: 1;
+                    model: ["This map", "All maps of " + ExportState.collection];
+                    current-index: ExportState.all-maps ? 1 : 0;
+                    selected => { ExportState.all-maps = self.current-index == 1; ExportState.opened(); }
+                }
+            }
+            if ExportState.target == 0 && ExportState.all-maps: HorizontalLayout {
+                spacing: Tokens.dense(8px);
+                height: Tokens.dense(28px);
+                Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
+                Text { text: ExportState.collection-format; color: Tokens.ink; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+            }
+            if ExportState.target == 0 && !ExportState.all-maps: HorizontalLayout {
                 spacing: Tokens.dense(8px);
                 Text { text: "Format"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 76px; }
                 Select {

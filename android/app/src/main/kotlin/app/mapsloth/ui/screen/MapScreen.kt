@@ -140,6 +140,7 @@ private fun Dialogs(core: Core, window: MapWindow) {
     if (window.export) {
         ExportDialog(
             core,
+            window.exportAll,
             onCheck = {
                 window.export = false
                 window.right = RightPanel.CHECKLIST
@@ -344,6 +345,7 @@ private fun ShownPanel(core: Core, window: MapWindow, panel: RightPanel, modifie
         RightPanel.COLLECTION -> CollectionPanel(
             core,
             onNewMap = { window.creating = true },
+            onExport = { window.export(all = true) },
             onClose = close,
             modifier.testTag("collection-panel-shown"),
         )
@@ -391,7 +393,7 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
         } else {
             ViewMenu(core)
             TextButton(onClick = { core.send(Intent.SaveMap) }, Modifier.testTag("save")) { Text("Save") }
-            Button(onClick = { window.export = true }, Modifier.testTag("export")) { Text("Export…") }
+            Button(onClick = { window.export(all = false) }, Modifier.testTag("export")) { Text("Export…") }
             MoreMenu(more(core, window))
         }
     }

@@ -22,9 +22,9 @@ use mapsloth_session::{
     Activity, ActivitySummary, Assets, CheckRow, CollectionView, Command, ConnView, Context,
     DARKNESS, DARKNESS_NAMES, Event, FilterRow, FrameInputs, GRIDS, ImportView, Intent,
     LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard, ModRow, NoteMark,
-    OpenLibrary, PALETTE, PackView, PaletteRow, Pixels, PortalView, PrintForm, PrintPreview,
-    PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel,
-    ToolWheel, ViewContext, ViewSwitches, VttView,
+    OpenLibrary, PALETTE, PackView, PackageView, PaletteRow, Pixels, PortalView, PrintForm,
+    PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo,
+    ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
         LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
@@ -703,6 +703,12 @@ impl MapSloth {
             summary: summary.map(|(lines, _)| lines).unwrap_or_default(),
             running: state.session.exporting(),
         }
+    }
+
+    /// What exporting all maps of the collection at `ppc` pixels per cell
+    /// writes; `None` without a collection.
+    pub fn package_view(&self, ppc: u32) -> Option<PackageView> {
+        self.state().session.package_view(ppc)
     }
 
     /// What sending to target `target` (0 is a file) at `ppc` pixels per

@@ -2,7 +2,7 @@
 // and layers. Folded, a strip.
 
 import { Button, DockHeader, IconButton, Select, Tokens, VerticalTab } from "@sloth-ui/components.slint";
-import { CollectionPanel, CollectionState } from "collection.slint";
+import { CollectionPanel, CollectionState, NoCollection } from "collection.slint";
 import { Inspector, InspectorState } from "inspector.slint";
 import { LevelState, LevelsPanel } from "levels-panel.slint";
 import { LayoutState, ToolState } from "state.slint";
@@ -60,6 +60,7 @@ export component RightDock inherits Rectangle {
             padding: Tokens.dense(6px);
             spacing: Tokens.dense(6px);
             // The maps of the open collection (ADR-0119).
+            if !CollectionState.open: NoCollection { done => { root.done(); } }
             if CollectionState.open: CollectionPanel {
                 new-map => { root.new-map(); }
                 done => { root.done(); }

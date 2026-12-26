@@ -20,6 +20,8 @@ export component MenuBar inherits Rectangle {
     callback map-size();
     // Export….
     callback export();
+    // The export dialog with every map of the collection.
+    callback export-all();
     // File › VTT connections….
     callback connections();
     // File › Pack builder….
@@ -60,14 +62,14 @@ export component MenuBar inherits Rectangle {
                     MenuEntry { text: "New collection…"; activated => { file-menu.close(); CollectionState.new(); } }
                     MenuEntry { text: "Open collection…"; activated => { file-menu.close(); CollectionState.open-file(); } }
                     if CollectionState.open: MenuEntry { text: "Add this map to the collection"; activated => { CollectionState.add-open(); file-menu.close(); } }
-                    if CollectionState.open: MenuEntry { text: "Pack into one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
-                    if CollectionState.open: MenuEntry { text: "Foundry module of all maps…"; activated => { CollectionState.package(); file-menu.close(); } }
+                    if CollectionState.open: MenuEntry { text: "Share as one file…"; activated => { CollectionState.pack(); file-menu.close(); } }
                     if CollectionState.open: MenuEntry { text: "Close the collection"; activated => { CollectionState.close(); file-menu.close(); } }
                     MenuLine { }
                     MenuEntry { text: "Pack builder…"; activated => { file-menu.close(); root.pack-builder(); } }
                     MenuLine { }
                     MenuEntry { text: "Print…"; shortcut: "Ctrl+P"; activated => { file-menu.close(); PrintState.enter(); } }
                     MenuEntry { text: "Export…"; activated => { file-menu.close(); root.export(); } }
+                    MenuEntry { text: "Export all maps…"; enabled: CollectionState.open; activated => { file-menu.close(); root.export-all(); } }
                     MenuEntry { text: "Update in Foundry VTT"; shortcut: "Ctrl+Shift+U"; activated => { file-menu.close(); ExportState.vtt-quick-send(); } }
                     MenuEntry { text: "VTT connections…"; activated => { file-menu.close(); root.connections(); } }
                     for name[i] in ExportState.targets: VerticalLayout {

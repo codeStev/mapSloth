@@ -2,9 +2,9 @@
 //! a background job (ADR-0098); this shows the export dialog's summary and
 //! sends the intent.
 
-use mapsloth_session::Intent;
 pub use mapsloth_session::RESOLUTIONS;
 use mapsloth_session::plugin_api::Exporter;
+use mapsloth_session::{Intent, PackageView};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{MainWindow, Shared, State, action, generated::ExportState, intents::send};
@@ -34,6 +34,19 @@ fn show_summary(ui: &MainWindow, s: &State) {
         .unwrap_or(0);
     let ppc = resolution(ui);
     let target = usize::try_from(export_state.get_target()).unwrap_or(0);
+    let package = s.session.package_view(ppc);
+    let named = |f: fn(&PackageView) -> &str| package.as_ref().map(f).unwrap_or_default().into();
+    export_state.set_collection(named(|p| &p.collection));
+    export_state.set_collection_format(named(|p| &p.format));
+    if package.is_none() {
+        export_state.set_all_maps(false);
+    }
+    if let Some(package) = package.filter(|_| target == 0 && export_state.get_all_maps()) {
+        export_state.set_summary(names(package.summary));
+        // The checklist is about the open map only.
+        export_state.set_issues(0);
+        return;
+    }
     let (lines, issues) = match s.session.vtt_exporter(target) {
         Some(link) => summary(s, link.exporter(), ppc),
         None => {
@@ -67,15 +80,16 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
             let format = usize::try_from(ui.global::<ExportState>().get_format()).unwrap_or(0);
             let images = image_format(ui);
             let ppc = resolution(ui);
-            send(
-                ui,
-                s,
+            let intent = if ui.global::<ExportState>().get_all_maps() {
+                Intent::PackageCollection { images, ppc }
+            } else {
                 Intent::Export {
                     format,
                     images,
                     ppc,
-                },
-            );
+                }
+            };
+            send(ui, s, intent);
         }));
     ui.global::<ExportState>()
         .on_opened(action(ui, state, |ui, s| show_summary(ui, s)));

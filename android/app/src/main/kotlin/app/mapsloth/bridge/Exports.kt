@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import uniffi.mapsloth_android.ExportView
 import uniffi.mapsloth_android.MapSloth
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.PackageView
 import uniffi.mapsloth_session.PathRequest
 import java.io.File
 
@@ -46,8 +47,15 @@ class Exports internal constructor(
         resolution = index
     }
 
-    /** Packages the collection's maps for Foundry, as exports are set. */
-    fun packageCollection() = send(Intent.PackageCollection(images.toULong(), ppc))
+    /** What exporting all maps of the collection at the [resolution]th resolution writes; `null` without one. */
+    fun all(resolution: Int): PackageView? = session.packageView(ppc(resolution))
+
+    /** Exports all maps of the collection with the [images]th image format at the [resolution]th resolution. */
+    fun startAll(images: Int, resolution: Int) {
+        chooseResolution(resolution)
+        session.setExportImages(images.toUInt())
+        send(Intent.PackageCollection(images.toULong(), ppc))
+    }
 
     /** Exports the map as [name] in [format] with the [images]th image format at the [resolution]th resolution. */
     fun start(format: Int, images: Int, resolution: Int, name: String) {

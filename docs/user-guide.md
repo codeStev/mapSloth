@@ -117,16 +117,16 @@ On Android tablets, **New map** on the start screen asks for the size too (the o
 ## Map collections
 A collection keeps the maps of a campaign together, in categories you can nest (*Saltmarsh* → *Town*, *Dungeons*).
 
-- **Start:** **File › New collection…** asks where to save it, best in the folder with your maps. **File › Open collection…** opens one; the collection open last is there again at the next start.
+- **Start:** **File › New collection…** (or the button in the right dock) asks where to save it, best in the folder with your maps. **File › Open collection…** opens one; the collection open last is there again at the next start.
 - **Collection** shows at the top of the levels in the right dock. Click a map to switch to it. Nothing is asked: the map you leave keeps its unsaved changes and its undo steps, and is marked *unsaved*. **Save all** saves every changed map; closing MapSloth or the collection asks about the ones left.
-- **+** adds to the picked category: **New map…** (fill in *In the collection as*, the map is saved next to the collection under that name), **The open map**, **Maps from files…** or a **Category**.
+- **+** adds to the picked category: **New map…** (fill in *In the collection as*, the map is saved next to the collection under that name), **This map**, **Maps from files…** or a **New category**.
 - **Arrange:** click a category to rename it. The menu under it moves the picked map or category elsewhere, **Up** and **Down** change the order. The arrow in front of a category folds it.
 - **Take out** removes the entry from the collection only; map files are never deleted.
 - A map whose file was moved or renamed shows as *missing*: pick it and **Locate…** it.
 
-**Sharing and backups:** **File › Pack into one file…** (on Android at the bottom of the panel) writes the collection with all its maps as one file. Maps go in as last saved, so **Save all** first. Assets are not in it: whoever opens it needs the same asset packs. Opening a packed file with **Open collection…** unpacks it into a new folder beside it and opens the collection there.
+**Sharing and backups:** **File › Share as one file…** (on Android at the bottom of the panel) writes the collection with all its maps as one file. Maps go in as last saved, so **Save all** first. Assets are not in it: whoever opens it needs the same asset packs. Opening a packed file with **Open collection…** unpacks it into a new folder beside it and opens the collection there.
 
-**For Foundry VTT:** **File › Foundry module of all maps…** (on Android **Foundry module of all maps…** at the bottom of the panel) writes the whole collection as one zip that Foundry v14 installs as a module; no relay is needed. Unsaved changes go along. Resolution and image format are the ones last chosen in the export dialog; **WebP** keeps the file small. In Foundry:
+**For Foundry VTT:** **Export…** with **Maps** set to *All maps of …* (also **File › Export all maps…**; on Android **Export all maps…** at the bottom of the panel) writes the whole collection as one zip that Foundry v14 installs as a module; no relay is needed. Unsaved changes go along. The dialog says what gets written; **WebP** images keep the file small. In Foundry:
 
 1. Unpack the zip into the `Data/modules` folder of your Foundry server and restart Foundry.
 2. Switch the module on in your world (**Manage Modules**).

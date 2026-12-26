@@ -20,6 +20,18 @@ use crate::{
     export::{failed, left_out},
 };
 
+/// What exporting all maps of the collection writes, for the export dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct PackageView {
+    /// The collection's name.
+    pub collection: String,
+    /// The format's name.
+    pub format: String,
+    /// What gets written, line by line.
+    pub summary: Vec<String>,
+}
+
 /// A packaging waiting for the file to write.
 #[derive(Clone)]
 pub(crate) struct PendingPackage {
@@ -63,6 +75,45 @@ fn placed(collection: &Collection) -> Vec<(Vec<String>, PathBuf, String)> {
 }
 
 impl Session {
+    /// What exporting all maps at `ppc` pixels per cell writes; `None`
+    /// without a collection.
+    pub fn package_view(&self, ppc: u32) -> Option<PackageView> {
+        let collection = self.open_collection_ref()?;
+        let packager = &self.ports.packager;
+        let all = placed(collection);
+        let missing = all
+            .iter()
+            .filter(|(_, file, _)| !self.ports.collections.exists(file))
+            .count();
+        let unsaved = all
+            .iter()
+            .filter_map(|(_, file, _)| self.open_document(file))
+            .filter(|d| d.is_dirty())
+            .count();
+        let mut summary = vec![
+            format!(
+                "{} in one .{} file ({ppc} px per cell)",
+                maps_text(all.len() - missing),
+                packager.extension()
+            ),
+            "Every map becomes a scene, in folders like the categories".into(),
+        ];
+        if unsaved > 0 {
+            summary.push(format!(
+                "{} with unsaved changes: they go along",
+                maps_text(unsaved)
+            ));
+        }
+        if missing > 0 {
+            summary.push(format!("{} missing: left out", maps_text(missing)));
+        }
+        Some(PackageView {
+            collection: collection.root().name.clone(),
+            format: packager.name().into(),
+            summary,
+        })
+    }
+
     /// Packages the collection with images in the `images`th format at
     /// `ppc` pixels per cell: asks for the file first.
     pub(crate) fn package_collection(&mut self, images: usize, ppc: u32) {

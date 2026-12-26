@@ -40,7 +40,13 @@ private const val NEW_CATEGORY = "New category"
  * changes. What is added goes to the picked category.
  */
 @Composable
-fun CollectionPanel(core: Core, onNewMap: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun CollectionPanel(
+    core: Core,
+    onNewMap: () -> Unit,
+    onExport: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val view = core.collection
     SidePanel(core, "Collection", "collection-hide", onClose, modifier) { send ->
         if (view == null) {
@@ -51,7 +57,7 @@ fun CollectionPanel(core: Core, onNewMap: () -> Unit, onClose: () -> Unit, modif
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Picked(core, view, send)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Whole(core, view, send)
+            Whole(view, onExport, send)
         }
     }
 }
@@ -113,13 +119,15 @@ private fun RowItem(row: CollectionRow, onPick: () -> Unit, onFold: () -> Unit) 
 @Composable
 private fun AddToCollection(send: (Intent) -> Unit, onNewMap: () -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onNewMap, Modifier.testTag("collection-new-map")) { Text("+ New map") }
+        OutlinedButton(onNewMap, Modifier.testTag("collection-new-map")) { Text("+ New map…") }
         OutlinedButton({ send(Intent.AddOpenMapToCollection) }, Modifier.testTag("add-to-collection")) {
             Text("+ This map")
         }
-        OutlinedButton({ send(Intent.AddMapsToCollection) }, Modifier.testTag("add-maps")) { Text("+ Maps…") }
+        OutlinedButton({ send(Intent.AddMapsToCollection) }, Modifier.testTag("add-maps")) {
+            Text("+ Maps from files…")
+        }
         OutlinedButton({ send(Intent.AddCollectionCategory(NEW_CATEGORY)) }, Modifier.testTag("add-category")) {
-            Text("+ Category")
+            Text("+ New category")
         }
     }
 }
@@ -160,16 +168,14 @@ private fun Picked(core: Core, view: CollectionView, send: (Intent) -> Unit) {
 }
 
 @Composable
-private fun Whole(core: Core, view: CollectionView, send: (Intent) -> Unit) {
+private fun Whole(view: CollectionView, onExport: () -> Unit, send: (Intent) -> Unit) {
     val unsaved = view.unsaved.toInt()
     val save = if (unsaved == 0) "Save all maps" else "Save all maps ($unsaved unsaved)"
     Wide(save, tag = "save-all", enabled = unsaved > 0) {
         send(Intent.SaveAllMaps)
     }
-    Wide("Pack into one file…", tag = "pack-collection") { send(Intent.PackCollection) }
-    Wide("Foundry module of all maps…", tag = "package-collection") {
-        core.exports.packageCollection()
-    }
+    Wide("Share as one file…", tag = "pack-collection") { send(Intent.PackCollection) }
+    Wide("Export all maps…", tag = "package-collection", onClick = onExport)
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
     TextButton({ send(Intent.CloseCollection) }, Modifier.testTag("close-collection")) { Text("Close the collection") }

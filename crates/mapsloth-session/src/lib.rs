@@ -62,6 +62,7 @@ pub use commands::{Command, CommandGroup, DARKNESS_NAMES, GRIDS, PaletteRow, Vie
 pub use mapsloth_domain as domain;
 /// The plugin API: tool panels and the ports plugins implement.
 pub use mapsloth_plugin_api as plugin_api;
+pub use package::PackageView;
 
 /// Application types the UIs name: ports the composition root wires,
 /// view data and the image cache. Application logic stays behind the

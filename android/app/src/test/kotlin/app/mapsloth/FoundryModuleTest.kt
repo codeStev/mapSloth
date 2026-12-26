@@ -69,6 +69,8 @@ class FoundryModuleTest {
         press("collection-panel")
         compose.onNodeWithTag("package-collection").performSemanticsAction(SemanticsActions.OnClick)
         settle()
+        compose.onNodeWithText("1 map in one .zip file (100 px per cell)").assertExists()
+        press("export-confirm")
         compose.onNodeWithText("Save the Foundry module").assertExists()
         press("save-confirm")
         val until = System.currentTimeMillis() + WAIT_MS
