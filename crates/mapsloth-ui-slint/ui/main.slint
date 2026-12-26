@@ -4,6 +4,7 @@
 
 import { DockDivider, HoverName, Hovered, Tokens } from "@sloth-ui/components.slint";
 import { Palette } from "std-widgets.slint";
+import { ActivityRow, ActivityState } from "activity.slint";
 import { Checklist, ChecklistState } from "checklist.slint";
 import { CollectionRow, CollectionState } from "collection.slint";
 import { CommandPalette, CommandState } from "command-palette.slint";
@@ -27,6 +28,7 @@ import { ToolsColumn, ToolsDock } from "tools-dock.slint";
 import { WheelEntry, WheelView, ServiceRow, ToolEntry, ToolGroup, ToolRow, LevelRow, PanelItem, PanelAsset, PanelWidget, WidgetKind, IssueBadge, OverlayPaths, ToolLabel, PortalMarker, LayerRow, NoteMarker, AssetCell, AssetRow, FilterRow, PaletteColor, CheckRow, CommandRow } from "types.slint";
 
 // The Rust side builds these (`generated::…`).
+export { ActivityRow, ActivityState }
 export { CollectionRow, CollectionState }
 export { ModCommand, ModRow, ModState }
 export { PackRow, PackState, PackTagSet }

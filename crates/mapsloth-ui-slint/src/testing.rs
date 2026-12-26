@@ -29,8 +29,8 @@ use slint::platform::{PointerEventButton, update_timers_and_animations};
 use crate::{
     App, Services, build,
     generated::{
-        DocumentState, EditState, ExportState, LevelState, LibraryState, MapState, StatusState,
-        ToolState,
+        ActivityState, DocumentState, EditState, ExportState, LevelState, LibraryState, MapState,
+        StatusState, ToolState,
     },
 };
 
@@ -97,10 +97,6 @@ pub(crate) fn scripted_answer(event: &Event) -> Option<Option<Answer>> {
     SCRIPTED.with(|s| {
         let mut s = s.borrow_mut();
         let s = s.as_mut()?;
-        // News, not a question.
-        if matches!(event, Event::Exported { .. }) {
-            return Some(None);
-        }
         let answer = s
             .replies
             .front()
@@ -330,5 +326,10 @@ impl TestWindow {
     /// The status line.
     pub fn status(&self) -> String {
         self.app.ui.global::<StatusState>().get_text().into()
+    }
+
+    /// What runs in the background, in the status bar.
+    pub fn activity(&self) -> String {
+        self.app.ui.global::<ActivityState>().get_summary().into()
     }
 }

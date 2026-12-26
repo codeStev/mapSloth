@@ -241,6 +241,10 @@ fn run(s: &Scenario) {
                         "title" => r.session.document().title(),
                         "level" => r.session.level_fields().name,
                         "status" => status.clone(),
+                        "activity" => {
+                            let summary = r.session.activity_summary();
+                            summary.map(|s| s.text).unwrap_or_default()
+                        }
                         other => panic!("no text `{other}`"),
                     };
                     if how.fits(&shown, text) {

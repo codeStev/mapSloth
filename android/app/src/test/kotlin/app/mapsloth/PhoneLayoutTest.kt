@@ -104,6 +104,22 @@ class PhoneLayoutTest {
     }
 
     @Test
+    fun theBarShowsHowAnImportWentAndListsItOnATap() {
+        compose.onNodeWithTag("activities").assertDoesNotExist()
+        core.send(Intent.ImportFolder)
+        core.answer(Answer.Path(File(core.folder, "art").path))
+        val until = System.currentTimeMillis() + 20_000
+        while (core.importing?.running != false && System.currentTimeMillis() < until) settle()
+        // The mark alone: the bar has no room for the text.
+        compose.onNodeWithTag("activity", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("activities").assertIsDisplayed()
+        press("activities")
+        compose.onNodeWithTag("activity-text").assertIsDisplayed().assertTextEquals("Imported 1 source, 1 new assets")
+        press("activities-clear")
+        compose.onNodeWithTag("activities").assertDoesNotExist()
+    }
+
+    @Test
     fun aToolsPanelFoldsAwayWhenTheMapIsTouched() {
         pickWall()
         val map = compose.onNodeWithTag("map").getBoundsInRoot()

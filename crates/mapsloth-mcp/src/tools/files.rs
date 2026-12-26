@@ -1,5 +1,7 @@
 //! Prefabs and the map as a file: save, open, new and export.
 
+use mapsloth_application::progress::unwatched;
+
 use super::*;
 
 #[tool_router(router = files_router, vis = "pub(super)")]
@@ -254,7 +256,7 @@ impl MapSlothMcp {
                     images: ports.images.as_ref(),
                     pixels_per_cell: ppc,
                 };
-                match job.run(&scene, &path) {
+                match job.run(&scene, &path, &mut |_, _| Ok(())) {
                     Ok(exported) => ok(json!({
                         "format": exporter.name(),
                         "pixels_per_cell": ppc,
@@ -351,6 +353,7 @@ impl MapSlothMcp {
                 &facts,
                 ports.images.as_ref(),
                 ppc,
+                &mut unwatched,
             )
             .map_err(|e| e.to_string())?;
             let sent = link
@@ -370,7 +373,7 @@ impl MapSlothMcp {
                     &scene,
                     &baked.levels,
                     &baked.art,
-                    &mut |_| {},
+                    &mut |_, _| Ok(()),
                 )
                 .map_err(|e| e.to_string())?;
             // No folder asked for: an update keeps the scene where it is.

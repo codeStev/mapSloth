@@ -87,7 +87,7 @@ fn place(l: &AssetLocation) -> AssetPlace {
 /// Opens the system's file manager at `file`, selected where it can:
 /// on Linux through the freedesktop file manager interface (falling back
 /// to opening its folder), on Windows with Explorer.
-fn reveal(file: &Path) -> io::Result<()> {
+pub fn reveal(file: &Path) -> io::Result<()> {
     if !file.exists() {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,

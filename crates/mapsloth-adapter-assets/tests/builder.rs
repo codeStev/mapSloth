@@ -7,6 +7,7 @@ use mapsloth_adapter_assets::{FilePackBuilder, SqliteAssetLibrary};
 use mapsloth_application::{
     pack_builder::{PackBuilder, PackDraft, PackFormat, WALL_MOUNTED_TAG},
     ports::{AssetError, AssetLibrary, AssetQuery},
+    progress::unwatched,
 };
 
 fn all() -> AssetQuery {
@@ -82,14 +83,15 @@ fn both_kinds_of_packs_import_alike() {
         let mut told = Vec::new();
         FilePackBuilder
             .write(&draft, &path, format, &mut |done, total| {
-                told.push((done, total))
+                told.push((done, total));
+                Ok(())
             })
             .unwrap();
         assert_eq!((told[0], *told.last().unwrap()), ((0, 10), (9, 10)));
 
         let mut library = SqliteAssetLibrary::open(&dir.path().join(name)).unwrap();
         assert_eq!(library.denies_third_party(&path).unwrap(), None);
-        let report = library.import(&path, &mut |_, _| {}).unwrap();
+        let report = library.import(&path, &mut unwatched).unwrap();
         assert_eq!(
             (report.pack.name.as_str(), report.new_assets),
             ("Ruins", 5),
@@ -133,12 +135,12 @@ fn an_own_pack_opens_for_more_work_and_is_saved_over_itself() {
     draft.license.redistribution = true;
     let path = dir.path().join("ruins.slothpack");
     let save =
-        |draft: &PackDraft| FilePackBuilder.write(draft, &path, PackFormat::Sloth, &mut |_, _| {});
+        |draft: &PackDraft| FilePackBuilder.write(draft, &path, PackFormat::Sloth, &mut unwatched);
     save(&draft).unwrap();
     // The images are in the pack: the folder isn't needed any more.
     std::fs::remove_dir_all(dir.path().join("My Art")).unwrap();
     let mut library = SqliteAssetLibrary::open(&dir.path().join("lib")).unwrap();
-    library.import(&path, &mut |_, _| {}).unwrap();
+    library.import(&path, &mut unwatched).unwrap();
 
     let mut again = FilePackBuilder.open(&path).unwrap();
     assert_eq!(
@@ -153,7 +155,7 @@ fn an_own_pack_opens_for_more_work_and_is_saved_over_itself() {
     again.name = "Ruins with a much longer name".into();
     save(&again).unwrap();
     // The same version, but its images have moved.
-    let report = library.import(&path, &mut |_, _| {}).unwrap();
+    let report = library.import(&path, &mut unwatched).unwrap();
     assert!(!report.already_imported);
     let found = library.search(&all()).unwrap();
     assert_eq!(found.len(), 4);
@@ -172,7 +174,7 @@ fn a_pack_with_an_image_gone_is_not_written() {
     std::fs::write(&draft.assets[3].file, "no image").unwrap();
     for format in [PackFormat::Sloth, PackFormat::Dungeondraft] {
         let path = dir.path().join(format!("a.{}", format.extension()));
-        let failed = FilePackBuilder.write(&draft, &path, format, &mut |_, _| {});
+        let failed = FilePackBuilder.write(&draft, &path, format, &mut unwatched);
         assert!(matches!(failed, Err(AssetError::Io(_))), "{failed:?}");
         assert!(!path.exists());
     }

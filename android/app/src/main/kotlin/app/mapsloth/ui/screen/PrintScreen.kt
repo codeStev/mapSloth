@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.ui.ActivityChip
 import app.mapsloth.ui.PrintActions
 import app.mapsloth.ui.PrintPanel
 import app.mapsloth.ui.PrintPreviewArea
@@ -44,13 +45,18 @@ fun PrintScreen(core: Core, view: PrintView) {
                 PrintPreviewArea(core.print, view, Modifier.weight(1f).fillMaxHeight())
             }
         }
-        Text(
-            core.status,
-            Modifier.testTag("status").fillMaxWidth().background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 16.dp, vertical = if (lowScreen()) 2.dp else 8.dp),
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-        )
+        Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                core.status,
+                Modifier.testTag("status").weight(1f).padding(vertical = if (lowScreen()) 2.dp else 8.dp),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+            )
+            ActivityChip(core)
+        }
     }
 }
 

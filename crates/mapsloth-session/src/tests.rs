@@ -18,6 +18,7 @@ use mapsloth_application::{
         StoredMap,
     },
     print::{bake::PageImages, model::Page},
+    progress::{Progress, Steps},
     secrets::MemorySecretStore,
     snap::SnapSettings,
     testing::{
@@ -176,13 +177,13 @@ impl PrintWriter for PagePrinter {
         pages: &[Page],
         _: &dyn PageImages,
         path: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), ExportError> {
         if path.to_string_lossy().contains("broken") {
             return Err(ExportError::Io("the printer jammed".into()));
         }
         for i in 0..pages.len() {
-            progress(i + 1, pages.len());
+            progress(i + 1, pages.len())?;
         }
         std::fs::write(path, pages.len().to_string()).map_err(|e| ExportError::Io(e.to_string()))
     }
@@ -281,9 +282,9 @@ impl VttLink for FakeLink {
         _: &Scene,
         _: &[LevelBake],
         _: &SeparateArt,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut Steps<'_>,
     ) -> Result<Sent, LinkError> {
-        progress("Uploading 1 image…");
+        progress("Uploading 1 image…", Some(0.5))?;
         self.sent.lock().unwrap().push(to.scene.to_string());
         Ok(Sent {
             created: *self.state.lock().unwrap() == SceneState::Missing,
@@ -302,14 +303,14 @@ impl AssetLibrary for PackLibrary {
     fn import(
         &mut self,
         source: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<ImportReport, AssetError> {
         let name = source.file_name().unwrap().to_string_lossy().to_string();
         if name.starts_with("broken") {
             return Err(AssetError::Io("not a pack".into()));
         }
-        progress(1, 2);
-        progress(2, 2);
+        progress(1, 2)?;
+        progress(2, 2)?;
         Ok(ImportReport {
             pack: PackInfo {
                 id: name.clone(),
@@ -500,13 +501,23 @@ impl Fixture {
     /// Waits until the session signals news `times` times in all, then
     /// polls; panics after a few seconds.
     pub(crate) fn wait_for_jobs(&mut self, times: usize) -> Vec<Event> {
+        let mut events = Vec::new();
         for _ in 0..500 {
             if self.changed.load(Ordering::SeqCst) >= times {
-                return self.send(Intent::Poll);
+                events.extend(self.send(Intent::Poll));
+                // An activity signals its progress too.
+                if !self.session.activities().iter().any(|a| a.state.runs()) {
+                    return events;
+                }
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the job didn't finish");
+    }
+
+    /// The activity started last.
+    pub(crate) fn activity(&self) -> Activity {
+        self.session.activities().remove(0)
     }
 
     /// Puts a map file at `path`.

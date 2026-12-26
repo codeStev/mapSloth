@@ -1,12 +1,17 @@
 //! The map as a poster PDF (ADR-0091, ADR-0128).
 
-use mapsloth_application::print::{
-    bake::PrintLook,
-    job::{self, LevelChoice, Role, Source},
-    layout::{Flip, Grouping, LARGEST_CELL, PrintSettings, ResultSize, SMALLEST_CELL, Scale, plan},
-    paper::{Orientation, PaperSize},
-    sheets::SheetSettings,
-    tone::ColourMode,
+use mapsloth_application::{
+    print::{
+        bake::PrintLook,
+        job::{self, LevelChoice, Role, Source},
+        layout::{
+            Flip, Grouping, LARGEST_CELL, PrintSettings, ResultSize, SMALLEST_CELL, Scale, plan,
+        },
+        paper::{Orientation, PaperSize},
+        sheets::SheetSettings,
+        tone::ColourMode,
+    },
+    progress::unwatched,
 };
 
 use super::*;
@@ -199,7 +204,7 @@ fn write(
     let plan = plan(&prepared.job, &asked.settings).map_err(|e| e.to_string())?;
     let baker = prepared.baker(facts, images, asked.look);
     let pages = plan.pages();
-    write_print(ports.printer.as_ref(), &pages, &baker, path, &mut |_, _| {})
+    write_print(ports.printer.as_ref(), &pages, &baker, path, &mut unwatched)
         .map_err(|e| e.to_string())?;
     let posters: Vec<Value> = plan
         .posters

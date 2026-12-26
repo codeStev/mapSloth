@@ -180,6 +180,9 @@ class Core(
     /** The mod manager is open (ADR-0134). */
     var showingMods by mutableStateOf(false)
 
+    /** What runs in the background and how it went. */
+    val activities = Activities { send(it) }
+
     /** The installed mods. */
     var mods by mutableStateOf<List<ModRow>>(emptyList())
         private set
@@ -580,6 +583,7 @@ class Core(
             vtt.connections = session.connView()
         }
         refreshMods()
+        activities.refresh(session)
         activeTool = session.activeTool()
         drafting = session.drafting()
         panel = session.panel()

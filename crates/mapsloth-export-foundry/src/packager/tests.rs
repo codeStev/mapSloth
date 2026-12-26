@@ -85,7 +85,7 @@ fn packaged(maps: Vec<(&[&str], Scene)>) -> (TempDir, PathBuf) {
             load: Box::new(move || Ok(scene)),
         })
         .collect();
-    job.run(&about, &path, maps, &mut |_, _| {}).unwrap();
+    job.run(&about, &path, maps, &mut |_, _| Ok(())).unwrap();
     (dir, path)
 }
 

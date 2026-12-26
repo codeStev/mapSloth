@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import app.mapsloth.R
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.AboutDialog
+import app.mapsloth.ui.ActivityChip
 import app.mapsloth.ui.BuildsDialog
 import app.mapsloth.ui.NewMapDialog
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +84,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
+                    ActivityChip(core)
                     TextButton({ versions = true }, Modifier.testTag("versions")) { Text("Versions") }
                     TextButton({ about = true }, Modifier.testTag("about")) { Text("About") }
                 },

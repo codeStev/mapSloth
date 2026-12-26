@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
+import app.mapsloth.ui.ActivityChip
 import app.mapsloth.ui.AppIcons
 import app.mapsloth.ui.AssetFiles
 import app.mapsloth.ui.ChecklistPanel
@@ -367,6 +368,7 @@ private fun MapBar(core: Core, window: MapWindow, onBack: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        ActivityChip(core)
         NamedIconButton("Undo", AppIcons.UNDO, { core.send(Intent.Undo) }, Modifier.testTag("undo"), core.canUndo)
         NamedIconButton("Redo", AppIcons.REDO, { core.send(Intent.Redo) }, Modifier.testTag("redo"), core.canRedo)
         OutlinedButton(

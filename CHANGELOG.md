@@ -5,6 +5,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- **Activity**: imports, exports, prints, pack writing, mod installs and sending to Foundry show what they do, how far they are and how they went in a place of their own (the status bar; the top bar on Android). A click lists them, with **Cancel**, **Try again**, **Show in folder** (Android: **Share…**, **Print…**). Failures no longer open a dialog while you draw, and hints and results no longer wipe each other in the status line.
 - **Mods**: *Mods › Installed mods…* (Android: **⋮ › Mods…**) installs `.slothmod` files that add tools, commands and map formats, from any folder, on Android also with the file picker or from a network share; they are copied into a mods folder of MapSloth's own (`Documents/MapSloth/Mods`). Mods run sandboxed, without files or internet, and may only do what you allow when installing; each can be switched off or removed. How to make one: [docs/modding.md](docs/modding.md).
 - **Better textured walls**: a wall's free ends get the pack's end piece where it has one (`…_end`), walls can cast a **soft shadow** (Wall tool, for new and selected walls; Dungeondraft maps keep theirs), and new walls look like the textured walls already on their level. The assistant can set shadows too (MCP `draw_wall`, `edit_wall`).
 - Wall, path, floor and terrain textures are sharper in the editor when zoomed in.

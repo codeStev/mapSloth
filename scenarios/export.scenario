@@ -1,7 +1,7 @@
-# Exporting writes the map in the background and says where it went.
+# Exporting writes the map in the background and says when it is done.
 press new-map
 tool mapsloth.wall
 tap 2,10 8,10 8,10
 answer save
 press export
-expect status starts "Exported to"
+expect activity "Export: Untitled map – done"

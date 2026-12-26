@@ -16,11 +16,12 @@ use image::{RgbaImage, imageops};
 use mapsloth_application::{
     bake::{LevelBake, SeparateArt},
     ports::DecodedImage,
+    progress::{Cancelled, Steps},
 };
 use mapsloth_domain::{door::DoorSound, scene::Scene};
 use mapsloth_image_encoding::fitting;
 use mapsloth_plugin_api::{
-    Connection, Destination, DoorSoundFiles, Exporter, ImageFormat, LinkError, SceneOptions,
+    BAKED, Connection, Destination, DoorSoundFiles, Exporter, ImageFormat, LinkError, SceneOptions,
     SceneState, Sent, VttFolder, VttLink, VttScene, VttStructure, World,
 };
 use serde_json::{Value, json};
@@ -170,7 +171,7 @@ impl VttLink for FoundryVttLink {
         scene: &Scene,
         levels: &[LevelBake],
         art: &SeparateArt,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut Steps<'_>,
     ) -> Result<Sent, LinkError> {
         let world = to.world;
         if !supported(&world.version) {
@@ -193,7 +194,7 @@ impl VttLink for FoundryVttLink {
             &PathBuf::from(&folder).join(format!("{folder}.json")),
             ImageFormat::default(),
         );
-        progress("Checking the scene in Foundry…");
+        progress("Checking the scene in Foundry…", None)?;
         let existing = relay.scene(world, to.scene)?;
         let images = Images {
             relay: &relay,
@@ -210,7 +211,8 @@ impl VttLink for FoundryVttLink {
             let encoded = encode(image, to.smaller_images)?;
             let name = file.with_extension(encoded.extension);
             let (src, uploaded) = images.put(&file_name(&name), &encoded, &mut || {
-                progress(&format!("Uploading image {} of {total}…", i + 1));
+                let step = format!("Uploading image {} of {total}…", i + 1);
+                progress(&step, Some(uploaded_share(i, total)))
             })?;
             rename_source(&mut document, &image_src(&name.with_extension("png")), &src);
             unchanged += usize::from(!uploaded);
@@ -220,10 +222,15 @@ impl VttLink for FoundryVttLink {
             let encoded = encode(&thumbnail(&level.baked.image), false)?;
             let name = format!("{folder}-thumb.{}", encoded.extension);
             let (src, _) = images.put(&name, &encoded, &mut || {
-                progress("Uploading the thumbnail…");
+                progress(
+                    "Uploading the thumbnail…",
+                    Some(uploaded_share(total, total)),
+                )
             })?;
             document["thumb"] = json!(src);
         }
+        // From here on the scene is changed: a stop would leave it half done.
+        progress("Sending the scene…", Some(SCENE))?;
         shown_as(&mut document, &to.options, levels);
         let document = retarget(marked(document), &doc_id(scene.id.0), to.scene);
         let removed = write_scene(&relay, to, existing.as_ref(), document, progress)?;
@@ -234,6 +241,15 @@ impl VttLink for FoundryVttLink {
             removed,
         })
     }
+}
+
+/// How much of a send is done once the images are there; baking them is
+/// the first part.
+const SCENE: f32 = 0.9;
+
+/// How much of a send is done before image `i` of `count` is uploaded.
+fn uploaded_share(i: usize, count: usize) -> f32 {
+    BAKED + (SCENE - BAKED) * i as f32 / count.max(1) as f32
 }
 
 /// The images of a scene in the user data. Their file names stay; the
@@ -256,13 +272,13 @@ impl Images<'_> {
         &self,
         name: &str,
         encoded: &Encoded,
-        uploading: &mut dyn FnMut(),
+        uploading: &mut dyn FnMut() -> Result<(), Cancelled>,
     ) -> Result<(String, bool), LinkError> {
         let src = format!("{}/{name}?v={:016x}", self.home, fnv(&encoded.bytes));
         if self.known.contains(&src) {
             return Ok((src, false));
         }
-        uploading();
+        uploading()?;
         self.relay.upload(self.world, &self.home, name, encoded)?;
         Ok((src, true))
     }
@@ -294,8 +310,12 @@ fn write_scene(
     to: &Destination<'_>,
     existing: Option<&Value>,
     document: Value,
-    progress: &mut dyn FnMut(&str),
+    progress: &mut Steps<'_>,
 ) -> Result<usize, LinkError> {
+    // Too late to stop.
+    let mut tell = |step: &str| {
+        let _ = progress(step, Some(SCENE));
+    };
     let world = to.world;
     let scene = format!("Scene.{}", to.scene);
     // `override` resets what the data leaves out (folder, permissions,
@@ -313,14 +333,14 @@ fn write_scene(
         .map(|old| stale(old, &document, !sent_by_mapsloth(old)))
         .unwrap_or_default();
     for (i, uuid) in before.iter().enumerate() {
-        progress(&format!(
+        tell(&format!(
             "Removing changed walls, lights and regions ({} of {})…",
             i + 1,
             before.len()
         ));
         relay.delete(world, &format!("{scene}.{uuid}"))?;
     }
-    progress("Sending the scene…");
+    tell("Sending the scene…");
     relay.post(
         "/create",
         world,
@@ -336,7 +356,7 @@ fn write_scene(
     )?;
     // `create` takes no folder (and `override` drops it): set apart.
     if let Some(place) = folder {
-        progress("Putting the scene into its folder…");
+        tell("Putting the scene into its folder…");
         relay.update(world, &scene, &json!({ "folder": place }))?;
     }
     // Levels go last: a scene can't lose its last one.
@@ -344,7 +364,7 @@ fn write_scene(
         relay.delete(world, &format!("{scene}.{uuid}"))?;
     }
     if to.options.activate {
-        progress("Activating the scene for the players…");
+        tell("Activating the scene for the players…");
         relay.update(world, &scene, &json!({ "active": true }))?;
     }
     Ok(before.len() + after.len())

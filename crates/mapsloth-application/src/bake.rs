@@ -30,6 +30,7 @@ use crate::{
     layers, levels,
     paths::{self, StripVertex},
     ports::{ASSET_PIXELS_PER_CELL, AssetImages, AssetLibrary, AssetLookup, DecodedImage},
+    progress::{Cancelled, Progress},
     terrain,
     tiles::{self, Tile, TileImage},
     walls::{self, WallArt},
@@ -79,6 +80,14 @@ pub enum BakeError {
     },
     /// The map has no area.
     Empty,
+    /// The user stopped it.
+    Cancelled,
+}
+
+impl From<Cancelled> for BakeError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl fmt::Display for BakeError {
@@ -89,6 +98,7 @@ impl fmt::Display for BakeError {
                 "the image would be {width} × {height} px (at most {MAX_SIDE} per side); lower the resolution"
             ),
             Self::Empty => write!(f, "the map has no area"),
+            Self::Cancelled => Cancelled.fmt(f),
         }
     }
 }
@@ -438,17 +448,21 @@ pub fn drawn_shapes(baked: &Baked, size: Point) -> Vec<(Vec<Point>, Vec<Vec<Poin
         .collect()
 }
 
-/// Bakes every level, bottom first.
+/// Bakes every level, bottom first; `progress` hears of each before.
 pub fn bake_levels(
     scene: &Scene,
     assets: &dyn AssetLookup,
     images: &dyn AssetImages,
     options: BakeOptions,
+    progress: &mut Progress<'_>,
 ) -> Result<Vec<LevelBake>, BakeError> {
     let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    let count = ids.len();
     ids.into_iter()
         .filter_map(|id| level_view(scene, id))
-        .map(|view| {
+        .enumerate()
+        .map(|(done, view)| {
+            progress(done, count)?;
             Ok(LevelBake {
                 info: view.level.clone(),
                 baked: bake(&view, assets, images, options)?,
@@ -461,17 +475,22 @@ pub fn bake_levels(
 /// Bakes every level, bottom first, split into a background and a
 /// foreground (ADR-0044): levels above the ground (bottom elevation above
 /// 0) are transparent where nothing is drawn, the ground and underground
-/// levels opaque; foregrounds are always transparent.
+/// levels opaque; foregrounds are always transparent. `progress` hears of
+/// each level before.
 pub fn bake_levels_split(
     scene: &Scene,
     assets: &dyn AssetLookup,
     images: &dyn AssetImages,
     options: BakeOptions,
+    progress: &mut Progress<'_>,
 ) -> Result<Vec<LevelBake>, BakeError> {
     let ids: Vec<LevelId> = scene.levels().iter().map(|l| l.id).collect();
+    let count = ids.len();
     ids.into_iter()
         .filter_map(|id| level_view(scene, id))
-        .map(|view| {
+        .enumerate()
+        .map(|(done, view)| {
+            progress(done, count)?;
             // The lowest level on each side of the ground is opaque; the
             // others are see-through where nothing is drawn (ADR-0052).
             let base = levels::is_base(&scene.levels(), &view.level);
@@ -585,6 +604,7 @@ pub struct SeparateArt {
 /// Bakes `scene`'s levels for an export (split for exporters drawing roofs
 /// above tokens). What the VTT draws itself (`drawn`) is left out of the
 /// images and comes separately: door images, tiles and their images.
+/// `progress` hears of each level before.
 pub fn for_export(
     scene: &Scene,
     assets: &dyn AssetLookup,
@@ -592,6 +612,7 @@ pub fn for_export(
     options: BakeOptions,
     split: bool,
     drawn: DrawnByVtt,
+    progress: &mut Progress<'_>,
 ) -> Result<(Vec<LevelBake>, SeparateArt), BakeError> {
     let bake = if split {
         bake_levels_split
@@ -634,7 +655,7 @@ pub fn for_export(
             })
             .collect();
     }
-    Ok((bake(&without, assets, images, options)?, separate))
+    Ok((bake(&without, assets, images, options, progress)?, separate))
 }
 
 /// Bakes `scene` at `options.pixels_per_cell`.

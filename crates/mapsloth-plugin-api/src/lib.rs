@@ -29,8 +29,10 @@ use std::{
 };
 
 use mapsloth_application::{
+    bake::BakeError,
     bake::{DrawnByVtt, LevelBake, SeparateArt},
     ports::{AssetLibrary, IdGenerator},
+    progress::Cancelled,
 };
 use mapsloth_domain::scene::Scene;
 
@@ -43,6 +45,23 @@ pub enum ExportError {
     Encode(String),
     /// Baking a part of the map failed.
     Bake(String),
+    /// The user stopped it.
+    Cancelled,
+}
+
+impl From<Cancelled> for ExportError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl From<BakeError> for ExportError {
+    fn from(e: BakeError) -> Self {
+        match e {
+            BakeError::Cancelled => Self::Cancelled,
+            e => Self::Bake(e.to_string()),
+        }
+    }
 }
 
 impl fmt::Display for ExportError {
@@ -51,6 +70,7 @@ impl fmt::Display for ExportError {
             Self::Io(e) => write!(f, "could not write the export: {e}"),
             Self::Encode(e) => write!(f, "could not encode the export: {e}"),
             Self::Bake(e) => write!(f, "could not bake the map: {e}"),
+            Self::Cancelled => Cancelled.fmt(f),
         }
     }
 }

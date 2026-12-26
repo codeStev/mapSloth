@@ -9,13 +9,17 @@ use mapsloth_application::{
     ports::AssetLibrary,
     tiles, vtt_check,
 };
+use mapsloth_domain::id::SceneId;
 use mapsloth_plugin_api::{
-    ExportJob, Exported, Exporter, ImageFormat, VttData, existing_export_files, export_path,
-    exporter_for,
+    ExportError, ExportJob, Exported, Exporter, ImageFormat, VttData, existing_export_files,
+    export_path, exporter_for,
 };
 use std::sync::Arc;
 
-use crate::{Event, FileFilter, PathRequest, Pending, Session};
+use crate::{
+    Event, FileFilter, PathRequest, Pending, Session,
+    activity::{Kind, Outcome},
+};
 
 /// Resolutions offered for exports, in pixels per grid cell (menu order).
 pub const RESOLUTIONS: [u32; 6] = [50, 70, 100, 140, 200, 256];
@@ -180,7 +184,7 @@ impl Session {
 
     /// Whether an export is running.
     pub fn exporting(&self) -> bool {
-        self.exporting
+        self.runs(Kind::Export)
     }
 
     /// The export summary for format `format` at `ppc` pixels per cell,
@@ -238,7 +242,7 @@ impl Session {
     /// `ppc` pixels per cell: asks for the
     /// file first (the formats offered, the chosen one first).
     pub(crate) fn export(&mut self, format: usize, images: usize, ppc: u32) {
-        if self.exporting {
+        if self.exporting() {
             self.set_status("An export is still running".into());
             return;
         }
@@ -324,6 +328,11 @@ impl Session {
 
     /// Bakes and writes on a job.
     fn start_export(&mut self, pending: PendingExport) {
+        if self.exporting() {
+            self.set_status("An export is still running".into());
+            return;
+        }
+        let again = pending.clone();
         let Some((exporter, path)) = pending.target else {
             return;
         };
@@ -332,14 +341,18 @@ impl Session {
         let open_library = Arc::clone(&self.ports.open_library);
         let images = Arc::clone(&self.ports.images);
         let maps = Arc::clone(&self.ports.repository);
-        self.exporting = true;
-        self.set_status(format!(
-            "Exporting {} at {ppc} px per cell…",
-            exporter.name()
-        ));
-        self.spawn(move |report| {
+        let title = format!("Export: {}", map_name(&scene.name));
+        let what = format!("Exporting {} at {ppc} px per cell…", exporter.name());
+        let task = self.begin(Kind::Export, title, what);
+        let of = scene.id;
+        self.retry_with(task.id(), move |session| {
+            if session.same_map(of) {
+                session.start_export(again);
+            }
+        });
+        self.spawn(move |_| {
             let result = open_library()
-                .map_err(|e| e.to_string())
+                .map_err(|e| ExportError::Io(e.to_string()))
                 .and_then(|library| {
                     let job = ExportJob {
                         exporter: exporter.as_ref(),
@@ -348,26 +361,44 @@ impl Session {
                         images: images.as_ref(),
                         pixels_per_cell: ppc,
                     };
-                    job.run(&scene, &path).map_err(|e| e.to_string())
+                    job.run(&scene, &path, &mut |step, share| task.tell(step, share))
                 });
-            report.send(move |session| {
-                session.exporting = false;
-                match result {
-                    Ok(Exported { files, missing, .. }) => {
-                        session.set_status(format!(
-                            "Exported to {}{}",
-                            path.display(),
-                            left_out(missing.len())
-                        ));
-                        session.events.push_back(Event::Exported { files });
-                    }
-                    Err(e) => {
-                        session.fail("Export failed", e.clone());
-                        session.set_status(format!("Export failed: {e}"));
-                    }
+            match result {
+                Ok(Exported { files, missing, .. }) => {
+                    let left_out = left_out(missing.len());
+                    let text = format!("Exported to {}{left_out}", path.display());
+                    task.end(Outcome::Done(text, files), |_, _| {});
                 }
-            });
+                Err(e) => task.end(failed(&e), |_, _| {}),
+            }
         });
+    }
+
+    /// Whether map `of` is still the open one, to try something with it
+    /// again; else says so.
+    pub(crate) fn same_map(&mut self, of: SceneId) -> bool {
+        let same = self.document.scene().id == of;
+        if !same {
+            self.set_status("Another map is open now: open that one first".into());
+        }
+        same
+    }
+}
+
+/// A map's name for an activity's title.
+pub(crate) fn map_name(name: &str) -> &str {
+    if name.is_empty() {
+        "Untitled map"
+    } else {
+        name
+    }
+}
+
+/// How an export that wrote nothing ended.
+pub(crate) fn failed(e: &ExportError) -> Outcome {
+    match e {
+        ExportError::Cancelled => Outcome::Stopped("Stopped, nothing was written".into()),
+        e => Outcome::Failed(e.to_string()),
     }
 }
 

@@ -14,11 +14,15 @@ use mapsloth_application::{
         CATEGORIES, COLORABLE_TAG, PackAsset, PackDraft, PackFormat, PackLicense, WALL_MOUNTED_TAG,
         parse_tags,
     },
-    ports::IdGenerator,
+    ports::{AssetError, IdGenerator},
 };
 use mapsloth_plugin_api::Picture;
 
-use crate::{Context, Event, FileFilter, PathRequest, Pending, SaveChoice, Session, file_names};
+use crate::{
+    Context, Event, FileFilter, PathRequest, Pending, SaveChoice, Session,
+    activity::{Kind, Outcome},
+    file_names,
+};
 
 /// The picked image's size on the screen, at most.
 const PICTURE_SIDE: u32 = 256;
@@ -682,18 +686,21 @@ impl Session {
         let draft = work.draft.clone();
         let builder = Arc::clone(&self.ports.packs);
         self.bench.start("Writing the pack…".into(), Some(0.0));
+        let title = format!("Pack: {}", draft.name.trim());
+        let task = self.begin(Kind::Other, title, "Writing the pack…".into());
         self.spawn(move |report| {
             let mut told = 0;
             let mut progress = |done: usize, total: usize| {
                 let percent = done * 100 / total.max(1);
                 if percent > told {
                     told = percent;
-                    report.send(move |session| {
-                        let share = percent as f32 / 100.0;
-                        let note = format!("Writing the pack: {percent} %");
-                        session.bench.start(note, Some(share));
-                    });
+                    let share = percent as f32 / 100.0;
+                    let note = format!("Writing the pack: {percent} %");
+                    let shown = note.clone();
+                    report.send(move |session| session.bench.start(shown, Some(share)));
+                    return task.tell(&note, Some(share));
                 }
+                Ok(())
             };
             let written = builder.write(&draft, &path, format, &mut progress);
             // An own pack's images are in it from now on.
@@ -701,12 +708,24 @@ impl Session {
                 (Ok(()), PackFormat::Sloth) => builder.open(&path).ok(),
                 _ => None,
             };
-            report.send_with_context(move |session, cx| match written {
+            let outcome = match &written {
+                Ok(()) => Outcome::Done(format!("Saved to {}", path.display()), vec![path.clone()]),
+                Err(AssetError::Cancelled) => {
+                    Outcome::Stopped("Stopped, nothing was written".into())
+                }
+                Err(e) => Outcome::Failed(e.to_string()),
+            };
+            task.end(outcome, move |session, cx| match written {
                 Ok(()) => session.pack_written(&path, format, kept, import, cx),
                 Err(e) => {
                     session.bench.then = None;
-                    session.bench.done(String::new());
-                    session.fail("Could not write the pack", e.to_string());
+                    if e == AssetError::Cancelled {
+                        session.bench.done("Stopped, nothing was written".into());
+                    } else {
+                        // The builder is in front of the activities.
+                        session.bench.done(String::new());
+                        session.fail("Could not write the pack", e.to_string());
+                    }
                 }
             });
         });
@@ -727,9 +746,7 @@ impl Session {
                 work.draft = draft;
             }
         }
-        let note = format!("Saved to {}", path.display());
-        self.set_status(note.clone());
-        self.bench.done(note);
+        self.bench.done(format!("Saved to {}", path.display()));
         if import {
             self.import_picked(vec![path.into()]);
         }

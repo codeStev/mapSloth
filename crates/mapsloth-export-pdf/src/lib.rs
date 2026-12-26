@@ -17,6 +17,7 @@ use mapsloth_application::{
         paper::{Mm, RectMm},
         tone::is_grey,
     },
+    progress::Progress,
 };
 use mapsloth_plugin_api::{ExportError, PrintWriter};
 use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
@@ -47,7 +48,7 @@ impl PrintWriter for PdfPrintWriter {
         pages: &[Page],
         images: &dyn PageImages,
         path: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), ExportError> {
         let bytes = pdf(pages, images, progress)?;
         fs::write(path, bytes).map_err(|e| ExportError::Io(e.to_string()))
@@ -68,7 +69,7 @@ impl Ids {
 fn pdf(
     pages: &[Page],
     images: &dyn PageImages,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut Progress<'_>,
 ) -> Result<Vec<u8>, ExportError> {
     let mut ids = Ids(0);
     let catalog = ids.next();
@@ -139,7 +140,7 @@ fn pdf(
         xs.finish();
         resources.finish();
         p.finish();
-        progress(n + 1, pages.len());
+        progress(n + 1, pages.len())?;
     }
     out.pages(tree)
         .kids(page_ids.iter().copied())

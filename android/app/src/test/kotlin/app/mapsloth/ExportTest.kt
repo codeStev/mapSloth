@@ -3,13 +3,14 @@ package app.mapsloth
 import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.mapsloth.bridge.Core
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import uniffi.mapsloth_session.ActivityState
 import java.io.File
 
 /** Exports go into folders of their own, ask before replacing, and can be shared. */
@@ -33,12 +35,13 @@ class ExportTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var folder: File
+    private lateinit var core: Core
     private var shared = emptyList<File>()
 
     @Before
     fun open() {
         folder = tmp.newFolder("maps")
-        val core =
+        core =
             testCore(
                 ApplicationProvider.getApplicationContext<Context>().filesDir,
                 folder,
@@ -54,9 +57,14 @@ class ExportTest {
         compose.waitForIdle()
     }
 
-    private fun waitFor(tag: String) = compose.waitUntil(10_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    /** Waits until the export is over; it has to have worked. */
+    private fun exported() {
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            !core.exporting
+        }
+        compose.waitForIdle()
+        assertEquals(ActivityState.DONE, core.activities.list.first().state)
     }
 
     private fun export(name: String) {
@@ -68,8 +76,9 @@ class ExportTest {
     @Test
     fun whatWasWrittenIsShared() {
         export("Old mill")
-        waitFor("export-share")
-        press("export-share")
+        exported()
+        press("activities")
+        press("activity-share")
         val written = File(folder, "Exports/Old mill").listFiles()!!.sorted()
         assertTrue("$written", written.any { it.name == "Old mill.json" })
         assertEquals(written, shared.sorted())
@@ -82,8 +91,7 @@ class ExportTest {
         compose.onNodeWithText("WebP (smaller, no loss)").performClick()
         compose.onNodeWithTag("export-name").performTextReplacement("Mill")
         press("export-confirm")
-        waitFor("export-done")
-        press("export-done")
+        exported()
         val written = File(folder, "Exports/Mill").list()!!
         assertTrue(written.contentToString(), "Mill.webp" in written)
         press("export")
@@ -93,11 +101,31 @@ class ExportTest {
     @Test
     fun theSameNameAsksBeforeReplacing() {
         export("Old mill")
-        waitFor("export-done")
-        press("export-done")
+        exported()
         export("Old mill")
         press("replace-files")
-        waitFor("export-done")
+        exported()
+    }
+
+    @Test
+    fun aFailedExportSaysWhyAndCanBeTriedAgain() {
+        // A file is where the export's folder belongs.
+        val inTheWay = File(folder, "Exports/Old mill").apply { parentFile!!.mkdirs() }
+        inTheWay.writeText("")
+        export("Old mill")
+        compose.waitUntil(10_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            core.activities.summary?.state == ActivityState.FAILED
+        }
+        compose.onNodeWithTag("activity", useUnmergedTree = true).assertTextContains("failed", substring = true)
+        press("activities")
+        assertEquals(false, core.activities.summary?.fresh)
+        inTheWay.delete()
+        press("activity-retry")
+        exported()
+        assertTrue(File(folder, "Exports/Old mill/Old mill.json").exists())
+        press("activities-clear")
+        compose.onNodeWithTag("activities").assertDoesNotExist()
     }
 
     @Test

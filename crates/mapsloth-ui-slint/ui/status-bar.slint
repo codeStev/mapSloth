@@ -1,7 +1,8 @@
 // The status bar: what the tool does (two lines, so explanations fit; fixed
-// so the map doesn't jump), the cursor and the view settings.
+// so the map doesn't jump), what runs in the background, the cursor and the view settings.
 
 import { KeyCap, StatusItem, Tokens } from "@sloth-ui/components.slint";
+import { ActivityItem, ActivityState } from "activity.slint";
 import { DocumentState, LayoutState, ViewState } from "state.slint";
 import { ServiceRow, StatusWord } from "types.slint";
 
@@ -90,6 +91,11 @@ export component StatusBar inherits Rectangle {
                 Text { text: "…"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
             }
             hint-touch := TouchArea { }
+        }
+        if ActivityState.summary != "": VerticalLayout {
+            padding-bottom: Tokens.dense(3px);
+            horizontal-stretch: 0;
+            ActivityItem { done => { root.done(); } }
         }
         if ViewState.wall-check && StatusState.wall-issues: StatusItem {
             text: StatusState.overlap-summary + "  ▶";

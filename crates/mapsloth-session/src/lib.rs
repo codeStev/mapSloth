@@ -13,6 +13,7 @@
 //! not-yet-moved UI code reach the map and its view; [`Context`] lends the
 //! session what the UI still owns.
 
+mod activity;
 mod assets;
 #[cfg(feature = "uniffi")]
 mod ffi;
@@ -52,6 +53,7 @@ mod wheel;
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc};
 
+pub use activity::{Activity, ActivityState, ActivitySummary};
 pub use assets::{Assets, TEXTURE_SIDE};
 pub use checklist::{CheckRow, CheckState};
 pub use collections::{CollectionRow, CollectionView};
@@ -380,6 +382,14 @@ pub enum Intent {
     },
     /// Delete an installed mod.
     RemoveMod(String),
+    /// Stop activity `id`; what it did so far may stay (ADR-0137).
+    StopActivity(u64),
+    /// Try activity `id` again.
+    RetryActivity(u64),
+    /// The list of activities was looked at: results count as seen.
+    ActivitiesSeen,
+    /// Take the activities that are over out of the list.
+    ClearActivities,
     /// Turn print mode on, with what the print panel asks for.
     EnterPrint(PrintForm),
     /// Back from print mode to the map.
@@ -749,11 +759,6 @@ pub enum Event {
         /// Their names, relative to the folder.
         files: Vec<String>,
     },
-    /// An export finished: what it wrote (the status line says where).
-    Exported {
-        /// The files, all in the export's own folder.
-        files: Vec<PathBuf>,
-    },
     /// A print is written: hand it to a printer.
     PrintReady(PrintFile),
     /// Ask whether to remove the painted terrain of level `level`;
@@ -987,7 +992,7 @@ pub struct Session {
     jobs: jobs::Jobs,
     /// The library search's thread.
     search: search::Search,
-    exporting: bool,
+    activities: activity::Activities,
     import: Option<ImportView>,
     /// The pack builder.
     bench: pack::Bench,
@@ -1039,7 +1044,7 @@ impl Session {
             levels_revision: 0,
             jobs,
             search: search::Search::default(),
-            exporting: false,
+            activities: Default::default(),
             import: None,
             bench: pack::Bench::default(),
             print: print::PrintMode::default(),
@@ -1186,6 +1191,10 @@ impl Session {
             Intent::InstallMod => self.install_mod(),
             Intent::SwitchMod { id, on } => self.switch_mod(&id, on, cx),
             Intent::RemoveMod(id) => self.remove_mod(&id, cx),
+            Intent::StopActivity(id) => self.stop_activity(id),
+            Intent::RetryActivity(id) => self.retry_activity(id),
+            Intent::ActivitiesSeen => self.activities_seen(),
+            Intent::ClearActivities => self.clear_activities(),
             Intent::EnterPrint(form) => self.enter_print(form),
             Intent::LeavePrint => self.leave_print(),
             Intent::PrintChanged(form) => self.print_changed(form),
@@ -1391,10 +1400,8 @@ impl Session {
             (Pending::SendScene(check), Answer::SendScene(send)) => {
                 self.send_scene_answered(*check, send);
             }
-            (Pending::SendScene(_), _) => {
-                // Cancelled: the send stops.
-                self.exporting = false;
-            }
+            // Cancelled: nothing is sent.
+            (Pending::SendScene(check), _) => self.send_scene_answered(*check, false),
             // Cancelled, or an answer to another question: nothing happens.
             _ => {}
         }

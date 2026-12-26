@@ -59,7 +59,8 @@ impl Session {
             let library = match open_library() {
                 Ok(library) => library,
                 Err(e) => {
-                    report.status(format!("Asset search unavailable: {e}"));
+                    let e = format!("Asset search unavailable: {e}");
+                    report.send(move |session| session.set_status(e));
                     return;
                 }
             };

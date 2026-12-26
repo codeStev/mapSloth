@@ -149,6 +149,7 @@ fn text(w: &TestWindow, id: &str) -> String {
         "title" => w.title(),
         "level" => w.level(),
         "status" => w.status(),
+        "activity" => w.activity(),
         other => panic!("the desktop driver can't read `{other}`"),
     }
 }

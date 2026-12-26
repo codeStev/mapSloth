@@ -115,8 +115,9 @@ class ScenarioTest(private val name: String) {
 
     /** What the element tagged [id] shows. */
     private fun text(id: String): String {
-        val config = compose.onNodeWithTag(id, useUnmergedTree = true).fetchSemanticsNode().config
-        return config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
+        // The activity is there only once something ran.
+        val node = compose.onAllNodesWithTag(id, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        return node?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
     }
 
     /** Presses the element [id], opening the sheet or panel it is in. */
@@ -200,16 +201,11 @@ class ScenarioTest(private val name: String) {
         compose.setContent { MapSlothTheme { App(core) } }
         // `answer save`: the dialog the next step opens takes its suggested name.
         var saves = 0
-        // Exports write in the background; their dialog says when.
-        var exports = 0
         for (step in parseScenario(File(dir, "$name.scenario").readText())) {
             when (step) {
                 is Step.Press -> {
                     press(step.id)
-                    if (step.id == "export") {
-                        saves--
-                        exports++
-                    }
+                    if (step.id == "export") saves--
                 }
                 is Step.PanelButton -> compose.onNodeWithTag("panel:${step.id}").performScrollTo().performClick()
                 is Step.Wheel -> pickFromWheel(step.command)
@@ -242,10 +238,6 @@ class ScenarioTest(private val name: String) {
                 compose.waitForIdle()
                 saves--
             }
-        }
-        repeat(exports) {
-            compose.onNodeWithTag("export-done").performClick()
-            compose.waitForIdle()
         }
         assertTrue("$name: $saves answers left over", saves == 0)
         assertTrue("$name: nobody answers ${core.questions.toList()}", core.questions.isEmpty())

@@ -102,9 +102,10 @@ fn a_map_is_sent_into_the_picked_folder_and_remembered() {
         "Cave",
         "the map takes the name"
     );
-    assert_eq!(status(&mut f), "Checking “Dev”…");
+    assert_eq!(f.activity().title, "Send to Foundry VTT: Cave");
+    assert_eq!(f.activity().text, "Checking “Dev”…");
     poll_until(&mut f, |f| !f.session.exporting());
-    assert_eq!(status(&mut f), "Sent to “Dev”: scene created, 1 image.");
+    assert_eq!(f.activity().text, "Sent to “Dev”: scene created, 1 image.");
     assert_eq!(f.link.sent.lock().unwrap().len(), 1);
     // Services send there now (ADR-0074).
     let target = f.session.vtt_target().expect("remembered");
@@ -132,6 +133,7 @@ fn updating_a_scene_sent_before_asks_first() {
     );
     f.send(Intent::Answer(Answer::SendScene(false)));
     assert_eq!(status(&mut f), "Not sent");
+    assert!(f.session.activities().is_empty());
     assert!(!f.session.exporting());
     assert!(f.link.sent.lock().unwrap().is_empty());
 }
@@ -176,9 +178,9 @@ fn update_in_foundry_sends_where_the_map_went_last_without_the_dialog() {
         events.is_empty(),
         "no question for its own scene: {events:?}"
     );
-    assert_eq!(status(&mut f), "Updating in Foundry VTT…");
+    assert_eq!(f.activity().text, "Looking for the scene in Foundry VTT…");
     poll_until(&mut f, |f| !f.session.exporting());
-    assert_eq!(status(&mut f), "Sent to “Dev”: scene updated, 1 image.");
+    assert_eq!(f.activity().text, "Sent to “Dev”: scene updated, 1 image.");
     let sent = f.link.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0], sent[1], "the same scene again");

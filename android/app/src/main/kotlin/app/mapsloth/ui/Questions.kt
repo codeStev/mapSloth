@@ -13,7 +13,6 @@ import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Event
 import uniffi.mapsloth_session.PathRequest
 import uniffi.mapsloth_session.SaveChoice
-import java.io.File
 
 /** What the session asks, one at a time. */
 @Composable
@@ -165,15 +164,6 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ReplaceFiles(false)) }) { Text("Cancel") }
             },
         )
-        is Event.Exported -> {
-            val files = question.files.map(::File)
-            ExportedDialog(
-                files,
-                onPrint = core::print,
-                onShare = { core.share(files) },
-                onClose = { core.questions.removeFirstOrNull() },
-            )
-        }
         is Event.AskRemoveTerrain -> AlertDialog(
             onDismissRequest = { core.answer(Answer.RemoveTerrain(false)) },
             title = { Text("Remove the terrain?") },

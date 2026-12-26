@@ -11,6 +11,7 @@ use std::{
 use mapsloth_application::{
     bake::{BakeError, BakeOptions, LevelBake, SeparateArt, for_export},
     ports::{AssetImages, AssetLookup, SceneRepository},
+    progress::{Progress, Steps},
 };
 use mapsloth_domain::scene::{ContentHash, Scene};
 
@@ -28,13 +29,15 @@ pub struct BakedMap {
 }
 
 /// Bakes `scene` the way `exporter` wants it ([`Exporter::split_overhead`],
-/// [`Exporter::drawn_by_vtt`]), for a file or to be sent to a VTT.
+/// [`Exporter::drawn_by_vtt`]), for a file or to be sent to a VTT;
+/// `progress` hears of each level before.
 pub fn bake_for(
     exporter: &dyn Exporter,
     scene: &Scene,
     assets: &dyn AssetLookup,
     images: &dyn AssetImages,
     pixels_per_cell: u32,
+    progress: &mut Progress<'_>,
 ) -> Result<BakedMap, BakeError> {
     let (levels, art) = for_export(
         scene,
@@ -43,6 +46,7 @@ pub fn bake_for(
         BakeOptions { pixels_per_cell },
         exporter.split_overhead(),
         exporter.drawn_by_vtt(),
+        progress,
     )?;
     let mut missing: Vec<ContentHash> = levels
         .iter()
@@ -85,16 +89,23 @@ pub struct Exported {
 impl ExportJob<'_> {
     /// Bakes `scene` and writes it to `path` (see [`export_path`]), making
     /// its folder, together with the map's copy (ADR-0096). Replaces what
-    /// is there: ask first ([`existing_export_files`]).
-    pub fn run(&self, scene: &Scene, path: &Path) -> Result<Exported, ExportError> {
+    /// is there: ask first ([`existing_export_files`]). `progress` hears
+    /// each step; stopped by it, nothing is written.
+    pub fn run(
+        &self,
+        scene: &Scene,
+        path: &Path,
+        progress: &mut Steps<'_>,
+    ) -> Result<Exported, ExportError> {
         let baked = bake_for(
             self.exporter,
             scene,
             self.assets,
             self.images,
             self.pixels_per_cell,
-        )
-        .map_err(|e| ExportError::Bake(e.to_string()))?;
+            &mut |done, count| progress(&baking(done, count), Some(baked_share(done, count))),
+        )?;
+        progress("Writing the files…", Some(BAKED))?;
         make_folder_of(path)?;
         let map_copy = self.exporter.map_copy(path);
         if let Some(copy) = &map_copy {
@@ -110,6 +121,22 @@ impl ExportJob<'_> {
             missing: baked.missing,
         })
     }
+}
+
+/// How much of an export or a send is done once all is baked.
+pub const BAKED: f32 = 0.6;
+
+/// What an export or a send tells before it bakes level `done` of `count`.
+pub fn baking(done: usize, count: usize) -> String {
+    match count {
+        0 | 1 => "Drawing the map…".into(),
+        _ => format!("Drawing level {} of {count}…", done + 1),
+    }
+}
+
+/// How much of an export or a send is done after `done` of `count` levels.
+pub fn baked_share(done: usize, count: usize) -> f32 {
+    BAKED * done as f32 / count.max(1) as f32
 }
 
 /// Makes the folder the file `path` goes into, if it isn't there.
@@ -269,7 +296,7 @@ mod tests {
             images: &NoImages,
             pixels_per_cell: 10,
         };
-        let exported = job.run(&scene, &path).unwrap();
+        let exported = job.run(&scene, &path, &mut |_, _| Ok(())).unwrap();
         let copy = path.with_extension("slothmap");
         assert_eq!(fs::read_to_string(&path).unwrap(), "1");
         assert_eq!(maps.load(&copy).unwrap(), scene);

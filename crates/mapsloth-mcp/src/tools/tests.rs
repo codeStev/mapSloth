@@ -19,6 +19,8 @@ use mapsloth_application::{
         bake::PageImages,
         model::{Item, Page},
     },
+    progress::Progress,
+    progress::Steps as ProgressSteps,
     testing::MemoryPrefabStore,
 };
 use mapsloth_plugin_api::{
@@ -38,11 +40,7 @@ fn hash() -> ContentHash {
 struct OneAssetLibrary;
 
 impl AssetLibrary for OneAssetLibrary {
-    fn import(
-        &mut self,
-        _: &Path,
-        _: &mut dyn FnMut(usize, usize),
-    ) -> Result<ImportReport, AssetError> {
+    fn import(&mut self, _: &Path, _: &mut Progress<'_>) -> Result<ImportReport, AssetError> {
         unimplemented!()
     }
     fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
@@ -177,7 +175,7 @@ impl PrintWriter for PageCounter {
         pages: &[Page],
         images: &dyn PageImages,
         path: &Path,
-        _: &mut dyn FnMut(usize, usize),
+        _: &mut Progress<'_>,
     ) -> Result<(), ExportError> {
         for item in pages.iter().flat_map(|p| &p.items) {
             if let Item::Map(part) = item {
@@ -2720,7 +2718,7 @@ impl VttLink for FakeVttLink {
         _: &Scene,
         levels: &[LevelBake],
         _: &SeparateArt,
-        _: &mut dyn FnMut(&str),
+        _: &mut ProgressSteps<'_>,
     ) -> Result<Sent, LinkError> {
         self.places
             .lock()

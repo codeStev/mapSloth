@@ -34,11 +34,14 @@ use mapsloth_application::{
     },
 };
 use mapsloth_domain::{id::LevelId, scene::Scene};
-use mapsloth_plugin_api::write_print;
+use mapsloth_plugin_api::{ExportError, write_print};
 
 use self::preview::{Composed, LevelImage};
 use crate::{
-    Event, FileFilter, OpenLibrary, PathRequest, Pending, Session, export::left_out, file_names,
+    Event, FileFilter, OpenLibrary, PathRequest, Pending, Session,
+    activity::{Kind, Outcome},
+    export::{left_out, map_name},
+    file_names,
 };
 
 /// Poster sizes to choose from after *Suggested*, before *Custom*.
@@ -179,7 +182,8 @@ pub struct PrintFile {
 /// What a written print says and tells the UI.
 struct Written {
     message: String,
-    event: Event,
+    /// Who wants to know that it is there.
+    event: Option<Event>,
 }
 
 /// The poster sizes after *Suggested*, by name.
@@ -851,7 +855,7 @@ impl Session {
         }
         self.write_print(path, |path, _, missing| Written {
             message: format!("Saved the print to {}{missing}", path.display()),
-            event: Event::Exported { files: vec![path] },
+            event: None,
         });
     }
 
@@ -868,12 +872,12 @@ impl Session {
         let sheets = asked(&self.print.form).settings;
         self.write_print(path, move |file, two_sided, missing| Written {
             message: format!("The print is ready{missing}"),
-            event: Event::PrintReady(PrintFile {
+            event: Some(Event::PrintReady(PrintFile {
                 file,
                 paper: sheets.sheets.piece.portrait(),
                 two_sided,
                 short_edge: sheets.flip == Flip::ShortEdge,
-            }),
+            })),
         });
     }
 
@@ -888,35 +892,41 @@ impl Session {
         let printer = Arc::clone(&self.ports.printer);
         self.print.saving = true;
         self.print.revision += 1;
-        self.set_status(format!("Printing to {}…", path.display()));
-        self.spawn(move |report| {
+        let title = format!("Print: {}", map_name(&work.open.name));
+        let what = format!("Printing to {}…", path.display());
+        let task = self.begin(Kind::Other, title, what);
+        self.spawn(move |_| {
+            let mut stopped = false;
             let result = work.lay_out(|prepared, plan, lookup, images| {
                 let baker = prepared.baker(lookup, images, work.asked.look);
                 let pages = plan.pages();
-                let mut progress = |done, total| {
-                    report.status(format!("Printing page {done} of {total}…"));
+                let mut progress = |done: usize, total: usize| {
+                    let share = done as f32 / total.max(1) as f32;
+                    task.tell(&format!("Printing page {done} of {total}…"), Some(share))
                 };
-                write_print(printer.as_ref(), &pages, &baker, &path, &mut progress)
-                    .map_err(|e| e.to_string())?;
+                write_print(printer.as_ref(), &pages, &baker, &path, &mut progress).map_err(
+                    |e| {
+                        stopped = e == ExportError::Cancelled;
+                        e.to_string()
+                    },
+                )?;
                 Ok((baker.missing().len(), plan.duplex()))
             });
-            let result =
-                result.map(|(missing, two_sided)| done(path, two_sided, &left_out(missing)));
-            report.send(move |session| {
-                let message = match result {
-                    Ok(written) => {
-                        session.events.push_back(written.event);
-                        written.message
-                    }
-                    Err(e) => {
-                        let message = format!("Printing failed: {e}");
-                        session.fail("Printing failed", e);
-                        message
-                    }
-                };
+            let (outcome, event) = match result {
+                Ok((missing, two_sided)) => {
+                    let done = done(path.clone(), two_sided, &left_out(missing));
+                    (Outcome::Done(done.message, vec![path]), done.event)
+                }
+                Err(_) if stopped => {
+                    let text = "Stopped, nothing was written".into();
+                    (Outcome::Stopped(text), None)
+                }
+                Err(e) => (Outcome::Failed(e), None),
+            };
+            task.end(outcome, move |session, _| {
+                session.events.extend(event);
                 session.print.saving = false;
                 session.print.revision += 1;
-                session.set_status(message);
             });
         });
     }

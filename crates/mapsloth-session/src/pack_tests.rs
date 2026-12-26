@@ -8,6 +8,7 @@ use std::{
 use mapsloth_application::{
     pack_builder::{PackAsset, PackBuilder, PackDraft, PackFormat},
     ports::{AssetError, DecodedImage},
+    progress::Progress,
 };
 
 use crate::{Answer, Event, Intent, PackEdit, PackView, PathRequest, SaveChoice, tests::Fixture};
@@ -52,12 +53,12 @@ impl PackBuilder for NotePackBuilder {
         draft: &PackDraft,
         path: &Path,
         format: PackFormat,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), AssetError> {
         if path.starts_with("/full") {
             return Err(AssetError::Io("disk full".into()));
         }
-        progress(1, 2);
+        progress(1, 2)?;
         let mut written = self.written.lock().unwrap();
         written.push((path.into(), format, draft.clone()));
         Ok(())
