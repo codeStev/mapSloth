@@ -592,6 +592,8 @@ pub enum Intent {
 pub enum Answer {
     /// To [`Event::AskSaveChanges`].
     SaveChanges(SaveChoice),
+    /// To [`Event::AskStopWork`]: cancel the work and close (`true`).
+    StopWork(bool),
     /// To [`Event::AskPath`]: the file picked, `None` if cancelled.
     Path(Option<PathBuf>),
     /// To [`Event::AskRestore`]: restore the copy (`true`) or delete it.
@@ -634,6 +636,15 @@ pub enum Event {
     AskSaveChanges {
         /// The map's name.
         map: String,
+    },
+    /// Ask whether to cancel what runs in the background and close;
+    /// answer with [`Answer::StopWork`]. MapSloth closes once it stopped.
+    AskStopWork {
+        /// The titles of what runs.
+        running: Vec<String>,
+        /// It was cancelled already and hasn't stopped yet: a `true` now
+        /// closes without waiting.
+        stopping: bool,
     },
     /// Ask for a file; answer with [`Answer::Path`].
     AskPath(PathRequest),
@@ -901,6 +912,9 @@ pub struct ViewContext<'a> {
 enum Pending {
     /// Whether to save the changes, then go on with `then`.
     SaveChanges(After),
+    /// Whether to cancel the work (or not to wait for it any longer) and
+    /// close.
+    StopWork { stopping: bool },
     /// Where to save, then go on with `then`.
     SavePath(After),
     /// The map to open.
@@ -1012,6 +1026,8 @@ pub struct Session {
     events: VecDeque<Event>,
     status: Option<String>,
     close_allowed: bool,
+    /// Closing waits for the background work to stop.
+    closing: bool,
 }
 
 impl Session {
@@ -1064,6 +1080,7 @@ impl Session {
             events: VecDeque::new(),
             status: None,
             close_allowed: false,
+            closing: false,
         }
     }
 
@@ -1090,7 +1107,7 @@ impl Session {
         match intent {
             Intent::NewMap(size) => self.confirm(After::NewMap(size), cx),
             Intent::OpenMap => self.confirm(After::Open, cx),
-            Intent::Close => self.confirm(After::Close, cx),
+            Intent::Close => self.close(cx),
             Intent::SaveMap => self.save(false, After::Nothing, cx),
             Intent::SaveMapAs => self.save(true, After::Nothing, cx),
             Intent::NewCollection => self.new_collection(),
@@ -1174,7 +1191,10 @@ impl Session {
                 images,
                 ppc,
             } => self.export(format, images, ppc),
-            Intent::Poll => self.poll(cx),
+            Intent::Poll => {
+                self.poll(cx);
+                self.close_when_stopped(cx);
+            }
             Intent::ImportPacks => self.import_packs(),
             Intent::ImportFolder => self.import_folder(),
             Intent::OpenPackBuilder => self.open_pack_builder(cx.ids),
@@ -1328,6 +1348,9 @@ impl Session {
                 SaveChoice::Discard => self.go_on(then, cx),
                 SaveChoice::Cancel => {}
             },
+            (Pending::StopWork { stopping }, Answer::StopWork(true)) => {
+                self.stop_work_and_close(stopping, cx);
+            }
             (Pending::SavePath(then), Answer::Path(Some(path))) => {
                 self.save_and_go_on(Some(files::with_map_extension(path)), then, cx);
             }

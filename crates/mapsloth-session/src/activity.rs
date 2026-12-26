@@ -294,6 +294,29 @@ impl Session {
             .any(|e| e.kind == kind && e.activity.state.runs())
     }
 
+    /// The titles of what runs.
+    pub(crate) fn running(&self) -> Vec<String> {
+        self.activities
+            .entries
+            .iter()
+            .filter(|e| e.activity.state.runs())
+            .map(|e| e.activity.title.clone())
+            .collect()
+    }
+
+    /// Stops everything that can be stopped.
+    pub(crate) fn stop_all(&mut self) {
+        let ids: Vec<u64> = self
+            .activities
+            .entries
+            .iter()
+            .map(|e| e.activity.id)
+            .collect();
+        for id in ids {
+            self.stop_activity(id);
+        }
+    }
+
     /// Starts an activity; the work gets the task.
     pub(crate) fn begin(&mut self, kind: Kind, title: String, text: String) -> Task {
         self.activities.last_id += 1;
