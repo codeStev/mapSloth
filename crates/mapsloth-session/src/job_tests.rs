@@ -63,10 +63,7 @@ fn an_export_bakes_in_the_background_into_a_folder_of_its_own() {
         f.repository_has(&written.with_extension("slothmap")),
         "the map goes along (ADR-0096)"
     );
-    let [Event::Exported { files }] = news.as_slice() else {
-        panic!("says it's done: {news:?}");
-    };
-    assert_eq!(files, &[written], "what there is to share");
+    assert_eq!(news, [], "nothing to answer");
 }
 
 #[test]

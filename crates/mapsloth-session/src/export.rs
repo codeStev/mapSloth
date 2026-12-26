@@ -367,10 +367,7 @@ impl Session {
                 Ok(Exported { files, missing, .. }) => {
                     let left_out = left_out(missing.len());
                     let text = format!("Exported to {}{left_out}", path.display());
-                    let done = Outcome::Done(text, files.clone());
-                    task.end(done, move |session, _| {
-                        session.events.push_back(Event::Exported { files });
-                    });
+                    task.end(Outcome::Done(text, files), |_, _| {});
                 }
                 Err(e) => task.end(failed(&e), |_, _| {}),
             }

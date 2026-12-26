@@ -258,7 +258,8 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
         format!("Saved the print to {}", pdf.display())
     );
     assert!(pdf.exists());
-    assert_eq!(news, [Event::Exported { files: vec![pdf] }]);
+    assert_eq!(news, []);
+    assert_eq!(f.activity().files, [pdf]);
 }
 
 #[test]

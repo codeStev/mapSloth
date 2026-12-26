@@ -96,12 +96,8 @@ fn a_collection_is_packaged_as_it_is_now() {
     f.send(Intent::PackageCollection { images: 0, ppc: 50 });
     assert_eq!(status(&mut f), "An export is still running");
     let news = finished(&mut f);
-    assert_eq!(
-        news,
-        [Event::Exported {
-            files: vec![to.clone()]
-        }]
-    );
+    assert_eq!(news, []);
+    assert_eq!(f.activity().files, std::slice::from_ref(&to));
     assert_eq!(
         fs::read_to_string(&to).unwrap(),
         "campaign\nCity:inn 2\n:gate 1\n"

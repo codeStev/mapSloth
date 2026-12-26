@@ -182,7 +182,8 @@ pub struct PrintFile {
 /// What a written print says and tells the UI.
 struct Written {
     message: String,
-    event: Event,
+    /// Who wants to know that it is there.
+    event: Option<Event>,
 }
 
 /// The poster sizes after *Suggested*, by name.
@@ -854,7 +855,7 @@ impl Session {
         }
         self.write_print(path, |path, _, missing| Written {
             message: format!("Saved the print to {}{missing}", path.display()),
-            event: Event::Exported { files: vec![path] },
+            event: None,
         });
     }
 
@@ -871,12 +872,12 @@ impl Session {
         let sheets = asked(&self.print.form).settings;
         self.write_print(path, move |file, two_sided, missing| Written {
             message: format!("The print is ready{missing}"),
-            event: Event::PrintReady(PrintFile {
+            event: Some(Event::PrintReady(PrintFile {
                 file,
                 paper: sheets.sheets.piece.portrait(),
                 two_sided,
                 short_edge: sheets.flip == Flip::ShortEdge,
-            }),
+            })),
         });
     }
 
@@ -914,7 +915,7 @@ impl Session {
             let (outcome, event) = match result {
                 Ok((missing, two_sided)) => {
                     let done = done(path.clone(), two_sided, &left_out(missing));
-                    (Outcome::Done(done.message, vec![path]), Some(done.event))
+                    (Outcome::Done(done.message, vec![path]), done.event)
                 }
                 Err(_) if stopped => {
                     let text = "Stopped, nothing was written".into();

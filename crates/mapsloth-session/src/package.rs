@@ -173,11 +173,7 @@ impl Session {
                         path.display(),
                         left_out(done.missing)
                     );
-                    let done = Outcome::Done(text, vec![path.clone()]);
-                    task.end(done, move |session, _| {
-                        let files = vec![path];
-                        session.events.push_back(Event::Exported { files });
-                    });
+                    task.end(Outcome::Done(text, vec![path]), |_, _| {});
                 }
                 Err(e) => task.end(failed(&e), |_, _| {}),
             }
