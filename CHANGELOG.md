@@ -5,6 +5,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- A **locked layer** says so on the map before you draw, with **Unlock** beside it.
+- The command search (Ctrl+K, Android: **⋮ › Find a command…**) finds every menu entry: **Print…**, **Import packs…**, **Import images…**, **Install mods…**, **Foundry module of all maps…** and **Remove this level's terrain…** were missing.
 - Android: imports, exports and sending **go on while the app is left or the screen is off**, with a notification that shows how far they are and, if you are elsewhere, how they went.
 - Closing the desktop app while something runs **asks first**, cancels it and closes once nothing is half-written.
 - **Activity**: imports, exports, prints, pack writing, mod installs and sending to Foundry show what they do, how far they are and how they went in a place of their own (the status bar; the top bar on Android). A click lists them, with **Cancel**, **Try again**, **Show in folder** (Android: **Share…**, **Print…**). Failures no longer open a dialog while you draw, and hints and results no longer wipe each other in the status line.
@@ -56,6 +58,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Pack builder** (File › Pack builder…; Android: **⋮ › Pack builder…**): make asset packs from your own images and folders, with names, categories, tags, tag sets, *Colorable*, *Hangs on walls* and a licence. Saved as `.slothpack`, which comes straight into your library and can be opened again to go on, or as `.dungeondraft_pack` for Dungeondraft. `.slothpack` files import like Dungeondraft packs, also from network shares.
 
 ### Changed
+- **Esc closes every dialog**, also the mods, the pack builder and the VTT connections; removing a mod asks first.
+- Android: an empty library names all ways to import packs, not only the `Documents/MapSloth` folder.
 - Importing asset packs over a network is up to several times faster: neighbouring images are read together instead of one by one, so the import no longer waits for the server at each image.
 - New assets go exactly where you put them (Place, Stamp, dragging from the library); hold **Ctrl** to snap them to the grid. Moving objects and drawing still snap as set.
 - Stamps are saved from the Select tool (**Save as a stamp** in the inspector, with objects selected); the Stamp tool places them and makes variants.
