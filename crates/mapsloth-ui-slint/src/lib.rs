@@ -3,6 +3,7 @@
 //! Owns the window and the OpenGL context, translates input into use-case
 //! calls, and lets the `Viewport` port draw the map underneath the UI.
 
+mod activity;
 mod assets;
 mod autosave;
 mod browse;
@@ -196,6 +197,8 @@ struct State {
     collection: collection::Collection,
     /// The mods shown (ADR-0134).
     mods: mods::Mods,
+    /// The activities shown (ADR-0137).
+    activities: activity::Activities,
     /// The pack builder shown (ADR-0131).
     pack: pack::Pack,
 }
@@ -368,6 +371,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         collection: collection::Collection::default(),
         pack: pack::Pack::default(),
         mods: mods::Mods::default(),
+        activities: Default::default(),
     }));
 
     if let Some(path) = open {
@@ -399,6 +403,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
     collection::connect(&ui, &state);
     pack::connect(&ui, &state);
     mods::connect(&ui, &state);
+    activity::connect(&ui, &state);
     portal::connect(&ui, &state);
     print::connect(&ui, &state);
     hosted::connect(&ui, &state);
@@ -470,7 +475,7 @@ fn refresh(ui: &MainWindow, state: &State) {
             .unwrap_or_default()
             .into(),
     );
-    // The result is in the status line.
+    // The result is in the activities.
     let import = state.session.import_view().filter(|i| i.running);
     library_state.set_importing(import.is_some());
     library_state.set_import_text(import.map(|i| i.text.as_str()).unwrap_or_default().into());
@@ -518,6 +523,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     collection::show(ui, state);
     pack::show(ui, state);
     mods::show(ui, state);
+    activity::show(ui, state);
     edit::show_size(ui, state);
     hosted::show(ui, state);
     document_state.set_darkness_index(edit::shown_darkness(state));

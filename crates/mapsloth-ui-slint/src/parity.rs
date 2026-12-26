@@ -36,6 +36,10 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::InstallMod => "mods.rs",
         Intent::SwitchMod { .. } => "mods.rs",
         Intent::RemoveMod(..) => "mods.rs",
+        Intent::StopActivity(..) => "activity.rs",
+        Intent::RetryActivity(..) => "activity.rs",
+        Intent::ActivitiesSeen => "activity.rs",
+        Intent::ClearActivities => "activity.rs",
         Intent::OpenPackBuilder => "pack.rs",
         Intent::NewPack => "pack.rs",
         Intent::OpenPack => "pack.rs",
@@ -184,7 +188,6 @@ fn event(event: &Event) -> &'static str {
         Event::FillConnFields { .. } => "files.rs",
         Event::ConnKeyTaken => "files.rs",
         Event::AskReplaceFiles { .. } => "files.rs",
-        Event::Exported { .. } => "files.rs",
         Event::AskRemoveTerrain { .. } => "files.rs",
         Event::PreviewSound(..) => "files.rs",
         Event::PrintReady(..) => "intents.rs",
@@ -254,6 +257,39 @@ fn mod_row(v: ModRow) {
         log,
     } = v;
     let _ = (id, name, by, description, may, on, problem, log);
+}
+
+/// Every field of [`Activity`] the desktop shows.
+fn activity(v: Activity) {
+    let Activity {
+        id,
+        title,
+        text,
+        share,
+        state,
+        can_stop,
+        can_retry,
+        files,
+    } = v;
+    match state {
+        ActivityState::Running
+        | ActivityState::Stopping
+        | ActivityState::Done
+        | ActivityState::Failed
+        | ActivityState::Stopped => {}
+    }
+    let _ = (id, title, text, share, can_stop, can_retry, files);
+}
+
+/// Every field of [`ActivitySummary`] the desktop shows.
+fn activity_summary(v: ActivitySummary) {
+    let ActivitySummary {
+        text,
+        share,
+        state,
+        fresh,
+    } = v;
+    let _ = (text, share, state, fresh);
 }
 
 /// Every field of [`PackView`] the desktop shows.

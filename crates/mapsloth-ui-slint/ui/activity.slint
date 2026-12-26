@@ -1,0 +1,163 @@
+// What runs in the background and how it went (ADR-0137): one line in the
+// status bar, the list on a click.
+
+import { Button, Heading, Icon, IconButton, MenuSurface, ScrollArea, Tokens } from "@sloth-ui/components.slint";
+
+// `state`: 0 runs, 1 is stopping, 2 done, 3 failed, 4 stopped; `share`
+// below 0: can't be told. `file`: what it wrote ("" none).
+export struct ActivityRow { id: int, title: string, text: string, state: int, share: float, can-stop: bool, can-retry: bool, file: string }
+
+export global ActivityState {
+    in property <[ActivityRow]> rows;
+    // The line in the status bar ("" none), as a row's state and share, and
+    // whether the result wasn't looked at yet.
+    in property <string> summary;
+    in property <int> state;
+    in property <float> share: -1;
+    in property <bool> fresh;
+    callback seen();
+    callback stop(int);
+    callback retry(int);
+    callback show-file(string);
+    callback clear();
+
+    public pure function color(state: int) -> color {
+        state == 2 ? Tokens.moss : state == 3 ? Tokens.ember : state == 4 ? Tokens.torch : Tokens.rune
+    }
+}
+
+component StateIcon inherits Icon {
+    in property <int> state;
+    icon: state == 2 ? "M4 12l5 5L20 6" : state == 3 ? "M12 3l10 18H2zM12 10v5M12 18h.01" : state == 4 ? "M6 6h12v12H6z" : "M12 4v12M7 11l5 5l5-5M5 20h14";
+    color: ActivityState.color(state);
+    size: 14px;
+}
+
+component Progress inherits Rectangle {
+    in property <float> share;
+    height: 4px;
+    border-radius: 2px;
+    background: Tokens.edge;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.share, 0, 1);
+        border-radius: 2px;
+        background: Tokens.moss;
+    }
+}
+
+// The line in the status bar.
+export component ActivityItem inherits Rectangle {
+    // The list closed: the keys go back to the map.
+    callback done();
+
+    horizontal-stretch: 0;
+    preferred-width: min(row.preferred-width, 260px);
+    max-width: 260px;
+    border-radius: Tokens.radius-md;
+    background: touch.has-hover ? Tokens.raised : transparent;
+    accessible-role: button;
+    accessible-label: ActivityState.summary;
+    accessible-action-default => { root.open(); }
+
+    function open() {
+        list.show();
+        ActivityState.seen();
+    }
+
+    row := HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            StateIcon { state: ActivityState.state; }
+        }
+        Text {
+            text: ActivityState.summary;
+            color: ActivityState.fresh ? ActivityState.color(ActivityState.state) : ActivityState.state < 2 ? Tokens.ink : Tokens.ink-muted;
+            font-size: 11px;
+            font-weight: ActivityState.fresh || ActivityState.state < 2 ? 600 : 400;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+    if ActivityState.state < 2 && ActivityState.share >= 0: Progress {
+        x: 6px;
+        y: parent.height - 6px;
+        width: parent.width - 12px;
+        height: 3px;
+        share: ActivityState.share;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    list := PopupWindow {
+        x: root.width - self.width;
+        y: -self.height - 6px;
+        width: 420px;
+        height: 300px;
+        close-policy: close-on-click-outside;
+        MenuSurface {
+            width: 100%;
+            height: 100%;
+            VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
+                HorizontalLayout {
+                    spacing: Tokens.dense(6px);
+                    Heading { text: "Activity"; horizontal-stretch: 1; }
+                    Button { text: "Clear"; clicked => { ActivityState.clear(); } }
+                    IconButton { glyph: "✕"; label: "Close"; clicked => { list.close(); root.done(); } }
+                }
+                scroll := ScrollArea {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        width: scroll.visible-width;
+                        alignment: start;
+                        spacing: Tokens.dense(6px);
+                        if ActivityState.rows.length == 0: Text {
+                            text: "Nothing runs. Imports, exports, prints and sends show here.";
+                            color: Tokens.ink-muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                        for a in ActivityState.rows: Rectangle {
+                            border-radius: Tokens.radius-md;
+                            background: Tokens.raised;
+                            HorizontalLayout {
+                                padding: Tokens.dense(8px);
+                                spacing: Tokens.dense(8px);
+                                VerticalLayout {
+                                    alignment: start;
+                                    StateIcon { state: a.state; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: Tokens.dense(4px);
+                                    Text { text: a.title; color: Tokens.ink; font-size: 12px; font-weight: 600; overflow: elide; }
+                                    Text { text: a.text; color: a.state == 3 ? Tokens.ember : Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+                                    if a.state < 2 && a.share >= 0: Progress { share: a.share; }
+                                }
+                                if a.can-stop: VerticalLayout {
+                                    alignment: center;
+                                    Button { text: "Cancel"; clicked => { ActivityState.stop(a.id); } }
+                                }
+                                if a.can-retry: VerticalLayout {
+                                    alignment: center;
+                                    Button { text: "Try again"; clicked => { ActivityState.retry(a.id); } }
+                                }
+                                if a.file != "": VerticalLayout {
+                                    alignment: center;
+                                    Button { text: "Show in folder"; clicked => { ActivityState.show-file(a.file); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

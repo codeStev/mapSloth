@@ -25,6 +25,7 @@ use mapsloth_application::{
         ViewportError, ViewportFrame,
     },
     print::{bake::PageImages, model::Page},
+    progress::{Progress, Steps},
     secrets::MemorySecretStore,
     settings::{Settings, SettingsError, SettingsStore},
     testing::{
@@ -49,9 +50,10 @@ use slint::{
 use super::*;
 use crate::{
     generated::{
-        ChecklistState, CollectionState, CommandState, ConnectionState, DocumentState, EditState,
-        ExportState, Hovered, InspectorState, LayoutState, LevelState, LibraryState, MapState,
-        ModState, PackState, PaletteState, PrintState, StatusState, ToolState, ViewState,
+        ActivityState, ChecklistState, CollectionState, CommandState, ConnectionState,
+        DocumentState, EditState, ExportState, Hovered, InspectorState, LayoutState, LevelState,
+        LibraryState, MapState, ModState, PackState, PaletteState, PrintState, StatusState,
+        ToolState, ViewState,
     },
     intents::with_session,
     testing::TestWindow,
@@ -122,7 +124,7 @@ impl PackBuilder for FakePackBuilder {
         _: &PackDraft,
         _: &Path,
         _: PackFormat,
-        _: &mut dyn FnMut(usize, usize),
+        _: &mut Progress<'_>,
     ) -> Result<(), AssetError> {
         Ok(())
     }
@@ -336,10 +338,7 @@ fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
             .set_vtt_scene_name("Cave".into());
         app.ui.global::<ExportState>().invoke_vtt_send();
         settle_until(|| {
-            app.ui
-                .global::<StatusState>()
-                .get_text()
-                .starts_with("Sent to")
+            app.ui.global::<ActivityState>().get_summary() == "Send to Foundry VTT: Cave – done"
         });
         assert_eq!(
             app.state.borrow().session.document().scene().name,
@@ -580,14 +579,22 @@ fn a_background_job_s_result_reaches_the_window() {
         );
         // The job's change signal reaches the UI thread, which polls.
         settle_until(|| !app.state.borrow().session.importing());
+        let activity = app.ui.global::<ActivityState>();
+        assert_eq!(activity.get_summary(), "Import: forest – failed");
+        assert!(activity.get_fresh());
+        let row = activity.get_rows().row_data(0).unwrap();
+        assert_eq!((row.state, row.can_retry), (3, true));
         assert!(
-            app.ui
-                .global::<StatusState>()
-                .get_text()
+            row.text
                 .starts_with("Imported 0 sources, 0 new assets – 1 failed"),
             "{}",
-            app.ui.global::<StatusState>().get_text()
+            row.text
         );
+        // Looked at, it stays without asking for attention; Clear takes it away.
+        activity.invoke_seen();
+        assert!(!activity.get_fresh());
+        activity.invoke_clear();
+        assert_eq!(activity.get_summary(), "");
         assert!(!app.ui.global::<LibraryState>().get_importing());
     });
 }
@@ -1184,11 +1191,7 @@ impl Viewport for NoViewport {
 struct EmptyLibrary;
 
 impl AssetLibrary for EmptyLibrary {
-    fn import(
-        &mut self,
-        _: &Path,
-        _: &mut dyn FnMut(usize, usize),
-    ) -> Result<ImportReport, AssetError> {
+    fn import(&mut self, _: &Path, _: &mut Progress<'_>) -> Result<ImportReport, AssetError> {
         Err(AssetError::Io("no imports in window tests".into()))
     }
     fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {
@@ -1285,7 +1288,7 @@ impl PrintWriter for NoPrintWriter {
         _: &[Page],
         _: &dyn PageImages,
         _: &Path,
-        _: &mut dyn FnMut(usize, usize),
+        _: &mut Progress<'_>,
     ) -> Result<(), ExportError> {
         Ok(())
     }
@@ -1366,7 +1369,7 @@ impl VttLink for FakeVtt {
         _: &Scene,
         levels: &[LevelBake],
         _: &SeparateArt,
-        _: &mut dyn FnMut(&str),
+        _: &mut Steps<'_>,
     ) -> Result<Sent, LinkError> {
         Ok(Sent {
             created: true,
