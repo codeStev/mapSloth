@@ -1,9 +1,11 @@
 package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -15,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.ViewSwitches
 
@@ -73,41 +76,65 @@ private fun ViewEntries(core: Core, open: Boolean, onClose: () -> Unit) {
 
 /** [MoreMenu] with the View menu as its first entry, for a bar without room for both (ADR-0130). */
 @Composable
-fun MoreAndViewMenu(core: Core, entries: List<MenuEntry>) {
+fun MoreAndViewMenu(core: Core, groups: List<MenuGroup>) {
     var view by remember { mutableStateOf(false) }
     Box {
-        MoreMenu(listOf(MenuEntry("view", "View…") { view = true }) + entries)
+        MoreMenu(listOf(MenuGroup(null, listOf(MenuEntry("view", "View…") { view = true }))) + groups)
         ViewEntries(core, view) { view = false }
     }
 }
+
+/** Entries of a menu that belong together, under [title] (none: no heading). */
+class MenuGroup(val title: String?, val entries: List<MenuEntry>)
 
 /** An entry of a menu, or a button. */
 class MenuEntry(val tag: String, val label: String, val enabled: Boolean = true, val onClick: () -> Unit)
 
 /** What the bar has no room for, behind the three dots. */
 @Composable
-fun MoreMenu(entries: List<MenuEntry>) {
+fun MoreMenu(groups: List<MenuGroup>) {
     var open by remember { mutableStateOf(false) }
     Box {
         NamedIconButton("More", AppIcons.MORE, { open = true }, Modifier.testTag("more"))
-        MenuEntries(entries, open) { open = false }
+        MenuGroups(groups, open) { open = false }
     }
 }
 
 /** The menu with [entries], while it is [open]. */
 @Composable
-internal fun MenuEntries(entries: List<MenuEntry>, open: Boolean, onClose: () -> Unit) {
+internal fun MenuEntries(entries: List<MenuEntry>, open: Boolean, onClose: () -> Unit) =
+    MenuGroups(listOf(MenuGroup(null, entries)), open, onClose)
+
+/** The menu with [groups], each under its heading, while it is [open]. */
+@Composable
+private fun MenuGroups(groups: List<MenuGroup>, open: Boolean, onClose: () -> Unit) {
     DropdownMenu(expanded = open, onDismissRequest = onClose) {
-        for (entry in entries) {
-            DropdownMenuItem(
-                text = { Text(entry.label) },
-                onClick = {
-                    onClose()
-                    entry.onClick()
-                },
-                modifier = Modifier.testTag(entry.tag),
-                enabled = entry.enabled,
-            )
+        for (group in groups) {
+            group.title?.let { title ->
+                HorizontalDivider()
+                Text(
+                    title,
+                    Modifier.padding(start = 12.dp, top = 8.dp).testTag("menu:$title"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            Entries(group.entries, onClose)
         }
+    }
+}
+
+@Composable
+private fun Entries(entries: List<MenuEntry>, onClose: () -> Unit) {
+    for (entry in entries) {
+        DropdownMenuItem(
+            text = { Text(entry.label) },
+            onClick = {
+                onClose()
+                entry.onClick()
+            },
+            modifier = Modifier.testTag(entry.tag),
+            enabled = entry.enabled,
+        )
     }
 }

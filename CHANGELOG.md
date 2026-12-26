@@ -58,6 +58,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Pack builder** (File › Pack builder…; Android: **⋮ › Pack builder…**): make asset packs from your own images and folders, with names, categories, tags, tag sets, *Colorable*, *Hangs on walls* and a licence. Saved as `.slothpack`, which comes straight into your library and can be opened again to go on, or as `.dungeondraft_pack` for Dungeondraft. `.slothpack` files import like Dungeondraft packs, also from network shares.
 
 ### Changed
+- Print mode on the desktop hides the library and the map dock, so the preview has their room.
+- Android: the **⋮** menu is grouped into **File**, **Map**, **Foundry VTT** and **Mods**.
 - One export dialog for **this map** and for **all maps of the collection**, with the same settings and a summary of what gets written (**File › Export all maps…**; on Android also at the bottom of the collection panel).
 - Desktop: without a collection, the right dock says what one is for, with **New collection…** and **Open collection…**.
 - **Esc closes every dialog**, also the mods, the pack builder and the VTT connections; removing a mod asks first.

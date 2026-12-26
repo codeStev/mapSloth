@@ -72,7 +72,7 @@ class CommandsTest {
         // The search itself, and what gathers several commands in a panel.
         val aside = setOf("commands", "collection-panel", "map-settings", "send")
         val window = MapWindow(core) {}
-        for (entry in moreOnPhone(core, window).filter { it.tag !in aside }) {
+        for (entry in moreOnPhone(core, window).flatMap { it.entries }.filter { it.tag !in aside }) {
             val words = entry.label.trimEnd('…').lowercase().split(' ')
             assertTrue(entry.label, core.commands.any { c -> words.all { it in c.label.lowercase() } })
         }
