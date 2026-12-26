@@ -338,7 +338,7 @@ fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
             .set_vtt_scene_name("Cave".into());
         app.ui.global::<ExportState>().invoke_vtt_send();
         settle_until(|| {
-            app.ui.global::<ActivityState>().get_summary() == "Send to Foundry VTT: Cave – done"
+            app.ui.global::<ActivityState>().get_summary() == "Send to Fake VTT: Cave – done"
         });
         assert_eq!(
             app.state.borrow().session.document().scene().name,
