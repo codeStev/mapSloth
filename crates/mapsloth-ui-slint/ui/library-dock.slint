@@ -89,7 +89,10 @@ export component LibraryDock inherits Rectangle {
     // Something was done: the keys go back to the map.
     callback done();
 
-    height: LayoutState.bottom-folded ? Tokens.dense(34px) : LayoutState.bottom-dock-height;
+    // Not while printing: the preview has the room.
+    in property <bool> away;
+    visible: !root.away;
+    height: root.away ? 0px : LayoutState.bottom-folded ? Tokens.dense(34px) : LayoutState.bottom-dock-height;
     background: Tokens.panel;
     border-radius: LayoutState.dock-radius;
     clip: LayoutState.islands;

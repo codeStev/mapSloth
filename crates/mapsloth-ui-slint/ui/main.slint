@@ -78,7 +78,8 @@ export component MainWindow inherits Window {
     // pushed past the window's edge.
     property <length> right-room: root.window-width - root.left-shown-width - LayoutState.divider - LayoutState.gap - max(root.min-map-width, library.min-width);
     out property <bool> right-squeezed: root.right-room < 240px;
-    property <bool> right-shown: !LayoutState.right-folded && !root.right-squeezed;
+    // Print mode leaves the room to the preview: no library, no map dock.
+    property <bool> right-shown: !LayoutState.right-folded && !root.right-squeezed && !PrintState.active;
     // Unfolds the right dock; in a narrow window the tools dock folds into
     // its column first, to make room.
     function unfold-right() {
@@ -301,13 +302,14 @@ export component MainWindow inherits Window {
                     map := MapArea {
                         done => { keys.focus(); }
                     }
-                    if !LayoutState.bottom-folded: DockDivider {
+                    if !LayoutState.bottom-folded && !PrintState.active: DockDivider {
                         vertical: false;
                         dragged(d) => { LayoutState.bottom-dock-height = clamp(LayoutState.bottom-dock-height - d, 150px, max(150px, root.height - 300px)); }
                         released => { keys.focus(); }
                     }
-                    if LayoutState.islands && LayoutState.bottom-folded: Rectangle { height: LayoutState.gap; background: Tokens.ground; }
+                    if LayoutState.islands && (LayoutState.bottom-folded || PrintState.active): Rectangle { height: LayoutState.gap; background: Tokens.ground; }
                     library := LibraryDock {
+                        away: PrintState.active;
                         done => { keys.focus(); }
                     }
                 }
@@ -317,7 +319,7 @@ export component MainWindow inherits Window {
                     released => { keys.focus(); }
                 }
                 if LayoutState.islands && !root.right-shown: Rectangle { width: LayoutState.gap; background: Tokens.ground; }
-                if !root.right-shown: RightStrip {
+                if !root.right-shown && !PrintState.active: RightStrip {
                     unfold => { root.unfold-right(); }
                     done => { keys.focus(); }
                 }

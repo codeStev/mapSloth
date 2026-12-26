@@ -1719,3 +1719,24 @@ fn a_locked_layer_is_named_on_the_map_and_unlocked_there() {
         assert!(!map.get_layer_locked());
     });
 }
+
+#[test]
+fn print_mode_leaves_the_room_to_the_preview() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        settle_drawn(&app);
+        let (width, height) = (app.ui.get_map_width(), app.ui.get_map_height());
+        assert!(shows(&app, "Open collection…") && shows(&app, "Assets"));
+        app.ui.invoke_ui_command("print".into());
+        settle_drawn(&app);
+        assert!(app.ui.get_map_width() > width + 200.0);
+        assert!(app.ui.get_map_height() > height + 200.0);
+        assert!(!shows(&app, "Open collection…"), "no map dock");
+        assert!(!shows(&app, "Assets"), "no library");
+        app.ui.global::<PrintState>().invoke_leave();
+        settle_drawn(&app);
+        assert_eq!(app.ui.get_map_width(), width, "as before");
+        assert_eq!(app.ui.get_map_height(), height);
+    });
+}
