@@ -222,7 +222,7 @@ fn main() {
         poster.grid.paper.height
     );
     PdfPrintWriter
-        .write(&plan.pages(), &baker, &out, &mut |_, _| {})
+        .write(&plan.pages(), &baker, &out, &mut |_, _| Ok(()))
         .expect("writing");
     println!("wrote {}", out.display());
 }

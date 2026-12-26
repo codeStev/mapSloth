@@ -31,6 +31,15 @@ fn name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// An import's title: the one source by name, without the extension.
+fn title(paths: &[PathBuf]) -> String {
+    let what = match paths {
+        [one] => one.file_stem().unwrap_or_default().to_string_lossy().into(),
+        _ => sources(paths.len()),
+    };
+    format!("Import: {what}")
+}
+
 /// The import running, or how the last one went.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
@@ -174,11 +183,7 @@ impl Session {
         }
         let text = format!("Looking at {}…", sources(paths.len()));
         self.import = Some(ImportView::running(text.clone(), None));
-        let title = match paths.as_slice() {
-            [one] => format!("Import: {}", name(one)),
-            _ => format!("Import: {}", sources(paths.len())),
-        };
-        let task = self.begin(Kind::Other, title, text);
+        let task = self.begin(Kind::Other, title(&paths), text);
         let open_library = std::sync::Arc::clone(&self.ports.open_library);
         self.spawn(move |report| {
             // A library that doesn't open is told when importing.
@@ -208,8 +213,7 @@ impl Session {
 
     pub(crate) fn import_restricted_answered(&mut self, paths: Vec<PathBuf>, import: bool) {
         if import {
-            let title = format!("Import: {}", sources(paths.len()));
-            let task = self.begin(Kind::Other, title, String::new());
+            let task = self.begin(Kind::Other, title(&paths), String::new());
             self.start_import(paths, task);
         } else {
             self.set_status("Import cancelled".into());

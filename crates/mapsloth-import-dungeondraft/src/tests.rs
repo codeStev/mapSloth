@@ -6,6 +6,7 @@ use mapsloth_application::ports::{
     AssetError, AssetFacets, AssetLocation, AssetQuery, AssetSummary, ImportReport, PackInfo,
     SequentialIdGenerator,
 };
+use mapsloth_application::progress::Progress;
 use serde_json::json;
 
 use mapsloth_domain::fill::Fill;
@@ -21,11 +22,7 @@ fn hash(n: u8) -> ContentHash {
 struct OneAssetLibrary;
 
 impl AssetLibrary for OneAssetLibrary {
-    fn import(
-        &mut self,
-        _: &Path,
-        _: &mut dyn FnMut(usize, usize),
-    ) -> Result<ImportReport, AssetError> {
+    fn import(&mut self, _: &Path, _: &mut Progress<'_>) -> Result<ImportReport, AssetError> {
         unimplemented!()
     }
     fn packs(&self) -> Result<Vec<PackInfo>, AssetError> {

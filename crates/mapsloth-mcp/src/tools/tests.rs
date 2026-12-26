@@ -20,6 +20,7 @@ use mapsloth_application::{
         model::{Item, Page},
     },
     progress::Progress,
+    progress::Steps as ProgressSteps,
     testing::MemoryPrefabStore,
 };
 use mapsloth_plugin_api::{
@@ -2717,7 +2718,7 @@ impl VttLink for FakeVttLink {
         _: &Scene,
         levels: &[LevelBake],
         _: &SeparateArt,
-        _: &mut mapsloth_application::progress::Steps<'_>,
+        _: &mut ProgressSteps<'_>,
     ) -> Result<Sent, LinkError> {
         self.places
             .lock()

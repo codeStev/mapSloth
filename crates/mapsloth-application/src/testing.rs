@@ -24,6 +24,7 @@ use crate::{
         RepositoryError, SceneRepository, SequentialIdGenerator, StoredMap,
     },
     progress::Progress,
+    progress::unwatched,
 };
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -452,7 +453,7 @@ pub fn asset_library_contract(
     }
 
     let report = library
-        .import(&folder, &mut crate::progress::unwatched)
+        .import(&folder, &mut unwatched)
         .expect("importing a folder of images");
     assert_eq!(report.new_assets, 3, "every image, nothing else");
     assert!(!report.already_imported);
@@ -533,7 +534,7 @@ pub fn asset_library_contract(
     ));
 
     let again = library
-        .import(&folder, &mut crate::progress::unwatched)
+        .import(&folder, &mut unwatched)
         .expect("importing again");
     assert_eq!(again.new_assets, 0, "importing again adds nothing");
     assert_eq!(library.count(&all("")), Ok(3));

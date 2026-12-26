@@ -18,6 +18,7 @@ use mapsloth_application::{
         StoredMap,
     },
     print::{bake::PageImages, model::Page},
+    progress::{Progress, Steps},
     secrets::MemorySecretStore,
     snap::SnapSettings,
     testing::{
@@ -176,7 +177,7 @@ impl PrintWriter for PagePrinter {
         pages: &[Page],
         _: &dyn PageImages,
         path: &Path,
-        progress: &mut mapsloth_application::progress::Progress<'_>,
+        progress: &mut Progress<'_>,
     ) -> Result<(), ExportError> {
         if path.to_string_lossy().contains("broken") {
             return Err(ExportError::Io("the printer jammed".into()));
@@ -281,7 +282,7 @@ impl VttLink for FakeLink {
         _: &Scene,
         _: &[LevelBake],
         _: &SeparateArt,
-        progress: &mut mapsloth_application::progress::Steps<'_>,
+        progress: &mut Steps<'_>,
     ) -> Result<Sent, LinkError> {
         progress("Uploading 1 image…", Some(0.5))?;
         self.sent.lock().unwrap().push(to.scene.to_string());
@@ -302,7 +303,7 @@ impl AssetLibrary for PackLibrary {
     fn import(
         &mut self,
         source: &Path,
-        progress: &mut mapsloth_application::progress::Progress<'_>,
+        progress: &mut Progress<'_>,
     ) -> Result<ImportReport, AssetError> {
         let name = source.file_name().unwrap().to_string_lossy().to_string();
         if name.starts_with("broken") {
