@@ -1,12 +1,6 @@
 package app.mapsloth.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,11 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
 import app.mapsloth.bridge.isFileName
 import uniffi.mapsloth_session.Intent
-import java.io.File
 
 /**
  * Format, resolution, the name and what gets written (the desktop's export
@@ -89,32 +81,4 @@ internal fun Issues(count: Int, tag: String, onCheck: () -> Unit) {
     if (count == 0) return
     val what = if (count == 1) "1 thing needs a look first" else "$count things need a look first"
     TextButton(onClick = onCheck, Modifier.testTag(tag)) { Text(what) }
-}
-
-/** An export finished: what it wrote, to share with other apps. */
-@Composable
-fun ExportedDialog(files: List<File>, onPrint: (File) -> Unit, onShare: () -> Unit, onClose: () -> Unit) {
-    val pdf = files.singleOrNull()?.takeIf { it.extension == "pdf" }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Exported") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                files.firstOrNull()?.parentFile?.let {
-                    val place = if (it.name == "Exports") "Exports" else "Exports/${it.name}"
-                    Text("In Documents/MapSloth/$place:")
-                }
-                files.forEach { Text("• ${it.name}", style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = {
-            Button(onClick = onShare, Modifier.testTag("export-share"), enabled = files.isNotEmpty()) { Text("Share…") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onClose, Modifier.testTag("export-done")) { Text("Done") }
-                pdf?.let { TextButton({ onPrint(it) }, Modifier.testTag("export-print")) { Text("Print…") } }
-            }
-        },
-    )
 }

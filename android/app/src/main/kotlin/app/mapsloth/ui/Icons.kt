@@ -42,5 +42,10 @@ object AppIcons {
     const val UNLOCKED = "M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2"
     const val MORE = "M12 5v.01M12 12v.01M12 19v.01"
     const val FIT = "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"
+
+    /** How background work went: a tick, a warning sign, a square. */
+    const val DONE = "M4 12l5 5L20 6"
+    const val WARNING = "M12 3l10 18H2zM12 10v5M12 18v.01"
+    const val STOPPED = "M6 6h12v12H6z"
     const val HELP = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.01"
 }

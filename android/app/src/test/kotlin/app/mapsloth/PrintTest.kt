@@ -28,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import uniffi.mapsloth_session.ActivityState
 import java.io.File
 
 /** Print mode: from the levels to the PDF and the print dialog. */
@@ -81,12 +82,14 @@ class PrintTest {
         press("print-view:SHEETS")
         press("print-save")
         press("save-confirm")
-        waitUntil { core.questions.isNotEmpty() }
-        press("export-print")
+        waitUntil { core.activities.summary?.state == ActivityState.DONE }
+        compose.waitForIdle()
+        press("activities")
+        press("activity-print")
         val pdf = checkNotNull(printed)
         assertEquals("Exports", pdf.parentFile?.name)
         assertEquals("%PDF", pdf.readBytes().decodeToString(0, 4))
-        press("export-done")
+        press("activities-clear")
         press("print-leave")
         compose.onNodeWithTag("map").assertExists()
     }

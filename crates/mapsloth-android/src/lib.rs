@@ -19,11 +19,12 @@ use look::Look;
 pub use look::{ThemeColors, ThemeRow};
 use mapsloth_render::GlViewport;
 use mapsloth_session::{
-    Assets, CheckRow, CollectionView, Command, ConnView, Context, DARKNESS, DARKNESS_NAMES, Event,
-    FilterRow, FrameInputs, GRIDS, ImportView, Intent, LAYER_KIND_NAMES, LAYER_KINDS, LayerRow,
-    LevelFields, LevelRow, MapCard, ModRow, NoteMark, OpenLibrary, PALETTE, PackView, PaletteRow,
-    Pixels, PortalView, PrintForm, PrintPreview, PrintRow, RESOLUTIONS, Session, SessionPorts,
-    Stamp, TargetLayer, ToolInfo, ToolPanel, ToolWheel, ViewContext, ViewSwitches, VttView,
+    Activity, ActivitySummary, Assets, CheckRow, CollectionView, Command, ConnView, Context,
+    DARKNESS, DARKNESS_NAMES, Event, FilterRow, FrameInputs, GRIDS, ImportView, Intent,
+    LAYER_KIND_NAMES, LAYER_KINDS, LayerRow, LevelFields, LevelRow, MapCard, ModRow, NoteMark,
+    OpenLibrary, PALETTE, PackView, PaletteRow, Pixels, PortalView, PrintForm, PrintPreview,
+    PrintRow, RESOLUTIONS, Session, SessionPorts, Stamp, TargetLayer, ToolInfo, ToolPanel,
+    ToolWheel, ViewContext, ViewSwitches, VttView,
     app::{
         AssetImages, AssetLibrary, AssetQuery, AssetSummary, IdGenerator, ImageCache, ImageState,
         LibraryLookup, SceneRepository, SelectionColor, Settings, SettingsStore, SnapMode,
@@ -803,6 +804,22 @@ impl MapSloth {
     /// The pack being built (ADR-0131).
     pub fn pack(&self) -> Option<PackView> {
         self.state().session.pack_view().cloned()
+    }
+
+    /// What runs in the background and how it went, the newest first
+    /// (ADR-0137).
+    pub fn activities(&self) -> Vec<Activity> {
+        self.state().session.activities()
+    }
+
+    /// The line in the top bar.
+    pub fn activity_summary(&self) -> Option<ActivitySummary> {
+        self.state().session.activity_summary()
+    }
+
+    /// Counts up with every change of the activities.
+    pub fn activities_revision(&self) -> u64 {
+        self.state().session.activities_revision()
     }
 
     /// The installed mods (ADR-0134).
