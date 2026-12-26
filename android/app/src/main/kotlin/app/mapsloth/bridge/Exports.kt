@@ -46,6 +46,9 @@ class Exports internal constructor(
         resolution = index
     }
 
+    /** Packages the collection's maps for Foundry, as exports are set. */
+    fun packageCollection() = send(Intent.PackageCollection(images.toULong(), ppc))
+
     /** Exports the map as [name] in [format] with the [images]th image format at the [resolution]th resolution. */
     fun start(format: Int, images: Int, resolution: Int, name: String) {
         chooseResolution(resolution)

@@ -336,7 +336,15 @@ fn what_is_on_and_allowed_is_kept_in_the_settings() {
     wait(&mut i, |f| !row(f).problem.is_empty());
     assert!(!has_tool(&i));
 
+    let asked = f.send(Intent::RemoveMod("cave".into()));
+    assert!(
+        matches!(asked[..], [Event::AskRemoveMod { .. }]),
+        "{asked:?}"
+    );
+    f.send(Intent::Answer(Answer::RemoveMod(false)));
+    assert!(has_tool(&f), "kept");
     f.send(Intent::RemoveMod("cave".into()));
+    f.send(Intent::Answer(Answer::RemoveMod(true)));
     assert!(f.session.mods().is_empty() && !has_tool(&f));
     assert!(f.mods.installed().is_empty());
 }

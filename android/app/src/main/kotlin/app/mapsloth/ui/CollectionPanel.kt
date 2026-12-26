@@ -168,7 +168,7 @@ private fun Whole(core: Core, view: CollectionView, send: (Intent) -> Unit) {
     }
     Wide("Pack into one file…", tag = "pack-collection") { send(Intent.PackCollection) }
     Wide("Foundry module of all maps…", tag = "package-collection") {
-        send(Intent.PackageCollection(core.exports.images.toULong(), core.exports.ppc))
+        core.exports.packageCollection()
     }
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }

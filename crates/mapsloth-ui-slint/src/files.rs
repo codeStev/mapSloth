@@ -243,6 +243,17 @@ pub fn show(event: Event) -> Option<Answer> {
                 == MessageDialogResult::Yes,
         )),
         Event::AskShrinkMap { lost } => Some(Answer::ShrinkMap(confirm_outside(&lost))),
+        Event::AskRemoveMod { name } => {
+            let answer = MessageDialog::new()
+                .set_level(MessageLevel::Warning)
+                .set_title("Remove the mod?")
+                .set_description(format!(
+                    "Deletes “{name}” from the mods folder, with its tools and commands. What it drew stays. To have it again, install its file again."
+                ))
+                .set_buttons(MessageButtons::OkCancel)
+                .show();
+            Some(Answer::RemoveMod(answer == MessageDialogResult::Ok))
+        }
         Event::AskRemoveTerrain { level } => {
             let answer = MessageDialog::new()
                 .set_level(MessageLevel::Warning)

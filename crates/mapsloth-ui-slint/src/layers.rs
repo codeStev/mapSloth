@@ -7,7 +7,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
     MainWindow, Shared, State, action,
-    generated::{LayerRow, LevelRow, LevelState},
+    generated::{LayerRow, LevelRow, LevelState, MapState},
     intents::send,
     with_state,
 };
@@ -164,6 +164,12 @@ fn connect_layers(ui: &MainWindow, state: &Shared) {
             send(ui, s, Intent::ToggleLayerLocked(id));
         }
     }));
+    ui.global::<MapState>()
+        .on_unlock_layer(action(ui, state, |ui, s| {
+            if let Some(layer) = s.session.target_layer().filter(|l| l.locked) {
+                send(ui, s, Intent::ToggleLayerLocked(layer.id));
+            }
+        }));
     level_state.on_layer_added(action(ui, state, |ui, s| {
         send(ui, s, Intent::AddLayer);
     }));

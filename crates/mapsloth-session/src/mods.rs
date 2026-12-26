@@ -322,6 +322,15 @@ impl Session {
     }
 
     /// Stops mod `id` and deletes it.
+    /// Asks before removing mod `id`: its file goes, and what it was
+    /// allowed is forgotten.
+    pub(crate) fn ask_to_remove_mod(&mut self, id: String) {
+        if let Some(m) = self.mods.list.iter().find(|m| m.info.id == id) {
+            let name = m.info.name.clone();
+            self.ask(Event::AskRemoveMod { name }, Pending::RemoveMod(id));
+        }
+    }
+
     pub(crate) fn remove_mod(&mut self, id: &str, cx: &mut Context) {
         let Some(i) = self.mods.list.iter().position(|m| m.info.id == id) else {
             return;

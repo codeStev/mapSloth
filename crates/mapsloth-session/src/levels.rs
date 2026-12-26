@@ -65,8 +65,12 @@ pub struct LevelRow {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TargetLayer {
+    /// Its id.
+    pub id: LayerId,
     /// Its name.
     pub name: String,
+    /// Whether it is locked: nothing new can go on it.
+    pub locked: bool,
     /// Its role's index in [`LAYER_KINDS`].
     pub kind: usize,
     /// How opaque it is (0–1).
@@ -183,7 +187,9 @@ impl Session {
         let id = self.document.object_layer().ok()?;
         let layer = self.document.scene().layer(id)?;
         Some(TargetLayer {
+            id,
             name: layer.name.clone(),
+            locked: layer.locked,
             kind: LAYER_KINDS
                 .iter()
                 .position(|k| *k == layer.kind)

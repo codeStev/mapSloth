@@ -20,6 +20,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.App
 import app.mapsloth.ui.MapSlothTheme
+import app.mapsloth.ui.screen.MapWindow
+import app.mapsloth.ui.screen.moreOnPhone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -63,6 +65,17 @@ class CommandsTest {
             if (ctrl) withKeyDown(Key.CtrlLeft) { pressKey(key) } else pressKey(key)
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun theSearchFindsEveryMenuEntryByItsName() {
+        // The search itself, and what gathers several commands in a panel.
+        val aside = setOf("commands", "collection-panel", "map-settings", "send")
+        val window = MapWindow(core) {}
+        for (entry in moreOnPhone(core, window).filter { it.tag !in aside }) {
+            val words = entry.label.trimEnd('…').lowercase().split(' ')
+            assertTrue(entry.label, core.commands.any { c -> words.all { it in c.label.lowercase() } })
+        }
     }
 
     /** Runs the best match for [name]. */

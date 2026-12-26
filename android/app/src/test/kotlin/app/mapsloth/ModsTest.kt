@@ -119,6 +119,8 @@ class ModsTest {
         compose.onNodeWithTag("mod-on:example.round-room").assertIsOff()
         assertTrue(core.tools.none { it.id == ROUND_ROOM })
         scrollAndPress("mod-remove:example.round-room")
+        assertEquals("asked first", 2, core.mods.size)
+        press("mod-remove-yes")
         assertEquals(listOf("example.dungeon-rooms"), core.mods.map { it.id })
     }
 

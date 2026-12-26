@@ -176,16 +176,17 @@ pub const DARKNESS_NAMES: [&str; DARKNESS.len()] = ["Daylight", "Dusk", "Night",
 
 /// Commands the window does itself (dialogs, view switches): label, key
 /// and name.
-const WINDOW: [(&str, &str, &str); 22] = [
+const WINDOW: [(&str, &str, &str); 23] = [
     ("New map…", "Ctrl+N", "new-map"),
     ("Open…", "Ctrl+O", "open"),
     ("Save", "Ctrl+S", "save"),
     ("Save as…", "Ctrl+Shift+S", "save-as"),
     ("Export…", "", "export"),
+    ("Print…", "Ctrl+P", "print"),
     ("Update in Foundry VTT", "Ctrl+Shift+U", "vtt-update"),
     ("VTT connections…", "relay and API key", "vtt-connections"),
     ("Pack builder…", "own asset packs", "pack-builder"),
-    ("Mods…", "own tools and formats", "mods"),
+    ("Installed mods…", "own tools and formats", "mods"),
     ("Ready for the VTT?", "checklist", "check"),
     ("Undo", "Ctrl+Z", "undo"),
     ("Redo", "Ctrl+Y", "redo"),
@@ -281,9 +282,40 @@ impl Session {
                 "with its maps, to share or back up",
                 open,
             ),
+            (
+                "package",
+                "Foundry module of all maps…",
+                "the collection as one zip",
+                open,
+            ),
             ("save-all", "Save all maps", "", unsaved),
         ] {
             let mut command = Command::new(format!("collection:{what}"), label, detail);
+            command.enabled = enabled;
+            out.push(command);
+        }
+        for (id, label, detail, enabled) in [
+            (
+                "import:packs",
+                "Import packs…",
+                "asset packs",
+                !self.importing(),
+            ),
+            (
+                "import:folder",
+                "Import images…",
+                "a folder of images",
+                !self.importing(),
+            ),
+            ("install-mods", "Install mods…", "", true),
+            (
+                "remove-terrain",
+                "Remove this level's terrain…",
+                "",
+                self.document.scene().terrain.is_some(),
+            ),
+        ] {
+            let mut command = Command::new(id, label, detail);
             command.enabled = enabled;
             out.push(command);
         }
@@ -481,10 +513,17 @@ impl Session {
                 "add-open" => self.add_open_map_to_collection(cx),
                 "pack" => self.pack_collection(),
                 "add-maps" => self.add_maps_to_collection(),
+                "package" => self
+                    .events
+                    .push_back(Event::WindowCommand("package".into())),
                 _ => self.save_all_maps(),
             },
             "mod" => self.run_mod_command(id, cx),
             "fix-walls" => self.fix_walls(cx),
+            "import" if arg == "packs" => self.import_packs(),
+            "import" => self.import_folder(),
+            "install-mods" => self.install_mod(),
+            "remove-terrain" => self.remove_terrain(),
             _ => self.events.push_back(Event::WindowCommand(id.to_string())),
         }
     }

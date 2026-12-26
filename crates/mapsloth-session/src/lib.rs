@@ -600,6 +600,8 @@ pub enum Answer {
     Restore(bool),
     /// To [`Event::AskShrinkMap`]: remove the cells anyway (`true`).
     ShrinkMap(bool),
+    /// To [`Event::AskRemoveMod`]: remove it (`true`).
+    RemoveMod(bool),
     /// To [`Event::AskRemoveTerrain`]: remove it (`true`).
     RemoveTerrain(bool),
     /// To [`Event::AskReplaceFiles`]: replace them (`true`).
@@ -772,6 +774,12 @@ pub enum Event {
     },
     /// A print is written: hand it to a printer.
     PrintReady(PrintFile),
+    /// Ask whether to remove mod `name`; answer with
+    /// [`Answer::RemoveMod`].
+    AskRemoveMod {
+        /// The mod's name.
+        name: String,
+    },
     /// Ask whether to remove the painted terrain of level `level`;
     /// answer with [`Answer::RemoveTerrain`].
     AskRemoveTerrain {
@@ -935,6 +943,8 @@ enum Pending {
     Restore(VecDeque<Recovery>),
     /// Whether to remove cells anyway.
     ShrinkMap(editing::Shrink),
+    /// Whether to remove this mod.
+    RemoveMod(String),
     /// Whether to remove the current level's terrain.
     RemoveTerrain,
     /// Where to export to.
@@ -1210,7 +1220,7 @@ impl Session {
             Intent::SavePack { format, import } => self.save_pack(format, import),
             Intent::InstallMod => self.install_mod(),
             Intent::SwitchMod { id, on } => self.switch_mod(&id, on, cx),
-            Intent::RemoveMod(id) => self.remove_mod(&id, cx),
+            Intent::RemoveMod(id) => self.ask_to_remove_mod(id),
             Intent::StopActivity(id) => self.stop_activity(id),
             Intent::RetryActivity(id) => self.retry_activity(id),
             Intent::ActivitiesSeen => self.activities_seen(),
@@ -1348,6 +1358,7 @@ impl Session {
                 SaveChoice::Discard => self.go_on(then, cx),
                 SaveChoice::Cancel => {}
             },
+            (Pending::RemoveMod(id), Answer::RemoveMod(true)) => self.remove_mod(&id, cx),
             (Pending::StopWork { stopping }, Answer::StopWork(true)) => {
                 self.stop_work_and_close(stopping, cx);
             }

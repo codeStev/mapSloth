@@ -34,6 +34,18 @@ private val CARD = RoundedCornerShape(14.dp)
 @Composable
 fun MapCards(core: Core, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Nothing new can go on it: said before a tap is refused.
+        core.levels?.layer?.takeIf { it.locked }?.let { layer ->
+            Row(
+                Modifier.card().testTag("layer-locked").padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("${layer.name} is locked", style = MaterialTheme.typography.bodyMedium)
+                TextButton({ core.send(Intent.ToggleLayerLocked(layer.id)) }, Modifier.testTag("unlock-layer")) {
+                    Text("Unlock")
+                }
+            }
+        }
         if (core.legend.isNotEmpty()) Legend(core.legend, core.legendFolded) { core.legendFolded = !core.legendFolded }
         core.walls?.let { found ->
             Row(Modifier.card().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
