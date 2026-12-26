@@ -5,6 +5,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ## [Unreleased]
 
 ### Added
+- **Saving a stamp in the Stamp tool**: a selection is kept when you switch to it, and its panel saves it as a stamp, ready to be placed.
+- Android: **Add to selection** (Select tool) and **Remove copies** (Scatter tool) are switches on the map, for what so far needed the pen's button.
 - A **locked layer** says so on the map before you draw, with **Unlock** beside it.
 - The command search (Ctrl+K, Android: **⋮ › Find a command…**) finds every menu entry: **Print…**, **Import packs…**, **Import images…**, **Install mods…**, **Export all maps…** and **Remove this level's terrain…** were missing.
 - Android: imports, exports and sending **go on while the app is left or the screen is off**, with a notification that shows how far they are and, if you are elsewhere, how they went.
@@ -71,6 +73,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: **fingers draw again after a pen was used**. They move the map only while the pen is in use; **View › Only the pen draws** keeps fingers from drawing altogether.
 - Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
 - Android: a new search in the library shows its results from the top, and importing waits until a running import is done.
