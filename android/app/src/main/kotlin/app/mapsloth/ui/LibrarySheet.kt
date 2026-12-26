@@ -299,7 +299,12 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
     located?.let { asset -> LocationDialog(asset.name, core.shelf.files(asset.hash)) { located = null } }
     if (assets.isEmpty()) {
         Text(
-            "Nothing found. Copy asset packs into Documents/MapSloth and tap Import packs.",
+            if (core.shelf.empty) {
+                "Your asset library is empty. Import ▾ takes packs from Documents/MapSloth, any other folder or a " +
+                    "network share, and folders of images."
+            } else {
+                "Nothing found."
+            },
             Modifier.padding(top = 24.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

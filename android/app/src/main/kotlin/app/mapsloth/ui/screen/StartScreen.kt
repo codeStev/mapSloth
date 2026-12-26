@@ -115,8 +115,8 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
             // Asked again after an import.
             if (remember(core.thumbnails) { core.shelf.empty }) {
                 Text(
-                    "Your asset library is empty: copy asset packs into Documents/MapSloth, " +
-                        "then import them in a map's Library.",
+                    "Your asset library is empty: in a map, Library › Import ▾ takes asset packs from " +
+                        "Documents/MapSloth, any other folder or a network share.",
                     Modifier.padding(top = 8.dp).testTag("library-empty"),
                     style = MaterialTheme.typography.bodyMedium,
                 )
