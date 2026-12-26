@@ -15,6 +15,7 @@ mod path;
 mod place;
 mod portal;
 mod putting;
+mod saving;
 mod scatter;
 mod select;
 mod stamp;

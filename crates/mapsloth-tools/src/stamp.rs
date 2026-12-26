@@ -1,6 +1,6 @@
 //! The Stamp tool: pick a prefab (in the library's Stamps tab), turn it
-//! and click to place copies (ADR-0034); prefabs are saved from the
-//! selection in the Select tool. Recolouring or taking parts out of
+//! and click to place copies (ADR-0034); a selection brought along from
+//! the Select tool is saved as a new one here too (ADR-0139). Recolouring or taking parts out of
 //! the picked stamp makes a variant: stamped like the stamp, but the saved
 //! stamp stays as it is until the variant is saved as a new one.
 
@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use mapsloth_application::{
     ports::{AssetImages, AssetLookup, PrefabInfo, PrefabStore},
-    prefabs, snap,
+    prefabs,
+    selection::Element,
+    snap,
 };
 use mapsloth_domain::{color::Color, geometry::Point, id::SceneId, scene::Scene};
 use mapsloth_plugin_api::{
@@ -16,7 +18,10 @@ use mapsloth_plugin_api::{
     Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 
-use crate::putting::{clicked, turned, wheel_turn};
+use crate::{
+    putting::{clicked, turned, wheel_turn},
+    saving::StampForm,
+};
 
 /// Largest side of a preview image in pixels.
 const PREVIEW_SIDE: f64 = 1024.0;
@@ -47,6 +52,8 @@ pub struct StampTool {
     rotation: f64,
     preview: Option<Preview>,
     click: Option<Click>,
+    /// Saving the selection as a new stamp.
+    form: StampForm,
     /// The cursor over the map and the modifiers held there.
     cursor: Option<(Point, Modifiers)>,
 }
@@ -86,6 +93,7 @@ impl StampTool {
             rotation: 0.0,
             preview: None,
             click: None,
+            form: StampForm::default(),
             cursor: None,
         }
     }
@@ -113,9 +121,26 @@ impl StampTool {
                 self.picked = Some((index, prefab));
                 self.variant = None;
                 self.part = None;
+                // From here on it is about the stamp: a palette colour
+                // or Delete no longer means the objects selected before.
+                cx.selection.clear();
+                cx.selection.set_light(None);
             }
             Err(e) => cx.say(format!("Could not open the stamp: {e}")),
         }
+    }
+
+    /// Saves the selection as a stamp and picks it, ready to be placed.
+    fn save_selection(&mut self, cx: &mut ToolContext) {
+        let Some((key, prefab)) = self.form.save(cx, self.store.as_ref()) else {
+            return;
+        };
+        self.prefab_picked(cx, &key);
+        let verb = if cx.touch { "tap" } else { "click" };
+        cx.say(format!(
+            "Saved stamp “{}” – {verb} the map to place it",
+            prefab.name
+        ));
     }
 
     /// Renames the picked stamp (same id, so the same file) and keeps it picked.
@@ -362,10 +387,19 @@ impl Tool for StampTool {
     }
 
     fn hint(&self) -> &str {
-        "Pick a stamp in the library's Stamps tab, then click the map to place a copy where you click (Ctrl: snapped to the grid). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
+        "Pick a stamp in the library's Stamps tab, then click the map to place a copy where you click (Ctrl: snapped to the grid). Shift + wheel turns it by 90°, Alt + wheel freely. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. For a new stamp, select objects with the Select tool, then come back here to save them."
     }
     fn touch_hint(&self) -> &str {
-        "Pick a stamp in the Library's Stamps tab, then tap the map to place a copy where you tap. The Turn slider turns it. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. New stamps are saved from the selection with the Select tool."
+        "Pick a stamp in the Library's Stamps tab, then tap the map to place a copy where you tap. The Turn slider turns it. Recolouring or taking out its assets makes a variant, which can be saved as a new stamp. For a new stamp, select objects with the Select tool, then come back here to save them."
+    }
+
+    // The selection waits here to be saved as a stamp, with its light.
+    fn keeps_objects(&self) -> bool {
+        true
+    }
+
+    fn keeps(&self, element: Element) -> bool {
+        matches!(element, Element::Light(_))
     }
 
     fn deactivate(&mut self, _cx: &mut ToolContext) {
@@ -446,9 +480,15 @@ impl Tool for StampTool {
     fn panel(&self, view: &ToolView) -> Panel {
         let picked = self.picked.as_ref().map(|(i, _)| *i);
         let mut widgets = Vec::new();
-        if self.picked.is_none() {
+        let saves = !view.selection.ids().is_empty();
+        if saves {
+            widgets.extend(self.form.widgets(
+                "A selected light comes along. The new stamp is picked, ready to be placed.",
+            ));
+        }
+        if self.picked.is_none() && !saves {
             widgets.push(Widget::Hint(if self.list.is_empty() {
-                "No stamps yet: select objects with the Select tool and save them as a stamp there."
+                "No stamps yet: select objects with the Select tool, then come back here to save them as one."
                     .into()
             } else {
                 "Pick a stamp in the library's Stamps tab.".into()
@@ -577,6 +617,9 @@ impl Tool for StampTool {
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
+        if self.form.event(event) {
+            return self.save_selection(cx);
+        }
         match event {
             PanelEvent::TextDone { id, text } if id == "rename" => self.rename(cx, text),
             PanelEvent::Text { id, text } if id == "variant-name" => {
@@ -613,7 +656,7 @@ mod tests {
     };
     use mapsloth_domain::{
         geometry::Transform,
-        id::{LayerId, ObjectId},
+        id::{LayerId, LightId, ObjectId},
         scene::ContentHash,
     };
 
@@ -710,6 +753,41 @@ mod tests {
             },
         );
         assert_eq!(tool.list[0].name, "Crate stack");
+    }
+
+    #[test]
+    fn a_selection_brought_along_is_saved_and_picked_here() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        assert!(tool.keeps_objects(), "switching here keeps the selection");
+        assert!(tool.keeps(Element::Light(LightId(1))));
+        let offers = |tool: &StampTool, h: &Harness| {
+            let is_save = |w: &Widget| matches!(w, Widget::Button { id, .. } if id == "stamp-save");
+            h.panel(tool).widgets.iter().any(is_save)
+        };
+        assert!(!offers(&tool, &h), "nothing selected, nothing to save");
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        assert!(offers(&tool, &h));
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Text {
+                id: "stamp-name".into(),
+                text: "Crate".into(),
+            },
+        );
+        h.panel_event(
+            &mut tool,
+            PanelEvent::Button {
+                id: "stamp-save".into(),
+            },
+        );
+        assert_eq!(h.status, "Saved stamp “Crate” – click the map to place it");
+        let (_, picked) = tool.picked.as_ref().expect("picked at once");
+        assert_eq!(picked.name, "Crate");
+        assert!(h.selection.ids().is_empty(), "it is about the stamp now");
+        assert!(!offers(&tool, &h));
     }
 
     #[test]

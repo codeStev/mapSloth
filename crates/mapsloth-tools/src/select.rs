@@ -9,7 +9,6 @@ use std::{fmt, sync::Arc};
 use mapsloth_application::{
     arrange, doors, fills, lights, notes, paths, portals,
     ports::PrefabStore,
-    prefabs,
     selection::{self, Element, Selection},
     snap::{self, Guide},
     walls,
@@ -25,7 +24,7 @@ use mapsloth_plugin_api::{
 
 use crate::{
     cancel, door, half_cell_point, light::LIGHT_REACH, note::NOTE_REACH, place::WALL_MOUNT_REACH,
-    unit, wall::WALL_REACH,
+    saving::StampForm, unit, wall::WALL_REACH,
 };
 
 /// The largest scale factor that may be typed for an object.
@@ -99,7 +98,7 @@ pub struct SelectTool {
     /// Where the selection is saved as a stamp (`None`: it isn't offered).
     stamps: Option<StampStore>,
     /// The name typed for a new stamp.
-    stamp_name: String,
+    stamp_form: StampForm,
     gesture: Option<Gesture>,
     /// The selection box being dragged.
     rect: Option<Rect>,
@@ -184,26 +183,13 @@ impl SelectTool {
         let Some(StampStore(store)) = &self.stamps else {
             return;
         };
-        let name = self.stamp_name.trim();
-        let name = if name.is_empty() { "Stamp" } else { name }.to_string();
-        // Only a light the user selected comes along, never ones lying nearby.
-        let lights: Vec<LightId> = cx.selection.light().into_iter().collect();
-        let Some(prefab) =
-            prefabs::capture(cx.editor.scene(), cx.selection, &lights, &name, cx.ids)
-        else {
-            cx.say("Select the objects for the stamp first");
-            return;
-        };
-        match store.save(&prefab) {
-            Ok(_) => {
-                self.stamp_name.clear();
-                cx.say(format!(
-                    "Saved stamp “{name}” ({} objects, {} lights) – pick it in the library's Stamps tab to place it",
-                    prefab.objects.len(),
-                    prefab.lights.len()
-                ));
-            }
-            Err(e) => cx.say(format!("Could not save the stamp: {e}")),
+        if let Some((_, prefab)) = self.stamp_form.save(cx, store.as_ref()) {
+            cx.say(format!(
+                "Saved stamp “{}” ({} objects, {} lights) – pick it in the library's Stamps tab to place it",
+                prefab.name,
+                prefab.objects.len(),
+                prefab.lights.len()
+            ));
         }
     }
 
@@ -212,24 +198,8 @@ impl SelectTool {
         if self.stamps.is_none() {
             return Vec::new();
         }
-        vec![
-            Widget::Caption("Save as a stamp".into()),
-            Widget::TextField {
-                id: "stamp-name".into(),
-                label: String::new(),
-                value: self.stamp_name.clone(),
-                placeholder: "Stamp name".into(),
-                multiline: false,
-            },
-            Widget::Button {
-                id: "stamp-save".into(),
-                label: "Save the selection as a stamp".into(),
-                enabled: true,
-            },
-            Widget::Hint(
-                "A selected light comes along. Stamps are placed with the Stamp tool.".into(),
-            ),
-        ]
+        self.stamp_form
+            .widgets("A selected light comes along. Stamps are placed with the Stamp tool.")
     }
 }
 
@@ -714,8 +684,12 @@ impl Tool for SelectTool {
     fn hint(&self) -> &str {
         "Click objects, walls, doors, lights, notes, paths or floors to select them; drag to move (Ctrl: snapping on/off). Drag on empty space for a box (Shift adds). Corner handles scale (Shift keeps proportions), the round handle rotates (Shift: 15° steps); drag wall or path points to reshape (Ctrl: snapping on/off). Click a selected object again to select the one under it. O opens or closes a selected door and switches a selected light. R / Shift+R rotate, + / − scale, arrows nudge (Shift: finer), PageDown/PageUp one step back/forward (Shift: to the back/front), Ctrl+C/X/V copy, cut, paste, Delete removes, Ctrl+A selects everything."
     }
+    fn touch_switch(&self) -> Option<&str> {
+        Some("Add to selection")
+    }
+
     fn touch_hint(&self) -> &str {
-        "Tap objects, walls, doors, lights, notes, paths or floors to select them; drag to move. Drag on empty space for a box. Corner handles scale, the round handle rotates; drag wall or path points to reshape. Tap a selected object again to select the one under it. The bar over the map duplicates, turns, arranges and deletes the selection."
+        "Tap objects, walls, doors, lights, notes, paths or floors to select them; drag to move. Drag on empty space for a box; with Add to selection on, taps and boxes add to what is selected. Corner handles scale, the round handle rotates; drag wall or path points to reshape. Tap a selected object again to select the one under it. The bar over the map duplicates, turns, arranges and deletes the selection."
     }
 
     fn keeps_objects(&self) -> bool {
@@ -809,17 +783,12 @@ impl Tool for SelectTool {
     }
 
     fn panel_event(&mut self, cx: &mut ToolContext, event: &PanelEvent) {
+        if self.stamp_form.event(event) {
+            return self.save_stamp(cx);
+        }
         match event {
             PanelEvent::Slider { id, value } => self.set_field(cx, id, *value),
             PanelEvent::SliderDone { .. } => self.finish_field(cx),
-            PanelEvent::Text { id, text } if id == "stamp-name" => {
-                self.stamp_name = text.clone();
-            }
-            PanelEvent::TextDone { id, text } if id == "stamp-name" => {
-                self.stamp_name = text.clone();
-                self.save_stamp(cx);
-            }
-            PanelEvent::Button { id } if id == "stamp-save" => self.save_stamp(cx),
             _ => {}
         }
     }
