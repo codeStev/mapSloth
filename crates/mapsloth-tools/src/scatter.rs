@@ -155,8 +155,12 @@ impl Tool for ScatterTool {
     fn hint(&self) -> &str {
         "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; Shift-drag removes copies of them. Click an asset to add it to the list. [ and ] change the brush size."
     }
+    fn touch_switch(&self) -> Option<&str> {
+        Some("Remove copies")
+    }
+
     fn touch_hint(&self) -> &str {
-        "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; hold the pen's button to remove copies of them. Tap an asset in the Library to add it to the list. The Size slider changes the brush."
+        "Drag to scatter the assets in the list (or the picked one) with random rotation, size and mirroring; with Remove copies on (or the pen's button held) it removes copies of them. Tap an asset in the Library to add it to the list. The Size slider changes the brush."
     }
 
     fn cursor(&self) -> Cursor {

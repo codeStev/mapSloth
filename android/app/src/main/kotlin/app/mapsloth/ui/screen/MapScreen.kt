@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -486,7 +487,24 @@ private fun PanelButton(core: Core, window: MapWindow) {
     ) { Text(if (parts.hasOwn) "Settings" else "Selected") }
 }
 
-/** The active tool's hint, the snapping switch and Fit. */
+/** The tool's other mode, named [label], for fingers: the pen has its button for it. */
+@Composable
+private fun TouchSwitch(core: Core, label: String) {
+    val on = core.touch.other
+    FilterChip(
+        selected = on,
+        onClick = { core.touch.switchOther() },
+        label = { Text(label, maxLines = 1) },
+        modifier = Modifier.testTag("touch-switch"),
+        leadingIcon = if (on) {
+            { Icon(pathIcon(AppIcons.DONE), contentDescription = null, Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+    )
+}
+
+/** The active tool's hint, its switch for fingers, the snapping switch and Fit. */
 @Composable
 private fun HintPill(core: Core, modifier: Modifier) {
     Row(
@@ -523,6 +541,7 @@ private fun HintPill(core: Core, modifier: Modifier) {
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
+        core.activeTool?.touchSwitch?.let { TouchSwitch(core, it) }
         val snap = when (core.snapMode) {
             SnapMode.OFF -> "Snap: off"
             SnapMode.CELLS -> "Snap: cells"

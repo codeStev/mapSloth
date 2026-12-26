@@ -241,7 +241,8 @@ private fun TextFieldView(w: Widget.TextField, send: (PanelEvent) -> Unit) {
             text = it
             send(PanelEvent.Text(w.id, it))
         },
-        label = { Text(w.label) },
+        // An empty label would hide the placeholder until the field is tapped.
+        label = w.label.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
         placeholder = { Text(w.placeholder) },
         singleLine = !w.multiline,
         keyboardOptions = KeyboardOptions(imeAction = if (w.multiline) ImeAction.Default else ImeAction.Done),

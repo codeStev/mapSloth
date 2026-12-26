@@ -37,6 +37,9 @@ pub struct ToolInfo {
     pub icon: String,
     /// How it works, for the status bar.
     pub hint: String,
+    /// What a finger switches on over the map, as it can't hold Shift or
+    /// the pen's button (ADR-0139).
+    pub touch_switch: Option<String>,
     /// The library category its assets come from (empty: any).
     pub asset_category: String,
     /// The cursor over the map.
@@ -191,6 +194,7 @@ impl Session {
                 t.hint()
             }
             .into(),
+            touch_switch: t.touch_switch().map(Into::into),
             asset_category: t.asset_category().into(),
             cursor: t.cursor(),
             is_brush: t.is_brush(),

@@ -48,20 +48,36 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.exp
 
-/** Whether a pen has been used: from then on fingers only move the view. */
+/** How long after the pen was last seen a touch is still taken for the hand that holds it. */
+private const val PALM_MS = 1_000L
+
+/** Tells a hand resting on the glass while the pen is in use from a finger that draws (ADR-0139). */
 private class Palm {
-    var penSeen = false
+    private var pen: Long? = null
+
+    /** Notes [change] if it is the pen's: hovering, drawing or lifting. */
+    fun saw(change: PointerInputChange) {
+        if (change.isPen) pen = change.uptimeMillis
+    }
+
+    /** Whether the finger [down] moves the map: [penOnly], or it may be the hand's, as the pen was there just now. */
+    fun moves(down: PointerInputChange, penOnly: Boolean): Boolean =
+        penOnly || pen?.let { down.uptimeMillis - it < PALM_MS } ?: false
 }
+
+private val PointerInputChange.isPen: Boolean
+    get() = type == PointerType.Stylus || type == PointerType.Eraser
 
 /**
  * The map: drawn by the Rust renderer into a GLES 3 surface (ADR-0097).
  *
- * Input (ADR-0103's palm rejection):
+ * Input (ADR-0103, ADR-0139):
  * - a pen draws with the active tool, its hover shows where;
- * - one finger draws too until a pen has been used, but only once it
- *   moves past the touch slop or lifts, so a second finger arriving first
- *   turns the touch into moving the view;
- * - two fingers (or one, once a pen was used) move and zoom the view;
+ * - one finger draws too, but only once it moves past the touch slop or
+ *   lifts, so a second finger arriving first turns the touch into moving
+ *   the view;
+ * - two fingers move and zoom the view, and so does one while the pen is
+ *   in use (a resting hand never draws) or if only the pen is to draw;
  * - the S Pen's side button opens the tool wheel while the pen hovers
  *   (ADR-0105), and is the tools' other mode while it draws;
  * - a mouse draws, its other buttons move the view, its wheel zooms.
@@ -94,7 +110,8 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                     focus.clearFocus()
                     // The open tool wheel is for a tap of anything.
                     if (core.toolWheel != null) return@awaitEachGesture stroke(down, ::tool)
-                    gesture(down, palm, slop, ::tool) { moveView(core, density) }
+                    val moves = palm.moves(down, core.touch.penOnly)
+                    gesture(down, moves, slop, ::tool) { moveView(core, density) }
                 }
             }
             .pointerInput(core) {
@@ -104,6 +121,7 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull() ?: continue
+                        palm.saw(change)
                         val hovers = change.type == PointerType.Stylus || change.type == PointerType.Mouse
                         if (pen.clicked(event, change)) {
                             val at = Point(change.position.x / density, change.position.y / density)
@@ -157,22 +175,20 @@ private fun input(
     return PointerInput(phase, place, button || keys.isShiftPressed, keys.isCtrlPressed, pressure, kind)
 }
 
-/** What went [down] on the map: a stroke of the tool, or moving the view. */
+/** What went [down] on the map: a stroke of the tool, or moving the view (a finger [moves] it, or draws). */
 private suspend fun AwaitPointerEventScope.gesture(
     down: PointerInputChange,
-    palm: Palm,
+    moves: Boolean,
     slop: Float,
     tool: ToTool,
     moveView: suspend AwaitPointerEventScope.() -> Unit,
 ) {
-    val pen = down.type == PointerType.Stylus || down.type == PointerType.Eraser
-    if (pen) palm.penSeen = true
     when {
-        pen -> stroke(down, tool)
+        down.isPen -> stroke(down, tool)
         // A mouse draws; its other buttons move the view.
         down.type == PointerType.Mouse ->
             if (currentEvent.buttons.isPrimaryPressed) stroke(down, tool) else moveView()
-        palm.penSeen -> moveView()
+        moves -> moveView()
         else -> fingerFirst(down, slop, tool, moveView)
     }
 }
@@ -220,7 +236,7 @@ private suspend fun AwaitPointerEventScope.stroke(
 }
 
 /**
- * One finger, no pen yet: a tap or a drag past [slop] goes to the tool; a
+ * One finger: a tap or a drag past [slop] goes to the tool; a
  * second finger first makes it [moveView].
  */
 private suspend fun AwaitPointerEventScope.fingerFirst(

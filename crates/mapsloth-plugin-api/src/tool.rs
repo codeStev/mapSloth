@@ -806,6 +806,14 @@ pub trait Tool: Send {
         self.hint()
     }
 
+    /// What holding Shift or the pen's button while drawing does, in two or
+    /// three words (e.g. `Add to selection`): a finger can hold neither, so
+    /// a touch UI offers it as a switch on the map (ADR-0139). `None`: no
+    /// switch, as nothing is missing (e.g. the panel has the mode).
+    fn touch_switch(&self) -> Option<&str> {
+        None
+    }
+
     /// Whether the tool's panel also edits a selected `element` of this
     /// kind while a tool without a panel (the Select tool) is active, e.g.
     /// the Light tool for lights.
