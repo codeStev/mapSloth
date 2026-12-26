@@ -167,6 +167,7 @@ fn event(event: &Event) -> &'static str {
     match event {
         Event::AskSaveChanges { .. } => "files.rs",
         Event::AskStopWork { .. } => "files.rs",
+        Event::AskRemoveMod { .. } => "files.rs",
         Event::AskPath(..) => "files.rs",
         Event::AskRestore { .. } => "files.rs",
         Event::AskShrinkMap { .. } => "files.rs",
@@ -417,14 +418,25 @@ fn level_row(v: LevelRow) {
 /// Every field of [`TargetLayer`] the desktop shows.
 fn target_layer(v: TargetLayer) {
     let TargetLayer {
+        id,
         name,
+        locked,
         kind,
         opacity,
         tiles,
         tiles_possible,
         tiles_note,
     } = v;
-    let _ = (name, kind, opacity, tiles, tiles_possible, tiles_note);
+    let _ = (
+        id,
+        name,
+        locked,
+        kind,
+        opacity,
+        tiles,
+        tiles_possible,
+        tiles_note,
+    );
 }
 
 /// Every field of [`LevelFields`] the desktop shows.

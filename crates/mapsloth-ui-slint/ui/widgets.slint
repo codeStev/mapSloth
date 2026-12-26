@@ -209,3 +209,18 @@ export component FilePlaces inherits VerticalLayout {
         if place.inside != "": PathLine { text: place.inside; }
     }
 }
+
+// Around a dialog that stays open on a click outside: takes the keys when
+// it opens, Esc closes it as its Close button does.
+export component EscapeScope inherits FocusScope {
+    callback escape();
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if (event.text == Key.Escape) {
+            root.escape();
+            return accept;
+        }
+        return reject;
+    }
+    @children
+}

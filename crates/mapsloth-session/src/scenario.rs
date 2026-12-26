@@ -233,7 +233,7 @@ pub enum Reply {
     Packs,
     /// Which mod to install: the one in the runner's folder.
     Mod,
-    /// Whether the mod may be installed: yes.
+    /// Whether the mod may be installed, or removed: yes.
     Allow,
 }
 
@@ -445,6 +445,7 @@ pub fn answer(reply: Reply, question: &Event, folder: &Path) -> Option<Answer> {
         }
         (Reply::Mod, Event::AskMods { filter }) => Some(Answer::Paths(files_of(folder, filter))),
         (Reply::Allow, Event::AskInstallMod { .. }) => Some(Answer::InstallMod(true)),
+        (Reply::Allow, Event::AskRemoveMod { .. }) => Some(Answer::RemoveMod(true)),
         _ => None,
     }
 }

@@ -31,7 +31,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
     Intent.RemoveFromCollection -> "CollectionPanel.kt"
     Intent.LocateCollectionMap -> "CollectionPanel.kt"
     Intent.PackCollection -> "CollectionPanel.kt"
-    is Intent.PackageCollection -> "CollectionPanel.kt"
+    is Intent.PackageCollection -> "Exports.kt"
     Intent.InstallMod -> "ModsDialog.kt"
     is Intent.SwitchMod -> "ModsDialog.kt"
     is Intent.RemoveMod -> "ModsDialog.kt"
@@ -163,6 +163,7 @@ fun intentHandledIn(intent: Intent): String = when (intent) {
 /** Where the app answers each event. */
 fun eventHandledIn(event: Event): String = when (event) {
     is Event.AskSaveChanges -> "Questions.kt"
+    is Event.AskRemoveMod -> "Questions.kt"
     is Event.AskStopWork -> "ui-parity.toml (not on Android)"
     is Event.AskPath -> "Questions.kt"
     is Event.AskRestore -> "Questions.kt"

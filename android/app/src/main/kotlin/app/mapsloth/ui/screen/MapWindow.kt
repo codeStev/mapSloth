@@ -42,6 +42,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
         "save-as" to { send(Intent.SaveMapAs) },
         "export" to { export = true },
         "print" to { core.print.enter() },
+        "package" to { core.exports.packageCollection() },
         "vtt-update" to { core.updateInVtt() },
         "vtt-connections" to { core.vtt.openConnections() },
         "pack-builder" to { core.buildingPack = true },

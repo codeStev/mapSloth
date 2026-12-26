@@ -61,6 +61,8 @@ export global MapState {
     // map's top left.
     in property <string> level;
     in property <string> layer;
+    in property <bool> layer-locked;
+    callback unlock-layer();
     // The map's legend (ADR-0072): its rows, shown with the wall marks,
     // folded to a button; changes are saved with the layout.
     in property <[LegendRow]> legend-rows;
@@ -419,9 +421,25 @@ export component MapArea inherits Rectangle {
             spacing: 6px;
             Text { text: MapState.level; color: Tokens.canvas-ink; font-size: 12px; vertical-alignment: center; }
             Text { text: "·"; color: Tokens.canvas-ink; opacity: 0.6; font-size: 12px; vertical-alignment: center; }
-            Text { text: MapState.layer; color: Tokens.canvas-ink; opacity: 0.7; font-size: 12px; vertical-alignment: center; }
+            Text { text: MapState.layer + (MapState.layer-locked ? " is locked" : ""); color: Tokens.canvas-ink; opacity: MapState.layer-locked ? 1 : 0.7; font-weight: MapState.layer-locked ? 600 : 400; font-size: 12px; vertical-alignment: center; }
+            if MapState.layer-locked: Rectangle { width: unlock.preferred-width; }
         }
         TouchArea { enabled: !MapState.wheel-open; mouse-cursor: pointer; clicked => { LayoutState.right-folded = false; root.done(); } }
+        // Nothing new can go on it: said before a click is refused.
+        unlock := Text {
+            x: parent.width - self.width - 10px;
+            visible: MapState.layer-locked;
+            height: 100%;
+            text: "Unlock";
+            color: Tokens.canvas-draft;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            accessible-role: button;
+            accessible-label: "Unlock the layer";
+            accessible-action-default => { MapState.unlock-layer(); root.done(); }
+            TouchArea { enabled: MapState.layer-locked && !MapState.wheel-open; mouse-cursor: pointer; clicked => { MapState.unlock-layer(); root.done(); } }
+        }
     }
     // The legend (ADR-0072): what the marks' colours mean.
     if ViewState.show-walls && ViewState.show-legend && MapState.legend-rows.length > 0 && !MapState.legend-folded: Legend {

@@ -164,6 +164,24 @@ fun Questions(core: Core) {
                 TextButton(onClick = { core.answer(Answer.ReplaceFiles(false)) }) { Text("Cancel") }
             },
         )
+        is Event.AskRemoveMod -> AlertDialog(
+            onDismissRequest = { core.answer(Answer.RemoveMod(false)) },
+            title = { Text("Remove the mod?") },
+            text = {
+                Text(
+                    "Deletes “${question.name}” from the mods folder, with its tools and commands. What it drew " +
+                        "stays. To have it again, install its file again.",
+                )
+            },
+            confirmButton = {
+                TextButton({ core.answer(Answer.RemoveMod(true)) }, Modifier.testTag("mod-remove-yes")) {
+                    Text("Remove")
+                }
+            },
+            dismissButton = {
+                TextButton({ core.answer(Answer.RemoveMod(false)) }) { Text("Cancel") }
+            },
+        )
         is Event.AskRemoveTerrain -> AlertDialog(
             onDismissRequest = { core.answer(Answer.RemoveTerrain(false)) },
             title = { Text("Remove the terrain?") },

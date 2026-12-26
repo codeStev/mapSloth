@@ -467,14 +467,11 @@ fn refresh(ui: &MainWindow, state: &State) {
     let scene = state.session.document().scene();
     ui.global::<MapState>()
         .set_level(scene.level.name.clone().into());
-    ui.global::<MapState>().set_layer(
-        state
-            .session
-            .target_layer()
-            .map(|l| l.name)
-            .unwrap_or_default()
-            .into(),
-    );
+    let layer = state.session.target_layer();
+    ui.global::<MapState>()
+        .set_layer_locked(layer.as_ref().is_some_and(|l| l.locked));
+    ui.global::<MapState>()
+        .set_layer(layer.map(|l| l.name).unwrap_or_default().into());
     // The result is in the activities.
     let import = state.session.import_view().filter(|i| i.running);
     library_state.set_importing(import.is_some());

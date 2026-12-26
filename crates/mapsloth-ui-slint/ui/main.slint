@@ -101,6 +101,7 @@ export component MainWindow inherits Window {
         else if name == "add-to-collection" { CollectionState.add-open(); }
         else if name == "export" { root.open-export(); }
         else if name == "print" { PrintState.enter(); }
+        else if name == "package" { CollectionState.package(); }
         else if name == "vtt-update" { ExportState.vtt-quick-send(); }
         else if name == "vtt-connections" { root.open-connections(false); }
         else if name == "pack-builder" { root.open-pack-builder(); }

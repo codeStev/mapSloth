@@ -41,7 +41,7 @@ use mapsloth_session::plugin_api::{
     PanelEvent, PointerEvent, PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder,
     VttLink, VttStructure, Widget, World,
 };
-use slint::platform::WindowEvent;
+use slint::platform::{Key, WindowEvent};
 use slint::{
     ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
@@ -55,10 +55,10 @@ use crate::{
         LibraryState, MapState, ModState, PackState, PaletteState, PrintState, StatusState,
         ToolState, ViewState,
     },
-    intents::with_session,
+    intents::{send, with_session},
     testing::TestWindow,
 };
-use mapsloth_session::{Answer, Intent, scenario::Reply};
+use mapsloth_session::{Answer, Intent, ViewSwitches, scenario::Reply, score};
 
 pub(crate) use crate::testing::{on_ui_thread, settle};
 
@@ -1605,9 +1605,100 @@ fn the_mod_manager_switches_a_mod_on_and_its_command_runs() {
         m.invoke_run(command.id);
         settle_drawn(app);
         assert_eq!(window.status(), "Dug a cave");
+        window.script_answers(PathBuf::from("/maps"));
+        window.reply(Reply::Allow);
         window.click("Remove");
         settle_drawn(app);
         assert_eq!(m.get_rows().row_count(), 0);
         assert_eq!(m.get_commands().row_count(), 0);
+    });
+}
+
+/// The menus' entries that only look around or set the window up.
+const NOT_COMMANDS: [&str; 5] = [
+    "Comfortable",
+    "Compact",
+    "Back (mouse button 4)",
+    "Forward (mouse button 5)",
+    "Another button",
+];
+
+#[test]
+fn the_palette_finds_every_menu_entry_by_its_name() {
+    on_ui_thread(|| {
+        let app = window();
+        let menus = include_str!("../ui/menu-bar.slint");
+        let entries: Vec<&str> = menus
+            .split("MenuEntry { text: \"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .chain(["Import packs…"])
+            .filter(|label| !NOT_COMMANDS.contains(label))
+            .collect();
+        assert!(entries.len() > 30, "the menus' entries: {entries:?}");
+        let commands = app
+            .state
+            .borrow()
+            .session
+            .commands(&ViewSwitches::default());
+        let missing: Vec<&str> = entries
+            .into_iter()
+            .filter(|label| {
+                let query = label.trim_end_matches('…');
+                !commands.iter().any(|c| score(query, &c.label).is_some())
+            })
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new(), "Ctrl+K doesn't find them");
+    });
+}
+
+#[test]
+fn escape_closes_the_dialogs_that_stay_open_on_a_click_outside() {
+    on_ui_thread(|| {
+        let app = window();
+        let shown = |what: &str| {
+            ElementHandle::find_by_accessible_label(&app.ui, what)
+                .next()
+                .is_some()
+        };
+        for (command, button) in [
+            ("mods", "Install mods…"),
+            ("pack-builder", "Add images…"),
+            ("vtt-connections", "Add"),
+        ] {
+            app.ui.invoke_ui_command(command.into());
+            settle();
+            assert!(shown(button), "{command} is open");
+            for event in [
+                WindowEvent::KeyPressed {
+                    text: Key::Escape.into(),
+                },
+                WindowEvent::KeyReleased {
+                    text: Key::Escape.into(),
+                },
+            ] {
+                app.ui.window().dispatch_event(event);
+            }
+            settle();
+            assert!(!shown(button), "Esc closes {command}");
+        }
+    });
+}
+
+#[test]
+fn a_locked_layer_is_named_on_the_map_and_unlocked_there() {
+    on_ui_thread(|| {
+        let app = window();
+        let map = app.ui.global::<MapState>();
+        assert!(!map.get_layer_locked());
+        {
+            let mut s = app.state.borrow_mut();
+            let id = s.session.target_layer().unwrap().id;
+            send(&app.ui, &mut s, Intent::ToggleLayerLocked(id));
+            refresh(&app.ui, &s);
+        }
+        assert!(map.get_layer_locked());
+        map.invoke_unlock_layer();
+        assert!(!map.get_layer_locked());
     });
 }
