@@ -63,6 +63,13 @@ private fun ViewEntries(core: Core, open: Boolean, onClose: () -> Unit) {
             )
         }
         HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("Only the pen draws") },
+            onClick = { core.touch.drawWithPenOnly(!core.touch.penOnly) },
+            modifier = Modifier.testTag("pen-only"),
+            trailingIcon = { Switch(checked = core.touch.penOnly, onCheckedChange = null) },
+        )
+        HorizontalDivider()
         for (theme in core.look.themes) {
             DropdownMenuItem(
                 text = { Text(theme.name) },

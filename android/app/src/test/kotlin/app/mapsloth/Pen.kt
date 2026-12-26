@@ -9,7 +9,7 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
 
-/** An S Pen over the map in [compose], with the events Android reports for it. */
+/** An S Pen over the map in [compose] and the hand that holds it, with the events Android reports for them. */
 class Pen(private val compose: ComposeContentTestRule) {
     private val map = compose.onNodeWithTag("map").fetchSemanticsNode()
     private val view: View = (map.root as ViewRootForTest).view
@@ -36,22 +36,41 @@ class Pen(private val compose: ComposeContentTestRule) {
         send(MotionEvent.ACTION_UP, middle(MOVED), buttons)
     }
 
+    /** A finger's stroke in the map's middle, [later] ms after now. */
+    fun finger(later: Long) {
+        for ((action, moved) in listOf(
+            MotionEvent.ACTION_DOWN to 0,
+            MotionEvent.ACTION_MOVE to MOVED,
+            MotionEvent.ACTION_UP to MOVED,
+        )) {
+            send(action, middle(moved), 0, MotionEvent.TOOL_TYPE_FINGER, later)
+        }
+    }
+
     private fun middle(right: Int) = map.boundsInRoot.center + Offset(right.toFloat(), 0f)
 
-    private fun send(action: Int, place: Offset, buttons: Int) {
-        val pen = MotionEvent.PointerProperties().apply {
+    private fun send(
+        action: Int,
+        place: Offset,
+        buttons: Int,
+        tool: Int = MotionEvent.TOOL_TYPE_STYLUS,
+        later: Long = 0,
+    ) {
+        val pointer = MotionEvent.PointerProperties().apply {
             id = 0
-            toolType = MotionEvent.TOOL_TYPE_STYLUS
+            toolType = tool
         }
         val at = MotionEvent.PointerCoords().apply {
             x = place.x
             y = place.y
             pressure = 1f
         }
-        val now = SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis() + later
+        val stylus = tool == MotionEvent.TOOL_TYPE_STYLUS
+        val source = if (stylus) InputDevice.SOURCE_STYLUS else InputDevice.SOURCE_TOUCHSCREEN
         val event = MotionEvent.obtain(
-            now, now, action, 1, arrayOf(pen), arrayOf(at),
-            0, buttons, 1f, 1f, 0, 0, InputDevice.SOURCE_STYLUS, 0,
+            now, now, action, 1, arrayOf(pointer), arrayOf(at),
+            0, buttons, 1f, 1f, 0, 0, source, 0,
         )
         compose.runOnUiThread {
             if (action == MotionEvent.ACTION_HOVER_MOVE) {

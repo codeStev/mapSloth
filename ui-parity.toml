@@ -103,6 +103,11 @@ platform = "android"
 reason = "The palette's rows carry it (PaletteRow.detail); a menu on a tablet has no use for the keys it names."
 
 [[difference]]
+item = "ToolInfo.touch_switch"
+platform = "desktop"
+reason = "A finger can't hold Shift; the desktop has the key (ADR-0139)."
+
+[[difference]]
 item = "ToolInfo.is_brush"
 platform = "android"
 reason = "The Rust bridge uses it (the vision preview keeps its place while brushing)."

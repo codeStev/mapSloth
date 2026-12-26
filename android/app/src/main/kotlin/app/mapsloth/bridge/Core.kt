@@ -393,6 +393,9 @@ class Core(
     /** The app's theme. */
     val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
 
+    /** What a finger on the map does. */
+    val touch = Touch(session)
+
     init {
         snapMode = session.snapMode()
         refresh()
@@ -437,7 +440,8 @@ class Core(
     fun pointer(input: PointerInput) {
         hovered = input.screen.takeIf { input.kind != PointerKind.TOUCH }
         val moving = input.phase == PointerPhase.DRAG || input.phase == PointerPhase.HOVER
-        send(Intent.Pointer(input), light = moving)
+        val shift = input.shift || touch.other
+        send(Intent.Pointer(input.copy(shift = shift)), light = moving)
     }
 
     /** Opens the map at [path] (asking about unsaved changes first). */
@@ -584,7 +588,9 @@ class Core(
         }
         refreshMods()
         activities.refresh(session)
-        activeTool = session.activeTool()
+        val tool = session.activeTool()
+        if (tool?.id != activeTool?.id) touch.other = false
+        activeTool = tool
         drafting = session.drafting()
         panel = session.panel()
         file = session.fileView()
