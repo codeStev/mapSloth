@@ -20,6 +20,17 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     var right by mutableStateOf<RightPanel?>(null)
     var settings by mutableStateOf(false)
     var export by mutableStateOf(false)
+
+    /** Whether the export dialog opens on all maps of the collection. */
+    var exportAll = false
+        private set
+
+    /** Opens the export dialog, on [all] maps of the collection or on this one. */
+    fun export(all: Boolean) {
+        exportAll = all
+        export = true
+    }
+
     var creating by mutableStateOf(false)
     var commands by mutableStateOf(false)
 
@@ -40,9 +51,9 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
         "open" to onBack,
         "save" to { send(Intent.SaveMap) },
         "save-as" to { send(Intent.SaveMapAs) },
-        "export" to { export = true },
+        "export" to { export(all = false) },
         "print" to { core.print.enter() },
-        "package" to { core.exports.packageCollection() },
+        "package" to { export(all = true) },
         "vtt-update" to { core.updateInVtt() },
         "vtt-connections" to { core.vtt.openConnections() },
         "pack-builder" to { core.buildingPack = true },

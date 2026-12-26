@@ -1442,11 +1442,13 @@ fn the_wheel_opens_with_the_button_chosen_in_the_view_menu() {
 fn a_collection_shows_beside_the_map_and_its_rows_switch_maps() {
     on_ui_thread(|| {
         let window = TestWindow::new(services()).expect("the window builds");
+        let app = window.app();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        settle_drawn(app);
+        assert!(shows(app, "Open collection…"), "says what one is for");
         window.script_answers(PathBuf::from("/maps"));
         window.reply(Reply::SaveAsSuggested);
         window.command("new-collection");
-        let app = window.app();
-        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
         let c = app.ui.global::<CollectionState>();
         assert!(c.get_open());
         for name in ["gate", "inn"] {
@@ -1470,6 +1472,21 @@ fn a_collection_shows_beside_the_map_and_its_rows_switch_maps() {
         c.invoke_rename("The war".into());
         settle_drawn(app);
         assert!(shows(app, "The war"));
+        // The export dialog takes this map or all of them.
+        window.command("package");
+        settle_drawn(app);
+        let e = app.ui.global::<ExportState>();
+        assert!(e.get_all_maps());
+        assert_eq!(e.get_collection(), "The war");
+        assert!(shows(app, e.get_collection_format().as_str()));
+        assert!(shows(
+            app,
+            "Every map becomes a scene, in folders like the categories"
+        ));
+        app.ui.invoke_close_export();
+        window.command("export");
+        assert!(!e.get_all_maps());
+        app.ui.invoke_close_export();
         assert_eq!(window.end_script(), (Vec::new(), Vec::new()));
     });
 }

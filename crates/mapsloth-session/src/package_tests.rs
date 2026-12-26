@@ -87,6 +87,19 @@ fn a_collection_is_packaged_as_it_is_now() {
     f.send(Intent::PickCollectionRow(3));
     f.send(Intent::MoveInCollection(1));
     f.send(Intent::AddLevel { below: false });
+    let view = f.session.package_view(50).unwrap();
+    assert_eq!(
+        (view.collection.as_str(), view.format.as_str()),
+        ("campaign", "Note module")
+    );
+    assert_eq!(
+        view.summary,
+        [
+            "2 maps in one .zip file (50 px per cell)",
+            "Every map becomes a scene, in folders like the categories",
+            "1 map with unsaved changes: they go along",
+        ]
+    );
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("war.zip");
     assert_eq!(package(&mut f, &to), vec![]);

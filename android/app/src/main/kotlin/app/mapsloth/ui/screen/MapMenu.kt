@@ -32,5 +32,5 @@ internal fun more(core: Core, window: MapWindow): List<MenuEntry> = listOfNotNul
 /** What a phone's bar has no room for besides (ADR-0130). */
 internal fun moreOnPhone(core: Core, window: MapWindow): List<MenuEntry> = listOf(
     MenuEntry("save", "Save") { core.send(Intent.SaveMap) },
-    MenuEntry("export", "Export…") { window.export = true },
+    MenuEntry("export", "Export…") { window.export(all = false) },
 ) + more(core, window)

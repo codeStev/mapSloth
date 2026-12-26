@@ -48,8 +48,27 @@ export global CollectionState {
     callback locate();
     callback save-all();
     callback pack();
-    // As a file a VTT installs.
-    callback package();
+}
+
+// No collection is open: what one is for, and how to get one.
+export component NoCollection inherits VerticalLayout {
+    // Something was done: the keys go back to the map.
+    callback done();
+    spacing: Tokens.dense(6px);
+    HorizontalLayout {
+        height: Tokens.dense(28px);
+        SectionTitle { text: "COLLECTION"; vertical-alignment: center; }
+    }
+    Text {
+        text: "A collection keeps the maps of a campaign together, in categories, to switch between them with a click.";
+        color: Tokens.ink-muted;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+    // Below each other: side by side they need more than the dock's least width.
+    Button { text: "New collection…"; clicked => { CollectionState.new(); root.done(); } }
+    Button { text: "Open collection…"; clicked => { CollectionState.open-file(); root.done(); } }
+    Rectangle { height: 1px; background: Tokens.line; }
 }
 
 export component CollectionPanel inherits VerticalLayout {
@@ -86,10 +105,10 @@ export component CollectionPanel inherits VerticalLayout {
                     width: 260px;
                     MenuSurface {
                         MenuEntry { text: "New map…"; activated => { menu.close(); root.new-map(); } }
-                        MenuEntry { text: "The open map"; activated => { menu.close(); CollectionState.add-open(); root.done(); } }
+                        MenuEntry { text: "This map"; activated => { menu.close(); CollectionState.add-open(); root.done(); } }
                         MenuEntry { text: "Maps from files…"; activated => { menu.close(); CollectionState.add-maps(); root.done(); } }
                         MenuLine { }
-                        MenuEntry { text: "Category"; activated => { menu.close(); CollectionState.add-category("New category"); root.done(); } }
+                        MenuEntry { text: "New category"; activated => { menu.close(); CollectionState.add-category("New category"); root.done(); } }
                     }
                 }
             }

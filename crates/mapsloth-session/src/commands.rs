@@ -278,14 +278,14 @@ impl Session {
             ("add-maps", "Add maps to the collection…", "", open),
             (
                 "pack",
-                "Pack the collection into one file…",
-                "with its maps, to share or back up",
+                "Share the collection as one file…",
+                "with its maps, also as a backup",
                 open,
             ),
             (
                 "package",
-                "Foundry module of all maps…",
-                "the collection as one zip",
+                "Export all maps…",
+                "the collection as one Foundry module",
                 open,
             ),
             ("save-all", "Save all maps", "", unsaved),
