@@ -9,10 +9,15 @@ use mapsloth_domain::{
     collection::{Category, Collection},
     scene::Scene,
 };
-use mapsloth_plugin_api::{ImageFormat, MapPackager, MapSource, PackageInfo, PackageJob};
+use mapsloth_plugin_api::{
+    ExportError, ImageFormat, MapPackager, MapSource, PackageInfo, PackageJob,
+};
 
 use crate::{
-    Event, FileFilter, PathRequest, Pending, Session, collections::maps_text, export::left_out,
+    Event, FileFilter, PathRequest, Pending, Session,
+    activity::{Kind, Outcome},
+    collections::maps_text,
+    export::{failed, left_out},
 };
 
 /// A packaging waiting for the file to write.
@@ -64,7 +69,7 @@ impl Session {
         let Some(collection) = self.open_collection_ref() else {
             return;
         };
-        if self.exporting {
+        if self.exporting() {
             self.set_status("An export is still running".into());
             return;
         }
@@ -93,6 +98,7 @@ impl Session {
         let Some(collection) = self.open_collection_ref() else {
             return;
         };
+        let again = (pending.clone(), path.clone());
         let PendingPackage { packager, ppc } = pending;
         if path.extension().is_none() {
             path.set_extension(packager.extension());
@@ -119,12 +125,18 @@ impl Session {
         let open_library = Arc::clone(&self.ports.open_library);
         let images = Arc::clone(&self.ports.images);
         let maps = Arc::clone(&self.ports.repository);
-        self.exporting = true;
-        self.set_status(format!(
+        let title = format!("{}: {}", packager.name(), about.name);
+        let what = format!(
             "Packaging {} at {ppc} px per cell…",
             maps_text(sources.len())
-        ));
-        self.spawn(move |report| {
+        );
+        let task = self.begin(Kind::Export, title, what);
+        self.retry_with(task.id(), move |session| {
+            if !session.exporting() {
+                session.package_path_picked(again.0, again.1);
+            }
+        });
+        self.spawn(move |_| {
             let total = sources.len();
             let maps = maps.as_ref();
             let sources = sources
@@ -136,7 +148,7 @@ impl Session {
                 })
                 .collect();
             let result = open_library()
-                .map_err(|e| e.to_string())
+                .map_err(|e| ExportError::Io(e.to_string()))
                 .and_then(|library| {
                     let job = PackageJob {
                         packager: packager.as_ref(),
@@ -146,34 +158,29 @@ impl Session {
                     };
                     job.run(&about, &path, sources, &mut |done, name| {
                         let text = format!("Packaging map {} of {total}: {name}…", done + 1);
-                        report.send(move |session| session.set_status(text));
+                        task.tell(&text, Some(done as f32 / total.max(1) as f32))
                     })
-                    .map_err(|e| e.to_string())
                 });
-            report.send(move |session| {
-                session.exporting = false;
-                match result {
-                    Ok(done) => {
-                        let gone = match gone {
-                            0 => String::new(),
-                            n => format!(" – {} missing", maps_text(n)),
-                        };
-                        session.set_status(format!(
-                            "Packaged {} into {}{gone}{}",
-                            maps_text(done.maps),
-                            path.display(),
-                            left_out(done.missing)
-                        ));
-                        session
-                            .events
-                            .push_back(Event::Exported { files: vec![path] });
-                    }
-                    Err(e) => {
-                        session.fail("Packaging failed", e.clone());
-                        session.set_status(format!("Packaging failed: {e}"));
-                    }
+            match result {
+                Ok(done) => {
+                    let gone = match gone {
+                        0 => String::new(),
+                        n => format!(" – {} missing", maps_text(n)),
+                    };
+                    let text = format!(
+                        "Packaged {} into {}{gone}{}",
+                        maps_text(done.maps),
+                        path.display(),
+                        left_out(done.missing)
+                    );
+                    let done = Outcome::Done(text, vec![path.clone()]);
+                    task.end(done, move |session, _| {
+                        let files = vec![path];
+                        session.events.push_back(Event::Exported { files });
+                    });
                 }
-            });
+                Err(e) => task.end(failed(&e), |_, _| {}),
+            }
         });
     }
 }

@@ -10,18 +10,22 @@ mod places;
 use std::{collections::BTreeMap, sync::Arc};
 
 use mapsloth_application::{
-    bake::LibraryLookup,
+    bake::{BakeError, LibraryLookup},
     secrets::{Kept, Secret, SecretStore},
 };
 use mapsloth_domain::{command::RenameMapCommand, scene::Scene};
 use mapsloth_plugin_api::{
     Connection, Destination, LinkError, SceneOptions, SceneState, Sent, VttFolder, VttLink,
-    VttStructure, VttTarget, World, bake_for,
+    VttStructure, VttTarget, World, bake_for, baked_share, baking,
 };
 
 pub use self::connections::{ConnForm, ConnView};
 use self::places::{Place, Row};
-use crate::{Event, Pending, Session, export::left_out};
+use crate::{
+    Event, Pending, Session,
+    activity::{Kind, Outcome, Task},
+    export::{left_out, map_name},
+};
 
 /// Setting keys of a connection (ADR-0077); its key lives in the secret
 /// store. A connection's settings are kept under its id; `link` names its
@@ -113,6 +117,13 @@ pub(crate) struct Check {
     /// *Update in Foundry*: no question for the map's own scene.
     quick: bool,
     ppc: u32,
+    /// The send, shown while it runs.
+    task: Task,
+}
+
+/// A send's title in the activities.
+fn title(map: &str, to: &str) -> String {
+    format!("Send to {to}: {}", map_name(map))
 }
 
 /// The links, the connections set up for them, the send dialog's choices
@@ -696,7 +707,7 @@ impl Session {
         let Some(conn) = self.vtt.chosen() else {
             return;
         };
-        if self.exporting || self.vtt.busy {
+        if self.exporting() || self.vtt.busy {
             self.set_status("An export is still running".into());
             return;
         }
@@ -733,8 +744,9 @@ impl Session {
         }
         let (scene, place) = places::aim(&target, &own);
         self.events.push_back(Event::CloseSendDialog);
-        self.exporting = true;
-        self.set_status(format!("Checking “{}”…", world.title));
+        let title = title(&self.document.scene().name, conn.link.name());
+        let what = format!("Checking “{}”…", world.title);
+        let task = self.begin(Kind::Export, title, what);
         let check = Check {
             conn,
             connection,
@@ -743,6 +755,7 @@ impl Session {
             place,
             quick: false,
             ppc: form.ppc,
+            task,
         };
         self.check_scene(check);
     }
@@ -771,7 +784,7 @@ impl Session {
             });
             return;
         };
-        if self.exporting || self.vtt.busy {
+        if self.exporting() || self.vtt.busy {
             self.set_status("An export is still running".into());
             return;
         }
@@ -783,8 +796,15 @@ impl Session {
             ..
         } = target;
         let scene = scene.unwrap_or_else(|| link.scene_id(self.document.scene()));
-        self.exporting = true;
-        self.set_status(format!("Updating in {}…", link.name()));
+        let title = title(&self.document.scene().name, link.name());
+        let what = format!("Looking for the scene in {}…", link.name());
+        let task = self.begin(Kind::Export, title, what);
+        let of = self.document.scene().id;
+        self.retry_with(task.id(), move |session| {
+            if session.same_map(of) {
+                session.vtt_quick_send(ppc);
+            }
+        });
         self.spawn(move |report| {
             let found = link.worlds(&connection).and_then(|worlds| {
                 worlds.into_iter().find(|w| w.id == world).ok_or_else(|| {
@@ -822,6 +842,7 @@ impl Session {
                 place: None,
                 quick: true,
                 ppc,
+                task,
             };
             report.send(move |session| session.scene_checked(check, state));
         });
@@ -848,7 +869,7 @@ impl Session {
     fn scene_checked(&mut self, check: Check, state: Result<SceneState, LinkError>) {
         let state = match state {
             Ok(state) => state,
-            Err(e) => return self.send_failed(&e.to_string()),
+            Err(e) => return self.end(check.task, Outcome::Failed(e.to_string())),
         };
         match state {
             SceneState::Missing => self.bake_and_send(check),
@@ -873,15 +894,9 @@ impl Session {
         if send {
             self.bake_and_send(check);
         } else {
-            self.exporting = false;
+            self.forget(check.task);
             self.set_status("Not sent".into());
         }
-    }
-
-    fn send_failed(&mut self, e: &str) {
-        self.exporting = false;
-        self.fail("Sending failed", e.to_string());
-        self.set_status(format!("Sending failed: {e}"));
     }
 
     fn bake_and_send(&mut self, check: Check) {
@@ -892,6 +907,7 @@ impl Session {
             scene: scene_id,
             place,
             ppc,
+            task,
             ..
         } = check;
         // The map is updated there from now on (also by *Update in Foundry*).
@@ -915,41 +931,57 @@ impl Session {
         let scene = self.document.scene().clone();
         let open_library = Arc::clone(&self.ports.open_library);
         let images = Arc::clone(&self.ports.images);
-        self.set_status(format!("Baking for {} at {ppc} px per cell…", link.name()));
-        self.spawn(move |report| {
-            let progress_report = report.clone();
-            let mut progress = move |step: &str| progress_report.status(step.to_string());
+        // Once sent, *Update in Foundry* sends it there again.
+        let of = scene.id;
+        self.retry_with(task.id(), move |session| {
+            if session.same_map(of) {
+                session.vtt_quick_send(ppc);
+            }
+        });
+        self.spawn(move |_| {
+            let mut progress = |step: &str, share: Option<f32>| task.tell(step, share);
             let result = (|| {
-                let library = open_library().map_err(|e| e.to_string())?;
+                let library = open_library().map_err(|e| LinkError::Encode(e.to_string()))?;
                 let lookup = LibraryLookup::new(library.as_ref());
-                let baked = bake_for(link.exporter(), &scene, &lookup, images.as_ref(), ppc)
-                    .map_err(|e| e.to_string())?;
-                let sent = link
-                    .send(
-                        &connection,
-                        &Destination {
-                            world: &world,
-                            scene: &scene_id,
-                            folder: place.as_deref(),
-                            files: &folder,
-                            smaller_images,
-                            options,
-                        },
-                        &scene,
-                        &baked.levels,
-                        &baked.art,
-                        &mut progress,
-                    )
-                    .map_err(|e| e.to_string())?;
-                Ok::<_, String>(message(&world, &sent, baked.missing.len()))
+                let mut baking =
+                    |done, count| progress(&baking(done, count), Some(baked_share(done, count)));
+                let baked = bake_for(
+                    link.exporter(),
+                    &scene,
+                    &lookup,
+                    images.as_ref(),
+                    ppc,
+                    &mut baking,
+                )
+                .map_err(|e| match e {
+                    BakeError::Cancelled => LinkError::Cancelled,
+                    e => LinkError::Encode(e.to_string()),
+                })?;
+                let sent = link.send(
+                    &connection,
+                    &Destination {
+                        world: &world,
+                        scene: &scene_id,
+                        folder: place.as_deref(),
+                        files: &folder,
+                        smaller_images,
+                        options,
+                    },
+                    &scene,
+                    &baked.levels,
+                    &baked.art,
+                    &mut progress,
+                )?;
+                Ok(message(&world, &sent, baked.missing.len()))
             })();
-            report.send(move |session| match result {
-                Ok(message) => {
-                    session.exporting = false;
-                    session.set_status(message);
+            let outcome = match result {
+                Ok(message) => Outcome::Done(message, Vec::new()),
+                Err(LinkError::Cancelled) => {
+                    Outcome::Stopped("Stopped, the scene in the VTT stayed as it was".into())
                 }
-                Err(e) => session.send_failed(&e),
-            });
+                Err(e) => Outcome::Failed(e.to_string()),
+            };
+            task.end(outcome, |_, _| {});
         });
     }
 }

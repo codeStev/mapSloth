@@ -5,7 +5,7 @@ use std::path::Path;
 
 use mapsloth_application::{document::new_scene, ports::SequentialIdGenerator};
 
-use crate::{Answer, Event, Intent, PathRequest, PrintForm, tests::Fixture};
+use crate::{ActivityState, Answer, Event, Intent, PathRequest, PrintForm, tests::Fixture};
 
 fn status(f: &mut Fixture) -> String {
     f.session.take_status().unwrap_or_default()
@@ -243,7 +243,8 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
     f.send(Intent::Answer(Answer::Path(Some(path.clone()))));
     assert!(f.session.print_saving());
     let pdf = path.with_extension("pdf");
-    assert_eq!(status(&mut f), format!("Printing to {}…", pdf.display()));
+    let text = f.activity().text;
+    assert_eq!(text, format!("Printing to {}…", pdf.display()));
     let mut news = Vec::new();
     for _ in 0..1000 {
         news.extend(f.send(Intent::Poll));
@@ -253,7 +254,7 @@ fn the_print_is_saved_as_a_pdf_in_the_background() {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(
-        status(&mut f),
+        f.activity().text,
         format!("Saved the print to {}", pdf.display())
     );
     assert!(pdf.exists());
@@ -286,7 +287,7 @@ fn a_print_is_written_for_the_printer() {
     assert!(print.file.exists());
     assert_eq!((print.paper.width, print.paper.height), (210.0, 297.0));
     assert!(!print.two_sided && print.short_edge);
-    assert_eq!(status(&mut f), "The print is ready");
+    assert_eq!(f.activity().text, "The print is ready");
 }
 
 #[test]
@@ -306,14 +307,8 @@ fn a_failed_print_is_reported() {
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, Event::Error { title, .. } if title == "Printing failed")),
-        "{events:?}"
-    );
-    assert_eq!(
-        status(&mut f),
-        "Printing failed: could not write the export: the printer jammed"
-    );
+    assert_eq!(events, []);
+    let a = f.activity();
+    assert_eq!(a.state, ActivityState::Failed);
+    assert_eq!(a.text, "could not write the export: the printer jammed");
 }

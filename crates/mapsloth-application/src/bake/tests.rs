@@ -13,6 +13,7 @@ use mapsloth_domain::{
 
 use super::*;
 use crate::ports::AssetError;
+use crate::progress::unwatched;
 
 fn hash(n: u8) -> ContentHash {
     ContentHash::parse(&format!("sha256-{}", format!("{n:02x}").repeat(32))).unwrap()
@@ -131,6 +132,7 @@ fn every_level_is_baked_with_its_own_art() {
         BakeOptions {
             pixels_per_cell: 10,
         },
+        &mut unwatched,
     )
     .unwrap();
     let names: Vec<&str> = bakes.iter().map(|b| b.info.name.as_str()).collect();
@@ -535,7 +537,7 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
     let options = BakeOptions {
         pixels_per_cell: 10,
     };
-    let levels = bake_levels_split(&s, &f, &f, options).unwrap();
+    let levels = bake_levels_split(&s, &f, &f, options, &mut unwatched).unwrap();
     assert_eq!(
         foregrounds(&s),
         foregrounds_of(&levels),
@@ -571,7 +573,7 @@ fn split_bakes_put_overhead_art_into_a_transparent_foreground() {
         opaque: Opaque::default(),
     });
     s.level_index = 1;
-    let levels = bake_levels_split(&s, &f, &f, options).unwrap();
+    let levels = bake_levels_split(&s, &f, &f, options, &mut unwatched).unwrap();
     assert_eq!(pixel(&levels[0].baked, 35, 15), BACKGROUND, "the base");
     assert_eq!(pixel(&levels[1].baked, 35, 15)[3], 0, "the level above");
     assert!(levels[1].foreground.is_none(), "nothing overhead");
@@ -1041,7 +1043,8 @@ fn objects_on_tile_layers_leave_the_image_and_come_as_tiles() {
         doors: false,
         tiles: true,
     };
-    let (levels, art) = for_export(&s, &fake(), &fake(), options, false, drawn).unwrap();
+    let (levels, art) =
+        for_export(&s, &fake(), &fake(), options, false, drawn, &mut unwatched).unwrap();
     let ids: Vec<u128> = art.tiles.iter().map(|t| t.object.0).collect();
     assert_eq!(
         ids,
@@ -1084,8 +1087,16 @@ fn objects_on_tile_layers_leave_the_image_and_come_as_tiles() {
     }
     assert_ne!(pixel(image, 31, 1), BACKGROUND, "the broken piece is baked");
     // Without tiles (Universal VTT) everything is baked.
-    let (levels, art) =
-        for_export(&s, &fake(), &fake(), options, false, DrawnByVtt::default()).unwrap();
+    let (levels, art) = for_export(
+        &s,
+        &fake(),
+        &fake(),
+        options,
+        false,
+        DrawnByVtt::default(),
+        &mut unwatched,
+    )
+    .unwrap();
     assert!(art.tiles.is_empty());
     assert_ne!(pixel(&levels[0].baked, 25, 5), BACKGROUND);
 }
@@ -1125,7 +1136,8 @@ fn a_gm_layer_sent_as_tiles_leaves_no_foreground() {
         doors: false,
         tiles: true,
     };
-    let (levels, _) = for_export(&s, &fake(), &fake(), options, true, drawn).unwrap();
+    let (levels, _) =
+        for_export(&s, &fake(), &fake(), options, true, drawn, &mut unwatched).unwrap();
     assert!(levels[0].foreground.is_none(), "as the summary said");
 }
 

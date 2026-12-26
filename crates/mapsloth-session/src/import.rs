@@ -6,9 +6,15 @@
 
 use std::path::{Path, PathBuf};
 
-use mapsloth_application::ports::AssetLibrary;
+use mapsloth_application::{
+    ports::{AssetError, AssetLibrary},
+    progress::Cancelled,
+};
 
-use crate::{Event, FileFilter, PathRequest, Pending, Session};
+use crate::{
+    Event, FileFilter, PathRequest, Pending, Session,
+    activity::{Kind, Outcome, Task},
+};
 
 /// The pack files the library reads.
 const PACKS: [&str; 2] = ["dungeondraft_pack", "slothpack"];
@@ -47,40 +53,92 @@ impl ImportView {
     }
 }
 
+/// What an import brought in.
+#[derive(Debug, Default)]
+pub(crate) struct Imported {
+    sources: usize,
+    new_assets: usize,
+    /// The sources that failed, each with why.
+    failed: Vec<(PathBuf, String)>,
+    /// The sources not imported as the user stopped it.
+    left: Vec<PathBuf>,
+}
+
+impl Imported {
+    /// What came in and what didn't, in words.
+    pub(crate) fn text(&self) -> String {
+        let mut text = format!(
+            "Imported {}, {} new assets",
+            sources(self.sources),
+            self.new_assets
+        );
+        if !self.failed.is_empty() {
+            let errors: Vec<String> = self
+                .failed
+                .iter()
+                .map(|(path, e)| format!("{}: {e}", name(path)))
+                .collect();
+            text += &format!(" – {} failed: {}", errors.len(), errors.join("; "));
+        }
+        if !self.left.is_empty() {
+            text += &format!(" – stopped, {} left out", sources(self.left.len()));
+        }
+        text
+    }
+
+    /// The sources worth another try.
+    fn again(&self) -> Vec<PathBuf> {
+        let failed = self.failed.iter().map(|(path, _)| path);
+        failed.chain(&self.left).cloned().collect()
+    }
+
+    fn outcome(&self) -> Outcome {
+        if !self.left.is_empty() {
+            Outcome::Stopped(self.text())
+        } else if !self.failed.is_empty() {
+            Outcome::Failed(self.text())
+        } else {
+            Outcome::Done(self.text(), Vec::new())
+        }
+    }
+}
+
 /// Imports `paths` one after another, telling what is being read and how
-/// much of all is done (0 to 1); returns what came in, in words.
+/// much of all is done (0 to 1), until `tell` stops it.
 pub(crate) fn import_all(
     paths: &[PathBuf],
     library: &mut dyn AssetLibrary,
-    tell: &mut dyn FnMut(String, f32),
-) -> String {
+    tell: &mut dyn FnMut(String, f32) -> Result<(), Cancelled>,
+) -> Imported {
     let count = paths.len();
-    let (mut imported, mut new_assets, mut errors) = (0, 0, Vec::new());
+    let mut result = Imported::default();
     for (i, path) in paths.iter().enumerate() {
         let name = name(path);
         let what = format!("Importing {name} ({}/{count})", i + 1);
         // Listing what is in it takes a while over a network.
-        tell(format!("{what}…"), i as f32 / count as f32);
-        let mut progress = |done: usize, total: usize| {
-            let part = done as f32 / total.max(1) as f32;
-            tell(
-                format!("{what}: {done} of {total} assets"),
-                (i as f32 + part) / count as f32,
-            );
+        let imported = match tell(format!("{what}…"), i as f32 / count as f32) {
+            Err(stopped) => Err(stopped.into()),
+            Ok(()) => library.import(path, &mut |done, total| {
+                let part = done as f32 / total.max(1) as f32;
+                tell(
+                    format!("{what}: {done} of {total} assets"),
+                    (i as f32 + part) / count as f32,
+                )
+            }),
         };
-        match library.import(path, &mut progress) {
+        match imported {
             Ok(found) => {
-                imported += 1;
-                new_assets += found.new_assets;
+                result.sources += 1;
+                result.new_assets += found.new_assets;
             }
-            Err(e) => errors.push(format!("{name}: {e}")),
+            Err(AssetError::Cancelled) => {
+                result.left = paths[i..].to_vec();
+                break;
+            }
+            Err(e) => result.failed.push((path.clone(), e.to_string())),
         }
     }
-    let mut text = format!("Imported {}, {new_assets} new assets", sources(imported));
-    if !errors.is_empty() {
-        text += &format!(" – {} failed: {}", errors.len(), errors.join("; "));
-    }
-    text
+    result
 }
 
 impl Session {
@@ -92,12 +150,6 @@ impl Session {
     /// The import running, or how the last one went (`None`: there was none).
     pub fn import_view(&self) -> Option<&ImportView> {
         self.import.as_ref()
-    }
-
-    /// Shows how the import goes, in the status line too.
-    fn show_import(&mut self, view: ImportView) {
-        self.set_status(view.text.clone());
-        self.import = Some(view);
     }
 
     /// Asks for packs to import.
@@ -121,7 +173,12 @@ impl Session {
             return;
         }
         let text = format!("Looking at {}…", sources(paths.len()));
-        self.show_import(ImportView::running(text, None));
+        self.import = Some(ImportView::running(text.clone(), None));
+        let title = match paths.as_slice() {
+            [one] => format!("Import: {}", name(one)),
+            _ => format!("Import: {}", sources(paths.len())),
+        };
+        let task = self.begin(Kind::Other, title, text);
         let open_library = std::sync::Arc::clone(&self.ports.open_library);
         self.spawn(move |report| {
             // A library that doesn't open is told when importing.
@@ -136,9 +193,10 @@ impl Session {
             );
             report.send(move |session| {
                 if packs.is_empty() {
-                    session.start_import(paths);
+                    session.start_import(paths, task);
                 } else {
                     session.import = None;
+                    session.forget(task);
                     session.ask(
                         Event::AskImportRestricted { packs },
                         Pending::ImportRestricted(paths),
@@ -150,31 +208,45 @@ impl Session {
 
     pub(crate) fn import_restricted_answered(&mut self, paths: Vec<PathBuf>, import: bool) {
         if import {
-            self.start_import(paths);
+            let title = format!("Import: {}", sources(paths.len()));
+            let task = self.begin(Kind::Other, title, String::new());
+            self.start_import(paths, task);
         } else {
             self.set_status("Import cancelled".into());
         }
     }
 
     /// Imports `paths` one after another on a job.
-    fn start_import(&mut self, paths: Vec<PathBuf>) {
+    fn start_import(&mut self, paths: Vec<PathBuf>, task: Task) {
         let text = format!("Importing {}…", sources(paths.len()));
-        self.show_import(ImportView::running(text, Some(0.0)));
+        self.import = Some(ImportView::running(text, Some(0.0)));
         let open_library = std::sync::Arc::clone(&self.ports.open_library);
         self.spawn(move |report| {
-            let text = match open_library() {
-                Err(e) => format!("Could not open the asset library: {e}"),
-                Ok(mut library) => import_all(&paths, library.as_mut(), &mut |text, share| {
-                    let view = ImportView::running(text, Some(share));
-                    report.send(move |session| session.show_import(view));
-                }),
+            let mut tell = |text: String, share| {
+                task.tell(&text, Some(share))?;
+                let view = ImportView::running(text, Some(share));
+                report.send(move |session| session.import = Some(view));
+                Ok(())
             };
+            let (outcome, again) = match open_library() {
+                Err(e) => {
+                    let e = format!("Could not open the asset library: {e}");
+                    (Outcome::Failed(e), paths)
+                }
+                Ok(mut library) => {
+                    let done = import_all(&paths, library.as_mut(), &mut tell);
+                    (done.outcome(), done.again())
+                }
+            };
+            let text = outcome.text().to_owned();
             report.send(move |session| {
-                session.show_import(ImportView {
+                session.import = Some(ImportView {
                     text,
                     share: None,
                     running: false,
                 });
+                session.retry_with(task.id(), move |session| session.import_picked(again));
+                session.end(task, outcome);
                 // Assets may have become known: the UI's caches are stale,
                 // and the library shows them.
                 session.events.push_back(Event::LibraryImported);

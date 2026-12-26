@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use mapsloth_adapter_assets::SqliteAssetLibrary;
-use mapsloth_application::ports::AssetLibrary;
+use mapsloth_application::{ports::AssetLibrary, progress::unwatched};
 
 fn main() {
     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
@@ -15,7 +15,7 @@ fn main() {
     let mut library = SqliteAssetLibrary::open(&dir).expect("open library");
     let start = std::time::Instant::now();
     for source in args {
-        match library.import(&source, &mut |_, _| {}) {
+        match library.import(&source, &mut unwatched) {
             Ok(r) => println!(
                 "{}: {} assets ({} new)",
                 r.pack.name, r.pack.assets, r.new_assets

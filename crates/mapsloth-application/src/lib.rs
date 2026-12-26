@@ -27,6 +27,7 @@ pub mod portals;
 pub mod ports;
 pub mod prefabs;
 pub mod print;
+pub mod progress;
 pub mod scatter;
 pub mod secrets;
 pub mod selection;

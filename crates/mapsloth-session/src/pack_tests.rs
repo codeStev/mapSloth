@@ -52,12 +52,12 @@ impl PackBuilder for NotePackBuilder {
         draft: &PackDraft,
         path: &Path,
         format: PackFormat,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut mapsloth_application::progress::Progress<'_>,
     ) -> Result<(), AssetError> {
         if path.starts_with("/full") {
             return Err(AssetError::Io("disk full".into()));
         }
-        progress(1, 2);
+        progress(1, 2)?;
         let mut written = self.written.lock().unwrap();
         written.push((path.into(), format, draft.clone()));
         Ok(())

@@ -15,6 +15,7 @@ use image::{ImageFormat, Rgba, RgbaImage};
 use mapsloth_adapter_assets::{AssetImageDecoder, Files, RemoteFiles, SqliteAssetLibrary};
 use mapsloth_application::{
     ports::{AssetError, AssetImages, AssetLibrary, AssetQuery, FacetCount},
+    progress::{Cancelled, unwatched},
     testing::asset_library_contract,
 };
 use mapsloth_domain::scene::ContentHash;
@@ -101,10 +102,6 @@ fn query(text: &str) -> AssetQuery {
     }
 }
 
-fn no_progress() -> impl FnMut(usize, usize) {
-    |_, _| {}
-}
-
 #[test]
 fn imports_a_dungeondraft_pack() {
     let dir = tempfile::tempdir().unwrap();
@@ -122,7 +119,14 @@ fn imports_a_dungeondraft_pack() {
     );
     let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
     let mut calls = 0;
-    let report = lib.import(&pack, &mut |_, _| calls += 1).unwrap();
+    let stopped = lib.import(&pack, &mut |_, _| Err(Cancelled));
+    assert_eq!(stopped, Err(AssetError::Cancelled));
+    assert!(lib.packs().unwrap().is_empty(), "stopped: nothing is kept");
+    let mut count = |_, _| {
+        calls += 1;
+        Ok(())
+    };
+    let report = lib.import(&pack, &mut count).unwrap();
     assert!(!report.already_imported);
     assert_eq!(report.new_assets, 3, "preview.png is not an asset");
     assert_eq!(report.pack.name, "Test TEST0001");
@@ -228,7 +232,7 @@ fn a_pack_known_only_by_an_address_is_read_in_place() {
     let source = Path::new(address);
     assert_eq!(lib.denies_third_party(source).unwrap(), None);
     let before = remote.requests.load(Ordering::SeqCst);
-    let report = lib.import(source, &mut no_progress()).unwrap();
+    let report = lib.import(source, &mut unwatched).unwrap();
     assert_eq!(
         (report.pack.name.as_str(), report.new_assets),
         ("Test AAAA1111", 1)
@@ -236,11 +240,7 @@ fn a_pack_known_only_by_an_address_is_read_in_place() {
     let requests = remote.requests.load(Ordering::SeqCst) - before;
     // The file's size, its table, pack.json, the tags and the image.
     assert_eq!(requests, 5);
-    assert!(
-        lib.import(source, &mut no_progress())
-            .unwrap()
-            .already_imported
-    );
+    assert!(lib.import(source, &mut unwatched).unwrap().already_imported);
 
     let hash = hash_of(&crate_png);
     assert_eq!(lib.read(&hash).unwrap(), crate_png);
@@ -289,7 +289,10 @@ fn the_images_of_a_remote_pack_are_read_together() {
     let mut lib = SqliteAssetLibrary::open_with(&dir.path().join("store"), files).unwrap();
     let mut told = Vec::new();
     let report = lib
-        .import(Path::new(address), &mut |done, _| told.push(done))
+        .import(Path::new(address), &mut |done, _| {
+            told.push(done);
+            Ok(())
+        })
         .unwrap();
     assert_eq!(report.new_assets, 200);
     assert_eq!(told.last(), Some(&200));
@@ -316,8 +319,8 @@ fn reimport_is_a_no_op_and_new_versions_replace_locations() {
         ],
     );
     let mut lib = SqliteAssetLibrary::open(&store).unwrap();
-    lib.import(&v1, &mut no_progress()).unwrap();
-    let again = lib.import(&v1, &mut no_progress()).unwrap();
+    lib.import(&v1, &mut unwatched).unwrap();
+    let again = lib.import(&v1, &mut unwatched).unwrap();
     assert!(again.already_imported);
 
     let v2 = dd_pack(
@@ -330,7 +333,7 @@ fn reimport_is_a_no_op_and_new_versions_replace_locations() {
             ("textures/objects/Lantern.png", png(8, 8, 3)),
         ],
     );
-    let report = lib.import(&v2, &mut no_progress()).unwrap();
+    let report = lib.import(&v2, &mut unwatched).unwrap();
     assert_eq!(report.new_assets, 1, "the unchanged crate keeps its hash");
     let names: Vec<String> = lib
         .search(&query(""))
@@ -369,8 +372,8 @@ fn duplicates_across_packs_are_one_asset() {
         &[("textures/objects/Box.png", same.clone())],
     );
     let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
-    assert_eq!(lib.import(&a, &mut no_progress()).unwrap().new_assets, 1);
-    assert_eq!(lib.import(&b, &mut no_progress()).unwrap().new_assets, 0);
+    assert_eq!(lib.import(&a, &mut unwatched).unwrap().new_assets, 1);
+    assert_eq!(lib.import(&b, &mut unwatched).unwrap().new_assets, 0);
     assert_eq!(lib.count(&query("")).unwrap(), 1);
 
     // Where it is stored: in both packs, by pack name.
@@ -413,7 +416,7 @@ fn imports_a_folder_of_images() {
     std::fs::write(images.join("rock.png"), png(16, 16, 6)).unwrap();
     std::fs::write(images.join("notes.txt"), b"not an image").unwrap();
     let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
-    let report = lib.import(&images, &mut no_progress()).unwrap();
+    let report = lib.import(&images, &mut unwatched).unwrap();
     assert_eq!(
         (report.pack.name.as_str(), report.new_assets),
         ("My_Images", 2)
@@ -437,7 +440,7 @@ fn missing_sources_and_invalid_files_are_reported() {
         &[("textures/objects/Crate.png", crate_png.clone())],
     );
     let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
-    lib.import(&pack, &mut no_progress()).unwrap();
+    lib.import(&pack, &mut unwatched).unwrap();
     std::fs::remove_file(&pack).unwrap();
     assert!(matches!(
         lib.read(&hash_of(&crate_png)).unwrap_err(),
@@ -451,11 +454,11 @@ fn missing_sources_and_invalid_files_are_reported() {
     let junk = dir.path().join("junk.dungeondraft_pack");
     std::fs::write(&junk, b"definitely not a pack").unwrap();
     assert!(matches!(
-        lib.import(&junk, &mut no_progress()).unwrap_err(),
+        lib.import(&junk, &mut unwatched).unwrap_err(),
         AssetError::Invalid(_)
     ));
     assert!(matches!(
-        lib.import(&dir.path().join("nope"), &mut no_progress())
+        lib.import(&dir.path().join("nope"), &mut unwatched)
             .unwrap_err(),
         AssetError::Io(_)
     ));
@@ -479,7 +482,7 @@ fn import_real_packs() {
     let start = std::time::Instant::now();
     let mut new = 0;
     for p in &packs {
-        new += lib.import(p, &mut no_progress()).unwrap().new_assets;
+        new += lib.import(p, &mut unwatched).unwrap().new_assets;
     }
     let import = start.elapsed();
     let t = std::time::Instant::now();
@@ -544,7 +547,7 @@ fn decoder_downscales_and_keeps_aspect() {
         &[("textures/objects/Tall.png", tall.clone())],
     );
     let mut lib = SqliteAssetLibrary::open(&store).unwrap();
-    lib.import(&pack, &mut no_progress()).unwrap();
+    lib.import(&pack, &mut unwatched).unwrap();
     let decoder = AssetImageDecoder::open(&store).unwrap();
     let hash = hash_of(&tall);
 
@@ -584,8 +587,8 @@ fn two_packs(dir: &Path) -> SqliteAssetLibrary {
         &[("textures/objects/Barrel_Oak.webp", png(256, 256, 40))],
     );
     let mut lib = SqliteAssetLibrary::open(&dir.join("store")).unwrap();
-    lib.import(&a, &mut no_progress()).unwrap();
-    lib.import(&b, &mut no_progress()).unwrap();
+    lib.import(&a, &mut unwatched).unwrap();
+    lib.import(&b, &mut unwatched).unwrap();
     lib
 }
 
@@ -772,7 +775,7 @@ fn packs_asking_not_to_be_read_are_reported_but_still_import() {
         None,
         "folders have no flag"
     );
-    let report = lib.import(&path, &mut no_progress()).unwrap();
+    let report = lib.import(&path, &mut unwatched).unwrap();
     assert_eq!(
         report.new_assets, 1,
         "importing is never refused (ADR-0031)"
@@ -823,7 +826,7 @@ fn stools(dir: &Path) -> SqliteAssetLibrary {
         std::fs::write(images.join(name), png(8, 8, 10 + i as u8)).unwrap();
     }
     let mut lib = SqliteAssetLibrary::open(&dir.join("store")).unwrap();
-    lib.import(&images, &mut no_progress()).unwrap();
+    lib.import(&images, &mut unwatched).unwrap();
     lib
 }
 

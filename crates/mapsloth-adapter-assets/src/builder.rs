@@ -10,6 +10,7 @@ use std::{
 use mapsloth_application::{
     pack_builder::{COLORABLE_TAG, PackAsset, PackBuilder, PackDraft, PackFormat, PackLicense},
     ports::{AssetError, DecodedImage},
+    progress::{Cancelled, Progress},
 };
 use serde_json::json;
 use sloth_format::{
@@ -158,12 +159,12 @@ struct Ready {
 /// pack of any size needs the memory of one image.
 fn look_at_all(
     draft: &PackDraft,
-    progress: &mut dyn FnMut(usize),
+    progress: &mut dyn FnMut(usize) -> Result<(), Cancelled>,
 ) -> Result<Vec<Ready>, AssetError> {
     let paths = texture_paths(draft);
     let mut out = Vec::with_capacity(paths.len());
     for (n, (asset, path)) in draft.assets.iter().zip(paths).enumerate() {
-        progress(n);
+        progress(n)?;
         let bytes = read(asset)?;
         let (extension, width, height) = image_info(asset, &bytes)?;
         out.push(Ready {
@@ -295,7 +296,7 @@ fn write_dungeondraft(
     draft: &PackDraft,
     path: &Path,
     ready: &[Ready],
-    progress: &mut dyn FnMut(usize),
+    progress: &mut dyn FnMut(usize) -> Result<(), Cancelled>,
 ) -> Result<(), AssetError> {
     let io = |e: std::io::Error| AssetError::Io(format!("{}: {e}", path.display()));
     let texts = dungeondraft_texts(draft, ready);
@@ -319,7 +320,7 @@ fn write_dungeondraft(
         out.write_all(bytes).map_err(io)?;
     }
     for (n, (asset, r)) in draft.assets.iter().zip(ready).enumerate() {
-        progress(n);
+        progress(n)?;
         out.write_all(&unchanged(asset, r)?).map_err(io)?;
     }
     out.flush().map_err(io)?;
@@ -376,19 +377,28 @@ impl PackBuilder for FilePackBuilder {
         draft: &PackDraft,
         path: &Path,
         format: PackFormat,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), AssetError> {
         let count = draft.assets.len();
         let ready = look_at_all(draft, &mut |n| progress(n, 2 * count))?;
         let mut writing = |n| progress(count + n, 2 * count);
         match format {
             PackFormat::Dungeondraft => write_dungeondraft(draft, path, &ready, &mut writing),
-            PackFormat::Sloth => write_pack_file(path, &document(draft, &ready), |n| {
-                writing(n);
-                unchanged(&draft.assets[n], &ready[n])
-                    .map_err(|e| FormatError::Io(std::io::Error::other(e.to_string())))
-            })
-            .map_err(format_error),
+            PackFormat::Sloth => {
+                let mut stopped = false;
+                let written = write_pack_file(path, &document(draft, &ready), |n| {
+                    writing(n).map_err(|e| {
+                        stopped = true;
+                        FormatError::Io(std::io::Error::other(e))
+                    })?;
+                    unchanged(&draft.assets[n], &ready[n])
+                        .map_err(|e| FormatError::Io(std::io::Error::other(e.to_string())))
+                });
+                match written {
+                    Err(_) if stopped => Err(AssetError::Cancelled),
+                    written => written.map_err(format_error),
+                }
+            }
         }
     }
 

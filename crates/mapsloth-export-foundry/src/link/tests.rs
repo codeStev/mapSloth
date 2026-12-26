@@ -428,7 +428,7 @@ fn tiles_keep_what_the_gm_did_in_a_real_world() {
     let relay = Relay::new(&connection, None);
     let tiles = || relay.scene(&world, &id).unwrap().unwrap()["tiles"].clone();
     let send = |art: &SeparateArt| {
-        link.send(&connection, &to, &scene, &levels, art, &mut |_| {})
+        link.send(&connection, &to, &scene, &levels, art, &mut |_, _| Ok(()))
             .unwrap()
     };
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -641,7 +641,7 @@ fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
             &scene,
             &levels,
             &SeparateArt::default(),
-            &mut |_| {},
+            &mut |_, _| Ok(()),
         )
         .unwrap();
     assert!(first.created);
@@ -722,7 +722,7 @@ fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
             &scene,
             &levels,
             &SeparateArt::default(),
-            &mut |_| {},
+            &mut |_, _| Ok(()),
         )
         .unwrap();
     let updated = relay.scene(&world, &id).unwrap().unwrap();
@@ -747,7 +747,7 @@ fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
         &scene,
         &levels,
         &SeparateArt::default(),
-        &mut |_| {},
+        &mut |_, _| Ok(()),
     )
     .unwrap();
     let third = relay.scene(&world, &id).unwrap().unwrap();
@@ -775,7 +775,7 @@ fn a_scene_is_sent_updated_and_keeps_what_was_added_in_foundry() {
             &scene,
             &levels,
             &SeparateArt::default(),
-            &mut |_| {},
+            &mut |_, _| Ok(()),
         )
         .unwrap();
     let replaced = relay.scene(&world, theirs).unwrap().unwrap();
@@ -975,7 +975,7 @@ fn a_send_uploads_creates_and_only_updates_what_changed() {
         let levels = std::slice::from_ref(&level);
         let art = SeparateArt::default();
         FoundryVttLink::default()
-            .send(&connection, &to, scene, levels, &art, &mut |_| {})
+            .send(&connection, &to, scene, levels, &art, &mut |_, _| Ok(()))
             .unwrap()
     };
     scene.walls.push(wall(4.0));

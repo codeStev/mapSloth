@@ -216,6 +216,11 @@ pub const ELEMENTS: &[Element] = &[
         kind: Kind::Text,
         about: "The status line: what was done last.",
     },
+    Element {
+        id: "activity",
+        kind: Kind::Text,
+        about: "What runs in the background, else how the last of it went.",
+    },
 ];
 
 /// How a question gets answered.

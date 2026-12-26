@@ -27,9 +27,12 @@ use std::{
 pub use builder::FilePackBuilder;
 use cache::ImageStore;
 pub use files::{Files, RemoteFiles};
-use mapsloth_application::ports::{
-    AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery, AssetSummary,
-    DecodedImage, ImportReport, PackInfo,
+use mapsloth_application::{
+    ports::{
+        AssetError, AssetFacets, AssetImages, AssetLibrary, AssetLocation, AssetQuery,
+        AssetSummary, DecodedImage, ImportReport, PackInfo,
+    },
+    progress::Progress,
 };
 use mapsloth_domain::scene::ContentHash;
 use rusqlite::Connection;
@@ -73,11 +76,11 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
 /// Hashes and measures every asset on several threads. Assets that aren't
 /// decodable images are skipped. `progress(done, total)` runs on the calling
-/// thread.
+/// thread and may stop it.
 fn hash_assets(
     files: &Files,
     assets: Vec<sources::SourceAsset>,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut Progress<'_>,
 ) -> Result<Vec<index::Row>, AssetError> {
     let total = assets.len();
     let workers = std::thread::available_parallelism()
@@ -110,14 +113,14 @@ fn hash_assets(
             });
         }
         drop(tx);
-        progress(0, total);
+        progress(0, total)?;
         let mut told = Instant::now();
         let mut done = 0;
         for row in rx {
             done += 1;
             if done == total || told.elapsed() >= PROGRESS_EVERY {
                 told = Instant::now();
-                progress(done, total);
+                progress(done, total)?;
             }
             if let Some(row) = row? {
                 rows.push(row);
@@ -161,7 +164,7 @@ impl AssetLibrary for SqliteAssetLibrary {
     fn import(
         &mut self,
         source: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<ImportReport, AssetError> {
         let scanned = sources::scan(&self.files, source)?;
         let source_path = source

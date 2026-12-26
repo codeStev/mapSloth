@@ -1,5 +1,5 @@
 //! Background jobs (exporting, printing, sending to a VTT, importing
-//! packs): they run on threads of their own and hand what they found back
+//! packs), those that take a while shown as activities (ADR-0137): they run on threads of their own and hand what they found back
 //! to the session, which applies it on the UI's thread.
 //!
 //! When a job has news (progress, its result), the session's change
@@ -70,11 +70,6 @@ impl Reporter {
             (self.changed)();
         }
         sent
-    }
-
-    /// Shows `status` while the job runs.
-    pub(crate) fn status(&self, status: String) {
-        self.send(move |session| session.set_status(status));
     }
 }
 

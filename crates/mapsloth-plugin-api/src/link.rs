@@ -2,7 +2,10 @@
 
 use std::{fmt, sync::Arc};
 
-use mapsloth_application::bake::{LevelBake, SeparateArt};
+use mapsloth_application::{
+    bake::{LevelBake, SeparateArt},
+    progress::{Cancelled, Steps},
+};
 use mapsloth_domain::{door::DoorSound, geometry::Point, scene::Scene};
 
 use crate::Exporter;
@@ -197,6 +200,14 @@ pub enum LinkError {
     Remote(String),
     /// Encoding the map failed.
     Encode(String),
+    /// The user stopped it.
+    Cancelled,
+}
+
+impl From<Cancelled> for LinkError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl fmt::Display for LinkError {
@@ -206,6 +217,7 @@ impl fmt::Display for LinkError {
             Self::Refused(e) => write!(f, "the relay refused the API key: {e}"),
             Self::Remote(e) => write!(f, "the VTT answered with an error: {e}"),
             Self::Encode(e) => write!(f, "could not encode the map: {e}"),
+            Self::Cancelled => Cancelled.fmt(f),
         }
     }
 }
@@ -269,7 +281,9 @@ pub trait VttLink: Send + Sync {
 
     /// Sends `scene` with its baked levels (bottom first) and what the VTT
     /// draws itself (door images, tiles) `to` a world: creates the scene or
-    /// updates it (see [`SceneState`]); `progress` hears each step.
+    /// updates it (see [`SceneState`]); `progress` hears each step
+    /// and may stop it as long as the scene in the VTT is as it was; once
+    /// it is being changed, the send goes on to its end.
     fn send(
         &self,
         connection: &Connection,
@@ -277,6 +291,6 @@ pub trait VttLink: Send + Sync {
         scene: &Scene,
         levels: &[LevelBake],
         art: &SeparateArt,
-        progress: &mut dyn FnMut(&str),
+        progress: &mut Steps<'_>,
     ) -> Result<Sent, LinkError>;
 }

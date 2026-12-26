@@ -7,7 +7,7 @@ use mapsloth_plugin_api::{
 };
 
 use crate::{
-    Answer, Event, Intent, PathRequest,
+    ActivityState, Answer, Event, Intent, PathRequest,
     collections_tests::{campaign, status},
     tests::{Fixture, NoteExporter},
 };
@@ -90,7 +90,9 @@ fn a_collection_is_packaged_as_it_is_now() {
     let dir = tempfile::tempdir().unwrap();
     let to = dir.path().join("war.zip");
     assert_eq!(package(&mut f, &to), vec![]);
-    assert_eq!(status(&mut f), "Packaging 2 maps at 50 px per cell…");
+    let a = f.activity();
+    assert_eq!(a.title, "Note module: campaign");
+    assert_eq!(a.text, "Packaging 2 maps at 50 px per cell…");
     f.send(Intent::PackageCollection { images: 0, ppc: 50 });
     assert_eq!(status(&mut f), "An export is still running");
     let news = finished(&mut f);
@@ -105,7 +107,7 @@ fn a_collection_is_packaged_as_it_is_now() {
         "campaign\nCity:inn 2\n:gate 1\n"
     );
     assert_eq!(
-        status(&mut f),
+        f.activity().text,
         format!("Packaged 2 maps into {}", to.display())
     );
 }
@@ -122,6 +124,7 @@ fn nothing_is_packaged_without_maps_or_where_it_cannot_be_written() {
     fs::write(&file, "").unwrap();
     package(&mut f, &file.join("war.zip"));
     let news = finished(&mut f);
-    assert!(matches!(news.as_slice(), [Event::Error { .. }]), "{news:?}");
+    assert_eq!(news, []);
+    assert_eq!(f.activity().state, ActivityState::Failed);
     assert!(!f.session.exporting());
 }

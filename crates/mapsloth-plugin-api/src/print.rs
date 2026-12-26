@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use mapsloth_application::print::{bake::PageImages, model::Page};
+use mapsloth_application::{
+    print::{bake::PageImages, model::Page},
+    progress::Progress,
+};
 
 use crate::{ExportError, export::make_folder_of};
 
@@ -18,13 +21,13 @@ pub trait PrintWriter: Send + Sync {
     fn extension(&self) -> &str;
 
     /// Writes `pages` to `path`, calling `progress(done, total)` after
-    /// each page. The folder is there ([`write_print`] makes it).
+    /// each page; stopped by it, `path` stays as it was. The folder is there ([`write_print`] makes it).
     fn write(
         &self,
         pages: &[Page],
         images: &dyn PageImages,
         path: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), ExportError>;
 }
 
@@ -35,7 +38,7 @@ pub fn write_print(
     pages: &[Page],
     images: &dyn PageImages,
     path: &Path,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut Progress<'_>,
 ) -> Result<(), ExportError> {
     make_folder_of(path)?;
     writer.write(pages, images, path, progress)

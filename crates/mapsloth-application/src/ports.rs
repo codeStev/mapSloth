@@ -17,7 +17,11 @@ use mapsloth_domain::{
     scene::{ContentHash, PLACEHOLDER_SIZE, Scene},
 };
 
-use crate::{art::DoorPreview, camera::Camera};
+use crate::{
+    art::DoorPreview,
+    camera::Camera,
+    progress::{Cancelled, Progress},
+};
 
 /// A stored map, as a folder lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -441,6 +445,14 @@ pub enum AssetError {
     Io(String),
     /// The library's index failed.
     Index(String),
+    /// The user stopped it.
+    Cancelled,
+}
+
+impl From<Cancelled> for AssetError {
+    fn from(_: Cancelled) -> Self {
+        Self::Cancelled
+    }
 }
 
 impl fmt::Display for AssetError {
@@ -457,6 +469,7 @@ impl fmt::Display for AssetError {
             Self::Invalid(e) => write!(f, "not a supported asset pack: {e}"),
             Self::Io(e) => write!(f, "could not read asset files: {e}"),
             Self::Index(e) => write!(f, "asset index error: {e}"),
+            Self::Cancelled => Cancelled.fmt(f),
         }
     }
 }
@@ -467,11 +480,12 @@ impl std::error::Error for AssetError {}
 /// (implemented by `mapsloth-adapter-assets`, ADR-0009, ADR-0023).
 pub trait AssetLibrary: Send {
     /// Imports a `.dungeondraft_pack` file or a folder of images.
-    /// `progress(done, total)` is called while assets are hashed.
+    /// `progress(done, total)` is called while assets are hashed; stopped
+    /// by it, nothing of this source is kept.
     fn import(
         &mut self,
         source: &Path,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<ImportReport, AssetError>;
 
     /// All imported packs.

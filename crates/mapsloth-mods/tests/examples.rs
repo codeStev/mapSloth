@@ -225,7 +225,7 @@ fn a_map_format_opens_and_is_written_the_same() {
         let options = BakeOptions {
             pixels_per_cell: 16,
         };
-        let baked = bake_levels(&scene, &NoAssets, &NoImages, options).unwrap();
+        let baked = bake_levels(&scene, &NoAssets, &NoImages, options, &mut |_, _| Ok(())).unwrap();
         let out = folder.path().join("out.txt");
         let exporter = &parts.exporters[0];
         assert_eq!(exporter.files(&scene, &out), slice::from_ref(&out));

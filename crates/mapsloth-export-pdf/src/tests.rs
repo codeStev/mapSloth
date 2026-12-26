@@ -80,7 +80,8 @@ fn a_pdf_with_every_page_at_its_size_is_written() {
     let mut seen = Vec::new();
     PdfPrintWriter
         .write(&pages, &Grey, &path, &mut |done, total| {
-            seen.push((done, total))
+            seen.push((done, total));
+            Ok(())
         })
         .unwrap();
     let bytes = std::fs::read(&path).unwrap();
@@ -130,7 +131,7 @@ fn grey_parts_are_grey_images_colour_parts_colour_ones() {
     for (colour, grey) in [([128, 128, 128], true), ([200, 40, 40], false)] {
         let path = dir.path().join("poster.pdf");
         PdfPrintWriter
-            .write(&pages, &Flat(colour), &path, &mut |_, _| {})
+            .write(&pages, &Flat(colour), &path, &mut |_, _| Ok(()))
             .unwrap();
         let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
         assert_eq!(text.contains("/DeviceGray"), grey);

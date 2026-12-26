@@ -3,7 +3,11 @@
 
 use std::{collections::HashSet, path::Path, sync::Arc};
 
-use mapsloth_application::ports::{AssetImages, AssetLookup};
+use mapsloth_application::{
+    bake::BakeError,
+    ports::{AssetImages, AssetLookup},
+    progress::Cancelled,
+};
 use mapsloth_domain::{id::SceneId, scene::Scene};
 
 use crate::{
@@ -93,14 +97,15 @@ pub struct Packaged {
 
 impl PackageJob<'_> {
     /// Bakes `maps` one after the other into a package at `path`, calling
-    /// `progress(done, name)` before each. Replaces what is there: ask
+    /// `progress(done, name)` before each;
+    /// stopped by it, nothing is written. Replaces what is there: ask
     /// first.
     pub fn run(
         &self,
         about: &PackageInfo,
         path: &Path,
         maps: Vec<MapSource>,
-        progress: &mut dyn FnMut(usize, &str),
+        progress: &mut dyn FnMut(usize, &str) -> Result<(), Cancelled>,
     ) -> Result<Packaged, ExportError> {
         make_folder_of(path)?;
         let mut package = self.packager.start(about, path)?;
@@ -108,7 +113,7 @@ impl PackageJob<'_> {
         let mut missing = HashSet::new();
         let count = maps.len();
         for (done, map) in maps.into_iter().enumerate() {
-            progress(done, &map.name);
+            progress(done, &map.name)?;
             let failed = |e: String| ExportError::Bake(format!("{}: {e}", map.name));
             let mut scene = (map.load)().map_err(failed)?;
             // A file copied outside MapSloth has its original's id.
@@ -121,8 +126,12 @@ impl PackageJob<'_> {
                 self.assets,
                 self.images,
                 self.pixels_per_cell,
+                &mut |_, _| progress(done, &map.name),
             )
-            .map_err(|e| failed(e.to_string()))?;
+            .map_err(|e| match e {
+                BakeError::Cancelled => ExportError::Cancelled,
+                e => failed(e.to_string()),
+            })?;
             missing.extend(baked.missing.iter().cloned());
             package.add(&PackagedMap {
                 categories: &map.categories,

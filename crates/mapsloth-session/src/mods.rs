@@ -10,7 +10,10 @@ use mapsloth_plugin_api::{
     Capability, Exporter, Importer, MapCommand, ModError, ModInfo, ModParts,
 };
 
-use crate::{Context, Event, FileFilter, Pending, Session};
+use crate::{
+    Context, Event, FileFilter, Pending, Session,
+    activity::{Kind, Outcome, Task},
+};
 
 /// Settings key of the mods switched on, with what each may do:
 /// `<id> <capability> …`, one mod per line.
@@ -249,7 +252,10 @@ impl Session {
 
     /// Copies the mod at `path` to the installed ones in the background.
     fn copy_mod(&mut self, path: PathBuf, granted: Vec<Capability>, cx: &mut Context) {
-        self.set_status("Installing the mod…".into());
+        let file = path.file_stem().map(|n| n.to_string_lossy().into_owned());
+        let title = format!("Mod: {}", file.unwrap_or_default());
+        let task = self.begin(Kind::Other, title, "Installing it…".into());
+        self.unstoppable(&task);
         let runtime = Arc::clone(&self.ports.mods);
         // Tools of the version running now go before the new ones come.
         self.settle(cx);
@@ -262,7 +268,9 @@ impl Session {
                     Err(ModError::Invalid("its file changed meanwhile".into()))
                 }
             });
-            report.send_with_context(move |session, cx| session.mod_installed(result, granted, cx));
+            report.send_with_context(move |session, cx| {
+                session.mod_installed(result, granted, task, cx);
+            });
         });
     }
 
@@ -270,14 +278,19 @@ impl Session {
         &mut self,
         result: Result<ModInfo, ModError>,
         granted: Vec<Capability>,
+        task: Task,
         cx: &mut Context,
     ) {
         let info = match result {
             Ok(info) => info,
-            Err(e) => return self.fail("Could not install the mod", e.to_string()),
+            Err(e) => {
+                // The dialog of the mods is in front of the activities.
+                self.fail("Could not install the mod", e.to_string());
+                return self.end(task, Outcome::Failed(e.to_string()));
+            }
         };
         self.stop_mod(&info.id, cx);
-        let (id, name) = (info.id.clone(), info.name.clone());
+        let id = info.id.clone();
         let list = &mut self.mods.list;
         list.retain(|m| m.info.id != id);
         list.push(Installed {
@@ -287,7 +300,7 @@ impl Session {
         });
         list.sort_by_key(|m| (m.info.name.to_lowercase(), m.info.id.clone()));
         self.mods.revision += 1;
-        self.start_mod(&id, Some(format!("Installed {name}")));
+        self.start_mod(&id, Some(task));
     }
 
     /// Switches mod `id` on, allowing it what its row says, or off.
@@ -323,8 +336,8 @@ impl Session {
     }
 
     /// Starts mod `id` in the background: compiling it takes a moment.
-    /// `ready` is the status line once it runs.
-    fn start_mod(&mut self, id: &str, ready: Option<String>) {
+    /// `task` is its installation, over once it runs.
+    fn start_mod(&mut self, id: &str, task: Option<Task>) {
         let list = &self.mods.list;
         let Some(granted) = list
             .iter()
@@ -339,7 +352,7 @@ impl Session {
         let (runtime, id) = (Arc::clone(&self.ports.mods), id.to_owned());
         self.spawn(move |report| {
             let result = runtime.start(&id, &granted);
-            report.send(move |session| session.mod_started(&id, start, result, ready));
+            report.send(move |session| session.mod_started(&id, start, result, task));
         });
     }
 
@@ -348,9 +361,13 @@ impl Session {
         id: &str,
         start: u64,
         result: Result<ModParts, ModError>,
-        ready: Option<String>,
+        task: Option<Task>,
     ) {
         if self.mods.starting.get(id) != Some(&start) {
+            // Switched off, removed or installed again meanwhile.
+            if let Some(task) = task {
+                self.forget(task);
+            }
             return;
         }
         self.mods.starting.remove(id);
@@ -364,15 +381,21 @@ impl Session {
                     exporters: parts.exporters,
                     importers: parts.importers,
                 });
-                if let Some(ready) = ready {
-                    self.set_status(ready);
+                if let Some(task) = task {
+                    let name = self.mods.list.iter().find(|m| m.info.id == id);
+                    let name = name.map_or(id, |m| &m.info.name);
+                    let done = Outcome::Done(format!("Installed {name}"), Vec::new());
+                    self.end(task, done);
                 }
             }
             Err(e) => {
                 if let Some(m) = self.mods.list.iter_mut().find(|m| m.info.id == id) {
                     m.problem = e.to_string();
                     let status = format!("{} doesn't run: {e}", m.info.name);
-                    self.set_status(status);
+                    match task {
+                        Some(task) => self.end(task, Outcome::Failed(status)),
+                        None => self.set_status(status),
+                    }
                 }
             }
         }

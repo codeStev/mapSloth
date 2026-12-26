@@ -6,7 +6,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::ports::{AssetError, DecodedImage};
+use crate::{
+    ports::{AssetError, DecodedImage},
+    progress::Progress,
+};
 
 /// The kinds of assets a pack may hold: Dungeondraft's texture folders,
 /// also the library's categories, with their names.
@@ -190,13 +193,14 @@ pub trait PackBuilder: Send + Sync {
     fn open(&self, path: &Path) -> Result<PackDraft, AssetError>;
 
     /// Writes `draft` to `path`, which is replaced once the pack is
-    /// complete. `progress(done, total)` is called image by image.
+    /// complete. `progress(done, total)` is called image by image;
+    /// stopped by it, what is at `path` stays.
     fn write(
         &self,
         draft: &PackDraft,
         path: &Path,
         format: PackFormat,
-        progress: &mut dyn FnMut(usize, usize),
+        progress: &mut Progress<'_>,
     ) -> Result<(), AssetError>;
 
     /// The image of `asset`, no side longer than `max_side`.
