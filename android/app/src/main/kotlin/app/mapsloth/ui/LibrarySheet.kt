@@ -1,7 +1,5 @@
 package app.mapsloth.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -248,15 +246,12 @@ private fun AssetFilters(core: Core, browsing: Boolean, onBrowse: () -> Unit) {
 @Composable
 private fun imports(core: Core): List<MenuEntry> {
     val importing = core.importing?.running == true
-    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
-        core.packs.import(uris.map { it.toString() })
-    }
+    val choose = rememberFilePicker("Put the packs into Documents/MapSloth and use Import packs.", core.packs::import)
     var sharing by remember { mutableStateOf(false) }
     if (sharing) SharesDialog(core.shares, core.importing?.takeIf { it.running }) { sharing = false }
     return listOf(
         MenuEntry(tag = "import-packs", "Import packs", !importing) { core.send(Intent.ImportPacks) },
-        // Packs have no type of their own: all files show.
-        MenuEntry("choose-packs", "Choose packs…", !importing) { picker.launch(arrayOf("*/*")) },
+        MenuEntry("choose-packs", "Choose packs…", !importing, choose),
         MenuEntry("network-shares", "Network share…") {
             core.shares.seek(Sought.PACKS)
             sharing = true
