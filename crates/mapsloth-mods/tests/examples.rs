@@ -243,12 +243,10 @@ fn what_a_failing_or_crashing_mod_changed_is_taken_back_and_it_can_run_again() {
     for (_folder, runtime) in both() {
         let mut parts = start(&runtime, "misbehaving");
         let mut h = Harness::new(20.0);
-        for (i, says) in [(0, "changed my mind"), (1, "stopped"), (2, "stopped")] {
+        for (i, says) in [(0, "changed my mind"), (1, "crashed"), (2, "crashed")] {
             let e = h.run(parts.commands[i].as_mut()).unwrap_err();
             assert!(matches!(&e, ModError::Failed(_)), "{e}");
-            if i == 0 {
-                assert!(e.to_string().contains(says));
-            }
+            assert!(e.to_string().contains(says), "{e}");
             assert!(h.scene().lights.is_empty(), "command {i}");
         }
         let said = h.run(parts.commands[3].as_mut()).unwrap();

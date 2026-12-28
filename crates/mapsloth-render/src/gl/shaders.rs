@@ -101,6 +101,7 @@ void main() {
 /// full-viewport quad).
 pub(super) const TERRAIN_FS: &str = r#"
 uniform highp sampler2DArray u_pages;
+uniform highp sampler2DArray u_masks;
 uniform highp sampler2DArray u_weights;
 uniform vec2 u_map_size;
 uniform vec2 u_samples;
@@ -141,6 +142,8 @@ void main() {
             vec2 uv = u_slot_uv[i].xy + inset + fract(tiles) * (size - 2.0 * inset);
             vec4 t = textureGrad(u_pages, vec3(uv, u_slot_layer[i]),
                                  dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size);
+            t.gb *= 1.0 - textureGrad(u_masks, vec3(uv, u_slot_layer[i]),
+                                      dx / u_slot_tile[i] * size, dy / u_slot_tile[i] * size).r;
             c = vec4(t.rgb * t.a, t.a);
         } else if (u_slot_color[i].a > 0.0) {
             c = u_slot_color[i];
@@ -185,6 +188,7 @@ void main() {
 "#;
 pub(super) const PATH_FS: &str = r#"
 uniform highp sampler2DArray u_pages;
+uniform highp sampler2DArray u_masks;
 in vec2 v_coord;
 flat in vec2 v_uv_min;
 flat in vec2 v_uv_size;
@@ -210,6 +214,8 @@ void main() {
     vec2 dx = dFdx(v_coord) * v_uv_size;
     vec2 dy = dFdy(v_coord) * v_uv_size;
     vec4 t = textureGrad(u_pages, vec3(uv, v_layer), dx, dy);
+    // Colorable masks are stored as gray: without a colour they stay red.
+    t.gb *= 1.0 - textureGrad(u_masks, vec3(uv, v_layer), dx, dy).r;
     o = vec4(t.rgb * t.a, t.a) * a;
 }
 "#;
@@ -282,6 +288,7 @@ void main() {
 "#;
 pub(super) const FILL_FS: &str = r#"
 uniform highp sampler2DArray u_pages;
+uniform highp sampler2DArray u_masks;
 in vec2 v_tiles;
 flat in vec2 v_uv_min;
 flat in vec2 v_uv_size;
@@ -304,6 +311,8 @@ void main() {
     vec2 dx = dFdx(v_tiles) * v_uv_size;
     vec2 dy = dFdy(v_tiles) * v_uv_size;
     vec4 t = textureGrad(u_pages, vec3(uv, v_layer), dx, dy);
+    // Colorable masks are stored as gray: without a colour they stay red.
+    t.gb *= 1.0 - textureGrad(u_masks, vec3(uv, v_layer), dx, dy).r;
     // Tinted (colorable) textures are shading only: grey ones and red
     // masks alike take the tint (their brightest channel is the shade).
     vec3 rgb = t.rgb;

@@ -19,7 +19,7 @@ use mapsloth_plugin_api::{
     Tool, ToolContext, ToolKey, ToolSettings, ToolView, Widget,
 };
 
-use crate::{brush, slot, unit};
+use crate::{brush, same, slot, unit};
 
 /// What an empty wall texture slot says.
 const NO_TEXTURE: &str = "None – logical walls only";
@@ -161,9 +161,11 @@ impl WallTool {
     /// first point closes it into a loop.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let view = cx.view();
+        let next = wall_point(&view, event.world, event.modifiers);
+        // On the point as seen, or where snapping puts the click on it.
         let near = |p: Point| {
             let q = view.to_screen(p);
-            q.distance(event.screen) <= view.pixels(WALL_REACH)
+            q.distance(event.screen) <= view.pixels(WALL_REACH) || same(p, next.point())
         };
         let long = self.draft.len() >= 2;
         if long && self.draft.last().is_some_and(|w| near(w.point())) {
@@ -178,8 +180,7 @@ impl WallTool {
             self.finish(cx);
             return;
         }
-        self.draft
-            .push(wall_point(&view, event.world, event.modifiers));
+        self.draft.push(next);
         let n = self.draft.len();
         cx.say(if cx.touch {
             format!("{n} points – tap the last point again or Done to finish, Undo point takes a point back, Cancel stops")
@@ -347,6 +348,12 @@ impl Tool for WallTool {
 
     fn inspects(&self, element: Element) -> bool {
         matches!(element, Element::Wall(_))
+    }
+
+    fn leave(&mut self, cx: &mut ToolContext) {
+        if self.draft.len() >= 2 {
+            self.finish(cx);
+        }
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {
@@ -839,6 +846,19 @@ mod tests {
             h.click(&mut tool, x, y);
         }
         let wall = h.scene().level_walls().next().expect("a wall");
+        assert_eq!(wall.points.first(), wall.points.last(), "a loop");
+    }
+
+    #[test]
+    fn the_same_click_again_closes_a_room_wherever_it_snapped() {
+        let mut h = Harness::new();
+        let mut tool = WallTool::default();
+        // Snapped a good way off, at (2, 2).
+        for (x, y) in [(2.2, 2.2), (8.0, 2.0), (8.0, 6.0), (2.2, 2.2)] {
+            h.click(&mut tool, x, y);
+        }
+        let wall = h.scene().level_walls().next().expect("a wall");
+        assert_eq!(wall.points.len(), 4);
         assert_eq!(wall.points.first(), wall.points.last(), "a loop");
     }
 

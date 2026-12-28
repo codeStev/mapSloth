@@ -1,0 +1,8 @@
+# Another tool finishes the wall being drawn instead of dropping it.
+press new-map
+tool mapsloth.wall
+tap 14,10 20,10 20,14
+tool mapsloth.door
+expect title "Untitled map *"
+press undo
+expect status starts "Undid"

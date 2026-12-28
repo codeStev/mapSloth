@@ -20,7 +20,7 @@ use mapsloth_plugin_api::{
 use crate::{
     brush,
     layer_menu::{self, ChosenLayer},
-    no_texture_yet, slot, unit,
+    no_texture_yet, same, slot, unit,
 };
 
 /// Widths of the former width menu, in grid cells (older settings).
@@ -179,14 +179,15 @@ impl PathTool {
         Some(end.point)
     }
 
-    /// Where a point at `screen` would join the line being drawn: a path's
+    /// Where a point at `screen` (snapped: `next`) would join the line being drawn: a path's
     /// end (not the one it continues), or its own first point for a loop.
-    fn join_at(&self, view: &ToolView, screen: Point) -> Option<Join> {
+    fn join_at(&self, view: &ToolView, screen: Point, next: Point) -> Option<Join> {
         let first = *self.draft.first()?;
         let own = match self.continued {
             None => {
                 self.draft.len() >= 3
-                    && view.to_screen(first).distance(screen) <= view.pixels(REACH)
+                    && (view.to_screen(first).distance(screen) <= view.pixels(REACH)
+                        || same(first, next))
             }
             Some(_) => false,
         };
@@ -352,20 +353,22 @@ impl PathTool {
             && (self.draft.len() >= 2 || self.continued.is_some())
         {
             let view = cx.view();
-            if view.to_screen(last).distance(event.screen) <= view.pixels(REACH) {
+            if view.to_screen(last).distance(event.screen) <= view.pixels(REACH)
+                || same(last, point(&view, event.world, event.modifiers))
+            {
                 self.finish(cx);
                 return;
             }
         }
-        if let Some(join) = self.join_at(&cx.view(), event.screen) {
+        let next = point(&cx.view(), event.world, event.modifiers);
+        if let Some(join) = self.join_at(&cx.view(), event.screen, next) {
             if let Join::End(end) = join {
                 self.draft.push(end.point);
             }
             self.finish_at(cx, Some(join));
             return;
         }
-        self.draft
-            .push(point(&cx.view(), event.world, event.modifiers));
+        self.draft.push(next);
         let n = self.draft.len();
         cx.say(if cx.touch {
             format!("{n} points – tap the last point again or Done to finish, or end on a path's end to connect; Undo point takes a point back, Cancel stops")
@@ -396,8 +399,7 @@ impl PathTool {
         let join = self
             .draft
             .last()
-            .map(|&p| cx.view().to_screen(p))
-            .and_then(|q| self.join_at(&cx.view(), q));
+            .and_then(|&p| self.join_at(&cx.view(), cx.view().to_screen(p), p));
         if let Some(join) = join {
             if let (Join::End(end), Some(last)) = (join, self.draft.last_mut()) {
                 *last = end.point;
@@ -516,6 +518,12 @@ impl Tool for PathTool {
         matches!(element, Element::Path(_))
     }
 
+    fn leave(&mut self, cx: &mut ToolContext) {
+        if self.draft.len() >= 2 {
+            self.finish(cx);
+        }
+    }
+
     fn deactivate(&mut self, cx: &mut ToolContext) {
         self.finish_width(cx);
         self.draft.clear();
@@ -622,10 +630,11 @@ impl Tool for PathTool {
         ]);
         if let (Some(last), Some(cursor)) = (self.draft.last(), self.cursor) {
             // To the point a click would connect to, else the snapped one.
-            let next = match self.join_at(view, view.to_screen(cursor)) {
+            let snapped = point(view, cursor, Modifiers::default());
+            let next = match self.join_at(view, view.to_screen(cursor), snapped) {
                 Some(Join::End(end)) => end.point,
                 Some(Join::Own) => self.draft[0],
-                None => point(view, cursor, Modifiers::default()),
+                None => snapped,
             };
             shapes.push(Shape::Line {
                 points: vec![*last, next],
