@@ -418,3 +418,49 @@ fn a_packed_collection_is_opened_unpacked() {
     assert_eq!(status(&mut f), "Unpacked the collection into /share/trip");
     assert_eq!(rows(&f).len(), 3);
 }
+
+#[test]
+fn a_new_collection_never_lands_in_a_map_s_file() {
+    let mut f = Fixture::new();
+    let mut scene = new_scene(&mut f.ids);
+    scene.name = "Crypt".into();
+    f.save_map(&scene, &path("Crypt"));
+    f.send(Intent::NewCollection);
+    f.send(Intent::Answer(Answer::Path(Some(path("Crypt")))));
+    assert!(f.repository_has(&path("Crypt")), "the map is still there");
+    assert_eq!(
+        f.session.collection_path(),
+        Some(Path::new("/maps/Crypt.slothcollection"))
+    );
+}
+
+#[test]
+fn a_name_completed_to_a_taken_one_asks_before_replacing() {
+    let mut f = campaign(&["Crypt"]);
+    f.send(Intent::NewCollection);
+    let typed = || Answer::Path(Some("/maps/campaign".into()));
+    let asked = f.send(Intent::Answer(typed()));
+    let [Event::AskReplaceFiles { files, .. }] = asked.as_slice() else {
+        panic!("asks: {asked:?}");
+    };
+    assert_eq!(files, &["campaign.slothcollection"]);
+    f.send(Intent::Answer(Answer::ReplaceFiles(false)));
+    assert_eq!(view(&f).rows.len(), 2, "the collection with its map stays");
+    f.send(Intent::NewCollection);
+    f.send(Intent::Answer(typed()));
+    f.send(Intent::Answer(Answer::ReplaceFiles(true)));
+    assert_eq!(view(&f).rows.len(), 1, "a new, empty one");
+}
+
+#[test]
+fn a_file_gets_its_ending_and_keeps_the_dots_of_its_name() {
+    let named = |name: &str| {
+        crate::files::with_extension(name.into(), "slothmap")
+            .display()
+            .to_string()
+    };
+    assert_eq!(named("/m/Ruins"), "/m/Ruins.slothmap");
+    assert_eq!(named("/m/Ruins v1.2"), "/m/Ruins v1.2.slothmap");
+    assert_eq!(named("/m/Ruins.SlothMap"), "/m/Ruins.SlothMap");
+    assert_eq!(named("/m/Ruins.slothcollection"), "/m/Ruins.slothmap");
+}

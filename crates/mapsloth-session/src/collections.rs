@@ -22,11 +22,8 @@ use mapsloth_domain::{
 
 use crate::{
     After, Context, Event, FileFilter, PathRequest, Pending, Session, file_names,
-    files::{MAP_EXTENSION, map_filter},
+    files::{COLLECTION_EXTENSION as EXTENSION, MAP_EXTENSION, map_filter},
 };
-
-/// Collections' files.
-const EXTENSION: &str = "slothcollection";
 
 /// How many maps without unsaved changes stay in memory once they are left,
 /// to be back at once.
@@ -311,10 +308,7 @@ impl Session {
         self.ask(Event::AskPath(request), Pending::NewCollection);
     }
 
-    pub(crate) fn new_collection_picked(&mut self, mut path: PathBuf, ids: &mut dyn IdGenerator) {
-        if path.extension().is_none() {
-            path.set_extension(EXTENSION);
-        }
+    pub(crate) fn new_collection_picked(&mut self, path: PathBuf, ids: &mut dyn IdGenerator) {
         let collection = Collection::new(CategoryId(ids.next_id()), stem(&path));
         match self.ports.collections.save(&collection, &path) {
             Ok(()) => {
@@ -372,13 +366,10 @@ impl Session {
         self.ask(Event::AskPath(request), Pending::PackCollection);
     }
 
-    pub(crate) fn pack_collection_picked(&mut self, mut to: PathBuf) {
+    pub(crate) fn pack_collection_picked(&mut self, to: PathBuf) {
         let Some(open) = &self.collections.open else {
             return;
         };
-        if to.extension().is_none() {
-            to.set_extension(EXTENSION);
-        }
         if to == open.path {
             self.fail(
                 "Could not pack the collection",

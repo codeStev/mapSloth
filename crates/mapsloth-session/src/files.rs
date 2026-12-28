@@ -19,6 +19,9 @@ use crate::{After, Context, Event, FileFilter, PathRequest, Pending, Session, pa
 /// MapSloth's own map files.
 pub(crate) const MAP_EXTENSION: &str = "slothmap";
 
+/// Collections' files.
+pub(crate) const COLLECTION_EXTENSION: &str = "slothcollection";
+
 pub(crate) fn map_filter() -> FileFilter {
     FileFilter {
         name: "MapSloth map".into(),
@@ -26,11 +29,21 @@ pub(crate) fn map_filter() -> FileFilter {
     }
 }
 
-/// `path`, with the map extension if it has none.
-pub(crate) fn with_map_extension(mut path: PathBuf) -> PathBuf {
-    if path.extension().is_none() {
-        path.set_extension(MAP_EXTENSION);
+/// `path`, ending in `extension`: added if it isn't there, in place of
+/// another of MapSloth's own endings (a collection must not land in a map's
+/// file). Other dots belong to the name (`Ruins v1.2`).
+pub(crate) fn with_extension(mut path: PathBuf, extension: &str) -> PathBuf {
+    let ends_in = |e: &str| path.extension().is_some_and(|x| x.eq_ignore_ascii_case(e));
+    if ends_in(extension) {
+        return path;
     }
+    if ends_in(MAP_EXTENSION) || ends_in(COLLECTION_EXTENSION) {
+        path.set_extension(extension);
+        return path;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{extension}"));
+    path.set_file_name(name);
     path
 }
 

@@ -178,11 +178,11 @@ pub fn show(event: Event) -> Option<Answer> {
                 .set_level(MessageLevel::Warning)
                 .set_title("Replace files?")
                 .set_description(format!(
-                    "The export would replace {} in {}:\n\n{}",
+                    "This replaces {} in {}:\n\n{}",
                     if files.len() == 1 {
-                        "this file".to_string()
+                        "a file".to_string()
                     } else {
-                        format!("these {} files", files.len())
+                        format!("{} files", files.len())
                     },
                     folder.display(),
                     files.join("\n")
