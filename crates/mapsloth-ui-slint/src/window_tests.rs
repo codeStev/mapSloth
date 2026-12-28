@@ -43,17 +43,17 @@ use mapsloth_session::plugin_api::{
 };
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
-    ComponentHandle, LogicalSize, Model,
+    ComponentHandle, LogicalSize, Model, VecModel,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
 };
 
 use super::*;
 use crate::{
     generated::{
-        ActivityState, ChecklistState, CollectionState, CommandState, ConnectionState,
+        ActivityState, AssetPlace, ChecklistState, CollectionState, CommandState, ConnectionState,
         DocumentState, EditState, ExportState, Hovered, InspectorState, LayoutState, LevelState,
-        LibraryState, MapState, ModState, PackState, PaletteState, PrintState, StatusState,
-        ToolState, ViewState,
+        LibraryState, MapState, ModState, PackState, PaletteState, PanelWidget, PrintState,
+        StatusState, ToolState, ViewState, WidgetKind,
     },
     intents::{send, with_session},
     testing::TestWindow,
@@ -476,6 +476,47 @@ fn the_docks_controls_stay_inside_a_narrow_window() {
                 }
             }
         }
+    });
+}
+
+#[test]
+fn the_inspector_shows_its_rows_before_the_levels_do() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.show().expect("the window shows");
+        app.ui.window().set_size(LogicalSize::new(1600.0, 1000.0));
+        let rows: Vec<PanelWidget> = (1..=5)
+            .map(|i| PanelWidget {
+                kind: WidgetKind::Button,
+                label: format!("Row {i}").into(),
+                enabled: true,
+                ..PanelWidget::default()
+            })
+            .collect();
+        let tool = app.ui.global::<ToolState>();
+        tool.set_widgets_selected(ModelRc::new(VecModel::from(rows)));
+        let place = AssetPlace {
+            pack: "Tavern".into(),
+            file: "/packs/tavern.dungeondraft_pack".into(),
+            inside: "textures/objects/barrel.png".into(),
+        };
+        let places = ModelRc::new(VecModel::from(vec![place.clone(), place]));
+        app.ui.global::<InspectorState>().set_places(places);
+        for _ in 0..3 {
+            settle_drawn(&app);
+        }
+        let panel = ElementHandle::find_by_element_type_name(&app.ui, "ActiveToolPanel")
+            .last()
+            .expect("the inspector's rows");
+        let row = ElementHandle::find_by_accessible_label(&app.ui, "Row 5")
+            .next()
+            .expect("the last row");
+        let end = row.absolute_position().y + row.size().height;
+        let room = panel.absolute_position().y + panel.size().height;
+        assert!(
+            end <= room,
+            "the last row ends at {end}, the panel at {room}"
+        );
     });
 }
 
@@ -1688,7 +1729,7 @@ fn the_palette_finds_every_menu_entry_by_its_name() {
 }
 
 #[test]
-fn escape_closes_the_dialogs_that_stay_open_on_a_click_outside() {
+fn escape_closes_the_dialogs() {
     on_ui_thread(|| {
         let app = window();
         let shown = |what: &str| {
@@ -1700,6 +1741,8 @@ fn escape_closes_the_dialogs_that_stay_open_on_a_click_outside() {
             ("mods", "Install mods…"),
             ("pack-builder", "Add images…"),
             ("vtt-connections", "Add"),
+            ("map-size", "Remove"),
+            ("export", "Choose file and export…"),
         ] {
             app.ui.invoke_ui_command(command.into());
             settle();
@@ -1717,6 +1760,43 @@ fn escape_closes_the_dialogs_that_stay_open_on_a_click_outside() {
             settle();
             assert!(!shown(button), "Esc closes {command}");
         }
+    });
+}
+
+#[test]
+fn the_arrow_keys_walk_an_open_list() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.invoke_ui_command("map-size".into());
+        settle();
+        let side = || app.ui.global::<DocumentState>().get_map_edge_side();
+        app.ui.global::<DocumentState>().set_map_edge_side(0);
+        let list = ElementHandle::find_by_element_type_name(&app.ui, "Select")
+            .find(|e| e.accessible_value().as_deref() == Some("Left"))
+            .expect("the sides");
+        let press = |key: Key| {
+            let text: slint::SharedString = key.into();
+            let window = app.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+            settle();
+        };
+        let open = || {
+            list.invoke_accessible_default_action();
+            settle();
+        };
+        open();
+        press(Key::DownArrow);
+        press(Key::DownArrow);
+        assert_eq!(side(), 0, "nothing is taken yet");
+        press(Key::Return);
+        assert_eq!(side(), 2, "Enter takes the entry");
+        open();
+        press(Key::UpArrow);
+        press(Key::Escape);
+        assert_eq!(side(), 2, "Esc takes none");
+        let dialog = ElementHandle::find_by_accessible_label(&app.ui, "Remove");
+        assert!(dialog.count() > 0, "Esc closed only the list");
     });
 }
 

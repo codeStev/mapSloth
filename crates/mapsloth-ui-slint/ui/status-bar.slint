@@ -27,7 +27,8 @@ export component StatusBar inherits Rectangle {
     // Something was done: the keys go back to the map.
     callback done();
 
-    height: Tokens.dense(40px);
+    // Two lines of 18px fit in every density.
+    height: max(39px, Tokens.dense(40px));
     background: LayoutState.islands ? Tokens.ground : Tokens.panel;
     if !LayoutState.islands: Rectangle { y: 0; height: 1px; background: Tokens.line; }
     // The whole hint, above the status bar, while a cut-off hint is hovered.

@@ -27,6 +27,8 @@ export global InspectorState {
 export component Inspector inherits VerticalLayout {
     // Something was done: the keys go back to the map.
     callback done();
+    // How tall the dock is.
+    in property <length> room;
     DockHeader {
         title: "INSPECTOR";
         fold-glyph: "›";
@@ -34,9 +36,11 @@ export component Inspector inherits VerticalLayout {
     }
     if ToolState.widgets-selected.length > 0: ActiveToolPanel {
         // As tall as its rows, up to 380px; taller ones scroll,
-        // so the dock below keeps room.
+        // so the dock below keeps room. When both want more than there is,
+        // the levels below scroll first. 16px: a hint's second line, which
+        // the preferred height doesn't know of.
         vertical-stretch: 0;
-        min-height: min(self.preferred-height, 80px);
+        min-height: min(self.preferred-height + 16px, clamp(root.room * 0.28, 80px, 260px));
         max-height: 380px;
         show-title: false;
         row-offset: ToolState.widgets-new.length + ToolState.widgets-footer.length;
@@ -46,19 +50,22 @@ export component Inspector inherits VerticalLayout {
         done => { root.done(); }
     }
     // The selected objects' colour (the design's Colour row).
-    if InspectorState.color-shown: HorizontalLayout {
+    if InspectorState.color-shown: VerticalLayout {
         padding-left: Tokens.dense(12px);
         padding-right: Tokens.dense(12px);
         padding-bottom: Tokens.dense(8px);
         spacing: Tokens.dense(4px);
-        Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; vertical-alignment: center; width: 52px; }
-        for c in PaletteState.colors: Swatch {
-            hex: c.hex;
-            fill: c.fill;
-            current: InspectorState.color;
-            pick(hex) => { InspectorState.recolor(hex); root.done(); }
+        Text { text: "Colour"; color: Tokens.ink-muted; font-size: 12px; }
+        // A narrow dock takes them in two lines.
+        FlexboxLayout {
+            spacing: Tokens.dense(4px);
+            for c in PaletteState.colors: Swatch {
+                hex: c.hex;
+                fill: c.fill;
+                current: InspectorState.color;
+                pick(hex) => { InspectorState.recolor(hex); root.done(); }
+            }
         }
-        Rectangle { horizontal-stretch: 1; }
     }
     // Where the selected objects' asset is stored, or the
     // Place tool's picked asset.
