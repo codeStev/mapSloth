@@ -65,8 +65,13 @@ impl Session {
     /// it was `old_width` wide, is `new_width` now), e.g. the tool panel
     /// opened: the view moves with it, so the map stays where it is on
     /// screen – unless the map's left edge was in view and the panel would
-    /// hide it.
+    /// hide it. A map nothing was done with since it was fitted is fitted
+    /// into the new area instead.
     pub fn map_area_moved(&mut self, old_left: f64, old_width: f64, new_left: f64, new_width: f64) {
+        if self.just_fitted {
+            self.camera = None;
+            return;
+        }
         let map_width = self.document.scene().size.x;
         let Some(camera) = self.camera.as_mut() else {
             return;
