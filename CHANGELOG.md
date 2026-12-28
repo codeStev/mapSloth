@@ -83,6 +83,12 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - **Enter** creates the map in the New map dialog.
 - Android: the library no longer stalls the screen while many thumbnails arrive.
 - Android tablets: **Back** closes the panel at the right before it leaves the map.
+- **Small objects move** when you drag them; the drag used to grab a corner handle and shrink them. Inside a small selection the handles now give way.
+- **Clicking a room's first point again always closes it**, also where that point had snapped away from the click; the same goes for floors and paths.
+- A terrain sheet moved down under all objects is still shown as the one being painted (it said *The ground*).
+- Switching to another tool **finishes the wall, path or floor being drawn** (one undo step) instead of dropping it.
+- Recolourable textures without a colour look the same on the map as in the export: floors, walls, paths and terrain showed them grey, but were exported red.
+- With **Lights** on, a dark level without any lights is shown dark, too.
 - Android: **Choose packs…** and **Choose mods…** no longer close the app on a device without a file picker; they say so and name the other way.
 - A new collection named like a map (`….slothmap`) no longer **overwrites that map**. File names get the right ending, and a name that turns out to be taken asks before replacing.
 - **Esc in a text field** leaves the field and keeps what was typed; it used to throw a note's text away and left the shortcuts dead. In the library's search, too, the tools' keys work again after Esc.
@@ -92,12 +98,6 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - Android 11 and older: the map no longer hides the app bar and the tools around it.
 - Android: the map keeps being drawn when the window changes between the phone's and the tablet's layout (foldables, split screen); it used to freeze.
 - Android: the open legend no longer covers the selection's buttons on a phone; where it has no room, it scrolls.
-- **Small objects move** when you drag them; the drag used to grab a corner handle and shrink them. Inside a small selection the handles now give way.
-- **Clicking a room's first point again always closes it**, also where that point had snapped away from the click; the same goes for floors and paths.
-- A terrain sheet moved down under all objects is still shown as the one being painted (it said *The ground*).
-- Switching to another tool **finishes the wall, path or floor being drawn** (one undo step) instead of dropping it.
-- Recolourable textures without a colour look the same on the map as in the export: floors, walls, paths and terrain showed them grey, but were exported red.
-- With **Lights** on, a dark level without any lights is shown dark, too.
 - Android: **fingers draw again after a pen was used**. They move the map only while the pen is in use; **View › Only the pen draws** keeps fingers from drawing altogether.
 - Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
