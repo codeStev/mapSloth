@@ -61,13 +61,15 @@ fn draw(ui: &MainWindow, s: &mut State) {
         s.session.map_area_moved(old, s.map_size.x, left, w);
     }
     s.map_left = Some(left);
-    s.map_size = Point::new(w.max(1.0), h.max(1.0));
+    let size = Point::new(w.max(1.0), h.max(1.0));
+    let resized = size != s.map_size;
+    s.map_size = size;
     // The first frame creates the camera; overlays placed in screen
     // coordinates (handles, note markers) need one refresh after that,
-    // and after the view moved with the map area.
+    // and after the map area moved or changed its size.
     let first = s.session.camera().is_none();
     let _ = s.camera();
-    if first || moved {
+    if first || moved || resized {
         crate::refresh(ui, s);
     }
     // The map area starts right of the tools and the tool panel, below the menu bar.

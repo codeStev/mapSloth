@@ -466,6 +466,11 @@ export component TextField inherits Rectangle {
     out property <bool> has-focus: input.has-focus;
     callback edited(string);
     callback accepted(string);
+    // Goes on typing here, replacing what the field says.
+    public function take-over() {
+        input.focus();
+        input.select-all();
+    }
     height: Tokens.control-h;
     min-width: 40px;
     border-radius: Tokens.radius-sm;
@@ -628,6 +633,8 @@ export component SpinBox inherits Rectangle {
     in property <int> maximum: 100;
     in-out property <int> value;
     callback edited(int);
+    // Enter was pressed; `value` holds what was typed.
+    callback accepted(int);
     height: Tokens.control-h;
     min-width: 64px;
     border-radius: Tokens.radius-sm;
@@ -655,7 +662,7 @@ export component SpinBox inherits Rectangle {
                 input-type: InputType.number;
                 color: Tokens.ink;
                 vertical-alignment: center;
-                accepted => { root.set(self.text.to-float()); }
+                accepted => { root.set(self.text.to-float()); root.accepted(root.value); }
                 changed has-focus => { if !self.has-focus { root.set(self.text.to-float()); } }
             }
         }

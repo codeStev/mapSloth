@@ -83,6 +83,8 @@ export component AssetBrowser inherits HorizontalLayout {
     in property <float> import-share;
     // Scroll position of the grid (0 = top).
     in-out property <length> scroll <=> grid.scroll;
+    // Why the grid is empty (empty: it isn't).
+    in property <string> note;
     // Browse tree: whether it is open, its rows and the active filters.
     in-out property <bool> browse-open;
     in property <[FilterRow]> filter-rows;
@@ -202,6 +204,7 @@ export component AssetBrowser inherits HorizontalLayout {
                 changed(v) => { root.thumb-size = round(v) * 1px; }
             }
         }
+        if root.note != "": Caption { text: root.note; }
         grid := TileGrid {
             vertical-stretch: 1;
             rows: root.rows;

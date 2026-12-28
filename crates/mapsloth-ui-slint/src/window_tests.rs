@@ -1472,6 +1472,24 @@ fn a_collection_shows_beside_the_map_and_its_rows_switch_maps() {
         c.invoke_rename("The war".into());
         settle_drawn(app);
         assert!(shows(app, "The war"));
+        // A new category waits for its name: what is typed replaces it.
+        window.click("Add to the collection");
+        window.click("New category");
+        settle_drawn(app);
+        let tool = app.state.borrow().session.active_tool().map(|t| t.id);
+        for key in ["D", "o", "n", "g"]
+            .map(Into::into)
+            .into_iter()
+            .chain([Key::Return.into()])
+        {
+            let key: slint::SharedString = key;
+            let window = app.ui.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: key.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: key });
+        }
+        settle_drawn(app);
+        assert!(rows(app).contains(&row("Dong", false)), "{:?}", rows(app));
+        assert_eq!(app.state.borrow().session.active_tool().map(|t| t.id), tool);
         // The export dialog takes this map or all of them.
         window.command("package");
         settle_drawn(app);

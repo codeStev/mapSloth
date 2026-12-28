@@ -529,6 +529,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     hosted::show(ui, state);
     document_state.set_darkness_index(edit::shown_darkness(state));
     library_state.set_filter_summary(state.session.filters().summary().into());
+    library_state.set_asset_note(state.session.library_note().into());
     let count = state.grid.count();
     library_state
         .set_asset_count(format!("{count} asset{}", if count == 1 { "" } else { "s" }).into());
