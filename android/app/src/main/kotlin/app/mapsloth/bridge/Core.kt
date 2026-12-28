@@ -552,8 +552,7 @@ class Core(
     }
 
     private fun refresh(light: Boolean = false) {
-        title = session.title()
-        openPath = session.openPath()
+        refreshMap()
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()
@@ -611,6 +610,12 @@ class Core(
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled
+    }
+
+    /** Which map is open. */
+    private fun refreshMap() {
+        title = session.title()
+        openPath = session.openPath()
     }
 
     /** The mods and the tools they add, when they changed. */
