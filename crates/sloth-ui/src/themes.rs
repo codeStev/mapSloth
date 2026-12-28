@@ -139,7 +139,13 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .filter_map(|p| {
                 let id = p.file_stem()?.to_string_lossy().into_owned();
-                Some((id, fs::read_to_string(&p).ok()?))
+                match fs::read_to_string(&p) {
+                    Ok(json) => Some((id, json)),
+                    Err(e) => {
+                        problems.push(format!("Theme {id} can't be read: {e}"));
+                        None
+                    }
+                }
             })
             .collect();
         own.sort();
@@ -164,9 +170,13 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
                 } else {
                     base.clone()
                 };
-                let unknown: Vec<&String> = own.keys().filter(|k| !base.contains_key(*k)).collect();
+                let unknown: Vec<&str> = own
+                    .keys()
+                    .filter(|k| !base.contains_key(*k))
+                    .map(String::as_str)
+                    .collect();
                 if !unknown.is_empty() {
-                    problems.push(format!("Theme {id}: unknown tokens {unknown:?}"));
+                    problems.push(format!("Theme {id}: unknown tokens {}", unknown.join(", ")));
                 }
                 // The map doesn't follow the theme: its overlays' canvas
                 // tokens stay as they are (ADR-0063).
@@ -190,7 +200,7 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
                     tokens,
                 });
             }
-            Err(e) => problems.push(format!("Theme {id}: {e}")),
+            Err(e) => problems.push(format!("Theme {id} can't be read: {e}")),
         }
     }
     (themes, problems)

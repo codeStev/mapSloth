@@ -74,6 +74,8 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 
 ### Fixed
 - **Stamps at hand:** the Stamp tool opens the library on its **Stamps** tab (tools that use assets on **Assets**), the picked stamp is marked there, and a stamp saved with the Select tool is picked when you switch to the Stamp tool. A name typed for a new stamp is saved by the button only: leaving the field used to save a stamp of its own.
+- **Plainer messages:** opening a map says how many of its assets are missing from the library; a relay, server or network share that can't be reached is told in plain words instead of system errors; a print that doesn't fit says what to change.
+- The **View menu** says which of your own theme files can't be read, and why; they used to be left out without a word.
 - The **command search** (Ctrl+K, on Android *Find a command…*) finds the themes, on the desktop also the density, and *Add a level below*.
 - A note **without a title** is listed as “Untitled” instead of as an empty row.
 - The **print preview** draws the grid as thin as it is on paper.

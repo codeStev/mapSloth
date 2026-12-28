@@ -444,7 +444,7 @@ impl MapSloth {
         listener: Arc<dyn Listener>,
         device: Arc<dyn Device>,
     ) -> Result<Arc<Self>, StartError> {
-        let (mut look, problems) = Look::new(Path::new(&dirs.themes));
+        let mut look = Look::new(Path::new(&dirs.themes));
         let dirs = mapsloth_wiring::Dirs {
             data: dirs.data.into(),
             config: dirs.config.into(),
@@ -529,7 +529,7 @@ impl MapSloth {
                 viewport: GlViewport::default(),
                 gl_ready: false,
                 view_size: Point::new(1.0, 1.0),
-                trouble: (!problems.is_empty()).then(|| problems.join("; ")),
+                trouble: None,
                 snap_mode,
                 switches,
                 pointed_at: None,
@@ -1040,6 +1040,12 @@ impl MapSloth {
     /// The themes to choose from, "Follow the system" first.
     pub fn themes(&self) -> Vec<ThemeRow> {
         self.state().look.rows()
+    }
+
+    /// What is wrong with the user's own theme files (`Themes`), a line
+    /// each; shown below the themes.
+    pub fn theme_problems(&self) -> Vec<String> {
+        self.state().look.problems().to_vec()
     }
 
     /// The theme shown; `system_dark` is the system's mode, for

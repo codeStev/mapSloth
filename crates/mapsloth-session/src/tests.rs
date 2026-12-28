@@ -404,7 +404,7 @@ impl Importer for OtherImporter {
 pub(crate) struct Fixture {
     pub(crate) session: Session,
     pub(crate) ids: SequentialIdGenerator,
-    repository: Arc<MemorySceneRepository>,
+    pub(crate) repository: Arc<MemorySceneRepository>,
     pub(crate) recovery: Arc<MemoryRecoveryStore>,
     /// The map collections.
     pub(crate) collections: Arc<SharedCollections>,

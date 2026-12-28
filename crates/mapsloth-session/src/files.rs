@@ -10,6 +10,7 @@ use mapsloth_application::{
     autosave,
     document::{Document, SaveError, new_scene_of},
     ports::Recovery,
+    vtt_check,
 };
 use mapsloth_domain::geometry::Point;
 use mapsloth_plugin_api::{DocumentError, Importer};
@@ -226,7 +227,7 @@ impl Session {
         // Unsaved changes of a map set aside aren't lost to its file.
         if let Some(aside) = self.take_aside(path) {
             self.show_aside(aside);
-            let status = format!("Opened {}", path.display());
+            let status = self.opened(path);
             self.set_status(status.clone());
             return Ok(status);
         }
@@ -237,9 +238,24 @@ impl Session {
             }
         })?;
         self.set_document(document);
-        let status = format!("Opened {}", path.display());
+        let status = self.opened(path);
         self.set_status(status.clone());
         Ok(status)
+    }
+
+    /// "Opened …" for the map just opened from `path`, and how many of its
+    /// images the library lacks: they show as placeholders.
+    pub(crate) fn opened(&self, path: &Path) -> String {
+        let missing = (self.ports.open_library)().map_or(0, |library| {
+            let known = |h: &_| !matches!(library.asset(h), Ok(None));
+            vtt_check::missing_assets(self.document.scene(), &known).len()
+        });
+        let note = match missing {
+            0 => String::new(),
+            1 => " – 1 asset is missing from the library: import its pack".into(),
+            n => format!(" – {n} assets are missing from the library: import their packs"),
+        };
+        format!("Opened {}{note}", path.display())
     }
 
     /// Opens another tool's map as a new, unsaved map; what couldn't be

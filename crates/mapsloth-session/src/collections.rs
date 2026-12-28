@@ -607,7 +607,7 @@ impl Session {
         match self.fetch(path) {
             Ok(next) => {
                 self.switch_to(next);
-                self.set_status(format!("Opened {}", path.display()));
+                self.set_status(self.opened(path));
             }
             Err(e) => {
                 self.look_for_maps();

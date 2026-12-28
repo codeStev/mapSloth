@@ -1,6 +1,6 @@
 //! The Foundry REST API relay's HTTP interface (ADR-0073).
 
-use std::{sync::Arc, time::Duration};
+use std::{io::ErrorKind, sync::Arc, time::Duration};
 
 use mapsloth_image_encoding::base64;
 use mapsloth_plugin_api::{Connection, LinkError, World};
@@ -118,9 +118,7 @@ impl<'a> Relay<'a> {
         for (k, v) in query {
             request = request.query(*k, *v);
         }
-        let mut response = request
-            .call()
-            .map_err(|e| LinkError::Connect(e.to_string()))?;
+        let mut response = request.call().map_err(|e| unreachable(&e))?;
         let status = response.status().as_u16();
         let json = response
             .headers()
@@ -132,7 +130,7 @@ impl<'a> Relay<'a> {
             .with_config()
             .limit(ANSWER_LIMIT)
             .read_to_vec()
-            .map_err(|e| LinkError::Connect(e.to_string()))?;
+            .map_err(|e| unreachable(&e))?;
         if (200..300).contains(&status) && !json {
             return Ok(body);
         }
@@ -199,16 +197,43 @@ impl<'a> Relay<'a> {
     }
 }
 
+/// Why the relay can't be reached, in the user's words.
+pub(super) fn unreachable(error: &ureq::Error) -> LinkError {
+    let kind = match error {
+        ureq::Error::Io(e) => Some(e.kind()),
+        _ => None,
+    };
+    LinkError::Connect(match (error, kind) {
+        (_, Some(ErrorKind::ConnectionRefused)) => {
+            "nothing answers at this address. Is the relay running, and is the port right?".into()
+        }
+        (ureq::Error::HostNotFound, _) => {
+            "there is no server with this name. Check the address and your network".into()
+        }
+        (ureq::Error::Timeout(_), _) | (_, Some(ErrorKind::TimedOut)) => {
+            "it didn't answer in time".into()
+        }
+        (_, Some(ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable)) => {
+            "there is no way to it from this network".into()
+        }
+        (_, Some(ErrorKind::ConnectionReset | ErrorKind::UnexpectedEof)) => {
+            "it broke off the connection. Does the address start with the right http:// or https://?"
+                .into()
+        }
+        _ => error.to_string(),
+    })
+}
+
 /// The JSON of a relay answer, or why it failed.
 fn answer(result: Result<Response<Body>, ureq::Error>) -> Result<Value, LinkError> {
-    let mut response = result.map_err(|e| LinkError::Connect(e.to_string()))?;
+    let mut response = result.map_err(|e| unreachable(&e))?;
     let status = response.status().as_u16();
     let text = response
         .body_mut()
         .with_config()
         .limit(ANSWER_LIMIT)
         .read_to_string()
-        .map_err(|e| LinkError::Connect(e.to_string()))?;
+        .map_err(|e| unreachable(&e))?;
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     let error = value["error"]
         .as_str()

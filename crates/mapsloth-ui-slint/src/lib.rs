@@ -322,7 +322,6 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         settings,
         printer,
     };
-    let status = "Select (1): click/drag objects. Place (2): click to place. Pan (3) or right/middle drag. Scroll: zoom. Fill (4), Wall (5), Door (6), Light (7), Note (8).".to_string();
     let mut session = Session::with_new_map(
         SessionPorts {
             repository,
@@ -361,7 +360,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         hover: None,
         autosave_seconds: 30,
         kept_settings: None,
-        status,
+        status: String::new(),
         assets,
         grid,
         browse,
@@ -420,12 +419,17 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
             Ok(loaded) => settings::apply(&ui, &mut s, &loaded),
             Err(e) => s.status = e.to_string(),
         }
+        // What there is to know from starting outlasts the tool's hint.
+        let said = std::mem::take(&mut s.status);
         hosted::start(&ui, &mut s);
         intents::send(
             &ui,
             &mut s,
             mapsloth_session::Intent::SearchAssets(String::new()),
         );
+        if !said.is_empty() {
+            s.status = said;
+        }
     }
     // Before the window shows: restoring may replace the document.
     autosave::offer_restore(&ui, &mut state.borrow_mut());
