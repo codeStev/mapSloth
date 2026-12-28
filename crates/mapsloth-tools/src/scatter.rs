@@ -2,7 +2,10 @@
 //! rotation, size and mirroring onto the target layer; Shift-drag removes
 //! copies of them, like Shift erases in every brush. A drag is one undo step.
 
-use mapsloth_application::scatter::{self, Rng, Scatter};
+use mapsloth_application::{
+    scatter::{self, Rng, Scatter},
+    selection::SelectionColor,
+};
 use mapsloth_domain::{
     color::{Appearance, Color},
     geometry::Point,
@@ -254,6 +257,11 @@ impl Tool for ScatterTool {
             Some(i) => format!("A colour recolours list entry {}", i + 1),
             None => "A colour is for assets added next".into(),
         })
+    }
+
+    fn color_shown(&self, _view: &ToolView) -> Option<SelectionColor> {
+        let (_, color) = self.selected.and_then(|i| self.mix.get(i))?;
+        Some(SelectionColor::One(*color))
     }
 
     fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {

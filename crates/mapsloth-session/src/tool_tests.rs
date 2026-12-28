@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mapsloth_application::selection::Element;
+use mapsloth_application::selection::{Element, SelectionColor};
 use mapsloth_domain::{
     color::Color,
     door::DoorSound,
@@ -350,6 +350,8 @@ fn colours_and_wheels_the_tool_does_not_take_go_elsewhere() {
         ["mapsloth.select:Some(Color { r: 255, g: 0, b: 0, a: 255 })"]
     );
     assert_eq!(f.session.color(), red, "for new objects");
+    let marked = f.look(|session, view| session.palette_color(view));
+    assert_eq!(marked, SelectionColor::One(red), "marked in the palette");
     let wheel = Intent::ToolWheel {
         delta: 1.0,
         modifiers: Modifiers::default(),

@@ -124,8 +124,10 @@ class Core(
     /** The palette's swatches (the session's, the desktop's too). */
     val palette: List<String> by lazy { session.palette() }
 
-    /** The palette colour new colourable objects get (`null`: assets' own). */
-    var color by mutableStateOf<uniffi.mapsloth_session.Color?>(null)
+    /** The colour marked in the palette: new objects', or that of what the tool colours. */
+    var color by mutableStateOf<uniffi.mapsloth_session.SelectionColor>(
+        uniffi.mapsloth_session.SelectionColor.Nothing,
+    )
         private set
 
     /** What picking a colour does now. */
@@ -599,7 +601,7 @@ class Core(
         drafting = session.drafting()
         panel = session.panel()
         file = session.fileView()
-        color = session.color()
+        color = session.paletteColor()
         paletteHint = session.paletteHint()
         selectionColor = session.selectionColor()
         val finds = session.paletteRevision()

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use mapsloth_application::camera::Camera;
+use mapsloth_application::{camera::Camera, selection::SelectionColor};
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
@@ -360,6 +360,15 @@ impl Session {
             1 => "A colour recolours the selected object and new ones".into(),
             n => format!("A colour recolours the {n} selected objects and new ones"),
         }
+    }
+
+    /// The colour marked in the palette: that of what the tool colours,
+    /// else the one new objects get.
+    pub fn palette_color(&self, cx: &ViewContext) -> SelectionColor {
+        self.tools
+            .active
+            .and_then(|i| self.tools.list[i].color_shown(&self.view(cx)?))
+            .unwrap_or(SelectionColor::One(self.color))
     }
 
     /// Every tool's options worth keeping, for the settings file.

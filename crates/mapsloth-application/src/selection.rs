@@ -403,11 +403,16 @@ pub fn selection_color(
     selection: &Selection,
     assets: &dyn AssetLookup,
 ) -> SelectionColor {
-    let mut colors = selection
-        .ids()
-        .iter()
-        .filter_map(|id| scene.object(*id))
-        .filter_map(|o| palette_color(o, assets));
+    let objects = selection.ids().iter().filter_map(|id| scene.object(*id));
+    colors_of(objects, assets)
+}
+
+/// The colour of those of `objects` that take one from the palette.
+pub fn colors_of<'a>(
+    objects: impl Iterator<Item = &'a PlacedObject>,
+    assets: &dyn AssetLookup,
+) -> SelectionColor {
+    let mut colors = objects.filter_map(|o| palette_color(o, assets));
     match colors.next() {
         None => SelectionColor::Nothing,
         Some(first) if colors.all(|c| c == first) => SelectionColor::One(first),

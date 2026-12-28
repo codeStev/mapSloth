@@ -8,7 +8,7 @@ use mapsloth_session::{Arrange, DARKNESS, Intent, Side, darkness_index};
 use slint::ComponentHandle;
 
 use crate::{
-    MainWindow, Shared, State, action,
+    MainWindow, Shared, State, action, color_wheel,
     generated::{
         DocumentState, EditState, InspectorState, MapState, PaletteState, ToolState, ViewState,
     },
@@ -172,13 +172,34 @@ pub fn show_selection_color(ui: &MainWindow, s: &State) {
     let color = look(ui, s, |session, view| session.selection_color(view));
     ui.global::<InspectorState>()
         .set_color_shown(color != SelectionColor::Nothing);
-    ui.global::<InspectorState>().set_color(
-        match color {
-            SelectionColor::One(c) => c.map(Color::to_hex).unwrap_or_default(),
-            SelectionColor::Mixed | SelectionColor::Nothing => "mixed".into(),
-        }
-        .into(),
-    );
+    ui.global::<InspectorState>()
+        .set_color(marked(color).into());
+}
+
+/// The swatch marked for `color`: "" for the assets' own colours, "mixed"
+/// (no swatch) for several or none.
+fn marked(color: SelectionColor) -> String {
+    match color {
+        SelectionColor::One(c) => c.map(Color::to_hex).unwrap_or_default(),
+        SelectionColor::Mixed | SelectionColor::Nothing => "mixed".into(),
+    }
+}
+
+/// The colour marked in the library's palette, on the wheel if it isn't
+/// one of the swatches.
+pub fn show_palette_color(ui: &MainWindow, s: &State) {
+    let color = look(ui, s, |session, view| session.palette_color(view));
+    ui.global::<PaletteState>()
+        .set_current(marked(color).into());
+    color_wheel::show_current(ui, one(color));
+}
+
+/// The one colour `color` is, if it is one.
+pub fn one(color: SelectionColor) -> Option<Color> {
+    match color {
+        SelectionColor::One(c) => c,
+        SelectionColor::Mixed | SelectionColor::Nothing => None,
+    }
 }
 
 /// The darkness menu's entry for the map's darkness.

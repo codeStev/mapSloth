@@ -5,7 +5,7 @@
 use mapsloth_session::domain::color::Color;
 use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, SharedString};
 
-use crate::{MainWindow, Shared, State, action, generated::PaletteState};
+use crate::{MainWindow, Shared, State, action, edit, generated::PaletteState, intents::look};
 
 /// Side of the wheel image in pixels (drawn at 200 px, sharp on HiDPI).
 const SIDE: u32 = 400;
@@ -59,10 +59,11 @@ fn parse(text: &str) -> Option<Color> {
 pub fn show_current(ui: &MainWindow, color: Option<Color>) {
     let palette_state = ui.global::<PaletteState>();
     let hex = color.map(Color::to_hex).unwrap_or_default();
-    let custom = !palette_state
-        .get_colors()
-        .iter()
-        .any(|p| p.hex == hex.as_str());
+    let custom = color.is_some()
+        && !palette_state
+            .get_colors()
+            .iter()
+            .any(|p| p.hex == hex.as_str());
     palette_state.set_custom_current(custom);
     if let Some(c) = color.filter(|_| custom) {
         palette_state.set_custom_fill(slint::Color::from_argb_u8(c.a, c.r, c.g, c.b));
@@ -73,7 +74,8 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
     let palette_state = ui.global::<PaletteState>();
     palette_state.set_wheel_image(wheel_image());
     palette_state.on_opened(action(ui, state, |ui, s: &mut State| {
-        let (h, sat, v) = s.session.color().unwrap_or(FALLBACK).to_hsv();
+        let color = edit::one(look(ui, s, |session, view| session.palette_color(view)));
+        let (h, sat, v) = color.unwrap_or(FALLBACK).to_hsv();
         show(ui, h, sat, v);
     }));
     let weak = ui.as_weak();

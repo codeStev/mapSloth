@@ -9,7 +9,7 @@ use mapsloth_application::{
     camera::Camera,
     editor::SceneEditor,
     ports::{AssetLookup, DecodedImage, IdGenerator},
-    selection::{Element, Selection},
+    selection::{Element, Selection, SelectionColor},
     snap::{SnapMode, SnapSettings, for_placing},
 };
 use mapsloth_domain::{
@@ -905,6 +905,12 @@ pub trait Tool: Send {
     /// itself; `None`: the host's rule (recolours the selection, and is
     /// the colour of new objects).
     fn color_target(&self, _view: &ToolView) -> Option<String> {
+        None
+    }
+
+    /// The colour of what [`Tool::color_target`] speaks of, marked in the
+    /// palette; `None`: the host's (the colour of new objects).
+    fn color_shown(&self, _view: &ToolView) -> Option<SelectionColor> {
         None
     }
 
