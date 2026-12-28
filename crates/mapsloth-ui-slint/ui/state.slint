@@ -108,6 +108,8 @@ export global ViewState {
     // Themes (ADR-0063): "Follow the system", then the themes; the chosen
     // entry.
     in property <[string]> theme-names;
+    // What is wrong with the user's own theme files; empty if nothing.
+    in property <string> theme-note;
     in property <int> theme-index;
     callback theme-picked(int);
     // Density (ADR-0063): Compact draws gaps and controls smaller.

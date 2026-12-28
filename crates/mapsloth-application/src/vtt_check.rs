@@ -139,17 +139,45 @@ pub fn check(scene: &Scene, in_library: &dyn Fn(&ContentHash) -> bool) -> Readin
                 Target::Elsewhere { .. } => {}
             }
         }
-        used.extend(view.objects.iter().map(|o| o.asset.clone()));
-        used.extend(view.fills.iter().map(|f| f.texture.clone()));
-        used.extend(view.paths.iter().map(|p| p.texture.clone()));
-        let terrains = view
-            .terrain
-            .iter()
-            .chain(view.paints.iter().map(|p| &p.terrain));
-        for t in terrains {
-            used.extend(t.slots.iter().flatten().cloned());
+        add_level_assets(&view, &mut used);
+    }
+    add_map_wide_assets(scene, &mut used);
+    out.assets = used.len();
+    out.missing = used.into_iter().filter(|h| !in_library(h)).collect();
+    out
+}
+
+/// The assets `scene` uses that aren't in the library, sorted.
+pub fn missing_assets(
+    scene: &Scene,
+    in_library: &dyn Fn(&ContentHash) -> bool,
+) -> Vec<ContentHash> {
+    let mut used = BTreeSet::new();
+    for level in scene.levels() {
+        if let Some(view) = level_view(scene, level.id) {
+            add_level_assets(&view, &mut used);
         }
     }
+    add_map_wide_assets(scene, &mut used);
+    used.into_iter().filter(|h| !in_library(h)).collect()
+}
+
+/// Adds what `view`'s own level is drawn with.
+fn add_level_assets(view: &Scene, used: &mut BTreeSet<ContentHash>) {
+    used.extend(view.objects.iter().map(|o| o.asset.clone()));
+    used.extend(view.fills.iter().map(|f| f.texture.clone()));
+    used.extend(view.paths.iter().map(|p| p.texture.clone()));
+    let terrains = view
+        .terrain
+        .iter()
+        .chain(view.paints.iter().map(|p| &p.terrain));
+    for t in terrains {
+        used.extend(t.slots.iter().flatten().cloned());
+    }
+}
+
+/// Adds what walls, doors and portals are drawn with.
+fn add_map_wide_assets(scene: &Scene, used: &mut BTreeSet<ContentHash>) {
     used.extend(scene.walls.iter().filter_map(|w| w.style.clone()));
     // Door and portal images (ADR-0066).
     used.extend(scene.doors.iter().filter_map(|d| d.art.clone()));
@@ -159,9 +187,6 @@ pub fn check(scene: &Scene, in_library: &dyn Fn(&ContentHash) -> bool) -> Readin
             used.extend(t.art.clone());
         }
     }
-    out.assets = used.len();
-    out.missing = used.into_iter().filter(|h| !in_library(h)).collect();
-    out
 }
 
 #[cfg(test)]

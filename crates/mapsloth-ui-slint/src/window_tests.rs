@@ -1790,3 +1790,11 @@ fn print_mode_leaves_the_room_to_the_preview() {
         assert_eq!(app.ui.get_map_height(), height);
     });
 }
+
+#[test]
+fn what_there_is_to_know_at_the_start_outlasts_the_tool_s_hint() {
+    on_ui_thread(|| {
+        let said = window().ui.global::<StatusState>().get_text();
+        assert!(said.starts_with("Your asset library is empty"), "{said}");
+    });
+}

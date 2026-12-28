@@ -369,15 +369,20 @@ pub enum PrintError {
 impl std::fmt::Display for PrintError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PrintError::NothingToPrint => write!(f, "no levels to print"),
+            PrintError::NothingToPrint => write!(f, "No levels to print: choose at least one"),
             PrintError::DoesNotFit { back, needed } => write!(
                 f,
-                "the {} needs {:.0} × {:.0} mm, larger than the result size",
+                "The {} needs {:.0} × {:.0} mm, more than the poster size chosen. Choose a \
+                 larger size or “Suggested”, or the scale “Fit to poster”",
                 if *back { "back" } else { "front" },
                 needed.width,
                 needed.height
             ),
-            PrintError::NoPaperFits => write!(f, "the levels don't fit on any of the paper sizes"),
+            PrintError::NoPaperFits => write!(
+                f,
+                "The levels don't fit on any of the paper sizes. Choose the scale “Fit to one \
+                 sheet”, or print fewer levels together"
+            ),
             PrintError::Sheets(e) => e.fmt(f),
         }
     }

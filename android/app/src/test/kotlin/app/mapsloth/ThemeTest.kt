@@ -5,6 +5,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -56,6 +57,7 @@ class ThemeTest {
         File(folder, "Themes/mine.json").writeText(
             """{"name": "Mine", "base": "dark", "color": {"tokens": [{"name": "panel", "value": "#102030"}]}}""",
         )
+        File(folder, "Themes/broken.json").writeText("{")
         val core = testCore(files, folder)
         var panel = Color.Unspecified
         compose.setContent {
@@ -66,6 +68,7 @@ class ThemeTest {
         }
         for (tag in listOf("new-map", "create-map", "view")) compose.onNodeWithTag(tag).performClick()
         assertEquals("the default", MOSS_DARK, core.look.colors(dark = true))
+        compose.onNodeWithTag("theme-problem").performScrollTo().assertTextContains("broken", substring = true)
         for ((id, color) in listOf("parchment-light" to 0xFFEFE2C4, "mine" to 0xFF102030)) {
             compose.onNodeWithTag("theme:$id").performScrollTo().performClick()
             compose.waitForIdle()

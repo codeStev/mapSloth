@@ -2,6 +2,7 @@ package app.mapsloth.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +77,14 @@ private fun ViewEntries(core: Core, open: Boolean, onClose: () -> Unit) {
                 onClick = { core.look.choose(theme.id) },
                 modifier = Modifier.testTag("theme:${theme.id}"),
                 trailingIcon = { RadioButton(selected = theme.chosen, onClick = null) },
+            )
+        }
+        for (problem in core.look.problems) {
+            Text(
+                problem,
+                Modifier.testTag("theme-problem").widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
             )
         }
     }

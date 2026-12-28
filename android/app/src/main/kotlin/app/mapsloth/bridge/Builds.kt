@@ -117,7 +117,7 @@ class Builds(private val source: BuildSource, private val io: CoroutineDispatche
         try {
             found = withContext(io) { source.list() }
         } catch (e: IOException) {
-            problem = "Couldn't get the list: ${e.message}"
+            problem = "Couldn't get the list: ${e.reason()}"
         }
     }
 
@@ -130,7 +130,7 @@ class Builds(private val source: BuildSource, private val io: CoroutineDispatche
         try {
             source.install(withContext(io) { source.download(build) { progress = it } })
         } catch (e: IOException) {
-            problem = "Couldn't download it: ${e.message}"
+            problem = "Couldn't download it: ${e.reason()}"
         } finally {
             loading = null
         }
