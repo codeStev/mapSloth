@@ -1,6 +1,7 @@
 package app.mapsloth
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -113,9 +114,13 @@ class CollectionPanelTest {
     @Test
     fun aPackedCollectionUnpacksIntoAFolderOfItsOwn() {
         newMap("gate")
+        core.send(Intent.AddLevel(below = false))
+        compose.waitForIdle()
+        compose.onNodeWithTag("collection-unsaved").performScrollTo().assertIsDisplayed()
         press("pack-collection")
         compose.onNodeWithTag("save-confirm").performClick()
         compose.waitForIdle()
+        assertEquals(1, core.activities.list.first().files.size)
         press("open-collection")
         val packed = "pick-collection:Campaign (packed)"
         compose.waitUntil { compose.onAllNodesWithTag(packed).fetchSemanticsNodes().isNotEmpty() }

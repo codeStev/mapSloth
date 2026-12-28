@@ -21,7 +21,9 @@ use mapsloth_domain::{
 };
 
 use crate::{
-    After, Context, Event, FileFilter, PathRequest, Pending, Session, file_names,
+    After, Context, Event, FileFilter, PathRequest, Pending, Session,
+    activity::{Kind, Outcome},
+    file_names,
     files::{COLLECTION_EXTENSION as EXTENSION, MAP_EXTENSION, map_filter},
 };
 
@@ -378,6 +380,7 @@ impl Session {
             return;
         }
         let all = open.collection.maps().len();
+        let title = format!("Share: {}", stem(&open.path));
         match self
             .ports
             .collections
@@ -396,7 +399,9 @@ impl Session {
                 if unsaved > 0 {
                     status += &format!(" – {} as last saved", maps_text(unsaved));
                 }
-                self.set_status(status);
+                // Told as an activity, which can hand the file on.
+                let task = self.begin(Kind::Other, title, "Packing the maps…".into());
+                self.end(task, Outcome::Done(status, vec![to]));
             }
             Err(e) => self.fail(
                 "Could not pack the collection",

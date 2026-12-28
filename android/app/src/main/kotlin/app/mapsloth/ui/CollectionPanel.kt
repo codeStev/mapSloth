@@ -175,6 +175,14 @@ private fun Whole(view: CollectionView, onExport: () -> Unit, send: (Intent) -> 
         send(Intent.SaveAllMaps)
     }
     Wide("Share as one file…", tag = "pack-collection") { send(Intent.PackCollection) }
+    if (unsaved > 0) {
+        Text(
+            "Shared and exported maps go in as last saved: save them all first.",
+            Modifier.testTag("collection-unsaved"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
     Wide("Export all maps…", tag = "package-collection", onClick = onExport)
     Wide("Open collection…", tag = "open-collection") { send(Intent.OpenCollection) }
     Wide("New collection…", tag = "new-collection") { send(Intent.NewCollection) }
