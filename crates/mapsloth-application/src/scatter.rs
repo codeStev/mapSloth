@@ -6,7 +6,7 @@ use std::f64::consts::TAU;
 use mapsloth_domain::{
     color::Appearance,
     command::{Command, CommandError, CompositeCommand, RemoveObjectCommand},
-    geometry::{Point, Transform},
+    geometry::{Point, Rect, Transform},
     id::LayerId,
     scene::ContentHash,
 };
@@ -50,9 +50,24 @@ pub struct Scatter {
     pub scale_jitter: f64,
 }
 
+/// How much of the circle lies on the map, in square cells (sampled).
+fn area_inside(map: &Rect, center: Point, radius: f64) -> f64 {
+    const SAMPLES: i32 = 24;
+    let step = 2.0 * radius / f64::from(SAMPLES);
+    let along = |i: i32| (f64::from(i) + 0.5) * step - radius;
+    let (mut circle, mut inside) = (0, 0);
+    for (x, y) in (0..SAMPLES).flat_map(|i| (0..SAMPLES).map(move |j| (along(i), along(j)))) {
+        if x.hypot(y) <= radius {
+            circle += 1;
+            inside += i32::from(map.contains(Point::new(center.x + x, center.y + y)));
+        }
+    }
+    TAU / 2.0 * radius * radius * f64::from(inside) / f64::from(circle.max(1))
+}
+
 /// Places copies of the assets in `mix` (each with its appearance; one
 /// picked at random per copy) under the brush until it reaches its density,
-/// keeping copies apart (by about their size). Copies of any asset in the
+/// keeping copies apart (by about their size) and on the map. Copies of any asset in the
 /// mix count towards the density. Returns how many it placed. Within a
 /// transaction, a drag is one undo step.
 pub fn scatter(
@@ -71,7 +86,8 @@ pub fn scatter(
         let size = assets.base_size(asset);
         size.x.max(size.y).max(0.1) * 0.6
     };
-    let area = std::f64::consts::PI * brush.radius * brush.radius;
+    let map = Rect::spanning(Point::default(), editor.scene().size);
+    let area = area_inside(&map, brush.center, brush.radius);
     let wanted = (brush.density * area).round() as usize;
     let near = |editor: &SceneEditor, p: Point, d: f64| {
         editor
@@ -96,7 +112,7 @@ pub fn scatter(
             brush.center.x + angle.cos() * distance,
             brush.center.y + angle.sin() * distance,
         );
-        if near(editor, p, spacing(asset)) > 0 {
+        if !map.contains(p) || near(editor, p, spacing(asset)) > 0 {
             continue;
         }
         let factor = 1.0 + (rng.unit() * 2.0 - 1.0) * brush.scale_jitter;
@@ -162,6 +178,28 @@ mod tests {
             assert!((0.0..1.0).contains(&v));
             assert_eq!(v, b.unit());
         }
+    }
+
+    #[test]
+    fn copies_stay_on_the_map_and_no_denser_at_its_edge() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let map = Rect::spanning(Point::default(), doc.scene().size);
+        let layer = doc.scene().layers[0].id;
+        let brush = Scatter {
+            center: Point::new(0.0, 10.0),
+            radius: 5.0,
+            density: 1.0,
+            scale_jitter: 0.0,
+        };
+        let mix = [(asset(), Appearance::default())];
+        let mut rng = Rng::new(3);
+        let editor = doc.editor_mut();
+        scatter(editor, layer, &mut ids, &NoAssets, &mix, brush, &mut rng).unwrap();
+        let objects = &doc.scene().objects;
+        assert!(objects.iter().all(|o| map.contains(o.transform.position)));
+        // Half of the circle's 79 cells are on the map.
+        assert!((10..=42).contains(&objects.len()), "{}", objects.len());
     }
 
     #[test]
