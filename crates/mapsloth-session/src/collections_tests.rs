@@ -14,6 +14,7 @@ use mapsloth_domain::{
 };
 
 use super::{tests::Fixture, *};
+use crate::files::with_extension;
 
 const FILE: &str = "/maps/campaign.slothcollection";
 
@@ -455,7 +456,7 @@ fn a_name_completed_to_a_taken_one_asks_before_replacing() {
 #[test]
 fn a_file_gets_its_ending_and_keeps_the_dots_of_its_name() {
     let named = |name: &str| {
-        crate::files::with_extension(name.into(), "slothmap")
+        with_extension(name.into(), "slothmap")
             .display()
             .to_string()
     };
