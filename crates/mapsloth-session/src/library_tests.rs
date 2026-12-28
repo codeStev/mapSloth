@@ -124,6 +124,25 @@ fn only_the_newest_search_is_shown_from_the_top() {
 }
 
 #[test]
+fn an_empty_library_says_what_narrows_it() {
+    let mut f = fixture();
+    let (n, ..) = search(&mut f, Intent::SearchAssets("crate".into()));
+    f.session.assets_found(n, vec![asset('a')]);
+    assert_eq!(f.session.library_note(), "", "it shows something");
+    search(&mut f, Intent::LibraryForTool(true));
+    let (n, ..) = search(&mut f, Intent::SelectTool("mapsloth.terrain".into()));
+    f.session.assets_found(n, Vec::new());
+    assert_eq!(
+        f.session.library_note(),
+        "Nothing found. Narrowed by the search “crate”, “For this tool” (terrain)."
+    );
+    search(&mut f, Intent::LibraryForTool(false));
+    let (n, ..) = search(&mut f, Intent::SearchAssets(String::new()));
+    f.session.assets_found(n, Vec::new());
+    assert_eq!(f.session.library_note(), "", "nothing narrows it");
+}
+
+#[test]
 fn for_this_tool_follows_the_active_tool() {
     let mut f = fixture();
     let (_, query, _) = search(&mut f, Intent::LibraryForTool(true));

@@ -231,7 +231,7 @@ fn packs_asking_not_to_be_read_are_listed_once_and_never_refused() {
         }]
     );
     f.send(Intent::Answer(Answer::ImportRestricted(false)));
-    assert_eq!(status(&mut f), "Import cancelled");
+    assert_eq!(status(&mut f), "", "a line would outlast the next import");
     assert!(f.session.activities().is_empty(), "it never began");
     assert!(!f.session.importing());
     f.send(Intent::ImportPacks);
