@@ -10,7 +10,7 @@ use mapsloth_domain::{
     geometry::{Point, Rect},
     id::{LevelId, PortalId},
     portal::{Anchor, Target, Trigger},
-    scene::{ContentHash, Scene},
+    scene::ContentHash,
 };
 use mapsloth_plugin_api::{
     AssetItem, Click, Cursor, Drops, Handled, Panel, PanelEvent, PointerEvent, PointerPhase, Shape,
@@ -25,26 +25,6 @@ const TRIGGERS: [(Trigger, &str); 3] = [
     (Trigger::Interact, "On interaction"),
     (Trigger::Gm, "GM only"),
 ];
-
-/// Where `target` leads, in words.
-fn describe(scene: &Scene, target: &Target) -> String {
-    match target {
-        Target::None => "Not linked yet".into(),
-        Target::Here(Anchor { level: Some(l), .. }) if *l != scene.level.id => {
-            let name = scene
-                .levels()
-                .into_iter()
-                .find(|i| i.id == *l)
-                .map_or_else(|| "another level".to_string(), |i| format!("“{}”", i.name));
-            format!("Leads to the target area on {name}")
-        }
-        Target::Here(_) => "Leads to the other area on this map".into(),
-        Target::Elsewhere { label, file, .. } => match file {
-            Some(f) => format!("Leads to “{label}” in {f}"),
-            None => format!("Leads to “{label}” in another map"),
-        },
-    }
-}
 
 /// Draws portals.
 #[derive(Debug, Default)]
@@ -89,6 +69,14 @@ impl PortalTool {
     /// An area was dragged: the first is the entrance, the second the target.
     fn dragged(&mut self, cx: &mut ToolContext, rect: Rect) {
         if rect.max.x - rect.min.x < 0.1 || rect.max.y - rect.min.y < 0.1 {
+            return;
+        }
+        // A target on the entrance would send whoever arrives off again.
+        if let Some((entrance, from)) = self.entrance
+            && from == cx.scene().level.id
+            && entrance.overlaps(&rect)
+        {
+            cx.say("The target area lies on the entrance – drag it somewhere else, or switch the level first for stairs");
             return;
         }
         match self.entrance.take() {
@@ -257,7 +245,7 @@ impl Tool for PortalTool {
                         .position(|t| t.0 == portal.trigger)
                         .unwrap_or_default(),
                 },
-                Widget::Hint(describe(view.scene, &portal.target)),
+                Widget::Hint(portals::leads_to(view.scene, portal)),
                 end_slot("sel-entrance", "Entrance", &portal.anchor, !self.target_end),
             ]);
             if let Target::Here(target) = &portal.target {
@@ -459,6 +447,22 @@ mod tests {
         let portal = h.scene().portals.first().expect("a portal");
         assert!(matches!(portal.target, Target::Here(_)));
         assert_eq!(h.selection.portal(), Some(portal.id));
+    }
+
+    #[test]
+    fn a_target_on_the_entrance_is_refused_on_the_same_level_only() {
+        let mut h = Harness::new();
+        let mut tool = PortalTool::default();
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        h.drag_from(&mut tool, (2.0, 2.0), (4.0, 4.0));
+        assert!(h.scene().portals.is_empty());
+        assert!(tool.drafting(), "the entrance stays");
+        // Stairs: the same spot, a level up.
+        levels::add_level(&mut h.editor, &mut h.ids, "Upstairs").unwrap();
+        let other = h.scene().levels().last().unwrap().id;
+        levels::switch_level(&mut h.editor, other).unwrap();
+        h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
+        assert_eq!(h.scene().portals.len(), 1);
     }
 
     #[test]
