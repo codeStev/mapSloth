@@ -114,11 +114,15 @@ impl Tool for NoteTool {
     fn key(&mut self, cx: &mut ToolContext, key: ToolKey) -> Handled {
         let dragging =
             matches!(&self.gesture, Some(Gesture::Grab { click, .. }) if click.dragged());
-        if key != ToolKey::Escape || !(dragging || self.typing) {
+        if key != ToolKey::Escape {
+            return Handled::No;
+        }
+        if !dragging {
+            // What was typed stays (Ctrl+Z takes it back).
+            self.finish_typing(cx);
             return Handled::No;
         }
         self.gesture = None;
-        self.typing = false;
         cancel(cx)
     }
 
@@ -282,6 +286,19 @@ mod tests {
         assert_eq!(h.scene().note(id).unwrap().title, "Trap");
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().note(id).unwrap().title, "");
+    }
+
+    #[test]
+    fn escape_keeps_what_was_typed() {
+        let mut h = Harness::new();
+        let mut tool = NoteTool::default();
+        h.click(&mut tool, 2.0, 2.0);
+        let id = h.selection.note().unwrap();
+        h.panel_event(&mut tool, text("read-aloud", "You hear a click"));
+        tool.key(&mut h.cx(), ToolKey::Escape);
+        assert_eq!(h.scene().note(id).unwrap().read_aloud, "You hear a click");
+        assert!(h.editor.undo().unwrap(), "one undo step");
+        assert_eq!(h.scene().note(id).unwrap().read_aloud, "");
     }
 
     #[test]

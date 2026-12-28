@@ -13,6 +13,12 @@ export component Shortcuts inherits FocusScope {
     callback palette();
 
     key-pressed(event) => {
+        // In a field, Esc leaves it (what was typed stays); only the next one
+        // is the map's.
+        if (event.text == Key.Escape && !self.has-focus) {
+            self.focus();
+            return accept;
+        }
         if (event.text == Key.Escape && LibraryState.located-shown) {
             LibraryState.located-shown = false;
             return accept;
