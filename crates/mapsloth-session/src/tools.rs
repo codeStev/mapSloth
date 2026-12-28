@@ -95,6 +95,12 @@ pub(crate) struct Tools {
     generation: Option<u64>,
     /// The last pointer was a finger (pick distances a finger's size).
     pub(crate) finger: bool,
+    /// The pointer is down.
+    pub(crate) pressed: bool,
+    /// Where on the map it was put down or lifted last.
+    pub(crate) touched: Option<Point>,
+    /// How much of the map area's right went to a panel since.
+    pub(crate) covered: f64,
     /// The UI is a touch UI: tools word their texts for it (ADR-0109).
     pub(crate) touch: bool,
 }
@@ -104,6 +110,9 @@ impl Tools {
         Self {
             list,
             finger: false,
+            pressed: false,
+            touched: None,
+            covered: 0.0,
             touch: false,
             active: None,
             recent: Vec::new(),
@@ -641,7 +650,14 @@ impl Session {
             pressure: input.pressure,
             kind: input.kind,
         };
+        if matches!(input.phase, PointerPhase::Press | PointerPhase::Release) {
+            self.tools.pressed = input.phase == PointerPhase::Press;
+            self.tools.touched = Some(event.world);
+        }
         self.run(index, cx, |tool, tcx| tool.pointer(tcx, &event));
+        if input.phase == PointerPhase::Release {
+            self.uncover(cx.view_size.x);
+        }
         Handled::Yes
     }
 

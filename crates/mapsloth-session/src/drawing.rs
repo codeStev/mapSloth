@@ -19,6 +19,8 @@ use crate::Session;
 
 /// Room (logical pixels) kept between the map area's edge and the map's.
 const MAP_MARGIN: f64 = 8.0;
+/// Room (logical pixels) between what was touched and a panel opening over it.
+const TOUCH_MARGIN: f64 = 64.0;
 /// Longest side of the levels-below image, in pixels.
 const BELOW_SIDE: f64 = 4096.0;
 /// Pixels per cell at most for it (more doesn't show at usual zoom levels).
@@ -88,6 +90,24 @@ impl Session {
             && width + 2.0 * MAP_MARGIN <= new_width
         {
             camera.center.x -= (MAP_MARGIN - edge) / camera.zoom;
+        }
+        // What was just touched stays in view, once the pointer is up.
+        self.tools.covered += old_left + old_width - new_left - new_width;
+        if !self.tools.pressed {
+            self.uncover(new_width);
+        }
+    }
+
+    /// Moves the view (`width` wide) as far as what was touched last lies
+    /// under a panel that opened over its place at the right.
+    pub(crate) fn uncover(&mut self, width: f64) {
+        let covered = std::mem::take(&mut self.tools.covered);
+        let (Some(camera), Some(at)) = (self.camera.as_mut(), self.tools.touched) else {
+            return;
+        };
+        let x = (at.x - camera.center.x) * camera.zoom + width / 2.0;
+        if covered > 0.0 && x > width - TOUCH_MARGIN && x <= width + covered {
+            camera.center.x += (x - width + TOUCH_MARGIN) / camera.zoom;
         }
     }
 
