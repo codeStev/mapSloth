@@ -476,6 +476,11 @@ impl Tool for StampTool {
         }
     }
 
+    fn picked_prefab(&self) -> Option<&str> {
+        let (index, _) = self.picked.as_ref()?;
+        self.list.get(*index).map(|p| p.key.as_str())
+    }
+
     fn color_target(&self, _view: &ToolView) -> Option<String> {
         self.part
             .map(|_| "A colour recolours the chosen asset in the stamp".into())
@@ -847,7 +852,7 @@ mod tests {
         save_and_pick(&mut h, &store, &mut tool, "Crate");
         assert_eq!(tool.list.len(), 1);
         assert!(
-            tool.picked.is_some() && tool.preview.is_some(),
+            tool.picked_prefab().is_some() && tool.preview.is_some(),
             "picked in the library"
         );
         h.click(&mut tool, 10.5, 10.5);

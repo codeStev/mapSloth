@@ -79,6 +79,9 @@ impl Tool for Probe {
     fn takes_prefabs(&self) -> bool {
         self.prefabs
     }
+    fn keeps_objects(&self) -> bool {
+        self.prefabs
+    }
     fn activate(&mut self, _: &mut ToolContext) {
         self.note("activate");
     }
@@ -95,6 +98,10 @@ impl Tool for Probe {
         if key == ToolKey::Escape && self.panel {
             cx.say("Draft dropped");
             return Handled::Yes;
+        }
+        // The Select tool saves the selection as a stamp.
+        if key == ToolKey::Delete {
+            *cx.saved_prefab = Some("crate".into());
         }
         if key == ToolKey::Enter {
             *cx.preview_door = Some(DoorId(7));
@@ -145,6 +152,9 @@ impl Tool for Probe {
     }
     fn restore(&mut self, settings: &ToolSettings) {
         self.kept = settings.clone();
+    }
+    fn asset_category(&self) -> &str {
+        if self.takes_assets { "objects" } else { "" }
     }
     fn panel_event(&mut self, _: &mut ToolContext, event: &PanelEvent) {
         self.note(format!("{event:?}"));
@@ -452,6 +462,49 @@ fn a_stamp_picked_in_the_stamp_tool_stays_there() {
         taken(&log),
         ["mapsloth.stamp:prefab barrel"],
         "not switched to again"
+    );
+}
+
+/// The tabs the library was asked to show: whether it is the Stamps tab.
+fn tabs(events: &[Event]) -> Vec<bool> {
+    let shown = |e: &Event| match e {
+        Event::ShowStamps(shown) => Some(*shown),
+        _ => None,
+    };
+    events.iter().filter_map(shown).collect()
+}
+
+#[test]
+fn the_library_shows_the_tab_the_tool_picks_from() {
+    let (mut f, _) = fixture();
+    let mut chosen = |id: &str| tabs(&f.send(Intent::SelectTool(id.into())));
+    assert_eq!(chosen("mapsloth.stamp"), [true]);
+    assert_eq!(chosen(SELECT_TOOL), [], "it picks nothing: the tab stays");
+    assert_eq!(chosen("mapsloth.place"), [false]);
+}
+
+#[test]
+fn a_stamp_just_saved_is_picked_when_the_stamp_tool_comes_up() {
+    let picks = |select: Option<ObjectId>| {
+        let (mut f, log) = fixture();
+        f.send(Intent::ToolKey(ToolKey::Delete));
+        taken(&log);
+        if let Some(id) = select {
+            f.session.selection_mut().set([id]);
+        }
+        f.send(Intent::SelectTool("mapsloth.stamp".into()));
+        let picked = taken(&log).contains(&"mapsloth.stamp:prefab crate".to_string());
+        f.send(Intent::SelectTool(SELECT_TOOL.into()));
+        taken(&log);
+        f.send(Intent::SelectTool("mapsloth.stamp".into()));
+        let again = taken(&log).contains(&"mapsloth.stamp:prefab crate".to_string());
+        (picked, again)
+    };
+    assert_eq!(picks(None), (true, false), "once");
+    assert_eq!(
+        picks(Some(ObjectId(9))),
+        (false, false),
+        "something else is selected: that is what gets saved next"
     );
 }
 

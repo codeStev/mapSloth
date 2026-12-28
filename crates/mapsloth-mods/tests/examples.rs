@@ -105,7 +105,7 @@ impl Harness {
 
     fn with<R>(&mut self, f: impl FnOnce(&mut ToolContext) -> R) -> R {
         let target_layer = self.scene().layers.first().map(|l| l.id);
-        let (mut door, mut sound) = (None, None);
+        let (mut door, mut sound, mut prefab) = (None, None, None);
         f(&mut ToolContext {
             editor: &mut self.editor,
             selection: &mut self.selection,
@@ -126,6 +126,7 @@ impl Harness {
             status: &mut self.status,
             preview_door: &mut door,
             preview_sound: &mut sound,
+            saved_prefab: &mut prefab,
         })
     }
 

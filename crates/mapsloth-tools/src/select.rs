@@ -190,13 +190,14 @@ impl SelectTool {
         let Some(StampStore(store)) = &self.stamps else {
             return;
         };
-        if let Some((_, prefab)) = self.stamp_form.save(cx, store.as_ref()) {
+        if let Some((key, prefab)) = self.stamp_form.save(cx, store.as_ref()) {
             cx.say(format!(
-                "Saved stamp “{}” ({} objects, {} lights) – pick it in the library's Stamps tab to place it",
+                "Saved stamp “{}” ({} objects, {} lights) – switch to the Stamp tool to place it",
                 prefab.name,
                 prefab.objects.len(),
                 prefab.lights.len()
             ));
+            *cx.saved_prefab = Some(key);
         }
     }
 
@@ -206,7 +207,7 @@ impl SelectTool {
             return Vec::new();
         }
         self.stamp_form
-            .widgets("A selected light comes along. Stamps are placed with the Stamp tool.")
+            .widgets("A selected light comes along. The Stamp tool places it.")
     }
 }
 
@@ -1064,6 +1065,7 @@ mod tests {
         assert_eq!(list[0].name, "Crates");
         assert_eq!(store.load(&list[0].key).unwrap().objects.len(), 2);
         assert_eq!(h.selection.ids(), &[a, b], "the selection stays");
+        assert_eq!(h.saved_prefab.as_ref(), Some(&list[0].key), "for Stamp");
         // Without a store (e.g. a plugin host without one) it isn't offered.
         assert!(!has_save(&SelectTool::default(), &h));
     }

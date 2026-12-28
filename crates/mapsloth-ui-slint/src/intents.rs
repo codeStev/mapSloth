@@ -11,7 +11,7 @@ use slint::ComponentHandle;
 use crate::{
     MainWindow, State, browse, files,
     generated::{LibraryState, MapState, ToolState, ViewState},
-    printers, sound, theme, vtt,
+    printers, sound, stamps, theme, vtt,
 };
 
 /// How close (logical pixels) other objects' edges attract.
@@ -70,6 +70,7 @@ pub fn look<R>(ui: &MainWindow, s: &State, f: impl FnOnce(&Session, &ViewContext
 pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
     let generation = s.session.document().generation();
     let handled = with_session(ui, s, |session, cx| session.dispatch(intent, cx));
+    let mut stamps_tab = None;
     loop {
         let mut answer = None;
         while let Some(event) = s.session.next_event() {
@@ -77,6 +78,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
                 Event::PrintReady(file) => printers::print(ui, file),
                 Event::LibraryImported => s.assets.forget_sizes(),
+                Event::ShowStamps(shown) => stamps_tab = Some(shown),
                 Event::WindowCommand(name) if theme::run(ui, s, &name) => {}
                 event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),
@@ -90,6 +92,9 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
     s.after_session(generation);
     show_tool(ui, s);
     show_library(ui, s);
+    if let Some(shown) = stamps_tab {
+        stamps::show_tab(ui, s, shown);
+    }
     handled
 }
 

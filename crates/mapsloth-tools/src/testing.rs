@@ -36,6 +36,7 @@ pub struct Harness {
     pub preview_door: Option<DoorId>,
     /// The door sound the tool asked to hear.
     pub preview_sound: Option<DoorSound>,
+    pub saved_prefab: Option<String>,
     pub modifiers: Modifiers,
     /// The pen's pressure in the next events (`None`: a mouse).
     pub pressure: Option<f32>,
@@ -146,6 +147,7 @@ impl Harness {
             status: String::new(),
             preview_door: None,
             preview_sound: None,
+            saved_prefab: None,
             modifiers: Modifiers::default(),
             pressure: None,
             kind: PointerKind::Mouse,
@@ -207,6 +209,7 @@ impl Harness {
             status: &mut self.status,
             preview_door: &mut self.preview_door,
             preview_sound: &mut self.preview_sound,
+            saved_prefab: &mut self.saved_prefab,
         }
     }
 

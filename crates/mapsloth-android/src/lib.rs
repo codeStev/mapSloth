@@ -216,6 +216,8 @@ pub struct StampsView {
     pub shown: Vec<Stamp>,
     /// How many there are.
     pub total: u32,
+    /// The key of the one being placed.
+    pub picked: Option<String>,
 }
 
 /// The export dialog: what there is to choose, what the choice writes.
@@ -681,6 +683,7 @@ impl MapSloth {
         StampsView {
             shown: state.session.stamps_shown().into_iter().cloned().collect(),
             total: state.session.stamp_total() as u32,
+            picked: state.session.stamp_picked().map(str::to_owned),
         }
     }
 

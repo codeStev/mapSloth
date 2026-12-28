@@ -26,6 +26,8 @@ export global LibraryState {
     in property <[AssetRow]> stamp-rows;
     in property <int> stamp-count;
     in property <int> stamp-total;
+    // The stamp being placed (its key).
+    in property <string> selected-stamp;
     in-out property <string> stamp-query;
     callback search-stamps(string);
     callback stamp-columns(int);
@@ -136,6 +138,7 @@ export component LibraryDock inherits Rectangle {
             rows: LibraryState.stamp-rows;
             count: LibraryState.stamp-count;
             total: LibraryState.stamp-total;
+            selected: LibraryState.selected-stamp;
             query <=> LibraryState.stamp-query;
             thumb-size <=> LibraryState.thumb-size;
             columns(n) => { LibraryState.stamp-columns(n); }

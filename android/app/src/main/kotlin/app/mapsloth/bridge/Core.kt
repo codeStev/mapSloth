@@ -543,6 +543,7 @@ class Core(
                 pictures.clear()
                 thumbnails++
             }
+            event is Event.ShowStamps -> shelf.stampsTab = event.v1
             event is Event.WindowCommand -> window(event.v1)
             event is Event.PreviewSound -> sounds.preview(event.v1)
             event is Event.PrintReady -> ports.outputs.printer.print(File(event.v1.file), event.v1.printPaper())

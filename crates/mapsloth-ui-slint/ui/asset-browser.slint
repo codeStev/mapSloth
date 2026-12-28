@@ -229,6 +229,8 @@ export component StampBrowser inherits HorizontalLayout {
     // Stamps found, and stamps in all.
     in property <int> count;
     in property <int> total;
+    // The stamp being placed.
+    in property <string> selected;
     // The search text (kept while the tab is hidden).
     in-out property <string> query;
     in-out property <length> thumb-size: 80px;
@@ -289,6 +291,7 @@ export component StampBrowser inherits HorizontalLayout {
         }
         TileGrid {
             rows: root.rows;
+            selected: root.selected;
             thumb-size: root.thumb-size;
             columns(n) => { root.columns(n); }
             pick(key) => { root.pick(key); }
