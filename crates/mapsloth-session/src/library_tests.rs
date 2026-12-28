@@ -1,9 +1,13 @@
 //! Scenarios of searching and narrowing the library, picking assets and
 //! dragging them onto the map.
 
+use std::path::Path;
+
 use mapsloth_application::{
     document::new_scene,
-    ports::{AssetFacets, AssetQuery, AssetSummary, FacetCount, PrefabStore, TagSet},
+    ports::{
+        AssetFacets, AssetQuery, AssetSummary, FacetCount, PrefabStore, SceneRepository, TagSet,
+    },
     testing::EmptyAssetLibrary,
 };
 use mapsloth_domain::{
@@ -13,7 +17,7 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{Handled, PointerEvent, Tool, ToolContext};
 
-use crate::{FileRow, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
+use crate::{Answer, FileRow, Intent, PLACE_TOOL, SELECT_TOOL, tests::Fixture};
 
 /// A tool with a library category that may work with picked assets.
 struct Kind {
@@ -505,4 +509,24 @@ fn tag_sets_open_and_a_single_tag_or_category_filters() {
     let (_, query, _) = search(&mut f, Intent::PickFilter("c:objects".into()));
     assert_eq!(query.category.as_deref(), Some("objects"));
     assert_eq!(f.session.filters().summary(), "objects · [FA] Rugs");
+}
+
+#[test]
+fn opening_a_map_tells_how_many_of_its_assets_are_missing() {
+    let mut f = fixture();
+    let mut scene = prefab(&mut f, "Hall", 3);
+    let path = Path::new("/maps/hall.slothmap");
+    let mut opened = |scene: &Scene| {
+        f.repository.save(scene, path).unwrap();
+        f.send(Intent::OpenMap);
+        f.send(Intent::Answer(Answer::Path(Some(path.into()))));
+        f.session.take_status().unwrap()
+    };
+    assert_eq!(
+        opened(&scene),
+        "Opened /maps/hall.slothmap – 1 asset is missing from the library: import its pack",
+        "one asset, however often it is used"
+    );
+    scene.objects.clear();
+    assert_eq!(opened(&scene), "Opened /maps/hall.slothmap");
 }
