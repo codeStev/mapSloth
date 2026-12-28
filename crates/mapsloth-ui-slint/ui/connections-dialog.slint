@@ -111,7 +111,9 @@ export component ConnectionsDialog inherits PopupWindow {
                         wrap: word-wrap;
                     }
                 }
-                if ConnectionState.note != "": Text {
+                // Room for what is said, so that the buttons stay put.
+                if ConnectionState.index >= 0 || ConnectionState.note != "": Text {
+                    min-height: 48px;
                     text: ConnectionState.note;
                     color: Tokens.ink-muted;
                     font-size: 12px;

@@ -3,6 +3,7 @@
 
 import { Button, Heading, Icon, IconButton, MenuSurface, Tokens } from "@sloth-ui/components.slint";
 import { CheckRow } from "types.slint";
+import { EscapeScope } from "widgets.slint";
 
 export global ChecklistState {
     // The rows and how many need a look; opening it checks again, a row's
@@ -19,38 +20,41 @@ export component Checklist inherits PopupWindow {
 
     width: 390px;
     close-policy: close-on-click-outside;
-    MenuSurface {
-        VerticalLayout {
-            padding: Tokens.dense(10px);
-            spacing: Tokens.dense(8px);
-            HorizontalLayout {
-                Heading { text: "Ready for the VTT?"; horizontal-stretch: 1; }
-                IconButton { glyph: "✕"; label: "Close"; clicked => { root.close(); root.done(); } }
-            }
-            Text { text: "Every level, everything an export needs."; color: Tokens.ink-muted; font-size: 12px; }
-            for ck[i] in ChecklistState.rows: Rectangle {
-                border-radius: Tokens.radius-md;
-                background: Tokens.raised;
+    EscapeScope {
+        escape => { root.close(); root.done(); }
+        MenuSurface {
+            VerticalLayout {
+                padding: Tokens.dense(10px);
+                spacing: Tokens.dense(8px);
                 HorizontalLayout {
-                    padding: Tokens.dense(8px);
-                    spacing: Tokens.dense(8px);
-                    VerticalLayout {
-                        alignment: start;
-                        Icon {
-                            icon: ck.state == 1 ? "M12 3l10 18H2zM12 10v5M12 18h.01" : ck.state == 0 ? "M4 12l5 5L20 6" : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v6M12 7.5h.01";
-                            color: ck.state == 1 ? Tokens.torch : ck.state == 0 ? Tokens.moss : Tokens.rune;
-                            size: 16px;
+                    Heading { text: "Ready for the VTT?"; horizontal-stretch: 1; }
+                    IconButton { glyph: "✕"; label: "Close"; clicked => { root.close(); root.done(); } }
+                }
+                Text { text: "Every level, everything an export needs."; color: Tokens.ink-muted; font-size: 12px; }
+                for ck[i] in ChecklistState.rows: Rectangle {
+                    border-radius: Tokens.radius-md;
+                    background: Tokens.raised;
+                    HorizontalLayout {
+                        padding: Tokens.dense(8px);
+                        spacing: Tokens.dense(8px);
+                        VerticalLayout {
+                            alignment: start;
+                            Icon {
+                                icon: ck.state == 1 ? "M12 3l10 18H2zM12 10v5M12 18h.01" : ck.state == 0 ? "M4 12l5 5L20 6" : "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v6M12 7.5h.01";
+                                color: ck.state == 1 ? Tokens.torch : ck.state == 0 ? Tokens.moss : Tokens.rune;
+                                size: 16px;
+                            }
                         }
-                    }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: Tokens.dense(2px);
-                        Text { text: ck.title; color: Tokens.ink; font-size: 12px; font-weight: 600; wrap: word-wrap; }
-                        if ck.detail != "": Text { text: ck.detail; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
-                    }
-                    if ck.action != "": VerticalLayout {
-                        alignment: center;
-                        Button { text: ck.action; clicked => { ChecklistState.action(i); } }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: Tokens.dense(2px);
+                            Text { text: ck.title; color: Tokens.ink; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                            if ck.detail != "": Text { text: ck.detail; color: Tokens.ink-muted; font-size: 11px; wrap: word-wrap; }
+                        }
+                        if ck.action != "": VerticalLayout {
+                            alignment: center;
+                            Button { text: ck.action; clicked => { ChecklistState.action(i); } }
+                        }
                     }
                 }
             }
