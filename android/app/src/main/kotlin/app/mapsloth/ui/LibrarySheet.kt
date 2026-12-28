@@ -295,10 +295,10 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
     if (assets.isEmpty()) {
         Text(
             if (core.shelf.empty) {
-                "Your asset library is empty. Import ▾ takes packs from Documents/MapSloth, any other folder or a " +
-                    "network share, and folders of images."
+                "Your asset library is empty. Import packs from Documents/MapSloth, any other folder or a " +
+                    "network share, or a folder of images."
             } else {
-                "Nothing found."
+                library?.note.orEmpty().ifEmpty { "Nothing found." }
             },
             Modifier.padding(top = 24.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -315,8 +315,7 @@ private fun AssetGrid(core: Core, library: LibraryView?, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(assets, key = { it.hash }) { asset ->
-            // Asked again when thumbnails arrive (decoded in the background).
-            val image = remember(asset.hash, core.thumbnails) { core.thumbnail(asset.hash)?.bitmap() }
+            val image by rememberThumbnail(core, asset.hash)
             LibraryTile(
                 "asset:${asset.hash}",
                 asset.name,

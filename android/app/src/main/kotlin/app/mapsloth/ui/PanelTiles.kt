@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,9 +102,7 @@ private fun Tile(core: Core, item: AssetItem, modifier: Modifier, onPick: () -> 
 /** The asset's picture, a "+", or what an empty entry says. */
 @Composable
 private fun TileContent(core: Core, item: AssetItem, color: Color?) {
-    val thumb = item.asset?.let { hash ->
-        remember(hash, core.thumbnails) { core.thumbnail(hash)?.bitmap() }
-    }
+    val thumb = item.asset?.let { hash -> rememberThumbnail(core, hash).value }
     when {
         thumb != null -> Image(thumb, contentDescription = item.caption, Modifier.size(52.dp))
         item.adds -> Text("+", style = MaterialTheme.typography.titleLarge)
@@ -113,7 +110,8 @@ private fun TileContent(core: Core, item: AssetItem, color: Color?) {
             item.empty,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
-            maxLines = 2,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -286,6 +286,7 @@ private fun RowScope.PanelsBesideMap(core: Core, window: MapWindow) {
     // One panel at the right, so the map keeps its room.
     val shown = Modifier.width(360.dp).fillMaxHeight()
     val right = window.right
+    BackHandler(enabled = right != null) { window.right = null }
     if (right != null) {
         ShownPanel(core, window, right, shown)
     } else if (parts != null && parts.selected.isNotEmpty()) {

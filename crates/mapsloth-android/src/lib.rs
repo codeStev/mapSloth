@@ -178,6 +178,9 @@ pub struct LibraryView {
     pub for_tool: bool,
     /// Only the assets picked lately.
     pub recent: bool,
+    /// Why it shows nothing: what it is narrowed to (empty: it shows some,
+    /// or nothing narrows it).
+    pub note: String,
     /// The picked asset's hash.
     pub picked: Option<String>,
     /// The browse filters in effect, in words (empty: none).
@@ -660,6 +663,7 @@ impl MapSloth {
             top: state.library_top,
             for_tool: s.library_for_tool(),
             recent: s.library_recent(),
+            note: s.library_note(),
             picked: s.picked_asset().map(|h| h.as_str().to_string()),
             filters: s.filters().summary(),
             browse: s.filter_rows(),
