@@ -88,6 +88,7 @@ fun PaletteRow(
     modifier: Modifier = Modifier,
 ) {
     val one = (current as? SelectionColor.One)?.v1
+    val own = current is SelectionColor.One && one == null
     Column(modifier.testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (hex in swatches) {
@@ -95,7 +96,7 @@ fun PaletteRow(
                 Swatch(color.ui(), on = one == color, label = hex) { onPick(color) }
             }
             // The assets' own colours: a struck-through swatch.
-            Swatch(null, on = current is SelectionColor.One && one == null, label = "The assets' own colours") { onPick(null) }
+            Swatch(null, on = own, label = "The assets' own colours") { onPick(null) }
             // Any colour: the wheel (with the current one if it's none of these).
             val custom = one?.takeIf { c -> swatches.none { colorOf(it) == c } }
             WheelSwatch(custom, one, onPick)
