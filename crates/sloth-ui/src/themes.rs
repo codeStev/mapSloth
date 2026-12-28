@@ -170,9 +170,13 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
                 } else {
                     base.clone()
                 };
-                let unknown: Vec<&String> = own.keys().filter(|k| !base.contains_key(*k)).collect();
+                let unknown: Vec<&str> = own
+                    .keys()
+                    .filter(|k| !base.contains_key(*k))
+                    .map(String::as_str)
+                    .collect();
                 if !unknown.is_empty() {
-                    problems.push(format!("Theme {id}: unknown tokens {unknown:?}"));
+                    problems.push(format!("Theme {id}: unknown tokens {}", unknown.join(", ")));
                 }
                 // The map doesn't follow the theme: its overlays' canvas
                 // tokens stay as they are (ADR-0063).

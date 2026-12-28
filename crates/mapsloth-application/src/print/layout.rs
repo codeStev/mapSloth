@@ -380,8 +380,8 @@ impl std::fmt::Display for PrintError {
             ),
             PrintError::NoPaperFits => write!(
                 f,
-                "The levels don't fit on any of the paper sizes. Choose the scale “Fit to poster” \
-                 or a smaller one"
+                "The levels don't fit on any of the paper sizes. Choose the scale “Fit to one \
+                 sheet”, or print fewer levels together"
             ),
             PrintError::Sheets(e) => e.fmt(f),
         }
