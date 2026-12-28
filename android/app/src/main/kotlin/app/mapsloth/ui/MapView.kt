@@ -9,8 +9,10 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerButtons
@@ -89,9 +91,7 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
     val palm = remember { Palm() }
     val focus = LocalFocusManager.current
     val held = LocalWindowInfo.current
-    DisposableEffect(core) {
-        onDispose { core.redraw = {} }
-    }
+
     // A pointer for the tool: where, and for a pen its pressure and end.
     fun tool(phase: PointerPhase, change: PointerInputChange, at: Offset = change.position, button: Boolean = false) =
         core.pointer(input(phase, change, Point(at.x / density, at.y / density), button, held.keyboardModifiers))
@@ -137,16 +137,34 @@ fun MapView(core: Core, modifier: Modifier = Modifier) {
                 }
             },
     ) {
-        AndroidView(factory = { context ->
+        MapSurface(core, density)
+    }
+}
+
+/** The surface the renderer draws into. */
+@Composable
+private fun MapSurface(core: Core, density: Double) {
+    // The phone's and the tablet's layout have a map each: on a change the
+    // new one is there before the old one goes, which must leave it alone.
+    val own = remember(core) { mutableStateOf<(() -> Unit)?>(null) }
+    DisposableEffect(core) {
+        onDispose { if (core.redraw === own.value) core.redraw = null }
+    }
+    AndroidView(
+        factory = { context ->
             GLSurfaceView(context).apply {
                 setEGLContextClientVersion(3)
                 preserveEGLContextOnPause = true
                 setRenderer(Renderer(core, density) { requestRender() })
                 renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
-                core.redraw = { requestRender() }
+                own.value = { requestRender() }
+                core.redraw = own.value
             }
-        })
-    }
+        },
+        // Without this, older Androids (11) cut the hole for it over the
+        // bars around the map, too.
+        modifier = Modifier.clipToBounds(),
+    )
 }
 
 /**
