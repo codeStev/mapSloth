@@ -153,7 +153,7 @@ impl Module {
     pub fn failed(&self, e: &wasmtime::Error) -> ModError {
         let why = match e.downcast_ref::<Trap>() {
             Some(Trap::Interrupt) => "it took too long and was stopped".to_owned(),
-            Some(trap) => trap.to_string(),
+            Some(trap) => format!("it crashed ({trap})"),
             None => e.root_cause().to_string(),
         };
         self.log.write(&format!("Failed: {why}"));
