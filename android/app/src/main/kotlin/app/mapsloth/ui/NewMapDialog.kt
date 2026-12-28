@@ -26,9 +26,13 @@ private const val LARGEST = 1000
 
 private fun cells(typed: String): Int? = typed.trim().toIntOrNull()?.takeIf { it in 1..LARGEST }
 
-/** Asks for a new map's size (the open map's, unless typed otherwise) and starts it ([onCreate] follows). */
+/**
+ * Asks for a new map's size (the open map's, unless typed otherwise) and
+ * starts it ([onCreate] follows). One for the open collection
+ * ([inCollection]) needs a name.
+ */
 @Composable
-fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
+fun NewMapDialog(core: Core, onClose: () -> Unit, inCollection: Boolean = false, onCreate: () -> Unit = {}) {
     var width by remember { mutableStateOf(core.mapInfo?.width?.toString().orEmpty()) }
     var height by remember { mutableStateOf(core.mapInfo?.height?.toString().orEmpty()) }
     var name by remember { mutableStateOf("") }
@@ -49,7 +53,7 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
                     }
                 },
                 Modifier.testTag("create-map"),
-                enabled = x != null && y != null && (!named || isFileName(name)),
+                enabled = x != null && y != null && if (named) isFileName(name) else !inCollection,
             ) { Text("Create") }
         },
         dismiss = { TextButton(onClick = onClose) { Text("Cancel") } },
@@ -62,19 +66,27 @@ fun NewMapDialog(core: Core, onClose: () -> Unit, onCreate: () -> Unit = {}) {
             Side("Width", width, x == null, Modifier.weight(1f).testTag("new-map-width")) { width = it }
             Side("Height", height, y == null, Modifier.weight(1f).testTag("new-map-height")) { height = it }
         }
-        if (core.collection != null) CollectionName(name) { name = it }
+        if (core.collection != null) CollectionName(name, needed = inCollection) { name = it }
     }
 }
 
-/** What a map of the open collection is called, saved beside it; none: a map on its own. */
+/** What a map of the open collection is called, saved beside it; none (unless [needed]): a map on its own. */
 @Composable
-private fun CollectionName(typed: String, onType: (String) -> Unit) {
+private fun CollectionName(typed: String, needed: Boolean, onType: (String) -> Unit) {
     val wrong = typed.isNotBlank() && !isFileName(typed)
     OutlinedTextField(
         value = typed,
         onValueChange = onType,
         label = { Text("In the collection as") },
-        supportingText = { Text(if (wrong) NOT_A_NAME else "Empty: a map on its own") },
+        supportingText = {
+            Text(
+                when {
+                    wrong -> NOT_A_NAME
+                    needed -> "The map's name, also its file's"
+                    else -> "Empty: a map on its own"
+                },
+            )
+        },
         isError = wrong,
         singleLine = true,
         modifier = Modifier.testTag("new-map-name"),

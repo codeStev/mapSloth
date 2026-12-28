@@ -38,6 +38,9 @@ export global CollectionState {
     callback pick(int);
     callback fold(int);
     callback new-map(string, int, int);
+    // The new map was asked for in the collection: it belongs there, so it
+    // needs a name.
+    in-out property <bool> new-needs-name;
     callback add-maps();
     callback add-open();
     callback add-category(string);

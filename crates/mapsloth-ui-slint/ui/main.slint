@@ -93,7 +93,7 @@ export component MainWindow inherits Window {
     // switches (names from the palette's commands).
     callback ui-command(string);
     ui-command(name) => {
-        if name == "new-map" { new-map-dialog.show(); }
+        if name == "new-map" { CollectionState.new-needs-name = false; new-map-dialog.show(); }
         else if name == "open" { DocumentState.open(); }
         else if name == "save" { DocumentState.save(); }
         else if name == "save-as" { DocumentState.save-as(); }
@@ -264,13 +264,13 @@ export component MainWindow inherits Window {
     }
 
     keys := Shortcuts {
-        new-map => { new-map-dialog.show(); }
+        new-map => { CollectionState.new-needs-name = false; new-map-dialog.show(); }
         palette => { root.open-palette(); }
 
         VerticalLayout {
             MenuBar {
                 done => { keys.focus(); }
-                new-map => { new-map-dialog.show(); }
+                new-map => { CollectionState.new-needs-name = false; new-map-dialog.show(); }
                 map-size => { map-size-dialog.show(); }
                 export => { root.open-export(); }
                 export-all => { root.open-export-all(); }
@@ -326,7 +326,7 @@ export component MainWindow inherits Window {
                 }
                 if root.right-shown: RightDock {
                     width: min(LayoutState.right-dock-width, root.right-room);
-                    new-map => { new-map-dialog.show(); }
+                    new-map => { CollectionState.new-needs-name = CollectionState.open; new-map-dialog.show(); }
                     done => { keys.focus(); }
                 }
                 if LayoutState.islands: Rectangle { width: LayoutState.gap; background: Tokens.ground; }
