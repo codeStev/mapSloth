@@ -210,6 +210,23 @@ class PhoneLayoutTest {
     }
 
     @Test
+    fun theTopOfTheMapStaysFreeWhileDrawing() {
+        pickWall()
+        val at = core.screenPoint(15.0, 4.0)
+        compose.onNodeWithTag("map").performTouchInput {
+            click(Offset(at.x.toFloat() * density, at.y.toFloat() * density))
+        }
+        settle()
+        val map = compose.onNodeWithTag("map").getBoundsInRoot()
+        for (button in listOf("cancel", "undo-point", "done")) {
+            val bounds = compose.onNodeWithTag(button).assertIsDisplayed().getBoundsInRoot()
+            assertTrue("$button at $bounds", bounds.top > map.top + map.height * 0.7f)
+        }
+        press("done")
+        compose.onNodeWithTag("cancel").assertDoesNotExist()
+    }
+
+    @Test
     fun onePanelShowsAtATime() {
         pickWall()
         press("levels")

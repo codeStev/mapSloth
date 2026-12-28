@@ -93,8 +93,10 @@ impl Session {
     /// none yet.
     pub fn fitted_camera(&mut self, view_size: Point) -> &mut Camera {
         let scene_size = self.document.scene().size;
-        self.camera
-            .get_or_insert_with(|| Camera::fit(scene_size, view_size))
+        self.camera.get_or_insert_with(|| {
+            self.just_fitted = true;
+            Camera::fit(scene_size, view_size)
+        })
     }
 
     /// Where grid point `world` is in a view of `view_size` logical pixels

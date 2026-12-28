@@ -1650,6 +1650,26 @@ mod tests {
     }
 
     #[test]
+    fn an_untouched_map_is_fitted_again_when_a_panel_goes() {
+        let root = tempfile::tempdir().unwrap();
+        let app = start(root.path());
+        let zoom = || {
+            app.overlay();
+            app.state().session.camera().unwrap().zoom
+        };
+        app.place(0.0, 400.0, 600.0);
+        app.send(Intent::FitView);
+        let small = zoom();
+        app.send(Intent::Poll);
+        app.place(0.0, 800.0, 600.0);
+        let large = zoom();
+        assert!(large > small * 1.5, "{small} to {large}");
+        app.send(Intent::SelectTool("mapsloth.wall".into()));
+        app.place(0.0, 400.0, 600.0);
+        assert_eq!(zoom(), large, "at work, the map stays where it is");
+    }
+
+    #[test]
     fn the_map_area_size_reaches_the_view() {
         // Drawing needs the device's GL (the tablet run checks it).
         let root = tempfile::tempdir().unwrap();
