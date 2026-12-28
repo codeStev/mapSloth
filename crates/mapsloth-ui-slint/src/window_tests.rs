@@ -41,7 +41,7 @@ use mapsloth_session::plugin_api::{
     PanelEvent, PointerEvent, PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder,
     VttLink, VttStructure, Widget, World,
 };
-use slint::platform::{Key, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
     ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
@@ -1713,7 +1713,7 @@ fn escape_leaves_a_field_first_and_keeps_its_text() {
             .expect("the library's search");
         let at = search.absolute_position();
         let position = slint::LogicalPosition::new(at.x + 60.0, at.y + 8.0);
-        let button = slint::platform::PointerEventButton::Left;
+        let button = PointerEventButton::Left;
         let window = app.ui.window();
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
