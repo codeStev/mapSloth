@@ -43,7 +43,7 @@ The tools work as described below. Where the tablet differs, the section says so
 
 ## How every tool works
 - **Click a thing of the tool's kind** to select it (a door, a light, a note); clicking elsewhere makes a new one. Opening a door or switching a light is **O** (or the button in its *Selected* section).
-- **Drawing points** (Wall, Fill, Path, Break): **Enter** or clicking the last point again finishes, clicking the first point closes the shape (Wall, Fill), **Backspace** takes the last point back, **Esc** throws the draft away. What you made stays selected; Backspace or Delete without a draft deletes it.
+- **Drawing points** (Wall, Fill, Path, Break): **Enter** or clicking the last point again finishes, clicking the first point closes the shape (Wall, Fill), **Backspace** takes the last point back, **Esc** throws the draft away. Switching to another tool finishes a wall, floor or path being drawn. What you made stays selected; Backspace or Delete without a draft deletes it.
 - **Esc** cancels what is in progress (a draft, a drag, a stroke); a second Esc leaves the tool for Select. The status bar says so. In a dialog Esc closes it, as its **Close** button does.
 - **Ctrl** toggles snapping while you move or draw. New assets (placed, stamped or dragged from the library) go exactly where you put them; with **Ctrl** they snap to the grid.
 - **Shift in brushes** (Terrain, Liquid, Scatter) does the other thing for one drag: erase instead of paint (or paint while in erase mode); in Scatter, remove copies of the listed assets.

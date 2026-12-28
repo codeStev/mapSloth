@@ -73,6 +73,11 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- **Small objects move** when you drag them; the drag used to grab a corner handle and shrink them. Inside a small selection the handles now give way.
+- **Clicking a room's first point again always closes it**, also where that point had snapped away from the click; the same goes for floors and paths.
+- Switching to another tool **finishes the wall, path or floor being drawn** (one undo step) instead of dropping it.
+- Recolourable textures without a colour look the same on the map as in the export: floors, walls, paths and terrain showed them grey, but were exported red.
+- With **Lights** on, a dark level without any lights is shown dark, too.
 - Android: **fingers draw again after a pen was used**. They move the map only while the pen is in use; **View › Only the pen draws** keeps fingers from drawing altogether.
 - Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
