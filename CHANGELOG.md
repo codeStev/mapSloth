@@ -73,6 +73,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- **Esc** closes the *Map size*, *New map*, *Export map* and *Ready for the VTT?* boxes too, and **drop-down lists** take the arrow keys, Enter and Esc.
+- The **inspector** shows its settings before the levels below it take the room (*Save the selection as a stamp*, *Its layer*), and its **Colour** row shows every swatch.
+- The buttons of the *Export map* and *VTT connections* boxes **stay put** while messages come and go, and the status bar's second line is no longer cut off in the *Compact* density.
 - **Stamps at hand:** the Stamp tool opens the library on its **Stamps** tab (tools that use assets on **Assets**), the picked stamp is marked there, and a stamp saved with the Select tool is picked when you switch to the Stamp tool. A name typed for a new stamp is saved by the button only: leaving the field used to save a stamp of its own.
 - **Plainer messages:** opening a map says how many of its assets are missing from the library; a relay, server or network share that can't be reached is told in plain words instead of system errors; a print that doesn't fit says what to change.
 - The **View menu** says which of your own theme files can't be read, and why; they used to be left out without a word.
