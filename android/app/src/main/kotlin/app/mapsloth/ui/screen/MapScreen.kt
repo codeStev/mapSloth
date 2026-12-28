@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -107,18 +106,27 @@ import uniffi.mapsloth_session.ToolKey
 
 /** What lies on the map: the bar of the draft or the selection, the cards and the hint. */
 @Composable
-private fun BoxScope.OnTheMap(core: Core, window: MapWindow) {
-    if (core.drafting) {
-        DraftBar(core, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
-    } else if (core.selected) {
-        SelectionBar(core, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = 24.dp))
+private fun OnTheMap(core: Core, window: MapWindow) {
+    // Stacked, so on a small map nothing covers the buttons: the cards make
+    // do with the room below them.
+    Column(Modifier.fillMaxSize()) {
+        if (core.drafting) {
+            DraftBar(core, Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
+        } else if (core.selected) {
+            SelectionBar(core, Modifier.padding(start = 24.dp, top = 24.dp))
+        }
+        BottomOfTheMap(core, window, Modifier.weight(1f))
     }
-    // Stacked, so the hint never covers the cards on a narrow map.
+}
+
+/** The cards at the map's bottom left, a phone's status and the hint. */
+@Composable
+private fun BottomOfTheMap(core: Core, window: MapWindow, modifier: Modifier) {
     Column(
-        Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
     ) {
-        MapCards(core)
+        MapCards(core, Modifier.weight(1f, fill = false))
         if (lowScreen()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

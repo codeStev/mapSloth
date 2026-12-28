@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,7 +48,11 @@ fun MapCards(core: Core, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (core.legend.isNotEmpty()) Legend(core.legend, core.legendFolded) { core.legendFolded = !core.legendFolded }
+        if (core.legend.isNotEmpty()) {
+            Legend(core.legend, core.legendFolded, Modifier.weight(1f, fill = false)) {
+                core.legendFolded = !core.legendFolded
+            }
+        }
         core.walls?.let { found ->
             Row(Modifier.card().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { core.send(Intent.NextWallIssue) }, Modifier.testTag("next-wall-issue")) {
@@ -62,11 +68,12 @@ fun MapCards(core: Core, modifier: Modifier = Modifier) {
     }
 }
 
-/** What the colours of the wall and door marks mean (ADR-0072); a tap folds it to its name or opens it. */
+/** What the colours of the wall and door marks mean (ADR-0072); a tap folds it to its name or opens it. It scrolls where it has no room. */
 @Composable
-private fun Legend(rows: List<LegendRow>, folded: Boolean, onFold: () -> Unit) {
+private fun Legend(rows: List<LegendRow>, folded: Boolean, modifier: Modifier, onFold: () -> Unit) {
     Column(
-        Modifier.card().testTag("legend-card").clickable(onClick = onFold).padding(12.dp),
+        modifier.card().testTag("legend-card").clickable(onClick = onFold)
+            .verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(if (folded) "Legend  ▸" else "Legend  ▾", style = MaterialTheme.typography.labelLarge)

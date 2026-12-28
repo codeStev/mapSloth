@@ -74,8 +74,8 @@ class Core(
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** Asks the map view to draw again (set by it). */
-    var redraw: () -> Unit = {}
+    /** Asks the map view to draw again (set by it while it is there). */
+    var redraw: (() -> Unit)? = null
 
     /** Runs a command the session leaves to the window (set by the map screen). */
     var window: (String) -> Unit = {}
@@ -83,6 +83,10 @@ class Core(
     var title by mutableStateOf("")
         private set
     var status by mutableStateOf("")
+        private set
+
+    /** The open map's file; `null` if it was never saved. */
+    var openPath by mutableStateOf<String?>(null)
         private set
 
     /** The tools, in the rail's order. */
@@ -215,7 +219,7 @@ class Core(
     fun show(switches: ViewSwitches) {
         session.setSwitches(switches)
         refresh()
-        redraw()
+        redraw?.invoke()
     }
 
     /** The map's size, grid and darkness, and what can be chosen. */
@@ -300,7 +304,7 @@ class Core(
         }
 
         override fun imagesReady() {
-            redraw()
+            redraw?.invoke()
             main.post { thumbnails++ }
         }
     }
@@ -391,7 +395,7 @@ class Core(
     val builds = Builds(ports.builds)
 
     /** The app's theme. */
-    val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
+    val look = Look(session, redraw = { redraw?.invoke() }, chosen = { refresh() })
 
     /** What a finger on the map does. */
     val touch = Touch(session)
@@ -413,7 +417,7 @@ class Core(
         val done = session.send(intent)
         for (event in done.events) handle(event)
         refresh(light)
-        redraw()
+        redraw?.invoke()
         return done.handled
     }
 
@@ -433,7 +437,7 @@ class Core(
         overlay = session.overlay()
         portals = session.portals()
         notes = session.notes()
-        redraw()
+        redraw?.invoke()
     }
 
     /** A pointer on the map for the active tool (ADR-0103). */
@@ -548,7 +552,7 @@ class Core(
     }
 
     private fun refresh(light: Boolean = false) {
-        title = session.title()
+        refreshMap()
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()
@@ -606,6 +610,12 @@ class Core(
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled
+    }
+
+    /** Which map is open. */
+    private fun refreshMap() {
+        title = session.title()
+        openPath = session.openPath()
     }
 
     /** The mods and the tools they add, when they changed. */

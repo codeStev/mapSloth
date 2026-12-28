@@ -41,7 +41,7 @@ use mapsloth_session::plugin_api::{
     PanelEvent, PointerEvent, PrintWriter, SceneState, Sent, ToolContext, ToolView, VttFolder,
     VttLink, VttStructure, Widget, World,
 };
-use slint::platform::{Key, WindowEvent};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
     ComponentHandle, LogicalSize, Model,
     private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner},
@@ -1699,6 +1699,38 @@ fn escape_closes_the_dialogs_that_stay_open_on_a_click_outside() {
             settle();
             assert!(!shown(button), "Esc closes {command}");
         }
+    });
+}
+
+#[test]
+fn escape_leaves_a_field_first_and_keeps_its_text() {
+    on_ui_thread(|| {
+        let app = window();
+        app.ui.window().set_size(LogicalSize::new(1280.0, 800.0));
+        settle_drawn(&app);
+        let search = ElementHandle::find_by_element_id(&app.ui, "AssetBrowser::search")
+            .next()
+            .expect("the library's search");
+        let at = search.absolute_position();
+        let position = slint::LogicalPosition::new(at.x + 60.0, at.y + 8.0);
+        let button = PointerEventButton::Left;
+        let window = app.ui.window();
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        let press = |text: slint::SharedString| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+            settle();
+        };
+        let searched = || search.accessible_value().unwrap_or_default();
+        let marks = || app.ui.global::<ViewState>().get_editor_marks();
+        let before = marks();
+        press("h".into());
+        assert_eq!((searched().as_str(), marks()), ("h", before), "typed");
+        press(Key::Escape.into());
+        press("h".into());
+        assert_eq!(searched().as_str(), "h", "the field was left");
+        assert_ne!(marks(), before, "the key is the map's again");
     });
 }
 

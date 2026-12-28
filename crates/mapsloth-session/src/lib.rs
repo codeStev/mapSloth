@@ -980,6 +980,9 @@ enum Pending {
     SendScene(Box<vtt::Check>),
     /// Another map to link the selected portal to.
     PortalMap,
+    /// Whether to replace this file, which the name picked for another
+    /// question turned out to mean.
+    ReplaceNamed(Box<Pending>, PathBuf),
 }
 
 /// What comes after the open map's changes are dealt with.
@@ -1349,8 +1352,59 @@ impl Session {
         });
     }
 
+    /// The ending of the file a pending question asks a name for.
+    fn extension_asked(&self, pending: &Pending) -> Option<String> {
+        let extension = match pending {
+            Pending::SavePath(_) => files::MAP_EXTENSION,
+            Pending::NewCollection | Pending::PackCollection => files::COLLECTION_EXTENSION,
+            Pending::PackageCollection(package) => package.extension(),
+            Pending::PackPath(format, _) => format.extension(),
+            Pending::PrintPath => self.ports.printer.extension(),
+            _ => return None,
+        };
+        Some(extension.into())
+    }
+
+    /// Gives a picked file name its ending. The file picker only asked
+    /// about replacing the name it was given: if another file has the full
+    /// one, this asks (`None`), and goes on once that is answered.
+    fn named(&mut self, pending: Pending, answer: Answer) -> Option<(Pending, Answer)> {
+        match (pending, answer) {
+            (Pending::ReplaceNamed(asked, path), Answer::ReplaceFiles(true)) => {
+                Some((*asked, Answer::Path(Some(path))))
+            }
+            (Pending::ReplaceNamed(asked, _), _) => {
+                self.set_status("Nothing was written: the name is taken".into());
+                Some((*asked, Answer::Path(None)))
+            }
+            (pending, Answer::Path(Some(picked))) => {
+                let Some(extension) = self.extension_asked(&pending) else {
+                    return Some((pending, Answer::Path(Some(picked))));
+                };
+                let path = files::with_extension(picked.clone(), &extension);
+                if path == picked || !self.ports.collections.exists(&path) {
+                    return Some((pending, Answer::Path(Some(path))));
+                }
+                let folder = path.parent().unwrap_or(&path).to_path_buf();
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                self.ask(
+                    Event::AskReplaceFiles {
+                        folder,
+                        files: vec![file.into_owned()],
+                    },
+                    Pending::ReplaceNamed(Box::new(pending), path),
+                );
+                None
+            }
+            other => Some(other),
+        }
+    }
+
     fn answer(&mut self, answer: Answer, cx: &mut Context) {
         let Some(pending) = self.pending.take() else {
+            return;
+        };
+        let Some((pending, answer)) = self.named(pending, answer) else {
             return;
         };
         match (pending, answer) {
@@ -1364,7 +1418,7 @@ impl Session {
                 self.stop_work_and_close(stopping, cx);
             }
             (Pending::SavePath(then), Answer::Path(Some(path))) => {
-                self.save_and_go_on(Some(files::with_map_extension(path)), then, cx);
+                self.save_and_go_on(Some(path), then, cx);
             }
             (Pending::OpenPath, Answer::Path(Some(path))) => {
                 if let Err(e) = self.open(&path, cx) {

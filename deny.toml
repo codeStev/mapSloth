@@ -9,6 +9,12 @@ yanked = "deny"
 # Vulnerabilities fail for the whole tree; "unmaintained" notices only for our
 # direct dependencies (transitive ones are the upstream crate's to replace).
 unmaintained = "workspace"
+ignore = [
+    # Fixed in the zbus 5.19.1 we use (its changelog names the advisory), but
+    # the advisory lists only >= 6.9.0 as patched so far. Remove this once it
+    # lists 5.19.1 too.
+    { id = "RUSTSEC-2026-0724", reason = "fixed in zbus 5.19.1, which the advisory does not list yet" },
+]
 
 [licenses]
 version = 2

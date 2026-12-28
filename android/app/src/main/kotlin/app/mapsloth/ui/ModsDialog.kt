@@ -1,7 +1,5 @@
 package app.mapsloth.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,16 +70,15 @@ fun ModsDialog(core: Core) {
 @Composable
 private fun InstallMenu(core: Core) {
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(OpenMultipleDocuments()) { uris ->
-        scope.launch { core.modPicker.pick(uris.map { it.toString() }) }
+    val choose = rememberFilePicker("Put the mods into Documents/MapSloth and install them from there.") {
+        scope.launch { core.modPicker.pick(it) }
     }
     var open by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     if (sharing) SharesDialog(core.shares, importing = null) { sharing = false }
     val entries = listOf(
         MenuEntry(tag = "install-mod", "From Documents/MapSloth…") { core.send(Intent.InstallMod) },
-        // Mods have no type of their own: all files show.
-        MenuEntry("choose-mods", "Choose mods…") { picker.launch(arrayOf("*/*")) },
+        MenuEntry("choose-mods", "Choose mods…", onClick = choose),
         MenuEntry("mods-share", "Network share…") {
             core.shares.seek(Sought.MODS)
             sharing = true

@@ -666,16 +666,7 @@ impl Session {
         self.bench.then = None;
     }
 
-    pub(crate) fn pack_path_picked(&mut self, mut path: PathBuf, format: PackFormat, import: bool) {
-        let named = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()));
-        if !named {
-            // A name may have dots of its own (`Ruins v1.2`).
-            let mut name = path.file_name().unwrap_or_default().to_os_string();
-            name.push(format!(".{}", format.extension()));
-            path.set_file_name(name);
-        }
+    pub(crate) fn pack_path_picked(&mut self, path: PathBuf, format: PackFormat, import: bool) {
         self.write_pack(path, format, import);
     }
 

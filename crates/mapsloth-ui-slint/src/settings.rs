@@ -194,4 +194,13 @@ pub fn save(ui: &MainWindow, s: &mut State) {
     if let Err(e) = s.services.settings.save(&settings) {
         s.status = e.to_string();
     }
+    s.kept_settings = Some(settings);
+}
+
+/// Stores the settings if they changed since they were stored last, so a
+/// crash loses little of them.
+pub fn save_changes(ui: &MainWindow, s: &mut State) {
+    if s.kept_settings.as_ref() != Some(&collect(ui, s)) {
+        save(ui, s);
+    }
 }
