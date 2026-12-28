@@ -197,7 +197,11 @@ impl Tool for NoteTool {
             .level_notes()
             .map(|n| ListRow {
                 key: n.key.clone(),
-                label: n.title.clone(),
+                label: if n.title.trim().is_empty() {
+                    "Untitled".into()
+                } else {
+                    n.title.clone()
+                },
                 selected: selected == Some(n.id),
             })
             .collect();
@@ -321,6 +325,7 @@ mod tests {
             panic!("the note list");
         };
         assert_eq!(rows.iter().filter(|r| r.selected).count(), 1);
+        assert_eq!(rows[0].label, "Untitled", "not an empty row");
     }
 
     #[test]
