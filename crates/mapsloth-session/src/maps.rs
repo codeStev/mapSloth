@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use mapsloth_application::{
-    bake::{BakeOptions, bake},
+    bake::{BakeOptions, bake_from_above},
     ports::{AssetImages, AssetLookup, DecodedImage, SceneRepository},
 };
 
@@ -59,7 +59,7 @@ pub fn map_cards(repository: &dyn SceneRepository, dir: &Path) -> Result<Vec<Map
 }
 
 /// A picture of the map in `path`, about `side` pixels on its longer side:
-/// the level it opens on. `None` if it can't be read or drawn.
+/// the level it opens on, over those below it. `None` if it can't be read or drawn.
 pub fn map_picture(
     repository: &dyn SceneRepository,
     path: &Path,
@@ -72,18 +72,23 @@ pub fn map_picture(
     let options = BakeOptions {
         pixels_per_cell: (f64::from(side) / longer).floor().max(1.0) as u32,
     };
-    bake(&scene, assets, images, options).ok().map(|b| b.image)
+    bake_from_above(&scene, assets, images, options)
+        .ok()
+        .map(|b| b.image)
 }
 
 #[cfg(test)]
 mod tests {
     use mapsloth_application::{
         document::{Document, new_scene},
-        levels,
+        fills, levels,
         ports::{NoAssets, RepositoryError, SequentialIdGenerator, StoredMap},
         testing::MemorySceneRepository,
     };
-    use mapsloth_domain::scene::Scene;
+    use mapsloth_domain::{
+        geometry::Point,
+        scene::{ContentHash, Scene},
+    };
 
     use super::*;
     use crate::tests::Grey;
@@ -133,6 +138,28 @@ mod tests {
             "a pixel per cell at least"
         );
         assert_eq!(picture(Path::new("/maps/broken.slothmap"), 100), None);
+    }
+
+    #[test]
+    fn an_upper_level_s_picture_shows_what_lies_below() {
+        let mut ids = SequentialIdGenerator::default();
+        let mut doc = Document::new(new_scene(&mut ids));
+        let corners = [(5.0, 5.0), (35.0, 5.0), (35.0, 25.0), (5.0, 25.0)];
+        let outline = corners.iter().map(|&(x, y)| Point::new(x, y)).collect();
+        let floor = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        fills::add_fill(doc.editor_mut(), &mut ids, floor, outline, 1.0, None).unwrap();
+        let repository = MemorySceneRepository::default();
+        let map = Path::new("/maps/tower.slothmap");
+        let picture = |doc: &Document| {
+            repository.save(doc.scene(), map).unwrap();
+            map_picture(&repository, map, &NoAssets, &Grey, 100).unwrap()
+        };
+        let ground = picture(&doc);
+        levels::add_level(doc.editor_mut(), &mut ids, "Upstairs").unwrap();
+        let upstairs = doc.scene().levels().last().unwrap().id;
+        levels::switch_level(doc.editor_mut(), upstairs).unwrap();
+        assert_eq!(picture(&doc), ground, "nothing is drawn upstairs yet");
+        assert!(ground.rgba.chunks(4).any(|p| p != &ground.rgba[..4]));
     }
 
     #[test]
