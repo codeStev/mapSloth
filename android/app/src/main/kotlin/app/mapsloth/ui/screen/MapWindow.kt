@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.mapsloth.bridge.Core
+import app.mapsloth.ui.THEME_COMMAND
 import app.mapsloth.ui.VIEW
 import uniffi.mapsloth_session.Intent
 
@@ -69,6 +70,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
         "fit" to { send(Intent.FitView) },
         "map-size" to { settings = true },
         "add-level" to { send(Intent.AddLevel(below = false)) },
+        "add-level-below" to { send(Intent.AddLevel(below = true)) },
         "library-assets" to { library(stamps = false) },
         "library-stamps" to { library(stamps = true) },
         "commands" to { commands = true },
@@ -76,6 +78,10 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
 
     /** Runs window command [name]; whether there is one. */
     fun run(name: String): Boolean {
+        if (name.startsWith(THEME_COMMAND)) {
+            core.look.choose(name.removePrefix(THEME_COMMAND))
+            return true
+        }
         val action = actions[name] ?: return false
         action()
         return true

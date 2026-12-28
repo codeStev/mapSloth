@@ -15,7 +15,7 @@ use mapsloth_domain::{
 };
 use mapsloth_plugin_api::{PointerEvent, Tool, ToolContext};
 
-use crate::{CheckState, Event, Intent, SELECT_TOOL, ViewSwitches, tests::Fixture};
+use crate::{CheckState, Event, Intent, SELECT_TOOL, ViewSwitches, WindowChoice, tests::Fixture};
 
 fn status(f: &mut Fixture) -> String {
     f.session.take_status().unwrap_or_default()
@@ -238,7 +238,14 @@ fn commands_run_in_the_session_or_go_to_the_window() {
 #[test]
 fn the_palette_finds_commands_stamps_and_assets() {
     let mut f = with_tools();
-    f.send(Intent::PaletteOpened(ViewSwitches::default()));
+    f.send(Intent::PaletteOpened {
+        switches: ViewSwitches::default(),
+        choices: vec![WindowChoice {
+            id: "theme:parchment".into(),
+            label: "Theme: Parchment".into(),
+            current: true,
+        }],
+    });
     let rows = f.session.palette_rows();
     assert_eq!(rows.len(), 8, "the first commands");
     assert!(rows[0].head && rows[0].group == "Commands");
@@ -251,6 +258,13 @@ fn the_palette_finds_commands_stamps_and_assets() {
         .collect();
     assert_eq!(labels[0], "Wall tool");
     assert!(labels.contains(&"Fix overlapping walls".to_string()));
+    // What the window has to choose is its own to do.
+    f.send(Intent::PaletteSearch("parch".into()));
+    assert_eq!(f.session.palette_rows()[0].detail, "current");
+    assert_eq!(
+        f.send(Intent::RunPaletteRow(0)),
+        vec![Event::WindowCommand("theme:parchment".into())]
+    );
     // Assets follow from the library, looked up in the background.
     let before = f.session.palette_revision();
     f.send(Intent::PaletteSearch("crate".into()));

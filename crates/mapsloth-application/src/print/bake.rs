@@ -261,6 +261,8 @@ fn cell_of(kind: GridKind, p: Point) -> Point {
 /// `origin` (cells) of the map: a pixel is on a line when a point half a
 /// line width away lies in another cell. With `only` (per pixel), only
 /// where it is true. `ppc` pixels and `cell` millimetres are one cell.
+/// A line thinner than a pixel (the preview) is a pixel wide and as much
+/// paler, so it looks as thin as on paper.
 fn draw_grid(
     image: &mut DecodedImage,
     kind: GridKind,
@@ -272,8 +274,9 @@ fn draw_grid(
         return;
     }
     let ppc = f64::from(ppc);
-    // At least a pixel wide at low resolutions.
-    let half = (GRID_WIDTH_MM / 2.0 / cell).max(0.51 / ppc);
+    let width = GRID_WIDTH_MM / cell;
+    let half = (width / 2.0).max(0.51 / ppc);
+    let strength = (width * ppc).min(1.0);
     for y in 0..image.height {
         for x in 0..image.width {
             if only.is_some_and(|o| !o[(y * image.width + x) as usize]) {
@@ -289,7 +292,10 @@ fn draw_grid(
                 .any(|(dx, dy)| cell_of(kind, Point::new(p.x + dx, p.y + dy)) != here);
             if on_line {
                 let i = ((y * image.width + x) * 4) as usize;
-                image.rgba[i..i + 4].copy_from_slice(&GRID_RGBA);
+                for (c, line) in image.rgba[i..i + 4].iter_mut().zip(GRID_RGBA) {
+                    let under = f64::from(*c);
+                    *c = (under + (f64::from(line) - under) * strength).round() as u8;
+                }
             }
         }
     }
@@ -484,7 +490,7 @@ mod tests {
 
     #[test]
     fn square_grid_lines_lie_on_cell_borders() {
-        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(50, true));
+        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(100, true));
         b.add_level(0, scene(GridKind::Square));
         let cells = CellRect {
             x: 1.0,
@@ -493,21 +499,39 @@ mod tests {
             h: 2.0,
         };
         let i = b.image(&map(0, cells, false)).unwrap();
-        assert_eq!((i.width, i.height), (100, 100));
-        // Borders at 0, 50 and 100 px; the middle of a cell stays clear.
-        assert_eq!(px(&i, 0, 25), GRID_RGBA);
-        assert_eq!(px(&i, 50, 25), GRID_RGBA);
-        assert_eq!(px(&i, 25, 50), GRID_RGBA);
-        assert_ne!(px(&i, 25, 25), GRID_RGBA);
-        let mut plain = PrintBaker::new(&NoAssets, &NoImages, look(50, false));
+        assert_eq!((i.width, i.height), (200, 200));
+        // Borders at 0, 100 and 200 px; the middle of a cell stays clear.
+        assert_eq!(px(&i, 0, 50), GRID_RGBA);
+        assert_eq!(px(&i, 100, 50), GRID_RGBA);
+        assert_eq!(px(&i, 50, 100), GRID_RGBA);
+        assert_ne!(px(&i, 50, 50), GRID_RGBA);
+        let mut plain = PrintBaker::new(&NoAssets, &NoImages, look(100, false));
         plain.add_level(0, scene(GridKind::Square));
         let i = plain.image(&map(0, cells, false)).unwrap();
-        assert_ne!(px(&i, 50, 25), GRID_RGBA);
+        assert_ne!(px(&i, 100, 50), GRID_RGBA);
+    }
+
+    #[test]
+    fn a_line_thinner_than_a_pixel_is_paler() {
+        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(20, true));
+        b.add_level(0, scene(GridKind::Square));
+        let cells = CellRect {
+            x: 1.0,
+            y: 1.0,
+            w: 2.0,
+            h: 2.0,
+        };
+        let i = b.image(&map(0, cells, false)).unwrap();
+        let (line, paper) = (px(&i, 20, 10)[0], px(&i, 10, 10)[0]);
+        // 0.3 mm at 20 dpi is about a quarter of a pixel.
+        let full = f64::from(paper) - f64::from(GRID_RGBA[0]);
+        let share = (f64::from(paper) - f64::from(line)) / full;
+        assert!((0.2..0.28).contains(&share), "{share}");
     }
 
     #[test]
     fn hex_grids_draw_lines_too() {
-        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(40, true));
+        let mut b = PrintBaker::new(&NoAssets, &NoImages, look(100, true));
         b.add_level(0, scene(GridKind::HexRow));
         let cells = CellRect {
             x: 0.0,
@@ -518,10 +542,13 @@ mod tests {
         let i = b.image(&map(0, cells, false)).unwrap();
         let lines = i.rgba.chunks(4).filter(|p| *p == GRID_RGBA).count();
         let all = (i.width * i.height) as usize;
-        assert!(lines > all / 50 && lines < all / 3, "{lines} of {all}");
+        assert!(lines > all / 100 && lines < all / 3, "{lines} of {all}");
         // A hex centre is clear.
         let c = hex::nearest_center(GridKind::HexRow, Point::new(1.5, 1.5));
-        assert_ne!(px(&i, (c.x * 40.0) as u32, (c.y * 40.0) as u32), GRID_RGBA);
+        assert_ne!(
+            px(&i, (c.x * 100.0) as u32, (c.y * 100.0) as u32),
+            GRID_RGBA
+        );
     }
 
     #[test]

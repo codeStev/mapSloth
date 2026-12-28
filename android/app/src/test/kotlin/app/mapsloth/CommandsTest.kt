@@ -93,6 +93,10 @@ class CommandsTest {
         val below = core.switches.levelsBelow
         find("levels below")
         assertEquals(!below, core.switches.levelsBelow)
+        find("theme parchment")
+        assertEquals("Parchment Light", core.look.themes.single { it.chosen }.name)
+        find("add a level below")
+        assertEquals(2, core.levels!!.levels.size)
         find("map size")
         compose.onNodeWithTag("command-palette").assertDoesNotExist()
         compose.onNodeWithTag("map-settings-close").assertIsDisplayed()

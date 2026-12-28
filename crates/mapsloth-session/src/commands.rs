@@ -94,6 +94,19 @@ pub struct ViewSwitches {
     pub snap_objects: bool,
 }
 
+/// Something to choose in the window's own menus (a theme, the density),
+/// for the palette: picking it comes back as [`Event::WindowCommand`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
+pub struct WindowChoice {
+    /// The command's id, e.g. `theme:<id>`.
+    pub id: String,
+    /// What it is called, e.g. "Theme: Parchment".
+    pub label: String,
+    /// Whether it is the chosen one.
+    pub current: bool,
+}
+
 /// A row of the palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
@@ -176,7 +189,7 @@ pub const DARKNESS_NAMES: [&str; DARKNESS.len()] = ["Daylight", "Dusk", "Night",
 
 /// Commands the window does itself (dialogs, view switches): label, key
 /// and name.
-const WINDOW: [(&str, &str, &str); 23] = [
+const WINDOW: [(&str, &str, &str); 24] = [
     ("New map…", "Ctrl+N", "new-map"),
     ("Open…", "Ctrl+O", "open"),
     ("Save", "Ctrl+S", "save"),
@@ -197,7 +210,8 @@ const WINDOW: [(&str, &str, &str); 23] = [
     ("Delete the selection", "Delete", "delete"),
     ("Fit the map", "F", "fit"),
     ("Map size…", "", "map-size"),
-    ("Add a level", "", "add-level"),
+    ("Add a level above", "the current one", "add-level"),
+    ("Add a level below", "the current one", "add-level-below"),
     ("Library: assets", "", "library-assets"),
     ("Library: stamps", "", "library-stamps"),
 ];
@@ -387,9 +401,14 @@ impl Session {
         self.palette.revision
     }
 
-    /// The palette opened: gathers what it searches.
-    pub(crate) fn palette_opened(&mut self, switches: &ViewSwitches) {
+    /// The palette opened: gathers what it searches, the window's own
+    /// `choices` too.
+    pub(crate) fn palette_opened(&mut self, switches: &ViewSwitches, choices: Vec<WindowChoice>) {
         self.palette.commands = self.commands(switches);
+        self.palette.commands.extend(choices.into_iter().map(|c| {
+            let current = if c.current { "current" } else { "" };
+            Command::new(c.id, c.label, current)
+        }));
         self.palette.stamps = self
             .stamp_names()
             .into_iter()

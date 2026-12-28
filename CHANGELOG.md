@@ -73,6 +73,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- The **command search** (Ctrl+K, on Android *Find a command…*) finds the themes, on the desktop also the density, and *Add a level below*.
+- A note **without a title** is listed as “Untitled” instead of as an empty row.
+- The **print preview** draws the grid as thin as it is on paper.
 - Android phones: **Cancel**, **Undo point** and **Done** lie at the bottom while you draw, so the top of the map stays free; the first point no longer vanishes under them.
 - Android tablets: a map opened while a side panel was showing fills the map area, instead of being small and off-centre.
 - **Importing a folder of images** sorts them by folders called like a category (`walls`, `terrain`, `patterns`, …), so *For this tool* finds them; they all came in as objects.

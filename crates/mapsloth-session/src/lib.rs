@@ -57,7 +57,9 @@ pub use activity::{Activity, ActivityState, ActivitySummary};
 pub use assets::{Assets, TEXTURE_SIDE};
 pub use checklist::{CheckRow, CheckState};
 pub use collections::{CollectionRow, CollectionView};
-pub use commands::{Command, CommandGroup, DARKNESS_NAMES, GRIDS, PaletteRow, ViewSwitches, score};
+pub use commands::{
+    Command, CommandGroup, DARKNESS_NAMES, GRIDS, PaletteRow, ViewSwitches, WindowChoice, score,
+};
 /// The domain model, for the types the UIs name.
 pub use mapsloth_domain as domain;
 /// The plugin API: tool panels and the ports plugins implement.
@@ -492,8 +494,13 @@ pub enum Intent {
     },
     /// Run the action of checklist row `index` (Fix or Show).
     CheckAction(usize),
-    /// The command palette opened, with the window's view switches.
-    PaletteOpened(ViewSwitches),
+    /// The command palette opened.
+    PaletteOpened {
+        /// The window's view switches.
+        switches: ViewSwitches,
+        /// What else is chosen in the window's own menus.
+        choices: Vec<WindowChoice>,
+    },
     /// The command palette's search text changed.
     PaletteSearch(String),
     /// Run the palette's row `index`.
@@ -1266,7 +1273,7 @@ impl Session {
             Intent::ConnApply(form) => self.conn_apply(&form),
             Intent::Check { force } => self.check(force, cx.library),
             Intent::CheckAction(index) => self.check_action(index, cx),
-            Intent::PaletteOpened(switches) => self.palette_opened(&switches),
+            Intent::PaletteOpened { switches, choices } => self.palette_opened(&switches, choices),
             Intent::PaletteSearch(query) => self.palette_search(&query),
             Intent::RunPaletteRow(index) => self.run_palette_row(index, cx),
             Intent::RunCommand(id) => self.run_command(&id, cx),
