@@ -649,12 +649,11 @@ impl Tool for StampTool {
         }
         match event {
             PanelEvent::TextDone { id, text } if id == "rename" => self.rename(cx, text),
-            PanelEvent::Text { id, text } if id == "variant-name" => {
+            // Saved by its button only: leaving the field is no wish to.
+            PanelEvent::Text { id, text } | PanelEvent::TextDone { id, text }
+                if id == "variant-name" =>
+            {
                 self.variant_name = text.clone();
-            }
-            PanelEvent::TextDone { id, text } if id == "variant-name" => {
-                self.variant_name = text.clone();
-                self.save_variant(cx);
             }
             PanelEvent::Button { id } => match id.as_str() {
                 "unturn" => self.rotation = 0.0,
@@ -717,6 +716,13 @@ mod tests {
             PanelEvent::TextDone {
                 id: "stamp-name".into(),
                 text: name.into(),
+            },
+        );
+        assert!(store.list().unwrap().iter().all(|p| p.name != name));
+        h.panel_event(
+            &mut select,
+            PanelEvent::Button {
+                id: "stamp-save".into(),
             },
         );
         let list = store.list().unwrap();

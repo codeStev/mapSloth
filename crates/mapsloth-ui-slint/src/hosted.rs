@@ -110,11 +110,11 @@ pub fn settle(ui: &MainWindow, s: &mut State) {
 }
 
 /// The window's tool changed (a click in the tools dock, a command): the
-/// session switches to it. `false` if it was active already.
-pub fn switched(ui: &MainWindow, s: &mut State) -> bool {
+/// session switches to it, unless it was active already.
+pub fn switched(ui: &MainWindow, s: &mut State) {
     s.hosted.typing = None;
     let id = ui.global::<ToolState>().get_current().to_string();
-    send(ui, s, Intent::SelectTool(id)) == Handled::Yes
+    send(ui, s, Intent::SelectTool(id));
 }
 
 /// Switches to the tool that stamps prefabs (unless it is active);

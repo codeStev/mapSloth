@@ -192,10 +192,8 @@ impl SelectTool {
         };
         if let Some((key, prefab)) = self.stamp_form.save(cx, store.as_ref()) {
             cx.say(format!(
-                "Saved stamp “{}” ({} objects, {} lights) – switch to the Stamp tool to place it",
-                prefab.name,
-                prefab.objects.len(),
-                prefab.lights.len()
+                "Saved stamp “{}” – switch to the Stamp tool to place it",
+                prefab.name
             ));
             *cx.saved_prefab = Some(key);
         }

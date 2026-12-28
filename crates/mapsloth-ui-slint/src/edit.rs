@@ -74,9 +74,8 @@ fn connect_map_settings(ui: &MainWindow, state: &Shared) {
 fn connect_view(ui: &MainWindow, state: &Shared) {
     ui.global::<ToolState>()
         .on_switched(action(ui, state, |ui, s| {
-            if hosted::switched(ui, s) {
-                s.status = ui.global::<ToolState>().get_hint().to_string();
-            }
+            // The session says how the tool works.
+            hosted::switched(ui, s);
         }));
 
     ui.global::<ViewState>().on_fit(action(ui, state, |ui, s| {
