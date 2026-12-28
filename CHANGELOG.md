@@ -75,6 +75,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 ### Fixed
 - **Small objects move** when you drag them; the drag used to grab a corner handle and shrink them. Inside a small selection the handles now give way.
 - **Clicking a room's first point again always closes it**, also where that point had snapped away from the click; the same goes for floors and paths.
+- A terrain sheet moved down under all objects is still shown as the one being painted (it said *The ground*).
 - Switching to another tool **finishes the wall, path or floor being drawn** (one undo step) instead of dropping it.
 - Recolourable textures without a colour look the same on the map as in the export: floors, walls, paths and terrain showed them grey, but were exported red.
 - With **Lights** on, a dark level without any lights is shown dark, too.
