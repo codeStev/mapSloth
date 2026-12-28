@@ -854,6 +854,10 @@ pub trait Tool: Send {
     /// The tool became active.
     fn activate(&mut self, _cx: &mut ToolContext) {}
 
+    /// The user picks another tool: what is being drawn may be finished,
+    /// so it isn't lost ([`Tool::deactivate`] follows).
+    fn leave(&mut self, _cx: &mut ToolContext) {}
+
     /// Another tool becomes active: drop drafts and close open transactions.
     fn deactivate(&mut self, _cx: &mut ToolContext) {}
 
