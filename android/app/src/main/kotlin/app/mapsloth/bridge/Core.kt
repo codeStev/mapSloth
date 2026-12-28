@@ -74,8 +74,8 @@ class Core(
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** Asks the map view to draw again (set by it). */
-    var redraw: () -> Unit = {}
+    /** Asks the map view to draw again (set by it while it is there). */
+    var redraw: (() -> Unit)? = null
 
     /** Runs a command the session leaves to the window (set by the map screen). */
     var window: (String) -> Unit = {}
@@ -215,7 +215,7 @@ class Core(
     fun show(switches: ViewSwitches) {
         session.setSwitches(switches)
         refresh()
-        redraw()
+        redraw?.invoke()
     }
 
     /** The map's size, grid and darkness, and what can be chosen. */
@@ -300,7 +300,7 @@ class Core(
         }
 
         override fun imagesReady() {
-            redraw()
+            redraw?.invoke()
             main.post { thumbnails++ }
         }
     }
@@ -391,7 +391,7 @@ class Core(
     val builds = Builds(ports.builds)
 
     /** The app's theme. */
-    val look = Look(session, redraw = { redraw() }, chosen = { refresh() })
+    val look = Look(session, redraw = { redraw?.invoke() }, chosen = { refresh() })
 
     /** What a finger on the map does. */
     val touch = Touch(session)
@@ -413,7 +413,7 @@ class Core(
         val done = session.send(intent)
         for (event in done.events) handle(event)
         refresh(light)
-        redraw()
+        redraw?.invoke()
         return done.handled
     }
 
@@ -433,7 +433,7 @@ class Core(
         overlay = session.overlay()
         portals = session.portals()
         notes = session.notes()
-        redraw()
+        redraw?.invoke()
     }
 
     /** A pointer on the map for the active tool (ADR-0103). */
