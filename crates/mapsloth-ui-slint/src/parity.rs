@@ -126,7 +126,7 @@ fn intent(intent: &Intent) -> &'static str {
         Intent::ConnApply(..) => "vtt.rs",
         Intent::Check { .. } => "checklist.rs",
         Intent::CheckAction(..) => "checklist.rs",
-        Intent::PaletteOpened(..) => "commands.rs",
+        Intent::PaletteOpened { .. } => "commands.rs",
         Intent::PaletteSearch(..) => "commands.rs",
         Intent::RunPaletteRow(..) => "commands.rs",
         Intent::RunCommand(..) => "mods.rs",

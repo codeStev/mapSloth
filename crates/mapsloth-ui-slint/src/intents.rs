@@ -11,7 +11,7 @@ use slint::ComponentHandle;
 use crate::{
     MainWindow, State, browse, files,
     generated::{LibraryState, MapState, ToolState, ViewState},
-    printers, sound, vtt,
+    printers, sound, theme, vtt,
 };
 
 /// How close (logical pixels) other objects' edges attract.
@@ -77,6 +77,7 @@ pub fn send(ui: &MainWindow, s: &mut State, intent: Intent) -> Handled {
                 Event::PreviewSound(sound) => sound::preview(ui, s, sound),
                 Event::PrintReady(file) => printers::print(ui, file),
                 Event::LibraryImported => s.assets.forget_sizes(),
+                Event::WindowCommand(name) if theme::run(ui, s, &name) => {}
                 event if vtt::handle(ui, &event) => {}
                 question => answer = files::show(question).or(answer),
             }

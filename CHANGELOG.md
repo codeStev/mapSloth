@@ -73,6 +73,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- The **command search** (Ctrl+K, on Android *Find a command…*) finds the themes, on the desktop also the density, and *Add a level below*.
+- A note **without a title** is listed as “Untitled” instead of as an empty row.
+- The **print preview** draws the grid as thin as it is on paper.
 - **Importing a folder of images** sorts them by folders called like a category (`walls`, `terrain`, `patterns`, …), so *For this tool* finds them; they all came in as objects.
 - An **empty library** says what narrows it: the search, *For this tool*, *Recent* or Browse.
 - A new map takes the **name of the file** it is saved to, so Foundry, prints and exports no longer call it “Untitled map”.

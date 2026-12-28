@@ -11,7 +11,7 @@ use crate::{
     MainWindow, Shared, State, action,
     generated::{CommandRow, CommandState, ViewState},
     intents::send,
-    with_state,
+    theme, with_state,
 };
 
 /// The palette's revision shown.
@@ -67,7 +67,11 @@ pub fn connect(ui: &MainWindow, state: &Shared) {
         }
     }));
     command_state.on_opened(action(ui, state, |ui, s| {
-        send(ui, s, Intent::PaletteOpened(switches(ui)));
+        let opened = Intent::PaletteOpened {
+            switches: switches(ui),
+            choices: theme::choices(&s.themes),
+        };
+        send(ui, s, opened);
         ui.global::<CommandState>().set_index(0);
     }));
 }

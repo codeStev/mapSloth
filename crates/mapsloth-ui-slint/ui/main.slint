@@ -118,6 +118,7 @@ export component MainWindow inherits Window {
         else if name == "fit" { ViewState.fit(); }
         else if name == "map-size" { map-size-dialog.show(); }
         else if name == "add-level" { LevelState.level-added(); }
+        else if name == "add-level-below" { LevelState.level-added-below(); }
         else if name == "library-assets" { LibraryState.tab = 0; LibraryState.tab-changed(0); }
         else if name == "library-stamps" { LibraryState.tab = 1; LibraryState.tab-changed(1); }
         else if name == "light-preview" { ViewState.light-preview = !ViewState.light-preview; }

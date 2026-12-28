@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.Intent
+import uniffi.mapsloth_session.WindowChoice
 import uniffi.mapsloth_session.PaletteRow
+
+/** What the command that shows a theme starts with; its id follows. */
+const val THEME_COMMAND = "theme:"
 
 /**
  * The command palette (the desktop's Ctrl+K): tools, commands, stamps and
@@ -46,7 +50,8 @@ fun CommandPalette(core: Core, onClose: () -> Unit) {
     var text by remember { mutableStateOf("") }
     val field = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        core.send(Intent.PaletteOpened(core.switches))
+        val themes = core.look.themes.map { WindowChoice(THEME_COMMAND + it.id, "Theme: ${it.name}", it.chosen) }
+        core.send(Intent.PaletteOpened(core.switches, themes))
         field.requestFocus()
     }
     fun run(index: Int) {

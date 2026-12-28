@@ -4,6 +4,7 @@
 
 use std::path::Path;
 
+use mapsloth_session::WindowChoice;
 use slint::{Color, ComponentHandle, SharedString};
 use sloth_ui::themes::{
     Color as TokenColor, DEFAULT, SYSTEM, SYSTEM_NAME, Theme, compact_factor, contrast_problems,
@@ -19,6 +20,10 @@ use crate::{
 /// The `density` setting's values.
 pub const COMPACT: &str = "compact";
 const COMFORTABLE: &str = "comfortable";
+/// What the palette's commands for them start with.
+const THEME_COMMAND: &str = "theme:";
+const DENSITY_COMMAND: &str = "density:";
+
 /// The themes to choose from and the choice (a theme id or `system`).
 #[derive(Default)]
 pub struct Themes {
@@ -37,6 +42,39 @@ impl Themes {
     pub fn density(&self) -> &str {
         if self.compact { COMPACT } else { COMFORTABLE }
     }
+}
+
+/// The themes and densities, for the command palette.
+pub fn choices(themes: &Themes) -> Vec<WindowChoice> {
+    let system = (SYSTEM, SYSTEM_NAME);
+    let list = themes.list.iter().map(|t| (t.id.as_str(), t.name.as_str()));
+    let theme = std::iter::once(system)
+        .chain(list)
+        .map(|(id, name)| WindowChoice {
+            id: format!("{THEME_COMMAND}{id}"),
+            label: format!("Theme: {name}"),
+            current: themes.choice == id,
+        });
+    let density = [(COMFORTABLE, "Comfortable"), (COMPACT, "Compact")]
+        .into_iter()
+        .map(|(id, name)| WindowChoice {
+            id: format!("{DENSITY_COMMAND}{id}"),
+            label: format!("Density: {name}"),
+            current: themes.density() == id,
+        });
+    theme.chain(density).collect()
+}
+
+/// Runs command `name` if it is one of [`choices`]; whether it was.
+pub fn run(ui: &MainWindow, s: &mut State, name: &str) -> bool {
+    if let Some(id) = name.strip_prefix(THEME_COMMAND) {
+        choose(ui, s, id);
+    } else if let Some(density) = name.strip_prefix(DENSITY_COMMAND) {
+        set_density(ui, s, density == COMPACT);
+    } else {
+        return false;
+    }
+    true
 }
 
 /// Switches between Comfortable and Compact and draws with it.
