@@ -512,10 +512,13 @@ void main() {
             if (!border) near_crack = min(near_crack, dist);
             ia = ib;
         }
-        if (!inside) discard;
+        // Soft edge along the cut, reaching half a pixel out, so that pieces
+        // smaller than a pixel don't slip through between two samples.
+        float out_of = inside ? near : -near;
+        fade = clamp(out_of + 0.5, 0.0, 1.0);
+        if (fade <= 0.0 || (!inside && u_outline > 0.5)) discard;
         d = min(d, near);
-        // Soft edge along the cut, darkened like a crack.
-        fade = clamp(near + 0.5, 0.0, 1.0);
+        // Darkened like a crack.
         crack = 1.0 - smoothstep(0.0, 1.8, near_crack);
     }
     if (u_outline > 0.5) {
