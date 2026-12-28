@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import app.mapsloth.bridge.Core
 import uniffi.mapsloth_session.Intent
-import uniffi.mapsloth_session.WindowChoice
 import uniffi.mapsloth_session.PaletteRow
+import uniffi.mapsloth_session.WindowChoice
 
 /** What the command that shows a theme starts with; its id follows. */
 const val THEME_COMMAND = "theme:"
