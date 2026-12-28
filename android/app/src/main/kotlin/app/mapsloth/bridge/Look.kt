@@ -17,6 +17,9 @@ class Look internal constructor(
     var themes: List<ThemeRow> by mutableStateOf(session.themes())
         private set
 
+    /** What is wrong with the user's own theme files. */
+    val problems: List<String> = session.themeProblems()
+
     /** Shows the theme [id] from now on. */
     fun choose(id: String) {
         session.chooseTheme(id)

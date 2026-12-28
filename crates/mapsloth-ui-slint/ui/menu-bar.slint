@@ -128,6 +128,14 @@ export component MenuBar inherits Rectangle {
                         // Act first: closing the popup drops this repeated entry.
                         activated => { ViewState.theme-picked(i); root.done(); view-menu.close(); }
                     }
+                    if ViewState.theme-note != "": Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        text: ViewState.theme-note;
+                        color: Tokens.ember;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
                     MenuLine { }
                     SectionTitle { text: "DENSITY"; height: Tokens.dense(22px); vertical-alignment: center; x: 6px; }
                     MenuEntry { text: "Comfortable"; checkable: true; checked: !ViewState.compact; activated => { view-menu.close(); ViewState.density-picked(false); } }

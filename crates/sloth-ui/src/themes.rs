@@ -139,7 +139,13 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .filter_map(|p| {
                 let id = p.file_stem()?.to_string_lossy().into_owned();
-                Some((id, fs::read_to_string(&p).ok()?))
+                match fs::read_to_string(&p) {
+                    Ok(json) => Some((id, json)),
+                    Err(e) => {
+                        problems.push(format!("Theme {id} can't be read: {e}"));
+                        None
+                    }
+                }
             })
             .collect();
         own.sort();
@@ -190,7 +196,7 @@ pub fn load(user_dir: Option<&Path>) -> (Vec<Theme>, Vec<String>) {
                     tokens,
                 });
             }
-            Err(e) => problems.push(format!("Theme {id}: {e}")),
+            Err(e) => problems.push(format!("Theme {id} can't be read: {e}")),
         }
     }
     (themes, problems)

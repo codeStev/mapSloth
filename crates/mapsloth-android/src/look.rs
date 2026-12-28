@@ -53,20 +53,26 @@ pub(crate) struct Look {
     list: Vec<Theme>,
     choice: String,
     shown: Theme,
+    /// What is wrong with the folder's files.
+    problems: Vec<String>,
 }
 
 impl Look {
-    /// The built-in themes and those in `folder`, the default chosen, and
-    /// what is wrong with the folder's files.
-    pub(crate) fn new(folder: &Path) -> (Self, Vec<String>) {
+    /// The built-in themes and those in `folder`, the default chosen.
+    pub(crate) fn new(folder: &Path) -> Self {
         let (list, problems) = themes::load(Some(folder));
         let shown = themes::pick(&list, DEFAULT, true).clone();
-        let look = Self {
+        Self {
             list,
             choice: DEFAULT.into(),
             shown,
-        };
-        (look, problems)
+            problems,
+        }
+    }
+
+    /// What is wrong with the user's own theme files.
+    pub(crate) fn problems(&self) -> &[String] {
+        &self.problems
     }
 
     /// The setting: a theme id or `system`.
@@ -143,8 +149,8 @@ mod tests {
 
     #[test]
     fn the_chosen_theme_colours_the_app_and_around_the_map() {
-        let (mut look, problems) = Look::new(Path::new("nowhere"));
-        assert!(problems.is_empty(), "{problems:?}");
+        let mut look = Look::new(Path::new("nowhere"));
+        assert!(look.problems().is_empty(), "{:?}", look.problems());
         look.choose("gone");
         assert_eq!(look.choice(), DEFAULT, "unknown themes fall back");
         let dark = look.show(true);

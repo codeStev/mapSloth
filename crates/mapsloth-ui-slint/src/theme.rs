@@ -86,7 +86,7 @@ pub fn set_density(ui: &MainWindow, s: &mut State, compact: bool) {
 }
 
 /// Loads the themes (the user's from `user_dir`) and lists them in the
-/// View menu; problems with the user's files go to the status bar.
+/// View menu, problems with the user's files below them.
 pub fn start(ui: &MainWindow, s: &mut State, user_dir: Option<&Path>) {
     let (list, problems) = load(user_dir);
     let mut names: Vec<SharedString> = vec![SYSTEM_NAME.into()];
@@ -94,9 +94,8 @@ pub fn start(ui: &MainWindow, s: &mut State, user_dir: Option<&Path>) {
     ui.global::<ViewState>()
         .set_theme_names(slint::ModelRc::new(slint::VecModel::from(names)));
     s.themes.list = list;
-    if !problems.is_empty() {
-        s.status = problems.join("; ");
-    }
+    ui.global::<ViewState>()
+        .set_theme_note(problems.join("\n").into());
     choose(ui, s, DEFAULT);
 }
 
