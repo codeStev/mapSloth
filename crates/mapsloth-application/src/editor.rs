@@ -1,7 +1,7 @@
 //! Use case: edit a scene through commands, with undo and redo (ADR-0006).
 
 use mapsloth_domain::{
-    command::{Command, CommandError, CompositeCommand},
+    command::{Command, CommandError, CompositeCommand, RenameMapCommand},
     scene::Scene,
 };
 
@@ -58,6 +58,13 @@ impl SceneEditor {
         self.redo.clear();
         self.revision += 1;
         Ok(())
+    }
+
+    /// Names the map after its file. Not something the user did, so there is
+    /// no undo step and no unsaved change.
+    pub fn name_map(&mut self, name: String) {
+        // Renaming can't fail.
+        let _ = RenameMapCommand { name }.apply(&mut self.scene);
     }
 
     /// Starts grouping the following commands into one undo step (e.g. all

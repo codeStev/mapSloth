@@ -20,6 +20,9 @@ use crate::{
     ports::{IdGenerator, RepositoryError, SceneRepository},
 };
 
+/// The name of a map nobody named yet.
+pub const UNTITLED: &str = "Untitled map";
+
 /// Default size of a new map, in grid cells.
 pub const NEW_MAP_SIZE: Point = Point::new(40.0, 30.0);
 
@@ -42,7 +45,7 @@ pub fn new_scene_of(ids: &mut dyn IdGenerator, size: Point) -> Scene {
     .collect();
     Scene::new(
         SceneId(ids.next_id()),
-        "Untitled map",
+        UNTITLED,
         Grid::default(),
         size,
         layers,
@@ -106,12 +109,17 @@ impl Document {
             .map_err(SaveError::Repository)
     }
 
-    /// Saves to `path` and remembers it for later saves.
+    /// Saves to `path` and remembers it for later saves. A map without a
+    /// name of its own takes the file's, which exports then carry.
     pub fn save_as(
         &mut self,
         repository: &dyn SceneRepository,
         path: &Path,
     ) -> Result<(), RepositoryError> {
+        let unnamed = self.scene().name == UNTITLED;
+        if let Some(name) = path.file_stem().filter(|_| unnamed) {
+            self.editor.name_map(name.to_string_lossy().into_owned());
+        }
         repository.save(self.editor.scene(), path)?;
         self.path = Some(path.to_path_buf());
         self.saved_revision = self.editor.revision();
@@ -296,6 +304,7 @@ mod tests {
             .unwrap();
         assert!(!doc.is_dirty());
         assert_eq!(doc.title(), "cave");
+        assert_eq!(doc.scene().name, "cave", "what exports call it");
 
         doc.editor_mut().undo().unwrap();
         assert!(doc.is_dirty(), "undo after saving is an unsaved change");
