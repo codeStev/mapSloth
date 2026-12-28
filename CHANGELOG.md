@@ -73,6 +73,11 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- A new collection named like a map (`….slothmap`) no longer **overwrites that map**. File names get the right ending, and a name that turns out to be taken asks before replacing.
+- **Esc in a text field** leaves the field and keeps what was typed; it used to throw a note's text away and left the shortcuts dead. In the library's search, too, the tools' keys work again after Esc.
+- **Delete stamp…** asks first.
+- Settings are stored while you work, not only when MapSloth is closed, so a crash no longer loses them.
+- Android: the start screen says which **map is still open** and whether it has unsaved changes, with **Back to the map**; tapping its card shows it again as you left it instead of offering to drop the changes.
 - Android: **fingers draw again after a pen was used**. They move the map only while the pen is in use; **View › Only the pen draws** keeps fingers from drawing altogether.
 - Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
