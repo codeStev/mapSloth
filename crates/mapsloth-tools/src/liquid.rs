@@ -176,7 +176,7 @@ impl Tool for LiquidTool {
                     cx.say(match stroke.work {
                         Work::Paint { .. } => cx.view().says(
                             "Painted liquid – Shift-drag erases",
-                            "Painted liquid – hold the pen's button to erase",
+                            "Painted liquid – choose Erase, or hold the pen's button, to erase",
                         ),
                         Work::Erase(_) => "Erased liquid",
                     });
@@ -209,7 +209,7 @@ impl Tool for LiquidTool {
             Widget::Hint(
                 view.says(
                     "Shift-drag does the other mode.",
-                    "Holding the pen's button does the other mode.",
+                    "A pen's held button does the other mode.",
                 )
                 .into(),
             ),
