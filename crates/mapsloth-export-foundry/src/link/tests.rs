@@ -1021,3 +1021,17 @@ fn wall(x: f64) -> Wall {
         opaque: Opaque::default(),
     }
 }
+
+#[test]
+fn a_relay_that_is_not_there_is_told_in_plain_words() {
+    // A port nothing listens on: taken, then given back.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let error = ureq::get(format!("http://{address}/")).call().unwrap_err();
+    let told = unreachable(&error).to_string();
+    assert!(told.contains("nothing answers at this address"), "{told}");
+    assert!(!told.contains("os error"), "{told}");
+    let told = unreachable(&ureq::Error::HostNotFound).to_string();
+    assert!(told.contains("no server with this name"), "{told}");
+}
