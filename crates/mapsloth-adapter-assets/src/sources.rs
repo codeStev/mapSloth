@@ -345,6 +345,31 @@ fn images_in(
     Ok(assets)
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The folders the image `rel` is in, outermost first; the picked folder
+/// itself (`own_name`) may be called `walls`, too.
+fn folders<'a>(own_name: &'a str, rel: &'a str) -> Vec<&'a str> {
+    let mut folders: Vec<&str> = std::iter::once(own_name).chain(rel.split('/')).collect();
+    folders.pop();
+    folders
+}
+
+/// The category a folder called `name` stands for.
+fn category_called(name: &str) -> Option<&'static str> {
+    let name = name.to_lowercase();
+    CATEGORIES.iter().map(|(c, _)| *c).find(|c| *c == name)
+}
+
+/// The category of an image in `folders`: the innermost one that names one.
+fn category_of(folders: &[&str]) -> Option<&'static str> {
+    folders.iter().rev().find_map(|f| category_called(f))
+}
+
 /// The images at `path` for a pack being built: one image, or a folder's.
 /// Folders called like Dungeondraft's texture folders give the category,
 /// the other ones the tags.
@@ -373,27 +398,17 @@ pub fn images_for_pack(path: &Path) -> Result<Vec<SourceAsset>, AssetError> {
         }]);
     }
     let mut assets = images_in(&path, &|_| Vec::new())?;
-    let own_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let own_name = file_name(&path);
     for asset in &mut assets {
-        // The picked folder itself may be called `walls`.
-        let mut folders: Vec<&str> = asset.path.split('/').collect();
-        folders.pop();
-        folders.insert(0, &own_name);
-        let category = |name: &str| {
-            let name = name.to_lowercase();
-            CATEGORIES.iter().map(|(c, _)| *c).find(|c| *c == name)
-        };
-        if let Some(found) = folders.iter().rev().find_map(|f| category(f)) {
+        let folders = folders(&own_name, &asset.path);
+        if let Some(found) = category_of(&folders) {
             asset.category = found.into();
         }
         let plain = ["textures", "normal", "colorable"];
         asset.tags = folders
             .iter()
             .skip(1)
-            .filter(|f| category(f).is_none() && !plain.contains(&f.to_lowercase().as_str()))
+            .filter(|f| category_called(f).is_none() && !plain.contains(&f.to_lowercase().as_str()))
             .map(|f| f.replace('_', " "))
             .collect();
         if folders.iter().any(|f| f.eq_ignore_ascii_case("colorable")) {
@@ -464,15 +479,22 @@ fn scan_folder(dir: &Path) -> Result<ScannedPack, AssetError> {
     let dir = dir
         .canonicalize()
         .map_err(|e| AssetError::Io(format!("{}: {e}", dir.display())))?;
-    let assets = images_in(&dir, &guess_tags)?;
+    let mut assets = images_in(&dir, &guess_tags)?;
+    let own_name = file_name(&dir);
+    for asset in &mut assets {
+        if let Some(found) = category_of(&folders(&own_name, &asset.path)) {
+            asset.category = found.into();
+        }
+    }
     let digest = Sha256::digest(dir.to_string_lossy().as_bytes());
     let id: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
     Ok(ScannedPack {
         id: format!("folder-{id}"),
-        name: dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "Images".into()),
+        name: if own_name.is_empty() {
+            "Images".into()
+        } else {
+            own_name
+        },
         version: "1".into(),
         author: String::new(),
         kind: "folder",
