@@ -51,7 +51,6 @@ pub struct TerrainSlots {
 }
 
 struct TerrainUniforms {
-    pages: Option<glow::UniformLocation>,
     count: Option<glow::UniformLocation>,
     weights: Option<glow::UniformLocation>,
     map_size: Option<glow::UniformLocation>,
@@ -89,7 +88,6 @@ pub struct Gpu {
     lights: Program,
     terrain: Program,
     paths: Program,
-    path_pages: Option<glow::UniformLocation>,
     path_vao: glow::VertexArray,
     path_vbo: glow::Buffer,
     path_count: i32,
@@ -124,7 +122,6 @@ pub struct Gpu {
     light_vao: glow::VertexArray,
     light_vbo: glow::Buffer,
     light_count: i32,
-    fill_pages: Option<glow::UniformLocation>,
     /// Fills, paths and objects per layer, in draw order (ADR-0043).
     layers: Vec<LayerBuffers>,
     /// How many of `layers` hold data this frame.
@@ -326,7 +323,6 @@ impl Gpu {
             let light_time = gl.get_uniform_location(lights.id, "u_time");
             let terrain = compile(&gl, header, GROUND_VS, TERRAIN_FS)?;
             let paths = compile(&gl, header, PATH_VS, PATH_FS)?;
-            let path_pages = gl.get_uniform_location(paths.id, "u_pages");
             let (path_vao, path_vbo) =
                 attribute_buffer(&gl, FLOATS_PER_PATH_VERTEX, &PATH_ATTRIBUTES)?;
             let (wall_vao, wall_vbo) =
@@ -356,7 +352,6 @@ impl Gpu {
             gl.bind_texture(glow::TEXTURE_2D, None);
             let at = |name: &str| gl.get_uniform_location(terrain.id, name);
             let terrain_uniforms = TerrainUniforms {
-                pages: at("u_pages"),
                 weights: at("u_weights"),
                 count: at("u_slot_count"),
                 map_size: at("u_map_size"),
@@ -369,6 +364,15 @@ impl Gpu {
                 through: at("u_through"),
                 opacity: at("u_opacity"),
             };
+            // Asset images are always on unit 0, their masks on unit 1.
+            for program in [&paths, &fills, &terrain] {
+                gl.use_program(Some(program.id));
+                for (name, unit) in [("u_pages", 0), ("u_masks", 1)] {
+                    let sampler = gl.get_uniform_location(program.id, name);
+                    gl.uniform_1_i32(sampler.as_ref(), unit);
+                }
+            }
+            gl.use_program(None);
             let weights = weight_texture(&gl)?;
             let shade = compile(&gl, header, GROUND_VS, SHADE_FS)?;
             let shade_color = gl.get_uniform_location(shade.id, "u_shade");
@@ -382,7 +386,6 @@ impl Gpu {
                 FLOATS_PER_LIGHT_VERTEX,
                 &[(0, 2, 0), (1, 2, 8), (2, 2, 16), (3, 4, 24), (4, 4, 40)],
             )?;
-            let fill_pages = gl.get_uniform_location(fills.id, "u_pages");
 
             let outline = gl.get_uniform_location(objects.id, "u_outline");
             let empty_vao = gl.create_vertex_array()?;
@@ -409,7 +412,6 @@ impl Gpu {
                 lights,
                 terrain,
                 paths,
-                path_pages,
                 path_vao,
                 path_vbo,
                 path_count: 0,
@@ -439,7 +441,6 @@ impl Gpu {
                 light_vao,
                 light_vbo,
                 light_count: 0,
-                fill_pages,
                 layers: Vec::new(),
                 layer_count: 0,
                 ground_layers: 0,
@@ -527,7 +528,6 @@ impl Gpu {
                 let b = &self.layers[i];
                 if b.fill_count > 0 {
                     self.set_camera(&self.fills, frame);
-                    gl.uniform_1_i32(self.fill_pages.as_ref(), 0);
                     gl.bind_vertex_array(Some(b.fill_vao));
                     gl.draw_arrays(glow::TRIANGLES, 0, b.fill_count);
                 }
@@ -557,7 +557,6 @@ impl Gpu {
         // SAFETY: only called from `draw`, with the context current.
         unsafe {
             self.set_camera(&self.paths, frame);
-            gl.uniform_1_i32(self.path_pages.as_ref(), 0);
             gl.bind_vertex_array(Some(vao));
             gl.draw_arrays(glow::TRIANGLES, 0, count);
         }
@@ -726,7 +725,6 @@ impl Gpu {
             gl.active_texture(glow::TEXTURE2);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(weights));
             gl.active_texture(glow::TEXTURE0);
-            gl.uniform_1_i32(u.pages.as_ref(), 0);
             gl.uniform_1_i32(u.weights.as_ref(), 2);
             gl.uniform_2_f32(u.map_size.as_ref(), size.x as f32, size.y as f32);
             gl.uniform_2_f32(u.samples.as_ref(), t.samples[0], t.samples[1]);
@@ -1142,6 +1140,8 @@ impl Gpu {
                 self.mips_dirty = false;
             }
             // Terrain, floor fills, then the grid above them, then objects.
+            gl.active_texture(glow::TEXTURE1);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.masks));
             gl.active_texture(glow::TEXTURE0);
             gl.bind_texture(glow::TEXTURE_2D_ARRAY, Some(self.pages));
             if let Some(t) = &self.terrain_slots {
@@ -1164,7 +1164,8 @@ impl Gpu {
                 self.draw_walls(frame);
             }
             self.draw_marks(frame);
-            if self.light_count > 0 && frame.light_preview {
+            // A dark map without lights is dark, too.
+            if frame.light_preview && (self.light_count > 0 || frame.scene.darkness > 0.0) {
                 self.draw_lights(frame);
             }
             if self.vision_count > 0 && frame.vision_from.is_some() {
