@@ -110,9 +110,10 @@ private fun OnTheMap(core: Core, window: MapWindow) {
     // Stacked, so on a small map nothing covers the buttons: the cards make
     // do with the room below them.
     Column(Modifier.fillMaxSize()) {
-        if (core.drafting) {
+        // A phone has it in the row at the bottom.
+        if (core.drafting && !lowScreen()) {
             DraftBar(core, Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
-        } else if (core.selected) {
+        } else if (core.selected && !core.drafting) {
             SelectionBar(core, Modifier.padding(start = 24.dp, top = 24.dp))
         }
         BottomOfTheMap(core, window, Modifier.weight(1f))
@@ -133,7 +134,8 @@ private fun BottomOfTheMap(core: Core, window: MapWindow, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(Modifier.weight(1f)) { StatusCard(core) }
-                if (!window.panel) PanelButton(core, window)
+                // The top of the map stays free to draw on.
+                if (core.drafting) DraftBar(core, Modifier) else if (!window.panel) PanelButton(core, window)
                 HintPill(core, Modifier)
             }
         } else {
