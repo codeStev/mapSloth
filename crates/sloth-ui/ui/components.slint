@@ -371,10 +371,13 @@ export component MenuItem inherits Rectangle {
     in property <string> text;
     in property <string> key;
     in property <bool> checked;
+    // Where the arrow keys are.
+    in property <bool> active;
+    out property <bool> has-hover: ta.has-hover;
     callback activated();
     height: Tokens.dense(30px);
     border-radius: Tokens.radius-md;
-    background: ta.has-hover ? Tokens.moss-wash : transparent;
+    background: ta.has-hover || active ? Tokens.moss-wash : transparent;
     accessible-role: list-item;
     accessible-label: text;
     accessible-action-default => { activated(); }
@@ -439,16 +442,36 @@ export component Select inherits Rectangle {
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 8px;
             drop-shadow-color: Tokens.shadow;
-            VerticalLayout {
-                padding: Tokens.dense(6px);
-                spacing: Tokens.dense(2px);
-                for o[i] in root.model: MenuItem {
-                    text: o;
-                    checked: i == root.current-index;
-                    activated => {
+            // The arrow keys walk the entries, Enter takes one, Esc none.
+            keys := FocusScope {
+                property <int> at: root.current-index;
+                init => { self.focus(); }
+                function pick(i: int) {
+                    if (i >= 0 && i < root.model.length) {
                         root.current-index = i;
-                        root.selected(o);
-                        popup.close();
+                        root.selected(root.model[i]);
+                    }
+                    // Last: closing ends what runs in the popup.
+                    popup.close();
+                }
+                key-pressed(event) => {
+                    if (event.text == Key.UpArrow) { self.at = max(0, self.at - 1); return accept; }
+                    if (event.text == Key.DownArrow) { self.at = min(root.model.length - 1, self.at + 1); return accept; }
+                    if (event.text == Key.Home) { self.at = 0; return accept; }
+                    if (event.text == Key.End) { self.at = root.model.length - 1; return accept; }
+                    if (event.text == Key.Return || event.text == " ") { self.pick(self.at); return accept; }
+                    if (event.text == Key.Escape) { popup.close(); return accept; }
+                    return reject;
+                }
+                VerticalLayout {
+                    padding: Tokens.dense(6px);
+                    spacing: Tokens.dense(2px);
+                    for o[i] in root.model: MenuItem {
+                        text: o;
+                        checked: i == root.current-index;
+                        active: i == keys.at;
+                        changed has-hover => { if (self.has-hover) { keys.at = i; } }
+                        activated => { keys.pick(i); }
                     }
                 }
             }
