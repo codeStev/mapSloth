@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -63,10 +66,13 @@ import app.mapsloth.ui.ChecklistPanel
 import app.mapsloth.ui.CollectionPanel
 import app.mapsloth.ui.CommandPalette
 import app.mapsloth.ui.ConnectionsDialog
+import app.mapsloth.ui.DraftBar
 import app.mapsloth.ui.ExportDialog
+import app.mapsloth.ui.HintPill
 import app.mapsloth.ui.HoverName
 import app.mapsloth.ui.LevelsPanel
 import app.mapsloth.ui.LibrarySheet
+import app.mapsloth.ui.MapCards
 import app.mapsloth.ui.MapKeys
 import app.mapsloth.ui.MapOverlay
 import app.mapsloth.ui.MapSettingsDialog
@@ -83,15 +89,122 @@ import app.mapsloth.ui.PanelColumn
 import app.mapsloth.ui.PanelParts
 import app.mapsloth.ui.PortalLinks
 import app.mapsloth.ui.PortalMarks
+import app.mapsloth.ui.SelectionBar
 import app.mapsloth.ui.SendDialog
 import app.mapsloth.ui.ViewMenu
 import app.mapsloth.ui.WheelOverlay
 import app.mapsloth.ui.lowScreen
 import app.mapsloth.ui.parts
 import app.mapsloth.ui.pathIcon
+import kotlinx.coroutines.delay
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.SelectionColor
 import uniffi.mapsloth_session.ToolInfo
+
+/** What lies on the map: the bar of the draft or the selection, the cards and the hint. */
+@Composable
+private fun OnTheMap(core: Core, window: MapWindow) {
+    // Stacked, so on a small map nothing covers the buttons: the cards make
+    // do with the room below them.
+    Column(Modifier.fillMaxSize()) {
+        // A phone has it in the row at the bottom.
+        if (core.drafting && !lowScreen()) {
+            DraftBar(core, Modifier.align(Alignment.CenterHorizontally).padding(top = 24.dp))
+        } else if (core.selected && !core.drafting) {
+            SelectionBar(core, Modifier.padding(start = 24.dp, top = 24.dp))
+        }
+        BottomOfTheMap(core, window, Modifier.weight(1f))
+    }
+}
+
+/** The cards at the map's bottom left, a phone's status and the hint. */
+@Composable
+private fun BottomOfTheMap(core: Core, window: MapWindow, modifier: Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+    ) {
+        MapCards(core, Modifier.weight(1f, fill = false))
+        if (lowScreen() && core.drafting) {
+            StatusCard(core)
+            DraftRow(core, window, Modifier.align(Alignment.End))
+        } else if (lowScreen()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(Modifier.weight(1f)) { StatusCard(core) }
+                if (!window.panel) PanelButton(core, window)
+                HintPill(core, Modifier)
+            }
+        } else {
+            HintPill(core, Modifier.align(Alignment.End))
+        }
+    }
+}
+
+/**
+ * A phone's bottom row while something is drawn, so the top of the map
+ * stays free to draw on; it wraps where the map is narrow.
+ */
+@Composable
+private fun DraftRow(core: Core, window: MapWindow, modifier: Modifier) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        DraftBar(core, Modifier)
+        if (!window.panel) PanelButton(core, window)
+        HintPill(core, Modifier)
+    }
+}
+
+/** How long a phone shows a new status. */
+private const val STATUS_MS = 6_000L
+
+/**
+ * A new status on a phone's map, for a while; a tap shows all of it and
+ * keeps it, another drops it. The tool's hint is behind its own button.
+ */
+@Composable
+private fun StatusCard(core: Core) {
+    val status = core.status
+    var shown by remember(status) { mutableStateOf(status.isNotEmpty() && status != core.activeTool?.hint) }
+    var whole by remember(status) { mutableStateOf(false) }
+    LaunchedEffect(status, whole) {
+        if (!whole) {
+            delay(STATUS_MS)
+            shown = false
+        }
+    }
+    if (!shown) return
+    Text(
+        status,
+        Modifier.testTag("status").clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .clickable { if (whole) shown = false else whole = true }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+        maxLines = if (whole) Int.MAX_VALUE else 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Opens the tool's panel or the inspector over the map on a phone; a touch of the map folds it. */
+@Composable
+private fun PanelButton(core: Core, window: MapWindow) {
+    val parts = core.panel?.let(::parts) ?: return
+    if (!parts.hasOwn && parts.selected.isEmpty()) return
+    FilledTonalButton(
+        onClick = {
+            window.right = null
+            window.panel = true
+        },
+        Modifier.testTag("open-panel"),
+    ) { Text(if (parts.hasOwn) "Settings" else "Selected") }
+}
 
 /** What is open over the map. */
 @Composable

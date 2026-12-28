@@ -51,6 +51,11 @@ class StartScreenTest {
         compose.waitForIdle()
     }
 
+    private fun await(tag: String, merged: Boolean = true) = compose.waitUntil(WAIT) {
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.onAllNodesWithTag(tag, useUnmergedTree = !merged).fetchSemanticsNodes().isNotEmpty()
+    }
+
     @Test
     fun aNewMapHasTheSizeTyped() {
         press("new-map")
@@ -85,6 +90,8 @@ class StartScreenTest {
         // Neither way back asks about the changes or drops them.
         press("back-to-map")
         press("back")
+        // The cards are read in the background.
+        await("map-card")
         press("map-card")
         assertTrue("nothing to answer", core.questions.isEmpty())
         assertEquals("Hall *", core.title)
@@ -97,10 +104,7 @@ class StartScreenTest {
         core.send(Intent.SaveMap)
         core.answer(Answer.Path(File(core.folder, "Hall.slothmap").path))
         press("back")
-        compose.waitUntil(WAIT) {
-            shadowOf(Looper.getMainLooper()).idle()
-            compose.onAllNodesWithTag("map-picture", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-        }
+        await("map-picture", merged = false)
         val kept = File(files, "map-pictures").listFiles().orEmpty().single()
         assertTrue("kept for the next time", kept.length() > 0)
     }
