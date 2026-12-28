@@ -414,18 +414,27 @@ fn imports_a_folder_of_images() {
     std::fs::create_dir_all(images.join("Trees")).unwrap();
     std::fs::write(images.join("Trees/Big_Oak.png"), png(32, 32, 5)).unwrap();
     std::fs::write(images.join("rock.png"), png(16, 16, 6)).unwrap();
+    std::fs::create_dir_all(images.join("Walls/Old")).unwrap();
+    std::fs::write(images.join("Walls/Old/brick.png"), png(32, 8, 7)).unwrap();
     std::fs::write(images.join("notes.txt"), b"not an image").unwrap();
     let mut lib = SqliteAssetLibrary::open(&dir.path().join("store")).unwrap();
     let report = lib.import(&images, &mut unwatched).unwrap();
     assert_eq!(
         (report.pack.name.as_str(), report.new_assets),
-        ("My_Images", 2)
+        ("My_Images", 3)
     );
     assert_eq!(
         lib.search(&query("trees")).unwrap()[0].name,
         "Big Oak",
         "folders become tags"
     );
+    let category = |name: &str| lib.search(&query(name)).unwrap()[0].category.clone();
+    assert_eq!(
+        category("brick"),
+        "walls",
+        "a folder called like a category"
+    );
+    assert_eq!(category("rock"), "objects");
 }
 
 #[test]

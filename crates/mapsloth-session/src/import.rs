@@ -215,8 +215,6 @@ impl Session {
         if import {
             let task = self.begin(Kind::Other, title(&paths), String::new());
             self.start_import(paths, task);
-        } else {
-            self.set_status("Import cancelled".into());
         }
     }
 

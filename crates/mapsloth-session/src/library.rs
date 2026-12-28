@@ -208,6 +208,34 @@ impl Session {
         self.library.for_tool
     }
 
+    /// Why the library shows nothing, when it doesn't: what it is narrowed
+    /// to (empty: it shows assets, or nothing narrows it).
+    pub fn library_note(&self) -> String {
+        let library = &self.library;
+        if !library.shown.is_empty() {
+            return String::new();
+        }
+        let category = self.tool_category();
+        let mut by = Vec::new();
+        if !library.text.trim().is_empty() {
+            by.push(format!("the search “{}”", library.text.trim()));
+        }
+        if library.for_tool && !category.is_empty() {
+            by.push(format!("“For this tool” ({category})"));
+        }
+        if library.show_recent {
+            by.push("“Recent”".to_owned());
+        }
+        let filters = library.filters.summary();
+        if !filters.is_empty() {
+            by.push(format!("Browse ({filters})"));
+        }
+        if by.is_empty() {
+            return String::new();
+        }
+        format!("Nothing found. Narrowed by {}.", by.join(", "))
+    }
+
     /// Whether "Recent" shows only the assets picked lately.
     pub fn library_recent(&self) -> bool {
         self.library.show_recent

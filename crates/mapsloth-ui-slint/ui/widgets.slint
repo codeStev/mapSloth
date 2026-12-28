@@ -120,6 +120,12 @@ export component MenuEntry inherits Rectangle {
     in property <bool> checkable;
     in property <bool> checked;
     callback activated();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-checkable: checkable;
+    accessible-checked: checked;
+    accessible-action-default => { if (root.enabled) { root.activated(); } }
     height: Tokens.dense(26px);
     border-radius: 3px;
     background: touch.has-hover && root.enabled ? Tokens.moss-wash : transparent;

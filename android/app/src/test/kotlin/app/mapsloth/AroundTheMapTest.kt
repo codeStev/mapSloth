@@ -2,6 +2,8 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
@@ -46,6 +48,7 @@ class AroundTheMapTest {
 
     private lateinit var core: Core
     private lateinit var files: File
+    private lateinit var back: OnBackPressedDispatcher
 
     @Before
     fun open() {
@@ -54,7 +57,10 @@ class AroundTheMapTest {
         File(shared, "art/crate.png").writeBytes(Base64.getDecoder().decode(PNG))
         files = ApplicationProvider.getApplicationContext<Context>().filesDir
         core = testCore(files, shared)
-        compose.setContent { MapSlothTheme { App(core) } }
+        compose.setContent {
+            back = LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher
+            MapSlothTheme { App(core) }
+        }
         press("new-map")
         press("create-map")
     }
@@ -102,6 +108,21 @@ class AroundTheMapTest {
             assertTrue(it(layouts))
         }
         return layouts.single().layoutInput.maxLines
+    }
+
+    private fun shown(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun backClosesThePanelBeforeItLeavesTheMap() {
+        press("levels")
+        assertTrue(shown("levels-panel"))
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        assertTrue("the map stays", shown("map"))
+        assertTrue("its panel closed", !shown("levels-panel"))
+        compose.runOnUiThread { back.onBackPressed() }
+        compose.waitForIdle()
+        assertTrue("then the map is left", !shown("map"))
     }
 
     @Test

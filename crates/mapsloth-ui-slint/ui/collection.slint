@@ -76,6 +76,8 @@ export component CollectionPanel inherits VerticalLayout {
     callback new-map();
     // Something was done: the keys go back to the map.
     callback done();
+    // The category just added waits for its name.
+    property <bool> naming;
     spacing: Tokens.dense(6px);
     HorizontalLayout {
         height: Tokens.dense(28px);
@@ -108,7 +110,7 @@ export component CollectionPanel inherits VerticalLayout {
                         MenuEntry { text: "This map"; activated => { menu.close(); CollectionState.add-open(); root.done(); } }
                         MenuEntry { text: "Maps from files…"; activated => { menu.close(); CollectionState.add-maps(); root.done(); } }
                         MenuLine { }
-                        MenuEntry { text: "New category"; activated => { menu.close(); CollectionState.add-category("New category"); root.done(); } }
+                        MenuEntry { text: "New category"; activated => { menu.close(); root.naming = true; CollectionState.add-category("New category"); } }
                     }
                 }
             }
@@ -146,6 +148,16 @@ export component CollectionPanel inherits VerticalLayout {
     // What the picked entry can do.
     if CollectionState.category-picked: TextField {
         property <bool> dirty;
+        // A new category is named right away: its name is there to type over.
+        property <string> shown: CollectionState.picked;
+        function name-it() {
+            if (root.naming) {
+                root.naming = false;
+                self.take-over();
+            }
+        }
+        init => { self.name-it(); }
+        changed shown => { self.name-it(); }
         text <=> CollectionState.picked;
         placeholder-text: "Name";
         edited => { self.dirty = true; }

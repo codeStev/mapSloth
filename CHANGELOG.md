@@ -73,6 +73,16 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- **Importing a folder of images** sorts them by folders called like a category (`walls`, `terrain`, `patterns`, …), so *For this tool* finds them; they all came in as objects.
+- An **empty library** says what narrows it: the search, *For this tool*, *Recent* or Browse.
+- A new map takes the **name of the file** it is saved to, so Foundry, prints and exports no longer call it “Untitled map”.
+- **Scatter** leaves no gaps in a fast drag.
+- The **Portal tool** selects a portal you click.
+- Selection handles stay on the selection when a dock is resized.
+- A **new category** of a collection is named right away; its name used to go to the tools as shortcuts.
+- **Enter** creates the map in the New map dialog.
+- Android: the library no longer stalls the screen while many thumbnails arrive.
+- Android tablets: **Back** closes the panel at the right before it leaves the map.
 - **Small objects move** when you drag them; the drag used to grab a corner handle and shrink them. Inside a small selection the handles now give way.
 - **Clicking a room's first point again always closes it**, also where that point had snapped away from the click; the same goes for floors and paths.
 - A terrain sheet moved down under all objects is still shown as the one being painted (it said *The ground*).

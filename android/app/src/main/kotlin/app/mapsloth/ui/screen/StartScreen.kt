@@ -111,7 +111,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
                 Text("Your maps", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.padding(8.dp))
                 Text(
-                    problem ?: "Documents/MapSloth · ${cards.size} maps",
+                    problem ?: "Documents/MapSloth · ${if (cards.size == 1) "1 map" else "${cards.size} maps"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -119,7 +119,7 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
             // Asked again after an import.
             if (remember(core.thumbnails) { core.shelf.empty }) {
                 Text(
-                    "Your asset library is empty: in a map, Library › Import ▾ takes asset packs from " +
+                    "Your asset library is empty: open a map and its Library to import asset packs from " +
                         "Documents/MapSloth, any other folder or a network share.",
                     Modifier.padding(top = 8.dp).testTag("library-empty"),
                     style = MaterialTheme.typography.bodyMedium,

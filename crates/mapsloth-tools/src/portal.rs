@@ -182,9 +182,15 @@ impl Tool for PortalTool {
                 }
             }
             PointerPhase::Release => {
-                self.press = None;
+                let press = self.press.take();
                 if let Some(rect) = self.rect.take() {
                     self.dragged(cx, rect);
+                } else if press.is_some()
+                    && self.entrance.is_none()
+                    && let Some(id) = portals::portal_at(cx.scene(), event.world)
+                {
+                    cx.selection.clear();
+                    cx.selection.set_portal(Some(id));
                 }
             }
             PointerPhase::Hover => {}
@@ -481,6 +487,21 @@ mod tests {
         h.drag_from(&mut tool, (1.0, 1.0), (3.0, 3.0));
         assert_eq!(tool.key(&mut h.cx(), ToolKey::Enter), Handled::Yes);
         assert_eq!(h.scene().portals[0].target, Target::None);
+    }
+
+    #[test]
+    fn a_click_on_a_portal_selects_it() {
+        let mut h = Harness::new();
+        let mut tool = PortalTool::default();
+        h.drag_from(&mut tool, (2.0, 2.0), (4.0, 4.0));
+        h.drag_from(&mut tool, (10.0, 2.0), (12.0, 4.0));
+        let id = h.selection.portal().unwrap();
+        h.selection.clear_element();
+        h.click(&mut tool, 20.0, 20.0);
+        assert_eq!(h.selection.portal(), None);
+        h.click(&mut tool, 11.0, 3.0);
+        assert_eq!(h.selection.portal(), Some(id));
+        assert_eq!(h.scene().portals.len(), 1);
     }
 
     #[test]

@@ -34,6 +34,8 @@ export global LibraryState {
     // Asset browser.
     in property <[AssetRow]> asset-rows;
     in property <string> asset-count;
+    // Why no asset shows (empty: some do).
+    in property <string> asset-note;
     in property <string> selected-asset;
     in property <bool> importing;
     in property <string> import-text;
@@ -155,6 +157,7 @@ export component LibraryDock inherits Rectangle {
                 recent-toggled(on) => { LibraryState.recent-toggled(on); }
                 rows: LibraryState.asset-rows;
                 count: LibraryState.asset-count;
+                note: LibraryState.asset-note;
                 selected: LibraryState.selected-asset;
                 importing: LibraryState.importing;
                 import-text: LibraryState.import-text;

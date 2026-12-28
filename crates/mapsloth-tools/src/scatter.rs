@@ -19,6 +19,9 @@ use crate::{
 };
 
 /// Densities in menu order, objects per square cell.
+/// A drag scatters anew after so many cells.
+const DAB_EVERY: f64 = 0.5;
+
 const DENSITIES: [(f64, &str); 3] = [(0.1, "Sparse"), (0.3, "Medium"), (0.6, "Dense")];
 
 /// Scatters assets.
@@ -205,15 +208,21 @@ impl Tool for ScatterTool {
                 self.last = Some((event.world, remove));
             }
             PointerPhase::Drag => {
-                // A new dab every half cell of movement.
-                if let Some((last, remove)) = self.last
-                    && event.world.distance(last) >= 0.5
-                {
-                    self.last = Some((event.world, remove));
+                // A new dab every half cell of movement, also where a fast
+                // drag reports few points.
+                let Some((last, remove)) = self.last else {
+                    return;
+                };
+                let (dx, dy) = (event.world.x - last.x, event.world.y - last.y);
+                let steps = (event.world.distance(last) / DAB_EVERY).floor();
+                for step in 1..=steps as usize {
+                    let share = step as f64 * DAB_EVERY / event.world.distance(last);
+                    let at = Point::new(last.x + dx * share, last.y + dy * share);
+                    self.last = Some((at, remove));
                     if remove {
-                        self.remove(cx, event.world);
+                        self.remove(cx, at);
                     } else {
-                        self.dab(cx, event.world);
+                        self.dab(cx, at);
                     }
                 }
             }
@@ -390,6 +399,23 @@ mod tests {
         );
         assert!(h.editor.undo().unwrap());
         assert!(h.scene().objects.is_empty());
+    }
+
+    #[test]
+    fn a_fast_drag_leaves_no_gaps() {
+        let mut h = Harness::new();
+        let mut tool = ScatterTool::default();
+        h.picked_asset = Some(asset('c'));
+        h.drag_from(&mut tool, (5.0, 5.0), (35.0, 5.0));
+        let mut xs: Vec<f64> = h
+            .scene()
+            .objects
+            .iter()
+            .map(|o| o.transform.position.x)
+            .collect();
+        xs.sort_by(f64::total_cmp);
+        let gap = xs.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+        assert!(gap < 4.0, "a gap of {gap} cells");
     }
 
     #[test]

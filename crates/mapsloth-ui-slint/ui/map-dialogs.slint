@@ -43,6 +43,17 @@ export component NewMapDialog inherits PopupWindow {
     // Something was done: the keys go back to the map.
     callback done();
 
+    function create() {
+        root.close();
+        if (CollectionState.open && CollectionState.new-name != "") {
+            CollectionState.new-map(CollectionState.new-name, DocumentState.new-map-width, DocumentState.new-map-height);
+            CollectionState.new-name = "";
+        } else {
+            DocumentState.new-map(DocumentState.new-map-width, DocumentState.new-map-height);
+        }
+        root.done();
+    }
+
     close-policy: close-on-click-outside;
     Rectangle {
         background: Tokens.panel;
@@ -53,19 +64,19 @@ export component NewMapDialog inherits PopupWindow {
             padding: Tokens.dense(10px);
             spacing: Tokens.dense(8px);
             Text { text: "New map"; color: Tokens.ink; font-weight: 700; }
-            Text { text: "Size in grid cells (add or remove cells later under Map size, in the right dock)."; color: Tokens.ink-muted; font-size: 11px; }
+            Text { text: "Size in grid cells (add or remove cells later with Map › Map size…)."; color: Tokens.ink-muted; font-size: 11px; }
             HorizontalLayout {
                 spacing: Tokens.dense(6px);
                 Text { text: "Width"; color: Tokens.ink; vertical-alignment: center; }
-                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-width; }
+                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-width; accepted => { root.create(); } }
                 Text { text: "Height"; color: Tokens.ink; vertical-alignment: center; }
-                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-height; }
+                SpinBox { minimum: 1; maximum: 1000; value <=> DocumentState.new-map-height; accepted => { root.create(); } }
             }
             // Named: a map of the open collection, saved beside it.
             if CollectionState.open: HorizontalLayout {
                 spacing: Tokens.dense(6px);
                 Text { text: "In the collection as"; color: Tokens.ink; vertical-alignment: center; }
-                TextField { horizontal-stretch: 1; placeholder-text: "empty: on its own"; text <=> CollectionState.new-name; }
+                TextField { horizontal-stretch: 1; placeholder-text: "empty: on its own"; text <=> CollectionState.new-name; accepted => { root.create(); } }
             }
             HorizontalLayout {
                 spacing: Tokens.dense(6px);
@@ -74,16 +85,7 @@ export component NewMapDialog inherits PopupWindow {
                 Button {
                     text: "Create";
                     primary: true;
-                    clicked => {
-                        root.close();
-                        if (CollectionState.open && CollectionState.new-name != "") {
-                            CollectionState.new-map(CollectionState.new-name, DocumentState.new-map-width, DocumentState.new-map-height);
-                            CollectionState.new-name = "";
-                        } else {
-                            DocumentState.new-map(DocumentState.new-map-width, DocumentState.new-map-height);
-                        }
-                        root.done();
-                    }
+                    clicked => { root.create(); }
                 }
             }
         }

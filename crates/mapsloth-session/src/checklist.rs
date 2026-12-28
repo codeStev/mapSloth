@@ -173,7 +173,7 @@ fn rows(r: &Readiness, levels: usize) -> Vec<CheckRow> {
                 "{}, darkness {darkness}",
                 count(r.lights, "Light", "Lights")
             ),
-            "VTTs show lights only where it's dark: Map › Darkness".into(),
+            "VTTs show lights only where it's dark: set the map's Darkness".into(),
             "",
         ));
     } else if r.lights > 0 {

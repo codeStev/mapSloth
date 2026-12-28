@@ -358,7 +358,7 @@ fn what_isnt_imported_is_reported() {
     let Imported { warnings, .. } = import();
     let text = warnings.join("\n");
     assert!(!text.contains("roofs"), "roofs come along: {text}");
-    assert!(text.contains("assets aren't in your library"), "{text}");
+    assert!(text.contains("1 asset isn't in your library"), "{text}");
     assert!(!text.contains("cave"), "an empty cave isn't mentioned");
     assert!(
         text.contains("1 of Dungeondraft's built-in assets"),
