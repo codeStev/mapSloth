@@ -73,6 +73,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- **Stamps at hand:** the Stamp tool opens the library on its **Stamps** tab (tools that use assets on **Assets**), the picked stamp is marked there, and a stamp saved with the Select tool is picked when you switch to the Stamp tool.
 - The **command search** (Ctrl+K, on Android *Find a command…*) finds the themes, on the desktop also the density, and *Add a level below*.
 - A note **without a title** is listed as “Untitled” instead of as an empty row.
 - The **print preview** draws the grid as thin as it is on paper.
