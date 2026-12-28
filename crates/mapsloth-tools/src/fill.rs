@@ -22,7 +22,7 @@ use mapsloth_plugin_api::{
     Tool, ToolContext, ToolKey, ToolView, Widget,
 };
 
-use crate::{no_texture_yet, slot};
+use crate::{no_texture_yet, same, slot};
 
 /// How close (logical pixels) a click must be to the first point to close
 /// the polygon.
@@ -188,16 +188,18 @@ impl FillTool {
     /// last point again fills it.
     fn click(&mut self, cx: &mut ToolContext, event: &PointerEvent) {
         let view = cx.view();
-        let near =
-            |p: &Point| view.to_screen(*p).distance(event.screen) <= view.pixels(CLOSE_REACH);
+        let next = point(&view, event.world, event.modifiers);
+        // On the point as seen, or where snapping puts the click on it.
+        let near = |p: &Point| {
+            view.to_screen(*p).distance(event.screen) <= view.pixels(CLOSE_REACH) || same(*p, next)
+        };
         if self.draft.len() >= 3
             && (self.draft.first().is_some_and(near) || self.draft.last().is_some_and(near))
         {
             self.finish(cx);
             return;
         }
-        self.draft
-            .push(point(&cx.view(), event.world, event.modifiers));
+        self.draft.push(next);
         let n = self.draft.len();
         cx.say(if cx.touch {
             format!("{n} points – tap the first or last point or Done to fill, Undo point takes a point back, Cancel stops")
@@ -249,6 +251,12 @@ impl Tool for FillTool {
 
     fn inspects(&self, element: Element) -> bool {
         matches!(element, Element::Fill(_))
+    }
+
+    fn leave(&mut self, cx: &mut ToolContext) {
+        if self.draft.len() >= 3 {
+            self.finish(cx);
+        }
     }
 
     fn deactivate(&mut self, cx: &mut ToolContext) {
@@ -537,6 +545,17 @@ mod tests {
         assert!(h.editor.undo().unwrap());
         assert!(h.editor.undo().unwrap());
         assert_eq!(h.scene().fills[0].rotation, 30.0, "a drag is one undo step");
+    }
+
+    #[test]
+    fn the_same_click_again_closes_the_polygon_wherever_it_snapped() {
+        let mut h = Harness::new();
+        let mut tool = FillTool::default();
+        h.picked_asset = floor();
+        for (x, y) in [(2.2, 2.2), (8.0, 2.0), (8.0, 6.0), (2.2, 2.2)] {
+            h.click(&mut tool, x, y);
+        }
+        assert_eq!(h.scene().fills[0].polygon.len(), 3);
     }
 
     #[test]

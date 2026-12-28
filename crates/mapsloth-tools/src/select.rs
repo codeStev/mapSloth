@@ -130,7 +130,14 @@ fn handle_at(cx: &mut ToolContext, p: Point, world: Point) -> Option<Gesture> {
     let view = cx.view();
     let bounds = snap::bounds(view.scene, view.assets, view.selection.ids())?;
     let (min, max) = (view.to_screen(bounds.min), view.to_screen(bounds.max));
-    let near = |q: Point| q.distance(p) <= view.pixels(HANDLE_REACH);
+    // Inside a small selection the handles give way, so it can be dragged.
+    let inside = (min.x..=max.x).contains(&p.x) && (min.y..=max.y).contains(&p.y);
+    let side = (max.x - min.x).min(max.y - min.y);
+    let reach = match view.pixels(HANDLE_REACH) {
+        full if inside => full.min(side / 4.0),
+        full => full,
+    };
+    let near = |q: Point| q.distance(p) <= reach;
     let originals = selection::transforms_of(view.scene, view.selection);
     let rotate = Point::new((min.x + max.x) / 2.0, min.y - ROTATE_HANDLE_OFFSET);
     if near(rotate) {
@@ -839,6 +846,8 @@ mod tests {
     use mapsloth_domain::{id::LayerId, scene::ContentHash};
 
     use super::*;
+    use mapsloth_plugin_api::PointerKind;
+
     use crate::testing::Harness;
 
     fn object(h: &mut Harness, x: f64, y: f64) -> ObjectId {
@@ -966,6 +975,25 @@ mod tests {
             h.scene().wall(wall).unwrap().points[1],
             Point::new(8.0, 9.0)
         );
+    }
+
+    #[test]
+    fn a_small_selected_object_still_moves() {
+        let mut h = Harness::new();
+        h.camera.zoom = 20.0;
+        let mut tool = SelectTool::default();
+        for kind in [PointerKind::Mouse, PointerKind::Touch] {
+            h.kind = kind;
+            let id = object(&mut h, 2.5, 2.5);
+            h.selection.set([id]);
+            // The middle is within reach of every corner's handle.
+            h.drag_from(&mut tool, (2.4, 2.5), (6.4, 2.5));
+            let t = h.scene().object(id).unwrap().transform;
+            assert_eq!(t.scale, Point::new(1.0, 1.0), "{kind:?}: not scaled");
+            assert_eq!(t.position, Point::new(6.5, 2.5), "{kind:?}");
+            assert!(h.editor.undo().unwrap());
+            assert!(h.editor.undo().unwrap());
+        }
     }
 
     #[test]

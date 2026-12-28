@@ -113,6 +113,11 @@ fn no_texture_yet(view: &ToolView) -> &'static str {
     )
 }
 
+/// Whether two snapped points are the same one.
+fn same(a: Point, b: Point) -> bool {
+    a.distance(b) < 1e-6
+}
+
 /// `world` snapped to half cells, unless snapping is off (lights, notes).
 fn half_cell_point(view: &ToolView, world: Point, modifiers: Modifiers) -> Point {
     if view.snap(modifiers).mode == SnapMode::Off {

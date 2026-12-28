@@ -484,7 +484,10 @@ impl Session {
             return Handled::No;
         }
         if let Some(old) = self.tools.active.take() {
-            self.run(old, cx, |tool, tcx| tool.deactivate(tcx));
+            self.run(old, cx, |tool, tcx| {
+                tool.leave(tcx);
+                tool.deactivate(tcx);
+            });
             let left = self.tools.list[old].id().to_string();
             self.tools.recent.retain(|id| *id != left);
             self.tools.recent.insert(0, left);

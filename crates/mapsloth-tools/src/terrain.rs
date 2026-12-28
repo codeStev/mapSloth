@@ -98,21 +98,29 @@ impl TerrainTool {
             Some((map, Target::Under(l))) if map == scene.id && scene.layer(l).is_some() => {
                 Target::Under(l)
             }
-            Some((map, Target::Sheet(p))) if map == scene.id && scene.paint(p).is_some() => {
-                Target::Sheet(p)
-            }
+            Some((map, Target::Sheet(id))) if map == scene.id => match scene.paint(id) {
+                // Moved down under all objects: the layer's own sheet.
+                Some(p) if Self::under(scene, p.layer) == Some(id) => Target::Under(p.layer),
+                Some(_) => Target::Sheet(id),
+                None => Target::Ground,
+            },
             _ => Target::Ground,
         }
+    }
+
+    /// The sheet under all objects of `layer`, if there is one.
+    fn under(scene: &Scene, layer: LayerId) -> Option<PaintId> {
+        scene
+            .paints_on(layer)
+            .find(|p| p.above.is_none())
+            .map(|p| p.id)
     }
 
     /// The splat map painted, if it exists yet.
     fn surface(&self, scene: &Scene) -> Option<Surface> {
         match self.target(scene) {
             Target::Ground => Some(Surface::Ground),
-            Target::Under(layer) => scene
-                .paints_on(layer)
-                .find(|p| p.above.is_none())
-                .map(|p| Surface::Paint(p.id)),
+            Target::Under(layer) => Self::under(scene, layer).map(Surface::Paint),
             Target::Sheet(id) => Some(Surface::Paint(id)),
         }
     }
@@ -344,8 +352,16 @@ impl TerrainTool {
                 format!("“{}”: under its objects", layer.name),
                 Target::Under(layer.id),
             ));
+            let under = Self::under(scene, layer.id);
             for (_, p) in terrain::sheets_all(scene, layer.id) {
+                if Some(p.id) == under {
+                    continue;
+                }
                 let Some(object) = p.above.and_then(|a| scene.object(a)) else {
+                    out.push((
+                        format!("“{}”: another sheet under its objects", layer.name),
+                        Target::Sheet(p.id),
+                    ));
                     continue;
                 };
                 let name = assets.name(&object.asset);
@@ -1378,5 +1394,44 @@ mod tests {
             tool.overlay(&h.view()).len() == 2,
             "the brush and b's outline"
         );
+    }
+
+    #[test]
+    fn a_sheet_moved_under_all_objects_is_still_shown_as_the_one_painted() {
+        let mut h = Harness::new();
+        let mut tool = TerrainTool::default();
+        let a = place_object(
+            &mut h.editor,
+            &mut h.ids,
+            LayerId(1),
+            texture('a'),
+            Transform::at(Point::new(2.0, 2.0)),
+            Default::default(),
+        )
+        .unwrap();
+        let painted_on = |h: &Harness, tool: &TerrainTool| {
+            let menu = h.panel(tool).widgets.into_iter().find_map(|w| match w {
+                Widget::Menu {
+                    id,
+                    options,
+                    selected,
+                } if id == "surface" => Some(options[selected].clone()),
+                _ => None,
+            });
+            menu.expect("the menu")
+        };
+        // Two sheets above the object, both moved down under it.
+        for expected in [": under its objects", ": another sheet under its objects"] {
+            h.selection.set([a]);
+            let index = TerrainTool::entries(h.scene(), h.view().assets).len();
+            let id = "surface".into();
+            h.panel_event(&mut tool, PanelEvent::Menu { id, index });
+            assert!(painted_on(&h, &tool).contains("above"));
+            let id = "sheet-down".into();
+            h.panel_event(&mut tool, PanelEvent::Button { id });
+            assert!(h.scene().paints.iter().all(|p| p.above.is_none()));
+            let shown = painted_on(&h, &tool);
+            assert!(shown.ends_with(expected), "{shown}");
+        }
     }
 }
