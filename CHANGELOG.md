@@ -73,6 +73,9 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android 11 and older: the map no longer hides the app bar and the tools around it.
+- Android: the map keeps being drawn when the window changes between the phone's and the tablet's layout (foldables, split screen); it used to freeze.
+- Android: the open legend no longer covers the selection's buttons on a phone; where it has no room, it scrolls.
 - Android: **fingers draw again after a pen was used**. They move the map only while the pen is in use; **View › Only the pen draws** keeps fingers from drawing altogether.
 - Android: the *New map* dialog uses the whole screen on phones; there it kept laying itself out without end.
 - Android: the library keeps its tab, **For this tool** and **Recent** between runs, **New map** suggests the open map's size (40 × 30 at first), and the Brush radius slider no longer names keys.
