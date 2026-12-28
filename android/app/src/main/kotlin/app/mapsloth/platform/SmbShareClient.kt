@@ -5,6 +5,7 @@ import app.mapsloth.bridge.Server
 import app.mapsloth.bridge.ShareClient
 import app.mapsloth.bridge.ShareEntry
 import app.mapsloth.bridge.UnlistedException
+import app.mapsloth.bridge.reason
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.mserref.NtStatus
 import com.hierynomus.msfscc.FileAttributes
@@ -239,7 +240,7 @@ class SmbShareClient : ShareClient {
     } catch (e: UnlistedException) {
         throw e
     } catch (e: IOException) {
-        throw OfflineException("${server.host} can't be reached: ${e.message}", e)
+        throw OfflineException("${server.host} can't be reached: ${e.reason()}", e)
     }
 
     private companion object {
