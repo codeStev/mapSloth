@@ -87,8 +87,11 @@ impl Assets<'_> {
         }
         if !self.missing.is_empty() {
             warnings.push(format!(
-                "{} assets aren't in your library (import their packs first)",
-                self.missing.len()
+                "{} in your library (import their packs first)",
+                match self.missing.len() {
+                    1 => "1 asset isn't".to_owned(),
+                    n => format!("{n} assets aren't"),
+                }
             ));
         }
     }
@@ -428,13 +431,16 @@ impl LeftOut {
     }
 
     fn warn(&self, warnings: &mut Vec<String>) {
-        for (count, what) in
-            self.elements
-                .into_iter()
-                .zip(["texts", "paths", "free-standing portals"])
+        for (count, what) in self
+            .elements
+            .into_iter()
+            .zip(["text", "path", "free-standing portal"])
         {
             if count > 0 {
-                warnings.push(format!("{count} {what} not imported yet"));
+                warnings.push(format!(
+                    "{count} {what}{} not imported yet",
+                    if count == 1 { "" } else { "s" }
+                ));
             }
         }
         if self.hip_roofs > 0 {
