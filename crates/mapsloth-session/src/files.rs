@@ -41,10 +41,11 @@ pub(crate) fn with_extension(mut path: PathBuf, extension: &str) -> PathBuf {
         path.set_extension(extension);
         return path;
     }
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{extension}"));
-    path.set_file_name(name);
-    path
+    // Added to the path as it was given: joining it anew would write
+    // Windows' own separators into it.
+    let mut path = path.into_os_string();
+    path.push(format!(".{extension}"));
+    path.into()
 }
 
 /// How long ago `saved_at` (seconds since the Unix epoch) was, in words.
