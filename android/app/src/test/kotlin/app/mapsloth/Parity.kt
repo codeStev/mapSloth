@@ -175,6 +175,7 @@ fun eventHandledIn(event: Event): String = when (event) {
     is Event.AskPacks -> "Core.kt"
     is Event.AskImportRestricted -> "Questions.kt"
     Event.LibraryImported -> "Core.kt"
+    is Event.ShowStamps -> "Core.kt"
     is Event.AskUpdateScene -> "Questions.kt"
     is Event.AskReplaceScene -> "Questions.kt"
     is Event.FillSendFields -> "Vtt.kt"

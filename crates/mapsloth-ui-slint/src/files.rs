@@ -268,6 +268,7 @@ pub fn show(event: Event) -> Option<Answer> {
         Event::PreviewSound(_)
         | Event::PrintReady(_)
         | Event::LibraryImported
+        | Event::ShowStamps(_)
         | Event::FillSendFields { .. }
         | Event::FillConnFields { .. }
         | Event::ConnKeyTaken

@@ -476,6 +476,11 @@ impl Tool for StampTool {
         }
     }
 
+    fn picked_prefab(&self) -> Option<&str> {
+        let (index, _) = self.picked.as_ref()?;
+        self.list.get(*index).map(|p| p.key.as_str())
+    }
+
     fn color_target(&self, _view: &ToolView) -> Option<String> {
         self.part
             .map(|_| "A colour recolours the chosen asset in the stamp".into())
@@ -644,12 +649,11 @@ impl Tool for StampTool {
         }
         match event {
             PanelEvent::TextDone { id, text } if id == "rename" => self.rename(cx, text),
-            PanelEvent::Text { id, text } if id == "variant-name" => {
+            // Saved by its button only: leaving the field is no wish to.
+            PanelEvent::Text { id, text } | PanelEvent::TextDone { id, text }
+                if id == "variant-name" =>
+            {
                 self.variant_name = text.clone();
-            }
-            PanelEvent::TextDone { id, text } if id == "variant-name" => {
-                self.variant_name = text.clone();
-                self.save_variant(cx);
             }
             PanelEvent::Button { id } => match id.as_str() {
                 "unturn" => self.rotation = 0.0,
@@ -712,6 +716,13 @@ mod tests {
             PanelEvent::TextDone {
                 id: "stamp-name".into(),
                 text: name.into(),
+            },
+        );
+        assert!(store.list().unwrap().iter().all(|p| p.name != name));
+        h.panel_event(
+            &mut select,
+            PanelEvent::Button {
+                id: "stamp-save".into(),
             },
         );
         let list = store.list().unwrap();
@@ -847,7 +858,7 @@ mod tests {
         save_and_pick(&mut h, &store, &mut tool, "Crate");
         assert_eq!(tool.list.len(), 1);
         assert!(
-            tool.picked.is_some() && tool.preview.is_some(),
+            tool.picked_prefab().is_some() && tool.preview.is_some(),
             "picked in the library"
         );
         h.click(&mut tool, 10.5, 10.5);

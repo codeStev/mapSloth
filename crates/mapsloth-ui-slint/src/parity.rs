@@ -178,6 +178,7 @@ fn event(event: &Event) -> &'static str {
         Event::AskImages { .. } => "files.rs",
         Event::AskImportRestricted { .. } => "files.rs",
         Event::LibraryImported => "files.rs",
+        Event::ShowStamps(..) => "intents.rs",
         Event::AskUpdateScene { .. } => "files.rs",
         Event::AskReplaceScene { .. } => "files.rs",
         Event::FillSendFields { .. } => "files.rs",

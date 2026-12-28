@@ -39,13 +39,11 @@ impl StampForm {
     /// Takes over what is typed; whether `event` asks to save.
     pub fn event(&mut self, event: &PanelEvent) -> bool {
         match event {
-            PanelEvent::Text { id, text } if id == NAME => {
+            // Only the button saves: a field is also done when it loses
+            // the focus, e.g. to that button.
+            PanelEvent::Text { id, text } | PanelEvent::TextDone { id, text } if id == NAME => {
                 self.name = text.clone();
                 false
-            }
-            PanelEvent::TextDone { id, text } if id == NAME => {
-                self.name = text.clone();
-                true
             }
             PanelEvent::Button { id } => id == SAVE,
             _ => false,

@@ -308,6 +308,10 @@ pub struct ToolContext<'a> {
     pub preview_door: &'a mut Option<DoorId>,
     /// Set to hear a door sound (ADR-0085), as the VTT plays it.
     pub preview_sound: &'a mut Option<DoorSound>,
+    /// Set to the key of a prefab just saved from the selection: the tool
+    /// that stamps prefabs gets it ([`Tool::prefab_picked`]) once the user
+    /// switches there, unless something else is selected by then.
+    pub saved_prefab: &'a mut Option<String>,
     /// The pointer is a finger (touch), as [`ToolView::finger`].
     pub finger: bool,
     /// The UI is used by touch and pen, as [`ToolView::touch`].
@@ -921,6 +925,12 @@ pub trait Tool: Send {
     /// A prefab was picked in the library (its prefab store key) while
     /// the tool is active.
     fn prefab_picked(&mut self, _cx: &mut ToolContext, _key: &str) {}
+
+    /// The key of the prefab the tool stamps right now, marked in the
+    /// library's Stamps tab.
+    fn picked_prefab(&self) -> Option<&str> {
+        None
+    }
 
     /// Options to keep for the next session (e.g. menu choices).
     fn settings(&self) -> ToolSettings {

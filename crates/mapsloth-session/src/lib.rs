@@ -721,6 +721,9 @@ pub enum Event {
     },
     /// Assets were imported: what the UI cached about them is stale.
     LibraryImported,
+    /// The library shows its Stamps tab (`true`) or its Assets tab: the
+    /// tool just chosen picks from there.
+    ShowStamps(bool),
     /// Ask before updating scene `name` sent to `world` earlier; answer
     /// with [`Answer::SendScene`].
     AskUpdateScene {

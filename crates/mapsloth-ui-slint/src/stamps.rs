@@ -120,6 +120,15 @@ pub fn refresh_if_shown(ui: &MainWindow, s: &mut State) {
     }
 }
 
+/// Shows the library's Stamps tab (`stamps`) or its Assets tab.
+pub fn show_tab(ui: &MainWindow, s: &mut State, stamps: bool) {
+    let library = ui.global::<LibraryState>();
+    if (library.get_tab() == 1) != stamps {
+        library.set_tab(i32::from(stamps));
+        refresh_if_shown(ui, s);
+    }
+}
+
 /// Shows the session's stamps and how many the search finds.
 pub fn show(ui: &MainWindow, s: &State) {
     s.stamps
@@ -129,6 +138,8 @@ pub fn show(ui: &MainWindow, s: &State) {
         .set_stamp_count(count(s.session.stamps_shown().len()));
     ui.global::<LibraryState>()
         .set_stamp_total(count(s.session.stamp_total()));
+    ui.global::<LibraryState>()
+        .set_selected_stamp(s.session.stamp_picked().unwrap_or_default().into());
 }
 
 /// The Stamps tab's callbacks.

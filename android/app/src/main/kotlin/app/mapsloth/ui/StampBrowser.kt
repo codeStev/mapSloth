@@ -67,7 +67,7 @@ fun StampBrowser(core: Core, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(stamps?.shown.orEmpty(), key = { it.key }) { stamp ->
-            StampTile(core, stamp) {
+            StampTile(core, stamp, picked = stamp.key == stamps?.picked) {
                 core.send(Intent.PickPrefab(stamp.key))
                 close()
             }
@@ -105,9 +105,9 @@ private fun about(stamps: StampsView): String {
 }
 
 @Composable
-private fun StampTile(core: Core, stamp: Stamp, onPick: () -> Unit) {
+private fun StampTile(core: Core, stamp: Stamp, picked: Boolean, onPick: () -> Unit) {
     val image by produceState<ImageBitmap?>(null, stamp) {
         value = withContext(Dispatchers.IO) { core.stampThumbnail(stamp.key)?.bitmap() }
     }
-    LibraryTile("stamp:${stamp.name}", stamp.name, image, picked = false, about = stamp.contents, onPick = onPick)
+    LibraryTile("stamp:${stamp.name}", stamp.name, image, picked = picked, about = stamp.contents, onPick = onPick)
 }

@@ -7,6 +7,7 @@ use mapsloth_application::camera::Camera;
 use mapsloth_domain::{
     color::Color,
     geometry::{Point, Rect},
+    id::ObjectId,
     scene::ContentHash,
 };
 use mapsloth_plugin_api::{
@@ -87,6 +88,9 @@ pub(crate) struct Tools {
     active: Option<usize>,
     /// The tools left before it, the last one first (their ids).
     recent: Vec<String>,
+    /// The prefab just saved from the selection and the objects it was
+    /// saved from: for the tool that stamps prefabs, once switched to.
+    saved_prefab: Option<(String, Vec<ObjectId>)>,
     /// The map the tools last worked on.
     generation: Option<u64>,
     /// The last pointer was a finger (pick distances a finger's size).
@@ -103,6 +107,7 @@ impl Tools {
             touch: false,
             active: None,
             recent: Vec::new(),
+            saved_prefab: None,
             generation: None,
         }
     }
@@ -422,6 +427,7 @@ impl Session {
         let mut camera = self.camera.unwrap_or_default();
         let target_layer = self.document.object_layer().ok();
         let (mut status, mut door, mut sound) = (String::new(), None, None);
+        let mut saved = None;
         let mut tcx = ToolContext {
             editor: self.document.editor_mut(),
             selection: &mut self.selection,
@@ -438,6 +444,7 @@ impl Session {
             status: &mut status,
             preview_door: &mut door,
             preview_sound: &mut sound,
+            saved_prefab: &mut saved,
         };
         let result = f(&mut tcx);
         if fitted || camera != Camera::default() {
@@ -451,6 +458,9 @@ impl Session {
         }
         if let Some(sound) = sound {
             self.events.push_back(Event::PreviewSound(sound));
+        }
+        if let Some(key) = saved {
+            self.tools.saved_prefab = Some((key, self.selection.ids().to_vec()));
         }
         result
     }
@@ -502,8 +512,32 @@ impl Session {
         if let Some(i) = new {
             let hint = self.info(i).hint;
             self.set_status(hint);
+            self.show_library_for(i, cx);
         }
         Handled::Yes
+    }
+
+    /// Opens the library's tab the tool at `i` picks from, and hands a
+    /// prefab saved since to the tool that stamps them.
+    fn show_library_for(&mut self, i: usize, cx: &mut Context) {
+        let tool = self.tools.list[i].as_ref();
+        if tool.takes_prefabs() {
+            self.events.push_back(Event::ShowStamps(true));
+            // Something else selected since is what the user means to save.
+            if let Some((key, from)) = self.tools.saved_prefab.take()
+                && (self.selection.ids().is_empty() || self.selection.ids() == from)
+            {
+                self.run(i, cx, |tool, tcx| tool.prefab_picked(tcx, &key));
+            }
+        } else if !tool.asset_category().is_empty() {
+            self.events.push_back(Event::ShowStamps(false));
+        }
+    }
+
+    /// The key of the stamp the active tool places, marked in the library.
+    pub fn stamp_picked(&self) -> Option<&str> {
+        let i = self.tools.active?;
+        self.tools.list[i].picked_prefab()
     }
 
     /// After switching tools: what was selected only stays where the new
