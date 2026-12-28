@@ -413,10 +413,6 @@ struct State {
     look: Look,
     /// The map area's left edge in the window and its width, once placed.
     map_area: Option<(f64, f64)>,
-    /// The view was fitted to the map area and nothing was done since: it
-    /// is fitted again when the area changes, e.g. as the panel of the map
-    /// open before goes.
-    just_fitted: bool,
 }
 
 /// The open map and everything around it, for the Compose UI.
@@ -540,7 +536,6 @@ impl MapSloth {
                 settings,
                 settings_store,
                 map_area: None,
-                just_fitted: false,
             }),
             repository: maps,
             open_library: stamp_library,
@@ -559,13 +554,8 @@ impl MapSloth {
             snap_mode,
             switches,
             pointed_at,
-            just_fitted,
             ..
         } = &mut *guard;
-        // Polling only takes in what came from the background.
-        if !matches!(intent, Intent::Poll) {
-            *just_fitted = false;
-        }
         let zoom = session.camera().unwrap_or_default().zoom;
         // While brushing, the pointer is a brush, not a token.
         if let Intent::Pointer(input) = &intent
@@ -1259,8 +1249,7 @@ impl MapSloth {
     /// The map area is `width` × `height` logical pixels now, its left
     /// edge `left` from the window's: when a panel opened or closed beside
     /// it, the view moves with it so the map stays where it is on screen
-    /// (`Session::map_area_moved`, as on the desktop). A map nothing was
-    /// done with yet is fitted into the new area instead.
+    /// (`Session::map_area_moved`, as on the desktop).
     pub fn place(&self, left: f64, width: f64, height: f64) {
         let mut guard = self.state();
         let state = &mut *guard;
@@ -1271,13 +1260,9 @@ impl MapSloth {
         if let Some((old_left, old_width)) = state.map_area
             && ((old_left - left).abs() > 0.5 || (old_width - width).abs() > 0.5)
         {
-            if state.just_fitted {
-                *state.session.camera_mut() = None;
-            } else {
-                state
-                    .session
-                    .map_area_moved(old_left, old_width, left, width);
-            }
+            state
+                .session
+                .map_area_moved(old_left, old_width, left, width);
         }
         state.map_area = Some((left, width));
         state.view_size = Point::new(width, height);
@@ -1344,9 +1329,8 @@ impl MapSloth {
     fn look<R>(&self, f: impl FnOnce(&Session, &ViewContext) -> R) -> R {
         let mut guard = self.state();
         let size = guard.view_size;
-        if size.x > 1.0 && size.y > 1.0 && guard.session.camera().is_none() {
+        if size.x > 1.0 && size.y > 1.0 {
             guard.session.fitted_camera(size);
-            guard.just_fitted = true;
         }
         let zoom = guard.session.camera().unwrap_or_default().zoom;
         let view = ViewContext {

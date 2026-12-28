@@ -1011,6 +1011,9 @@ pub struct Session {
     selection: Selection,
     /// `None` until the first frame knows the view's size (then fitted).
     camera: Option<Camera>,
+    /// The view was fitted and nothing was done since: it is fitted again
+    /// when the map area changes, e.g. as a panel of the map before goes.
+    just_fitted: bool,
     color: Option<Color>,
     clipboard: Option<editing::Clipboard>,
     library: library::Library,
@@ -1066,6 +1069,7 @@ impl Session {
             document,
             selection: Selection::default(),
             camera: None,
+            just_fitted: false,
             color: None,
             clipboard: None,
             library: library::Library::default(),
@@ -1102,6 +1106,10 @@ impl Session {
     /// [`next_event`](Self::next_event). `Handled::No` where the intent
     /// says so: the UI goes on with what it does otherwise.
     pub fn dispatch(&mut self, intent: Intent, cx: &mut Context) -> Handled {
+        // Polling only takes in what came from the background.
+        if !matches!(intent, Intent::Poll) {
+            self.just_fitted = false;
+        }
         // Using something else closes the tool wheel (what runs by itself,
         // like the export check, doesn't); Esc does only that.
         if matches!(
