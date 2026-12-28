@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -55,6 +56,9 @@ import uniffi.mapsloth_android.FolderException
 import uniffi.mapsloth_session.MapCard
 import java.text.DateFormat
 import java.util.Date
+
+/** Ends the title of a map with unsaved changes. */
+private const val UNSAVED = " *"
 
 /** Maps are drawn one at a time: each may take many images. */
 private val DRAWING = Dispatchers.IO.limitedParallelism(1)
@@ -121,6 +125,10 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            // The open map, unless it is the new one the app starts with.
+            if (core.openPath != null || core.title.endsWith(UNSAVED)) {
+                OpenMap(core.title, onOpen)
+            }
             Spacer(Modifier.height(16.dp))
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
@@ -130,12 +138,28 @@ fun StartScreen(core: Core, onOpen: () -> Unit) {
             ) {
                 items(cards, key = { it.path }) { card ->
                     MapCardView(core, card) {
-                        core.open(card.path)
+                        // The open map is just shown again, with its changes.
+                        if (card.path != core.openPath) core.open(card.path)
                         onOpen()
                     }
                 }
             }
         }
+    }
+}
+
+/** The map that is still open, with its unsaved changes, and the way back. */
+@Composable
+private fun OpenMap(title: String, onOpen: () -> Unit) {
+    val name = title.removeSuffix(UNSAVED)
+    val changes = if (title.endsWith(UNSAVED)) ", with unsaved changes" else ""
+    Row(
+        Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("“$name” is still open$changes.", Modifier.testTag("still-open"))
+        FilledTonalButton(onOpen, Modifier.testTag("back-to-map")) { Text("Back to the map") }
     }
 }
 

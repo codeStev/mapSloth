@@ -61,7 +61,8 @@ use std::{
 use mapsloth_session::app::Camera;
 use mapsloth_session::app::{
     AssetImages, AssetLibrary, CollectionStore, IdGenerator, ImageCache, MemorySecretStore,
-    PackBuilder, PrefabStore, RecoveryStore, SceneRepository, SecretStore, SettingsStore, Viewport,
+    PackBuilder, PrefabStore, RecoveryStore, SceneRepository, SecretStore, Settings, SettingsStore,
+    Viewport,
 };
 use mapsloth_session::domain::{color::Color, geometry::Point, id::LayerId, scene::GridKind};
 use mapsloth_session::plugin_api::{
@@ -175,6 +176,8 @@ struct State {
     wheel_shown: RefCell<Option<mapsloth_session::ToolWheel>>,
     /// Seconds between autosaves (a setting).
     autosave_seconds: u32,
+    /// The settings as stored last.
+    kept_settings: Option<Settings>,
     status: String,
     assets: Rc<assets::Assets>,
     grid: Rc<assets::AssetGrid>,
@@ -357,6 +360,7 @@ fn build(services: Services, open: Option<PathBuf>) -> Result<App, String> {
         shown_size: Cell::new(None),
         hover: None,
         autosave_seconds: 30,
+        kept_settings: None,
         status,
         assets,
         grid,

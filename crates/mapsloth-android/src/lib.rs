@@ -639,6 +639,13 @@ impl MapSloth {
         self.state().session.document().title()
     }
 
+    /// The open map's file; `None` if it was never saved.
+    pub fn open_path(&self) -> Option<String> {
+        let state = self.state();
+        let path = state.session.document().path()?;
+        Some(path.display().to_string())
+    }
+
     /// The library as the session narrowed it (ADR-0098): the assets
     /// found, the toggles, the picked asset.
     pub fn library(&self) -> LibraryView {

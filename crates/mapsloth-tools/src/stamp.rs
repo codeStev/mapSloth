@@ -52,6 +52,8 @@ pub struct StampTool {
     rotation: f64,
     preview: Option<Preview>,
     click: Option<Click>,
+    /// Asking whether to delete the picked stamp: that can't be undone.
+    deleting: bool,
     /// Saving the selection as a new stamp.
     form: StampForm,
     /// The cursor over the map and the modifiers held there.
@@ -93,6 +95,7 @@ impl StampTool {
             rotation: 0.0,
             preview: None,
             click: None,
+            deleting: false,
             form: StampForm::default(),
             cursor: None,
         }
@@ -179,6 +182,7 @@ impl StampTool {
         let Some((index, _)) = self.picked.take() else {
             return;
         };
+        self.deleting = false;
         self.variant = None;
         self.part = None;
         let Some(info) = self.list.get(index).cloned() else {
@@ -411,6 +415,9 @@ impl Tool for StampTool {
         if key != ToolKey::Escape || self.picked.is_none() {
             return Handled::No;
         }
+        if std::mem::take(&mut self.deleting) {
+            return Handled::Yes;
+        }
         self.picked = None;
         self.variant = None;
         self.part = None;
@@ -462,6 +469,7 @@ impl Tool for StampTool {
                 Err(e) => cx.say(format!("Could not read the stamps: {e}")),
             }
         }
+        self.deleting = false;
         match self.list.iter().position(|p| p.key == key) {
             Some(index) => self.pick(cx, index),
             None => cx.say("That stamp is gone"),
@@ -607,12 +615,26 @@ impl Tool for StampTool {
                 label: "Don't turn".into(),
                 enabled: self.rotation != 0.0,
             },
-            Widget::Button {
-                id: "delete".into(),
-                label: "Delete stamp".into(),
-                enabled: picked.is_some(),
-            },
         ]);
+        let button = |id: &str, label: &str, enabled| Widget::Button {
+            id: id.into(),
+            label: label.into(),
+            enabled,
+        };
+        match picked
+            .and_then(|i| self.list.get(i))
+            .filter(|_| self.deleting)
+        {
+            Some(info) => widgets.extend([
+                Widget::Hint(format!(
+                    "Delete “{}” for good? What you stamped with it stays on your maps.",
+                    info.name
+                )),
+                button("delete-yes", "Delete it", true),
+                button("delete-no", "Keep it", true),
+            ]),
+            None => widgets.push(button("delete", "Delete stamp…", picked.is_some())),
+        }
         Panel::new(widgets)
     }
 
@@ -631,7 +653,9 @@ impl Tool for StampTool {
             }
             PanelEvent::Button { id } => match id.as_str() {
                 "unturn" => self.rotation = 0.0,
-                "delete" => self.delete(cx),
+                "delete" => self.deleting = self.picked.is_some(),
+                "delete-yes" => self.delete(cx),
+                "delete-no" => self.deleting = false,
                 "save-variant" => self.save_variant(cx),
                 "revert" => self.revert(cx),
                 "overwrite" => self.overwrite(cx),
@@ -753,6 +777,29 @@ mod tests {
             },
         );
         assert_eq!(tool.list[0].name, "Crate stack");
+    }
+
+    #[test]
+    fn deleting_a_stamp_asks_first() {
+        let store = MemoryPrefabStore::default();
+        let mut h = Harness::new();
+        let mut tool = tool(&store);
+        let id = with_object(&mut h, 2.5, 2.5);
+        h.selection.set([id]);
+        save_and_pick(&mut h, &store, &mut tool, "Crate");
+        let press = |h: &mut Harness, tool: &mut StampTool, id: &str| {
+            h.panel_event(tool, PanelEvent::Button { id: id.into() });
+        };
+        press(&mut h, &mut tool, "delete");
+        assert_eq!(tool.list.len(), 1, "asks");
+        press(&mut h, &mut tool, "delete-no");
+        assert!(!tool.deleting && tool.picked.is_some());
+        press(&mut h, &mut tool, "delete");
+        tool.key(&mut h.cx(), ToolKey::Escape);
+        assert!(!tool.deleting && tool.picked.is_some(), "Esc keeps it too");
+        press(&mut h, &mut tool, "delete");
+        press(&mut h, &mut tool, "delete-yes");
+        assert!(tool.list.is_empty() && tool.picked.is_none());
     }
 
     #[test]

@@ -73,6 +73,12 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: **Choose packs…** and **Choose mods…** no longer close the app on a device without a file picker; they say so and name the other way.
+- A new collection named like a map (`….slothmap`) no longer **overwrites that map**. File names get the right ending, and a name that turns out to be taken asks before replacing.
+- **Esc in a text field** leaves the field and keeps what was typed; it used to throw a note's text away and left the shortcuts dead. In the library's search, too, the tools' keys work again after Esc.
+- **Delete stamp…** asks first.
+- Settings are stored while you work, not only when MapSloth is closed, so a crash no longer loses them.
+- Android: the start screen says which **map is still open** and whether it has unsaved changes, with **Back to the map**; tapping its card shows it again as you left it instead of offering to drop the changes.
 - Android 11 and older: the map no longer hides the app bar and the tools around it.
 - Android: the map keeps being drawn when the window changes between the phone's and the tablet's layout (foldables, split screen); it used to freeze.
 - Android: the open legend no longer covers the selection's buttons on a phone; where it has no room, it scrolls.

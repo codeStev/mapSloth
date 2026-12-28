@@ -149,10 +149,10 @@ fun Questions(core: Core) {
         )
         is Event.AskReplaceFiles -> AlertDialog(
             onDismissRequest = { core.answer(Answer.ReplaceFiles(false)) },
-            title = { Text("Replace the export?") },
+            title = { Text("Replace files?") },
             text = {
                 Text(
-                    "There is an export with this name already. This replaces:\n\n" + question.files.joinToString("\n")
+                    "Something with this name is there already. This replaces:\n\n" + question.files.joinToString("\n")
                 )
             },
             confirmButton = {

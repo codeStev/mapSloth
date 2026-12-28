@@ -85,6 +85,10 @@ class Core(
     var status by mutableStateOf("")
         private set
 
+    /** The open map's file; `null` if it was never saved. */
+    var openPath by mutableStateOf<String?>(null)
+        private set
+
     /** The tools, in the rail's order. */
     var tools by mutableStateOf<List<ToolInfo>>(emptyList())
         private set
@@ -548,7 +552,7 @@ class Core(
     }
 
     private fun refresh(light: Boolean = false) {
-        title = session.title()
+        refreshMap()
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()
@@ -606,6 +610,12 @@ class Core(
         enabled = commands.filter { it.enabled }.map { it.id }.toSet()
         canUndo = "undo" in enabled
         canRedo = "redo" in enabled
+    }
+
+    /** Which map is open. */
+    private fun refreshMap() {
+        title = session.title()
+        openPath = session.openPath()
     }
 
     /** The mods and the tools they add, when they changed. */

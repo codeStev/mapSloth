@@ -849,10 +849,7 @@ impl Session {
         self.ask(Event::AskPath(request), Pending::PrintPath);
     }
 
-    pub(crate) fn print_path_picked(&mut self, mut path: PathBuf) {
-        if path.extension().is_none() {
-            path.set_extension(self.ports.printer.extension());
-        }
+    pub(crate) fn print_path_picked(&mut self, path: PathBuf) {
         self.write_print(path, |path, _, missing| Written {
             message: format!("Saved the print to {}{missing}", path.display()),
             event: None,

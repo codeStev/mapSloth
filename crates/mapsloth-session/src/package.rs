@@ -39,6 +39,13 @@ pub(crate) struct PendingPackage {
     ppc: u32,
 }
 
+impl PendingPackage {
+    /// The package's file ending.
+    pub(crate) fn extension(&self) -> &str {
+        self.packager.extension()
+    }
+}
+
 /// A map for the job: what is open, or a file to read.
 enum Source {
     Open(Box<Scene>),
@@ -145,15 +152,12 @@ impl Session {
     }
 
     /// Bakes and writes on a job.
-    pub(crate) fn package_path_picked(&mut self, pending: PendingPackage, mut path: PathBuf) {
+    pub(crate) fn package_path_picked(&mut self, pending: PendingPackage, path: PathBuf) {
         let Some(collection) = self.open_collection_ref() else {
             return;
         };
         let again = (pending.clone(), path.clone());
         let PendingPackage { packager, ppc } = pending;
-        if path.extension().is_none() {
-            path.set_extension(packager.extension());
-        }
         let root = collection.root();
         let about = PackageInfo {
             id: root.id.0,
