@@ -44,11 +44,17 @@ export component RightDock inherits Rectangle {
     // Opens the New map dialog.
     callback new-map();
 
+    // Its height, for the inspector's share; taken over afterwards, since
+    // the layout must not depend on itself.
+    property <length> room: 600px;
+    init => { root.room = self.height; }
+    changed height => { root.room = self.height; }
     background: Tokens.panel;
     border-radius: LayoutState.dock-radius;
     clip: LayoutState.islands;
     VerticalLayout {
         if ToolState.widgets-selected.length > 0 || InspectorState.places.length > 0: Inspector {
+            room: root.room;
             done => { root.done(); }
         }
         DockHeader {
