@@ -85,6 +85,10 @@ class Core(
     var status by mutableStateOf("")
         private set
 
+    /** The open map's file; `null` if it was never saved. */
+    var openPath by mutableStateOf<String?>(null)
+        private set
+
     /** The tools, in the rail's order. */
     var tools by mutableStateOf<List<ToolInfo>>(emptyList())
         private set
@@ -549,6 +553,7 @@ class Core(
 
     private fun refresh(light: Boolean = false) {
         title = session.title()
+        openPath = session.openPath()
         session.takeStatus()?.let { status = it }
         overlay = session.overlay()
         portals = session.portals()

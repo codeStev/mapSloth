@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,6 +70,24 @@ class StartScreenTest {
     @Test
     fun anEmptyLibrarySaysHowToFillIt() {
         compose.onNodeWithTag("library-empty").assertExists()
+    }
+
+    @Test
+    fun aMapLeftUnsavedIsStillOpen() {
+        compose.onNodeWithTag("still-open").assertDoesNotExist()
+        press("new-map")
+        press("create-map")
+        core.send(Intent.SaveMap)
+        core.answer(Answer.Path(File(core.folder, "Hall.slothmap").path))
+        core.send(Intent.AddLevel(true))
+        press("back")
+        compose.onNodeWithTag("still-open").assertTextEquals("“Hall” is still open, with unsaved changes.")
+        // Neither way back asks about the changes or drops them.
+        press("back-to-map")
+        press("back")
+        press("map-card")
+        assertTrue("nothing to answer", core.questions.isEmpty())
+        assertEquals("Hall *", core.title)
     }
 
     @Test
