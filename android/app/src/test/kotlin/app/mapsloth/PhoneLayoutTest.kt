@@ -2,6 +2,12 @@ package app.mapsloth
 
 import android.content.Context
 import android.os.Looper
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -21,8 +27,11 @@ import androidx.compose.ui.unit.width
 import androidx.test.core.app.ApplicationProvider
 import app.mapsloth.bridge.Core
 import app.mapsloth.ui.MapSlothTheme
+import app.mapsloth.ui.MapView
 import app.mapsloth.ui.screen.MapScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -35,6 +44,7 @@ import org.robolectric.annotation.Config
 import uniffi.mapsloth_session.Answer
 import uniffi.mapsloth_session.Intent
 import uniffi.mapsloth_session.Point
+import uniffi.mapsloth_session.ToolKey
 import java.io.File
 import java.util.Base64
 
@@ -48,6 +58,8 @@ class PhoneLayoutTest {
 
     private lateinit var core: Core
 
+    private var shown by mutableStateOf<@Composable () -> Unit>({ MapScreen(core, onBack = {}) })
+
     @Before
     fun open() {
         val shared = tmp.newFolder("maps")
@@ -58,7 +70,7 @@ class PhoneLayoutTest {
         core.send(Intent.NewMap(Point(30.0, 20.0)))
         // A focused text field's cursor would keep the clock from getting idle.
         compose.mainClock.autoAdvance = false
-        compose.setContent { MapSlothTheme { MapScreen(core, onBack = {}) } }
+        compose.setContent { MapSlothTheme { shown() } }
         settle()
     }
 
@@ -166,6 +178,35 @@ class PhoneLayoutTest {
             compose.onNodeWithTag("hover-name").assertIsDisplayed()
             compose.onNodeWithText(name).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun theLegendLeavesTheSelectionsButtonsFree() {
+        pickWall()
+        for (x in listOf(12.0, 16.0)) {
+            val at = core.screenPoint(x, 8.0)
+            compose.onNodeWithTag("map").performTouchInput { click(Offset(at.x.toFloat(), at.y.toFloat())) }
+            settle()
+        }
+        core.send(Intent.ToolKey(ToolKey.Enter))
+        settle()
+        assertTrue("the wall is selected", core.selected)
+        val legend = compose.onNodeWithTag("legend-card").assertIsDisplayed().getBoundsInRoot()
+        val delete = compose.onNodeWithTag("delete").assertIsDisplayed().getBoundsInRoot()
+        assertTrue("$legend is below $delete", legend.top >= delete.bottom)
+    }
+
+    @Test
+    fun theOtherLayoutsMapKeepsBeingDrawn() {
+        var phone by mutableStateOf(true)
+        shown = { if (phone) Row { MapView(core) } else Column { MapView(core) } }
+        settle()
+        phone = false
+        settle()
+        assertNotNull("the new map draws, whichever goes first", core.redraw)
+        shown = {}
+        settle()
+        assertNull("none is there any more", core.redraw)
     }
 
     @Test
