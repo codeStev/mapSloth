@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// A kind of element as the lists name it: `portal` is taken for `portals`.
+fn plural(kind: &str) -> String {
+    format!("{}s", kind.trim().trim_end_matches('s'))
+}
+
 #[tool_router(router = elements_router, vis = "pub(super)")]
 impl MapSlothMcp {
     #[tool(
@@ -13,7 +18,7 @@ impl MapSlothMcp {
     ) -> CallToolResult {
         self.on_main(move |cx| {
             let scene = cx.editor.scene();
-            let items: Vec<Value> = match p.kind.as_str() {
+            let items: Vec<Value> = match plural(&p.kind).as_str() {
                 "walls" => scene
                     .level_walls()
                     .map(|w| {
@@ -662,7 +667,8 @@ impl MapSlothMcp {
         const KINDS: [&str; 7] = [
             "walls", "doors", "lights", "notes", "paths", "fills", "portals",
         ];
-        if !KINDS.contains(&p.kind.as_str()) {
+        let kind = plural(&p.kind);
+        if !KINDS.contains(&kind.as_str()) {
             return fail(format!("unknown kind {}: use {}", p.kind, KINDS.join(", ")));
         }
         self.on_main(move |cx| {
@@ -676,7 +682,7 @@ impl MapSlothMcp {
             cx.editor.begin_transaction("delete elements");
             let mut result = Ok(());
             for id in ids {
-                result = match p.kind.as_str() {
+                result = match kind.as_str() {
                     "walls" => walls::remove_wall(cx.editor, WallId(id)),
                     "doors" => doors::remove_door(cx.editor, DoorId(id)),
                     "lights" => lights::remove_light(cx.editor, LightId(id)),

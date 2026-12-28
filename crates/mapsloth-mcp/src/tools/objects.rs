@@ -523,7 +523,7 @@ impl MapSlothMcp {
                     ))
                 }
             };
-            let element = match (p.kind.trim(), id) {
+            let element = match (p.kind.trim().trim_end_matches('s'), id) {
                 ("wall", Some(id)) => {
                     found(scene.wall(WallId(id)).is_some()).map(|()| Element::Wall(WallId(id)))
                 }
