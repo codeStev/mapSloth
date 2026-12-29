@@ -104,7 +104,7 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
 @Composable
 private fun Sheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))
-    ModalBottomSheet(onDismissRequest = close, sheetState = state, modifier = Modifier.testTag("library-sheet")) {
+    ModalBottomSheet(close, Modifier.testTag("library-sheet"), state, sheetMaxWidth = 1040.dp) {
         Column(Modifier.fillMaxWidth().height(560.dp).padding(horizontal = 24.dp), content = content)
     }
 }

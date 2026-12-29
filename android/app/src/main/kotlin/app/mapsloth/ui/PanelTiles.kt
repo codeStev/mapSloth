@@ -97,7 +97,7 @@ private fun Tile(core: Core, item: AssetItem, modifier: Modifier, onPick: () -> 
                 item.caption,
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
         }
