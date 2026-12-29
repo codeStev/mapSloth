@@ -37,26 +37,38 @@ private val FLIPS = listOf("On the long edge", "On the short edge")
 fun PrintPanel(core: Core, view: PrintView, modifier: Modifier = Modifier) {
     val print = core.print
     Column(modifier.background(MaterialTheme.colorScheme.surface)) {
+        val low = lowScreen()
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(panelPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Print", style = MaterialTheme.typography.titleLarge)
+            if (low) Summary(view) else Text("Print", style = MaterialTheme.typography.titleLarge)
             Levels(core, view)
             Poster(print)
             Pieces(print)
             Look(print)
             if (view.preview?.duplex == true) BothSides(print)
         }
-        Column(Modifier.padding(panelPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (view.error.isNotEmpty()) {
-                Text(view.error, Modifier.testTag("print-error"), color = MaterialTheme.colorScheme.error)
+        // On a phone the settings get the room: the summary scrolls with
+        // them, and the actions are in the bar.
+        if (!low || view.error.isNotEmpty()) {
+            Column(Modifier.padding(panelPadding()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (view.error.isNotEmpty()) {
+                    Text(view.error, Modifier.testTag("print-error"), color = MaterialTheme.colorScheme.error)
+                }
+                if (!low) {
+                    Summary(view)
+                    PrintActions(print, view)
+                }
             }
-            view.preview?.summary.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-            // On a phone they are in the bar.
-            if (!lowScreen()) PrintActions(print, view)
         }
     }
+}
+
+/** What the print comes to: poster size, sheets. */
+@Composable
+private fun Summary(view: PrintView) {
+    view.preview?.summary.orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 /** Leaves print mode, saves the PDF or prints it. */
