@@ -120,7 +120,9 @@ class ScenarioTest(private val name: String) {
     private fun text(id: String): String {
         // The activity is there only once something ran.
         val node = compose.onAllNodesWithTag(id, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
-        return node?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
+        val shown = node?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text } ?: ""
+        // The tool's hint stands on the map, the status line stays free for news.
+        return if (id == "status" && shown.isEmpty()) text("hint") else shown
     }
 
     /** Presses the element [id], opening the sheet or panel it is in. */
@@ -130,7 +132,10 @@ class ScenarioTest(private val name: String) {
             // The pen is put away; a touch right after would be the hand's (ADR-0139).
             return compose.mainClock.advanceTimeBy(PEN_AWAY)
         }
-        if (id in IN_LIBRARY) compose.onNodeWithTag("library").performClick()
+        if (id in IN_LIBRARY) {
+            compose.onNodeWithTag("library").performClick()
+            compose.onNodeWithTag("library-import").performClick()
+        }
         if (id == "install-mod") {
             compose.onNodeWithTag("more").performClick()
             compose.onNodeWithTag("mods").performScrollTo().performClick()
