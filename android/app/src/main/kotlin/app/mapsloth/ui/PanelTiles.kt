@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.mapsloth.bridge.Core
@@ -78,12 +80,14 @@ fun PanelTiles(core: Core, list: TileList, empty: String) {
 private fun Tile(core: Core, item: AssetItem, modifier: Modifier, onPick: () -> Unit) {
     val color = item.color?.ui()
     val border = if (item.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    // What an empty entry says needs more room than a picture.
+    val says = item.asset == null && color == null && !item.adds && item.empty.isNotEmpty()
     Column(
-        modifier.width(64.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onPick),
+        modifier.width(if (says) 120.dp else 72.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onPick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+            Modifier.size(if (says) 120.dp else 56.dp, 56.dp).clip(RoundedCornerShape(10.dp))
                 .background(color ?: MaterialTheme.colorScheme.surfaceVariant)
                 .border(if (item.selected) 2.dp else 1.dp, border, RoundedCornerShape(10.dp)),
             contentAlignment = Alignment.Center,
@@ -92,7 +96,8 @@ private fun Tile(core: Core, item: AssetItem, modifier: Modifier, onPick: () -> 
             Text(
                 item.caption,
                 style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -108,7 +113,9 @@ private fun TileContent(core: Core, item: AssetItem, color: Color?) {
         item.adds -> Text("+", style = MaterialTheme.typography.titleLarge)
         item.asset == null && color == null -> Text(
             item.empty,
+            Modifier.padding(4.dp),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
