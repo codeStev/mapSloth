@@ -90,8 +90,12 @@ fun LibrarySheet(core: Core, onClose: () -> Unit) {
     } else {
         Sheet(close) {
             core.importing?.let { ImportProgress(it) }
-            LibraryTabs(core)
-            if (stamps) StampBrowser(core, close) else AssetBrowser(core, close)
+            if (stamps) {
+                LibraryTabs(core)
+                StampBrowser(core, close)
+            } else {
+                AssetBrowser(core, close)
+            }
         }
     }
 }
@@ -159,23 +163,28 @@ internal fun LibraryPalette(core: Core) {
     )
 }
 
-/** The Assets tab: search, the filters, importing, and the assets found. */
+/** The Assets tab: search and importing, the filters and the palette in as few lines as fit, and the assets found. */
 @Composable
 private fun AssetBrowser(core: Core, close: () -> Unit) {
     var browsing by remember { mutableStateOf(false) }
-    SearchField("Search the library", "library-search") { core.send(Intent.SearchAssets(it)) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LibraryTabs(core)
+        SearchField("Search the library", "library-search", Modifier.weight(1f)) { core.send(Intent.SearchAssets(it)) }
+        ImportMenu(imports(core))
+    }
     FlowRow(
         Modifier.padding(vertical = 8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        AssetFilters(core, browsing) { browsing = !browsing }
-        imports(core).forEach { entry ->
-            OutlinedButton(entry.onClick, Modifier.testTag(entry.tag), enabled = entry.enabled) { Text(entry.label) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AssetFilters(core, browsing) { browsing = !browsing }
         }
-        ThumbnailSize(core)
+        LibraryPalette(core)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThumbnailSize(core)
+        }
     }
-    LibraryPalette(core)
     FoundAssets(core, if (browsing) 280.dp else 0.dp, close)
 }
 

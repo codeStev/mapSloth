@@ -73,6 +73,7 @@ class PanelTilesTest {
     /** Imports the two images; the library stays open. */
     private fun importArt() {
         press("library")
+        press("library-import")
         press("import-folder")
         waitUntil { compose.onAllNodesWithTag("pick-folder:art").fetchSemanticsNodes().isNotEmpty() }
         press("pick-folder:art")
