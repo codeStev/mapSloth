@@ -385,6 +385,31 @@ pub fn bake_below(
     if ids.is_empty() {
         return Ok(None);
     }
+    bake_stack(scene, ids, assets, images, options).map(Some)
+}
+
+/// Bakes the current level over those it looks down on, as the editor
+/// shows them.
+pub fn bake_from_above(
+    scene: &Scene,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Baked, BakeError> {
+    let mut ids = levels_below(scene);
+    ids.push(scene.level.id);
+    bake_stack(scene, ids, assets, images, options)
+}
+
+/// Bakes the levels `ids` into one image on the map's background, each
+/// over the one before.
+fn bake_stack(
+    scene: &Scene,
+    ids: Vec<LevelId>,
+    assets: &dyn AssetLookup,
+    images: &dyn AssetImages,
+    options: BakeOptions,
+) -> Result<Baked, BakeError> {
     let ppc = options.pixels_per_cell.max(1) as f64;
     let mut canvas = Canvas::for_map(scene.size, ppc, BACKGROUND)?;
     let mut images = Images {
@@ -395,7 +420,7 @@ pub fn bake_below(
     for view in ids.into_iter().filter_map(|id| level_view(scene, id)) {
         draw_scene(&mut canvas, &mut images, &view, assets, ppc, Part::All);
     }
-    Ok(Some(Baked {
+    Ok(Baked {
         image: DecodedImage {
             width: canvas.width,
             height: canvas.height,
@@ -403,7 +428,7 @@ pub fn bake_below(
         },
         pixels_per_cell: options.pixels_per_cell.max(1),
         missing: images.missing,
-    }))
+    })
 }
 
 /// The drawn (not see-through) parts of a level's bake as outlines with

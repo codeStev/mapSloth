@@ -251,7 +251,7 @@ fn a_portal_links_to_another_map_and_follows_into_it() {
     assert_eq!(status(&mut f), "Linked to “Cellar”");
     assert_eq!(
         f.session.portal_view().target,
-        "Leads to Cellar – Portal 1 (cellar.slothmap)"
+        "Leads to “Cellar – Portal 1” in cellar.slothmap"
     );
     // Following asks about the unsaved link first, then opens the cellar.
     let asked = f.send(Intent::PortalFollow);

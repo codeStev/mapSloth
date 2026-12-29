@@ -221,7 +221,7 @@ private fun Dialogs(core: Core, window: MapWindow) {
             onClose = { window.export = false },
         )
     }
-    if (window.creating) NewMapDialog(core, onClose = { window.creating = false })
+    if (window.creating) NewMapDialog(core, { window.creating = false }, window.creatingInCollection)
     if (window.library || core.slot != null) {
         LibrarySheet(core) {
             window.library = false
@@ -387,7 +387,7 @@ private fun ShownPanel(core: Core, window: MapWindow, panel: RightPanel, modifie
         RightPanel.LEVELS -> LevelsPanel(core, close, modifier.testTag("levels-panel"))
         RightPanel.COLLECTION -> CollectionPanel(
             core,
-            onNewMap = { window.creating = true },
+            onNewMap = { window.create(inCollection = true) },
             onExport = { window.export(all = true) },
             onClose = close,
             modifier.testTag("collection-panel-shown"),
@@ -526,7 +526,7 @@ private fun SelectionColorRow(core: Core) {
     Text("COLOUR", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
     PaletteRow(
         core.palette,
-        current = (now as? SelectionColor.One)?.v1,
+        current = now,
         hint = if (now is SelectionColor.Mixed) "The selected objects have different colours" else null,
         tag = "selection-colour",
         onPick = { core.send(Intent.RecolorSelection(it)) },

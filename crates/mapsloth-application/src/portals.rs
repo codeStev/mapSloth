@@ -53,6 +53,30 @@ pub fn add_portal(
     Ok(id)
 }
 
+/// Where `portal` leads, in words, as seen on the current level.
+pub fn leads_to(scene: &Scene, portal: &Portal) -> String {
+    let named = |level: LevelId| {
+        scene
+            .levels()
+            .into_iter()
+            .find(|i| i.id == level)
+            .map_or_else(|| "another level".to_string(), |i| format!("“{}”", i.name))
+    };
+    match &portal.target {
+        Target::None => "Not linked yet".into(),
+        Target::Here(Anchor { level: Some(l), .. }) => match portal.levels.first() {
+            _ if *l != scene.level.id => format!("Leads to the target area on {}", named(*l)),
+            Some(from) if from != l => format!("Leads here from {}", named(*from)),
+            _ => "Leads to the other area on this map".into(),
+        },
+        Target::Here(_) => "Leads to the other area on this map".into(),
+        Target::Elsewhere { label, file, .. } => match file {
+            Some(f) => format!("Leads to “{label}” in {f}"),
+            None => format!("Leads to “{label}” in another map"),
+        },
+    }
+}
+
 /// The topmost portal whose start or same-map target area contains `p`.
 pub fn portal_at(scene: &Scene, p: Point) -> Option<PortalId> {
     scene
@@ -195,8 +219,11 @@ mod tests {
             Some(id),
             "the target end shows upstairs"
         );
+        let said = |doc: &Document| leads_to(doc.scene(), doc.scene().portal(id).unwrap());
+        assert_eq!(said(&doc), "Leads here from “Ground floor”");
         levels::switch_level(doc.editor_mut(), ground).unwrap();
         assert_eq!(portal_at(doc.scene(), Point::new(2.5, 3.0)), Some(id));
+        assert!(said(&doc).starts_with("Leads to the target area on “"));
     }
 
     #[test]

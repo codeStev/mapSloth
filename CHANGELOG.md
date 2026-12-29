@@ -73,6 +73,13 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- A **portal's target** drawn over its own entrance is refused with the reason, instead of making a portal that leads nowhere; on the level it leads to, a portal says where it comes from.
+- **Scatter** puts nothing beside the map, and is as dense at its edge as in the middle.
+- The **palette marks the colour of what a click there changes**: the chosen terrain slot, Scatter asset or stamp part, not always the colour for new objects.
+- **New map…** in a collection asks for the map's name, instead of quietly starting a map outside it.
+- The **pictures of maps** (Android's start screen) show the levels below an upper one.
+- Small **broken pieces** no longer vanish when zoomed out.
+- The assistant's tools take the kinds of elements in the singular and the plural (MCP `list_elements`, `select_element`, …).
 - **Esc** closes the *Map size*, *New map*, *Export map* and *Ready for the VTT?* boxes too, and **drop-down lists** take the arrow keys, Enter and Esc.
 - The **inspector** shows its settings before the levels below it take the room (*Save the selection as a stamp*, *Its layer*), and its **Colour** row shows every swatch.
 - The buttons of the *Export map* and *VTT connections* boxes **stay put** while messages come and go, and the status bar's second line is no longer cut off in the *Compact* density.

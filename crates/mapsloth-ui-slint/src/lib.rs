@@ -485,15 +485,7 @@ fn refresh(ui: &MainWindow, state: &State) {
     library_state.set_importing(import.is_some());
     library_state.set_import_text(import.map(|i| i.text.as_str()).unwrap_or_default().into());
     library_state.set_import_share(import.and_then(|i| i.share).unwrap_or_default());
-    ui.global::<PaletteState>().set_current(
-        state
-            .session
-            .color()
-            .map(Color::to_hex)
-            .unwrap_or_default()
-            .into(),
-    );
-    color_wheel::show_current(ui, state.session.color());
+    edit::show_palette_color(ui, state);
     ui.global::<PaletteState>()
         .set_hint(hosted::palette_hint(ui, state).into());
     edit::show_selection_color(ui, state);

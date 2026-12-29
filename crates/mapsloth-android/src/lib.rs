@@ -905,9 +905,9 @@ impl MapSloth {
         }
     }
 
-    /// The palette colour new colourable objects get (`None`: assets' own).
-    pub fn color(&self) -> Option<Color> {
-        self.state().session.color()
+    /// The colour marked in the palette.
+    pub fn palette_color(&self) -> SelectionColor {
+        self.look(|session, view| session.palette_color(view))
     }
 
     /// What picking a colour does now ("A colour is for new objects", …).

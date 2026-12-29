@@ -64,6 +64,7 @@ class CollectionPanelTest {
 
     private fun newMap(name: String) {
         press("collection-new-map")
+        compose.onNodeWithTag("create-map").assertIsNotEnabled()
         compose.onNodeWithTag("new-map-name").performTextReplacement(name)
         compose.onNodeWithTag("create-map").performClick()
         compose.waitForIdle()

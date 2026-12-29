@@ -9,7 +9,7 @@ use mapsloth_domain::{
     geometry::{Point, Rect},
     id::{AnchorId, PortalId, SceneId},
     level::on_level,
-    portal::{Anchor, Target},
+    portal::Target,
     scene::Scene,
 };
 
@@ -68,28 +68,6 @@ pub(crate) struct Elsewhere {
     anchor: AnchorId,
 }
 
-fn describe(scene: &Scene, target: &Target) -> String {
-    match target {
-        Target::None => "Not linked".into(),
-        Target::Here(Anchor { level: Some(l), .. }) => {
-            let name = scene
-                .levels()
-                .into_iter()
-                .find(|i| i.id == *l)
-                .map_or_else(|| "another level".to_string(), |i| format!("“{}”", i.name));
-            format!("Leads to the target area on {name}")
-        }
-        Target::Here(_) => "Leads to the other area on this map".into(),
-        Target::Elsewhere { label, file, .. } => {
-            let file = file
-                .as_deref()
-                .map(|f| format!(" ({f})"))
-                .unwrap_or_default();
-            format!("Leads to {label}{file}")
-        }
-    }
-}
-
 /// `to` relative to the directory of `from` if it's inside it, else absolute.
 fn relative(from: Option<&Path>, to: &Path) -> String {
     from.and_then(Path::parent)
@@ -138,7 +116,7 @@ impl Session {
         }
         if let Some(p) = self.selection.portal().and_then(|id| scene.portal(id)) {
             view.selected = true;
-            view.target = describe(scene, &p.target);
+            view.target = portals::leads_to(scene, p);
         }
         view.link_choices = self
             .link_choice
@@ -243,13 +221,13 @@ impl Session {
                     self.set_status(format!("Could not switch the level: {e}"));
                     return;
                 }
-                let rect = if a.level == Some(here) {
-                    portal.anchor.rect
+                let (rect, end) = if a.level == Some(here) {
+                    (portal.anchor.rect, "entrance")
                 } else {
-                    a.rect
+                    (a.rect, "target area")
                 };
                 self.show_area(rect, Some(portal.id));
-                self.set_status(format!("{}: target area", portal.label));
+                self.set_status(format!("{}: {end}", portal.label));
             }
             Target::Elsewhere {
                 scene,

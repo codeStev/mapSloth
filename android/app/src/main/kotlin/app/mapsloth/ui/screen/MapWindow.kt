@@ -33,6 +33,16 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     }
 
     var creating by mutableStateOf(false)
+
+    /** Whether the new map belongs to the collection: asked for in its panel. */
+    var creatingInCollection = false
+        private set
+
+    /** Asks for a new map, [inCollection] for one of the open collection. */
+    fun create(inCollection: Boolean) {
+        creatingInCollection = inCollection
+        creating = true
+    }
     var commands by mutableStateOf(false)
 
     /** On a phone, where the tool's panel or the inspector lies over the map (ADR-0130): whether it shows. */
@@ -48,7 +58,7 @@ class MapWindow(private val core: Core, private val onBack: () -> Unit) {
     }
 
     private val actions: Map<String, () -> Unit> = mapOf(
-        "new-map" to { creating = true },
+        "new-map" to { create(inCollection = false) },
         "open" to onBack,
         "save" to { send(Intent.SaveMap) },
         "save-as" to { send(Intent.SaveMapAs) },

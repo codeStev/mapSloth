@@ -613,8 +613,8 @@ async fn stairs_lead_to_the_upper_level() {
         }))
         .await,
     );
-    let portals = listed(&t, "portals").await;
-    assert_eq!(portals[0]["id"], portal["id"]);
+    let portals = listed(&t, "portal").await;
+    assert_eq!(portals[0]["id"], portal["id"], "one or many, both will do");
     assert_eq!(portals[0]["label"], "Stairs");
     assert_eq!(portals[0]["trigger"], "interact");
     assert_eq!(portals[0]["target"]["level"], "Upstairs");
@@ -2488,12 +2488,12 @@ async fn walls_and_other_elements_are_selected() {
     let id = wall["id"].as_str().unwrap().to_string();
     let selected = json_of(
         &t.select_element(Parameters(SelectElement {
-            kind: "wall".into(),
+            kind: "walls".into(),
             id: Some(id),
         }))
         .await,
     );
-    assert_eq!(selected["selected"], "wall");
+    assert_eq!(selected["selected"], "walls");
     let missing = t
         .select_element(Parameters(SelectElement {
             kind: "door".into(),

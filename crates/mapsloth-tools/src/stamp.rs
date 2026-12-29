@@ -9,7 +9,7 @@ use std::sync::Arc;
 use mapsloth_application::{
     ports::{AssetImages, AssetLookup, PrefabInfo, PrefabStore},
     prefabs,
-    selection::Element,
+    selection::{Element, SelectionColor, colors_of},
     snap,
 };
 use mapsloth_domain::{color::Color, geometry::Point, id::SceneId, scene::Scene};
@@ -484,6 +484,13 @@ impl Tool for StampTool {
     fn color_target(&self, _view: &ToolView) -> Option<String> {
         self.part
             .map(|_| "A colour recolours the chosen asset in the stamp".into())
+    }
+
+    fn color_shown(&self, view: &ToolView) -> Option<SelectionColor> {
+        let prefab = self.stamped()?;
+        let (hash, _) = prefabs::parts(prefab).into_iter().nth(self.part?)?;
+        let copies = prefab.objects.iter().filter(|o| o.asset == hash);
+        Some(colors_of(copies, view.assets))
     }
 
     fn color_picked(&mut self, cx: &mut ToolContext, color: Option<Color>) -> Handled {

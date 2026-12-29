@@ -47,10 +47,12 @@ export component MapSizeDialog inherits PopupWindow {
 export component NewMapDialog inherits PopupWindow {
     // Something was done: the keys go back to the map.
     callback done();
+    property <bool> named: CollectionState.open && CollectionState.new-name != "";
 
     function create() {
+        if (CollectionState.new-needs-name && !root.named) { return; }
         root.close();
-        if (CollectionState.open && CollectionState.new-name != "") {
+        if (root.named) {
             CollectionState.new-map(CollectionState.new-name, DocumentState.new-map-width, DocumentState.new-map-height);
             CollectionState.new-name = "";
         } else {
@@ -83,7 +85,7 @@ export component NewMapDialog inherits PopupWindow {
                 if CollectionState.open: HorizontalLayout {
                     spacing: Tokens.dense(6px);
                     Text { text: "In the collection as"; color: Tokens.ink; vertical-alignment: center; }
-                    TextField { horizontal-stretch: 1; placeholder-text: "empty: on its own"; text <=> CollectionState.new-name; accepted => { root.create(); } }
+                    TextField { horizontal-stretch: 1; placeholder-text: CollectionState.new-needs-name ? "the map's name" : "empty: on its own"; text <=> CollectionState.new-name; accepted => { root.create(); } }
                 }
                 HorizontalLayout {
                     spacing: Tokens.dense(6px);
@@ -92,6 +94,7 @@ export component NewMapDialog inherits PopupWindow {
                     Button {
                         text: "Create";
                         primary: true;
+                        enabled: root.named || !CollectionState.new-needs-name;
                         clicked => { root.create(); }
                     }
                 }

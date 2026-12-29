@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import uniffi.mapsloth_session.Color
+import uniffi.mapsloth_session.SelectionColor
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -73,30 +74,32 @@ fun Color.ui(): UiColor = UiColor(r.toInt(), g.toInt(), b.toInt(), a.toInt())
 
 /**
  * The palette (the desktop's, ADR-0063's swatches from the session):
- * its colours, then the assets' own colours; the [current] one ringed.
+ * its colours, then the assets' own colours; the [current] one ringed, if it is one.
  * [onPick] gets `null` for the assets' own colours.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PaletteRow(
     swatches: List<String>,
-    current: Color?,
+    current: SelectionColor,
     hint: String?,
     tag: String,
     onPick: (Color?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val one = (current as? SelectionColor.One)?.v1
+    val own = current is SelectionColor.One && one == null
     Column(modifier.testTag(tag), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (hex in swatches) {
                 val color = colorOf(hex) ?: continue
-                Swatch(color.ui(), on = current == color, label = hex) { onPick(color) }
+                Swatch(color.ui(), on = one == color, label = hex) { onPick(color) }
             }
             // The assets' own colours: a struck-through swatch.
-            Swatch(null, on = current == null, label = "The assets' own colours") { onPick(null) }
+            Swatch(null, on = own, label = "The assets' own colours") { onPick(null) }
             // Any colour: the wheel (with the current one if it's none of these).
-            val custom = current?.takeIf { c -> swatches.none { colorOf(it) == c } }
-            WheelSwatch(custom, current, onPick)
+            val custom = one?.takeIf { c -> swatches.none { colorOf(it) == c } }
+            WheelSwatch(custom, one, onPick)
         }
         if (!hint.isNullOrEmpty()) {
             Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

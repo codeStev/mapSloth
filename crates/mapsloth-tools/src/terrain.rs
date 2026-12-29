@@ -11,6 +11,7 @@ use std::{cell::RefCell, sync::Arc};
 
 use mapsloth_application::{
     ports::{AssetLookup, DecodedImage},
+    selection::SelectionColor,
     terrain::{self, Brush},
 };
 use mapsloth_domain::{
@@ -570,6 +571,15 @@ impl Tool for TerrainTool {
         Handled::Yes
     }
 
+    // The chosen texture's plain colour; a texture has none.
+    fn color_shown(&self, view: &ToolView) -> Option<SelectionColor> {
+        let color = self
+            .surface(view.scene)
+            .and_then(|s| view.scene.surface(s))
+            .and_then(|t| t.colors.get(self.slot).copied().flatten());
+        Some(color.map_or(SelectionColor::Nothing, |c| SelectionColor::One(Some(c))))
+    }
+
     fn color_target(&self, view: &ToolView) -> Option<String> {
         let count = slot_count(view.scene, self.surface(view.scene));
         Some(
@@ -1029,6 +1039,9 @@ mod tests {
         assert_eq!(tool.color_picked(&mut h.cx(), Some(sand)), Handled::Yes);
         let t = h.scene().terrain.as_ref().unwrap();
         assert_eq!((t.slot_count(), t.colors[1]), (2, Some(sand)));
+        let marked = |h: &Harness, tool: &TerrainTool| tool.color_shown(&h.view());
+        let one = Some(SelectionColor::One(Some(sand)));
+        assert_eq!(marked(&h, &tool), one, "the palette marks it");
         h.drag_from(&mut tool, (5.0, 5.0), (8.0, 5.0));
         let w = weights_at(h.scene().terrain.as_ref().unwrap(), Point::new(6.5, 5.0));
         assert!(w[1] > 0.3, "the colour slot paints: {w:?}");
