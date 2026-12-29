@@ -92,6 +92,7 @@ class AroundTheMapTest {
     /** Imports the image; its hash. The library stays open. */
     private fun importCrate(): String {
         press("library")
+        press("library-import")
         press("import-folder")
         waitUntil { compose.onAllNodesWithTag("pick-folder:art").fetchSemanticsNodes().isNotEmpty() }
         press("pick-folder:art")

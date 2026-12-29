@@ -127,19 +127,17 @@ private fun WidgetView(core: Core, w: Widget, send: (PanelEvent) -> Unit) {
     }
 }
 
-/** A label above a control; [value] (e.g. a unit) in small type under it. */
+/** A label above a control; [value] (e.g. a unit) in small type beside it. */
 @Composable
 private fun Labelled(label: String, value: String?, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (label.isNotEmpty()) {
-            Text(
-                label,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-        if (!value.isNullOrEmpty()) {
-            Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            val ink = MaterialTheme.colorScheme.onSurfaceVariant
+            if (label.isNotEmpty()) Text(label, color = ink, style = MaterialTheme.typography.labelMedium)
+            if (!value.isNullOrEmpty()) Text(value, color = ink, style = MaterialTheme.typography.bodySmall)
         }
         content()
     }

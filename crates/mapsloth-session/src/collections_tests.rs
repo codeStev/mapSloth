@@ -408,10 +408,12 @@ fn a_packed_collection_is_opened_unpacked() {
     let refused = pack(&mut f, FILE);
     assert!(matches!(refused.as_slice(), [Event::Error { .. }]));
     assert_eq!(pack(&mut f, "/share/trip"), vec![]);
+    let told = &f.session.activities()[0];
     assert_eq!(
-        status(&mut f),
+        told.text,
         "Packed 2 maps into /share/trip.slothcollection – 1 map as last saved"
     );
+    assert_eq!(told.files.len(), 1, "can be handed on");
 
     f.send(Intent::OpenCollection);
     let packed = Some("/share/trip.slothcollection".into());

@@ -74,6 +74,7 @@ class LibraryTest {
     }
 
     private fun importFolder() {
+        press("library-import")
         press("import-folder")
         waitUntil { compose.onAllNodesWithTag("pick-folder:art").fetchSemanticsNodes().isNotEmpty() }
         press("pick-folder:art")

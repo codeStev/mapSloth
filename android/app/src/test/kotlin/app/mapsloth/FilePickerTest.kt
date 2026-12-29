@@ -46,6 +46,7 @@ class FilePickerTest {
 
     @Test
     fun choosingPacksOpensAndroidsFilePicker() {
+        press("library-import")
         press("choose-packs")
         assertEquals(ACTION_OPEN_DOCUMENT, app.nextStartedActivity.action)
         compose.onNodeWithTag("no-file-picker").assertDoesNotExist()
@@ -55,6 +56,7 @@ class FilePickerTest {
     fun withoutAFilePickerItNamesTheOtherWay() {
         // As a device does that has no app for it.
         app.checkActivities(true)
+        press("library-import")
         press("choose-packs")
         compose.onNodeWithTag("no-file-picker").assertTextContains("Import packs", substring = true)
     }

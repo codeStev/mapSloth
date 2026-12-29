@@ -562,6 +562,36 @@ fn at(phase: PointerPhase, x: f64, y: f64) -> Intent {
 }
 
 /// The wheel's commands, in order.
+#[test]
+fn what_was_touched_stays_in_view_beside_a_panel_that_opens() {
+    let (mut f, _log) = fixture();
+    let shown = |f: &Fixture, world: Point| {
+        let camera = f.session.camera.expect("the map was drawn");
+        (world.x - camera.center.x) * camera.zoom
+    };
+    // The map is 640 wide; a panel of 200 opens at its right while pressed.
+    f.send(at(PointerPhase::Hover, 600.0, 200.0));
+    f.send(at(PointerPhase::Press, 600.0, 200.0));
+    let touched = f.session.tools.touched.unwrap();
+    f.session.map_area_moved(0.0, 640.0, 0.0, 440.0);
+    assert!(
+        shown(&f, touched) + 220.0 > 440.0,
+        "nothing moves under the finger"
+    );
+    f.session.tools.pressed = false;
+    f.session.uncover(440.0);
+    assert!(
+        (shown(&f, touched) + 220.0 - 376.0).abs() < 1e-6,
+        "beside it"
+    );
+    // What still shows stays where it is.
+    f.session.map_area_moved(0.0, 440.0, 0.0, 420.0);
+    f.session.tools.touched = Some(Point::new(touched.x - 5.0, touched.y));
+    let before = shown(&f, touched) + 210.0;
+    f.session.map_area_moved(0.0, 420.0, 0.0, 410.0);
+    assert!((shown(&f, touched) + 205.0 - before).abs() < 1e-6);
+}
+
 fn offered(f: &Fixture) -> Vec<String> {
     let wheel = f.session.tool_wheel().expect("the wheel is open");
     wheel.entries.into_iter().map(|e| e.command).collect()

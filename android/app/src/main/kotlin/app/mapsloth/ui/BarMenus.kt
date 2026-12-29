@@ -3,6 +3,7 @@ package app.mapsloth.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -12,6 +13,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,7 +126,10 @@ internal fun MenuEntries(entries: List<MenuEntry>, open: Boolean, onClose: () ->
 /** The menu with [groups], each under its heading, while it is [open]. */
 @Composable
 private fun MenuGroups(groups: List<MenuGroup>, open: Boolean, onClose: () -> Unit) {
-    DropdownMenu(expanded = open, onDismissRequest = onClose) {
+    // Opens at its top, whatever was scrolled to before.
+    val scroll = rememberScrollState()
+    LaunchedEffect(open) { if (open) scroll.scrollTo(0) }
+    DropdownMenu(expanded = open, onDismissRequest = onClose, scrollState = scroll) {
         for (group in groups) {
             group.title?.let { title ->
                 HorizontalDivider()

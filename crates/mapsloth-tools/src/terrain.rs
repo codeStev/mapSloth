@@ -417,7 +417,7 @@ impl Tool for TerrainTool {
         "Drag to paint the chosen texture, Shift-drag to erase (or the other way round in Erase). A library click adds a texture. [ and ] change the brush size."
     }
     fn touch_hint(&self) -> &str {
-        "Drag to paint the chosen texture; hold the pen's button (or its eraser end) to erase, or the other way round in Erase. Tapping a texture in the Library adds it. The Size slider changes the brush."
+        "Drag to paint the chosen texture, or to erase with Erase chosen; a pen's held button does the other of the two, its eraser end erases. Tapping a texture in the Library adds it. The Size slider changes the brush."
     }
 
     fn cursor(&self) -> Cursor {
@@ -509,7 +509,7 @@ impl Tool for TerrainTool {
                     } else {
                         cx.view().says(
                             "Painted terrain – Shift-drag erases",
-                            "Painted terrain – hold the pen's button to erase",
+                            "Painted terrain – choose Erase, or hold the pen's button, to erase",
                         )
                     });
                 }
@@ -647,7 +647,7 @@ impl Tool for TerrainTool {
             Widget::Hint(
                 view.says(
                     "Hold Shift to do the other for one stroke",
-                    "Hold the pen's button to do the other for one stroke",
+                    "A pen's held button does the other for one stroke",
                 )
                 .into(),
             ),

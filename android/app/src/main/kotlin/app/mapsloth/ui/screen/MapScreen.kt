@@ -286,8 +286,10 @@ fun MapScreen(core: Core, onBack: () -> Unit) {
 private fun StatusLine(core: Core) {
     // One line; a tap shows all of a longer one.
     var whole by remember(core.status) { mutableStateOf(false) }
+    // The tool's hint stands on the map already.
+    val news = core.status.takeIf { it != core.activeTool?.hint }.orEmpty()
     Text(
-        core.status,
+        news,
         Modifier.testTag("status").clickable { whole = !whole }.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.bodySmall,

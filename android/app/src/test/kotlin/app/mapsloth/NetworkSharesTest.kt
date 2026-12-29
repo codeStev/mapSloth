@@ -261,6 +261,7 @@ class NetworkSharesTest {
         press("new-map")
         press("create-map")
         compose.onNodeWithText("Library").performClick()
+        press("library-import")
         press("network-shares")
         compose.onNodeWithTag("share-address").performTextInput("nas")
         compose.onNodeWithTag("share-password").performTextInput("secret")

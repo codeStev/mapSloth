@@ -73,6 +73,12 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- Android: the **library on a tablet** has room for its assets: importing is one menu, and the filters, colours and size share a line.
+- Android: a **panel opening over what you just touched** moves the map aside, so it stays in view.
+- Android: **print settings on a phone** use the whole height, and the **⋮ menu** always opens at its top.
+- Android: labels of tiles in the tools' settings are no longer cut off, and a tool's hint no longer shows twice.
+- Android: Terrain and Liquid say how to erase **without a pen**.
+- **Share as one file…** is listed under Activity when done, with **Share…** (desktop: **Show in folder**); on Android the panel says beforehand that unsaved maps go in as last saved.
 - A **portal's target** drawn over its own entrance is refused with the reason, instead of making a portal that leads nowhere; on the level it leads to, a portal says where it comes from.
 - **Scatter** puts nothing beside the map, and is as dense at its edge as in the middle.
 - The **palette marks the colour of what a click there changes**: the chosen terrain slot, Scatter asset or stamp part, not always the colour for new objects.
