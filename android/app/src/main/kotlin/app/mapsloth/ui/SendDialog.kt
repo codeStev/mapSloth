@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -41,10 +42,15 @@ fun SendDialog(core: Core, onCheck: () -> Unit) {
             Button(
                 onClick = core::sendToVtt,
                 Modifier.testTag("send-confirm"),
-                enabled = view.world != null && !view.busy && !core.exporting,
+                enabled = view.blocked.isEmpty(),
             ) { Text("Send") }
         },
-        dismiss = { TextButton(vtt::closeSend) { Text("Cancel") } },
+        dismiss = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Blocked(view.blocked)
+                TextButton(vtt::closeSend) { Text("Cancel") }
+            }
+        },
         beside = {
             Fields(core)
             remember(view, core.exports.resolution) { vtt.summary() }?.let { summary ->
@@ -71,6 +77,18 @@ fun SendDialog(core: Core, onCheck: () -> Unit) {
         World(core, view)
         Where(core, view)
     }
+}
+
+/** Why the map can't be sent now, beside the button. */
+@Composable
+private fun Blocked(why: String) {
+    if (why.isEmpty()) return
+    Text(
+        why,
+        Modifier.widthIn(max = 260.dp).testTag("send-blocked"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 /** The world, and listing them again. */

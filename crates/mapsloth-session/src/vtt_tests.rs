@@ -227,6 +227,37 @@ fn sending_without_a_key_or_a_world_says_what_is_missing() {
 }
 
 #[test]
+fn the_send_dialog_says_why_it_cant_send() {
+    let mut f = Fixture::new();
+    connected(&mut f);
+    let blocked = |f: &Fixture| f.session.vtt_view().blocked;
+    f.send(Intent::VttOpened(0));
+    assert_eq!(blocked(&f), "No world to send to yet.");
+    f.send(Intent::VttTargetChanged(1));
+    assert_eq!(blocked(&f), "Waiting for the relay…");
+    poll_until(&mut f, |f| !f.session.vtt_view().busy);
+    assert_eq!(blocked(&f), "Pick a world to send to.");
+    f.send(Intent::VttWorldPicked(Some(0)));
+    poll_until(&mut f, |f| f.session.vtt_view().rows.len() == 2);
+    assert_eq!(blocked(&f), "");
+    let idle = f.session.vtt_revision();
+    f.send(Intent::VttSend(form()));
+    assert_eq!(blocked(&f), "An export is still running.");
+    assert_ne!(f.session.vtt_revision(), idle, "the dialogs look again");
+    poll_until(&mut f, |f| !f.session.exporting());
+    assert_eq!(blocked(&f), "");
+
+    *f.link.closed.lock().unwrap() = true;
+    f.send(Intent::VttRefresh);
+    poll_until(&mut f, |f| !f.session.vtt_view().busy);
+    assert!(
+        blocked(&f).ends_with("isn't open: open it as GM, then refresh."),
+        "{}",
+        blocked(&f)
+    );
+}
+
+#[test]
 fn connections_are_added_checked_and_removed_with_their_key() {
     let mut f = Fixture::new();
     f.send(Intent::ConnOpened);

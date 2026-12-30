@@ -190,10 +190,12 @@ impl PrintWriter for PagePrinter {
 }
 
 /// A VTT with one open world, "Dev", and a folder "Maps"; the scene it
-/// finds is `state`; it notes every scene sent.
+/// finds is `state`; it notes every scene sent. `closed`: nobody has the
+/// world open.
 pub(crate) struct FakeLink {
     pub(crate) state: Mutex<SceneState>,
     pub(crate) sent: Mutex<Vec<String>>,
+    pub(crate) closed: Mutex<bool>,
     exporter: NoteExporter,
 }
 
@@ -202,6 +204,7 @@ impl Default for FakeLink {
         Self {
             state: Mutex::new(SceneState::Missing),
             sent: Mutex::default(),
+            closed: Mutex::default(),
             exporter: NoteExporter::default(),
         }
     }
@@ -233,7 +236,10 @@ impl VttLink for FakeLink {
         if connection.key != "secret" {
             return Err(LinkError::Remote("the relay refused the key".into()));
         }
-        Ok(vec![dev_world()])
+        Ok(vec![World {
+            online: !*self.closed.lock().unwrap(),
+            ..dev_world()
+        }])
     }
     fn scene_id(&self, scene: &Scene) -> String {
         format!("{:016x}", scene.id.0)
