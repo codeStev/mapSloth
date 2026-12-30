@@ -188,11 +188,6 @@ platform = "desktop"
 reason = "Shows the buttons Done, Undo point and Cancel, for which the desktop has Enter, Backspace and Esc."
 
 [[difference]]
-item = "Session::exporting"
-platform = "desktop"
-reason = "The desktop leaves Export enabled: the session says in the status line that an export is still running."
-
-[[difference]]
 item = "Session::portals_shown"
 platform = "desktop"
 reason = "state.slint works it out (show-portals), so the marks switch without a round trip."

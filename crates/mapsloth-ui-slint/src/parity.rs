@@ -624,8 +624,9 @@ fn vtt_view(v: VttView) {
         rows,
         row,
         plan,
+        blocked,
     } = v;
-    let _ = (targets, busy, note, worlds, world, rows, row, plan);
+    let _ = (targets, busy, note, worlds, world, rows, row, plan, blocked);
 }
 
 /// Every field of [`VttRow`] the desktop shows.

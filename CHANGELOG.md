@@ -73,6 +73,7 @@ All notable changes to MapSloth. The format follows [Keep a Changelog](https://k
 - The Stamp tool turns stamps like the Place tool turns objects: a **Turn** slider and **Don't turn** instead of the ↺ / ↻ / 0° buttons, and the turn stays when you pick another stamp or press Esc.
 
 ### Fixed
+- **Sending to Foundry**: while **Send** can't be pressed, a line beside it says why (no world picked, the world isn't open, an export is running).
 - Android: the **library on a tablet** has room for its assets: importing is one menu, and the filters, colours and size share a line.
 - Android: a **panel opening over what you just touched** moves the map aside, so it stays in view.
 - Android: **print settings on a phone** use the whole height, and the **⋮ menu** always opens at its top.

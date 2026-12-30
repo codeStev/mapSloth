@@ -66,6 +66,8 @@ pub fn show(ui: &MainWindow, s: &State) {
         .set_vtt_rows(ModelRc::new(VecModel::from(rows)));
     ui.global::<ExportState>().set_vtt_row(int(view.row));
     ui.global::<ExportState>().set_vtt_plan(view.plan.into());
+    ui.global::<ExportState>()
+        .set_vtt_blocked(view.blocked.into());
     let conn = s.session.conn_view();
     ui.global::<ConnectionState>()
         .set_names(strings(conn.names));

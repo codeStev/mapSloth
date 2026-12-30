@@ -320,9 +320,12 @@ fn the_send_dialog_lists_the_worlds_and_sends_to_the_picked_one() {
             app.ui.global::<ExportState>().get_vtt_note().as_str(),
             "1 world, 1 open. Pick the one to send to."
         );
+        let blocked = || app.ui.global::<ExportState>().get_vtt_blocked();
+        assert_eq!(blocked(), "Pick a world to send to.");
         app.ui.global::<ExportState>().set_vtt_world(0);
         app.ui.global::<ExportState>().invoke_vtt_world_picked();
         settle_until(|| app.ui.global::<ExportState>().get_vtt_rows().row_count() == 1);
+        assert_eq!(blocked(), "", "nothing in the way of sending");
         assert_eq!(
             app.ui
                 .global::<ExportState>()

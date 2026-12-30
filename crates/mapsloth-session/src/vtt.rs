@@ -73,6 +73,8 @@ pub struct VttView {
     pub row: usize,
     /// What *Send* does with the picked row.
     pub plan: String,
+    /// Why *Send* isn't possible now; empty when it is.
+    pub blocked: String,
 }
 
 /// A row of the *Where* tree.
@@ -373,7 +375,27 @@ fn message(world: &World, sent: &Sent, missing: usize) -> String {
 impl Session {
     /// Counts up whenever what the VTT dialogs show changes.
     pub fn vtt_revision(&self) -> u64 {
-        self.vtt.revision
+        // An export starting or ending changes whether *Send* is possible.
+        self.vtt.revision * 2 + u64::from(self.exporting())
+    }
+
+    /// Why the map can't be sent now; empty when it can.
+    fn send_blocked(&self) -> String {
+        let vtt = &self.vtt;
+        if self.exporting() {
+            return "An export is still running.".into();
+        }
+        if vtt.busy {
+            return "Waiting for the relay…".into();
+        }
+        match vtt.selected_world() {
+            None if vtt.worlds.is_empty() => "No world to send to yet.".into(),
+            None => "Pick a world to send to.".into(),
+            Some(w) if !w.online => {
+                format!("“{}” isn't open: open it as GM, then refresh.", w.title)
+            }
+            Some(_) => String::new(),
+        }
     }
 
     fn vtt_changed(&mut self) {
@@ -418,6 +440,7 @@ impl Session {
             } else {
                 String::new()
             },
+            blocked: self.send_blocked(),
         }
     }
 

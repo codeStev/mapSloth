@@ -45,6 +45,8 @@ export global ExportState {
     in property <[VttRow]> vtt-rows;
     in-out property <int> vtt-row;
     in property <string> vtt-plan;
+    // Why *Send* isn't possible now; empty when it is.
+    in property <string> vtt-blocked;
     callback vtt-row-picked();
     // *Update in Foundry*: send again where it went last.
     callback vtt-quick-send();
@@ -244,13 +246,21 @@ export component ExportDialog inherits PopupWindow {
                 }
                 HorizontalLayout {
                     spacing: Tokens.dense(8px);
-                    alignment: end;
+                    Text {
+                        text: ExportState.target > 0 ? ExportState.vtt-blocked : "";
+                        color: Tokens.ink-muted;
+                        font-size: 12px;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
                     Button { text: "Cancel"; clicked => { root.close(); root.done(); } }
                     if ExportState.target == 0: Button { text: "Choose file and export…"; primary: true; clicked => { root.export(); } }
                     if ExportState.target > 0: Button {
                         text: "Send";
                         primary: true;
-                        enabled: !ExportState.vtt-busy && ExportState.vtt-world >= 0;
+                        enabled: ExportState.vtt-blocked == "";
                         clicked => { ExportState.vtt-send(); root.done(); }
                     }
                 }
