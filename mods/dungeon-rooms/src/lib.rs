@@ -307,14 +307,17 @@ fn panel(state: &State) -> Vec<Widget> {
         let hint = "Furniture and textures come from your library, found by their names.";
         panel.push(Widget::Hint(hint.into()));
     }
-    panel.extend([
-        number("full", "How full (%)", 100.0, state.settings.full),
-        number(
+    panel.push(number("full", "How full (%)", 100.0, state.settings.full));
+    // Where all rooms are caves anyway, it changes nothing.
+    if state.settings.theme().layout.crumbled < 1.0 {
+        panel.push(number(
             "crumbled",
             "Fallen-in rooms (%)",
             100.0,
             state.settings.crumbled,
-        ),
+        ));
+    }
+    panel.extend([
         number("secret", "Secret rooms", 5.0, state.settings.secret),
         number("ways-in", "Ways in", 4.0, state.settings.ways_in),
         slot("floor", "Floor texture", &state.floor),

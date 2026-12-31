@@ -144,13 +144,23 @@ impl<'a, Find: Fn(&Piece) -> &'a [Item]> Furnisher<'a, Find> {
         let large = (b.right - b.left) * (b.bottom - b.top);
         let count = match room.space.use_as {
             Use::Hall => 2 + (large / 40.0) as u32,
-            Use::Aisle => 1 + (large / 6.0) as u32,
+            Use::Aisle => 1 + (large / 8.0) as u32,
             Use::Room => 1 + u32::from(large > 30.0),
             Use::Secret | Use::Cell => 0,
         };
         let look = look_of(looks, dice);
         let before = room.out.things.len();
-        room.put(&look, Place::Wall(count), lamp.color, dice);
+        // Lamps keep away from each other, so that no spot gets too bright.
+        let taken = room.taken.clone();
+        for _ in 0..count {
+            let all = room.out.things.len();
+            room.put(&look, Place::Wall(1), lamp.color, dice);
+            if let Some(new) = room.out.things.get(all) {
+                let apart = 2.0 * (2.0 * lamp.bright + 0.5);
+                room.taken.push(Rect::around(new.at, (apart, apart)));
+            }
+        }
+        room.taken = taken;
         let lit = room.out.things[before..].iter().map(|t| (t.at, lamp));
         room.out.lights.extend(lit);
         if looks.is_empty() {
