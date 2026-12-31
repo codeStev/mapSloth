@@ -2,6 +2,7 @@
 //! real runtime: compiled as on the desktop and interpreted as on Android.
 
 use std::{
+    collections::HashSet,
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -202,6 +203,102 @@ fn a_tool_draws_while_dragging_and_its_panel_changes_what_it_makes() {
         assert_eq!(h.status, "Round room drawn");
         h.editor.undo().unwrap();
         assert!(h.scene().walls.is_empty());
+    }
+}
+
+/// Where one gets from `from` without passing a wall, in steps of a quarter
+/// cell.
+fn reached(scene: &Scene, from: Point) -> HashSet<(i32, i32)> {
+    let side = |a: Point, b: Point, p: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    let blocked = |a: Point, b: Point| {
+        let mut parts = scene.walls.iter().flat_map(|w| w.points.windows(2));
+        parts.any(|s| {
+            side(a, b, s[0]) * side(a, b, s[1]) <= 0.0
+                && side(s[0], s[1], a) * side(s[0], s[1], b) <= 0.0
+        })
+    };
+    let at =
+        |(x, y): (i32, i32)| Point::new(from.x + f64::from(x) * 0.25, from.y + f64::from(y) * 0.25);
+    let mut open = vec![(0, 0)];
+    let mut seen = HashSet::from([(0, 0)]);
+    while let Some((x, y)) = open.pop() {
+        for next in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            let p = at(next);
+            let on_map = p.x > 0.0 && p.y > 0.0 && p.x < scene.size.x && p.y < scene.size.y;
+            if on_map && !seen.contains(&next) && !blocked(at((x, y)), p) {
+                seen.insert(next);
+                open.push(next);
+            }
+        }
+    }
+    seen
+}
+
+#[test]
+fn the_cave_tool_digs_one_cave_into_the_area_and_another_in_its_place() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "cave");
+        let tool = parts.tools[0].as_mut();
+        let mut h = Harness::new(40.0);
+        h.with(|cx| tool.activate(cx));
+        let floor = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        h.with(|cx| tool.asset_picked(cx, &floor));
+        h.pointer(tool, PointerPhase::Press, 35.0, 27.0);
+        h.pointer(tool, PointerPhase::Drag, 5.0, 7.0);
+        let shapes = h.view(|v| tool.overlay(v));
+        assert_eq!(shapes.len(), 1, "the area, while dragging");
+        h.pointer(tool, PointerPhase::Release, 5.0, 7.0);
+        assert_eq!(h.status, "Cave dug; Dig again makes another one here");
+        assert_eq!(h.scene().fills.len(), 1);
+        let first = h.scene().walls.clone();
+        let points: Vec<Point> = first.iter().flat_map(|w| w.points.clone()).collect();
+        let inside = |p: &Point| (5.0..=35.0).contains(&p.x) && (7.0..=27.0).contains(&p.y);
+        assert!(points.len() > 40 && points.iter().all(inside));
+
+        // One way out: one wall ends at the area's edge twice, the others
+        // are pillars, closed.
+        let (open, closed): (Vec<_>, Vec<_>) =
+            (first.iter()).partition(|w| w.points.first() != w.points.last());
+        assert_eq!(open.len(), 1, "{} pillars", closed.len());
+        let middles = (0..30).flat_map(|x| (0..20).map(move |y| (x, y)));
+        let floors: Vec<Point> = middles
+            .map(|(x, y)| Point::new(5.5 + f64::from(x), 7.5 + f64::from(y)))
+            .filter(|&p| h.scene().fills[0].contains(p))
+            .collect();
+        assert!(floors.len() > 100, "{} cells", floors.len());
+        let reached = reached(h.scene(), floors[0]);
+        for p in &floors {
+            let steps = |to: f64, from: f64| ((to - from) * 4.0).round() as i32;
+            let step = (steps(p.x, floors[0].x), steps(p.y, floors[0].y));
+            assert!(reached.contains(&step), "{p:?} is cut off");
+        }
+
+        let again = PanelEvent::Button { id: "again".into() };
+        h.with(|cx| tool.panel_event(cx, &again));
+        assert_eq!(h.scene().fills.len(), 1, "in place of the first");
+        assert_ne!(h.scene().walls, first);
+        h.editor.undo().unwrap();
+        assert_eq!(h.scene().walls, first, "one step to undo");
+        h.with(|cx| tool.panel_event(cx, &again));
+        assert_eq!(h.scene().fills.len(), 1, "also after an undo");
+    }
+}
+
+#[test]
+fn a_cave_needs_room_and_fills_a_large_map_in_time() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "cave");
+        let tool = parts.tools[0].as_mut();
+        let mut h = Harness::new(100.0);
+        h.with(|cx| tool.activate(cx));
+        h.pointer(tool, PointerPhase::Press, 3.0, 3.0);
+        h.pointer(tool, PointerPhase::Release, 6.0, 12.0);
+        assert!(h.status.starts_with("Too small for a cave"), "{}", h.status);
+        assert!(h.scene().walls.is_empty());
+        let whole = PanelEvent::Button { id: "whole".into() };
+        h.with(|cx| tool.panel_event(cx, &whole));
+        assert_eq!(h.status, "Cave dug; Dig again makes another one here");
+        assert!(!h.scene().walls.is_empty());
     }
 }
 

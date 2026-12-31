@@ -215,6 +215,12 @@ Mods add tools, commands and map formats. A mod is a `.slothmod` file that works
 - **Use:** a mod's tools stand with the others, its commands in the *Mods* menu (Android: **⋮**) and in the command palette, its formats in *Open* and *Export*. Everything a command does is one step to undo.
 - **Switch off or remove** a mod in the same dialog. **Log** shows what it reported; if a mod can't run, the reason stands there too.
 
+**Mods to start with** (download, then install them as above):
+- [Cave](https://github.com/codeStev/mapSloth/raw/develop/mods/built/cave.slothmod): a tool that digs caves. Drag over an area of at least 6 × 6 cells, or press **Dig the whole map**. **Open space** goes from narrow passages to wide caverns, **Ragged walls** from smooth to jagged, **Ways out** sets the openings at the area's edge. An asset clicked in the library becomes the **Floor texture**; a **Wall texture** is dropped on its slot. All caverns are joined, with passages wide enough for a token. **Dig again** replaces the last cave with another one.
+- [Round room](https://github.com/codeStev/mapSloth/raw/develop/mods/built/round-room.slothmod): a tool for round rooms and towers.
+- [Dungeon rooms](https://github.com/codeStev/mapSloth/raw/develop/mods/built/dungeon-rooms.slothmod): a command that divides the map into rooms with doors.
+- [Text map](https://github.com/codeStev/mapSloth/raw/develop/mods/built/text-map.slothmod): opens and exports maps drawn with characters.
+
 Mods run on their own: they can't reach your files, the internet or other programs, and a mod that hangs is stopped. Mods aren't checked by anyone, so the author's name is only what the file says. [Making mods](modding.md) explains how to write one.
 
 ## AI assistants (MCP)

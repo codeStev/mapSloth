@@ -124,3 +124,7 @@ absolute_paths = "warn"
 # Every `unsafe` block says why it is sound (the renderer, and the UI turning off
 # vsync on Wayland, ADR-0058).
 undocumented_unsafe_blocks = "warn"
+
+# Unoptimised, interpreted mods run into the time limits of ADR-0134.
+[profile.dev.package.pulley-interpreter]
+opt-level = 3

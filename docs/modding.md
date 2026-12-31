@@ -42,7 +42,7 @@ Positions and lengths are in grid cells, y pointing down.
 A tool has 1 second for each event; a command, import or export has 30 seconds. A mod may use 256 MB. A mod that takes more, or crashes, is stopped and its changes are taken back; the next call starts it afresh. What it logged shows under *Log* in the mod manager.
 
 ## In Rust
-Look at the examples in [`mods/`](../mods): `dungeon-rooms` (a command), `round-room` (a tool), `text-map` (an importer and exporter). `misbehaving` is for MapSloth's own tests.
+Look at the examples in [`mods/`](../mods): `dungeon-rooms` (a command), `round-room` (a tool), `cave` (a tool with more settings, which replaces what it made), `text-map` (an importer and exporter). `misbehaving` is for MapSloth's own tests.
 
 ```sh
 rustup target add wasm32-unknown-unknown

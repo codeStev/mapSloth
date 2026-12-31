@@ -1,0 +1,9 @@
+{
+  "id": "example.cave",
+  "name": "Cave",
+  "version": "1.0.0",
+  "api": 1,
+  "author": "MapSloth",
+  "description": "A tool that digs caves: drag over an area, and it fills with caverns, passages and pillars.",
+  "capabilities": ["read-map", "edit-map"]
+}
