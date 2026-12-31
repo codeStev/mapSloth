@@ -63,7 +63,7 @@ thread_local! {
     };
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Area {
     x: f64,
     y: f64,
@@ -148,11 +148,10 @@ fn handle(state: &mut State, event: Event) -> bool {
             ("wall", Change::Asset(asset)) => state.wall = asset,
             ("whole", Change::Pressed) => {
                 let size = map_read::info().size;
-                dig(
-                    state,
-                    Area::between(Point { x: 0.0, y: 0.0 }, size),
-                    Vec::new(),
-                );
+                let whole = Area::between(Point { x: 0.0, y: 0.0 }, size);
+                // Pressed once more, it is another cave, not one on top.
+                let dug = state.last.take_if(|(area, _)| *area == whole);
+                dig(state, whole, dug.map(|(_, dug)| dug).unwrap_or_default());
             }
             ("again", Change::Pressed) => {
                 if let Some((area, dug)) = state.last.take() {
@@ -168,14 +167,14 @@ fn handle(state: &mut State, event: Event) -> bool {
 }
 
 fn panel(state: &State) -> Vec<Widget> {
-    let number = |id: &str, label: &str, max: f64, value: f64, unit: &str| {
+    let number = |id: &str, label: &str, max: f64, value: f64| {
         Widget::Number(Number {
             id: id.into(),
             label: label.into(),
             min: 0.0,
             max,
             value,
-            unit: unit.into(),
+            unit: String::new(),
         })
     };
     let slot = |id: &str, label: &str, asset: &Option<String>| {
@@ -193,9 +192,9 @@ fn panel(state: &State) -> Vec<Widget> {
         })
     };
     vec![
-        number("open", "Open space", 100.0, state.open, "%"),
-        number("rough", "Ragged walls", 100.0, state.rough, "%"),
-        number("ways-out", "Ways out", 6.0, state.ways_out, ""),
+        number("open", "Open space (%)", 100.0, state.open),
+        number("rough", "Ragged walls (%)", 100.0, state.rough),
+        number("ways-out", "Ways out", 6.0, state.ways_out),
         slot("floor", "Floor texture", &state.floor),
         slot("wall", "Wall texture", &state.wall),
         button("whole", "Dig the whole map", true),

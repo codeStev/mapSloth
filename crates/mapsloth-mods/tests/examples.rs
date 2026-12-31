@@ -298,7 +298,11 @@ fn a_cave_needs_room_and_fills_a_large_map_in_time() {
         let whole = PanelEvent::Button { id: "whole".into() };
         h.with(|cx| tool.panel_event(cx, &whole));
         assert_eq!(h.status, "Cave dug; Dig again makes another one here");
-        assert!(!h.scene().walls.is_empty());
+        let first = h.scene().walls.clone();
+        assert!(!first.is_empty());
+        h.with(|cx| tool.panel_event(cx, &whole));
+        let kept = |w| h.scene().walls.contains(w);
+        assert!(!first.iter().any(kept), "another cave, not one on top");
     }
 }
 
