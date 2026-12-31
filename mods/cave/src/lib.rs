@@ -14,7 +14,6 @@ wit_bindgen::generate!({
     generate_all,
 });
 
-mod dice;
 mod shape;
 
 use std::cell::RefCell;

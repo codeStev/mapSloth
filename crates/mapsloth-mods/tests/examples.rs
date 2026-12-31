@@ -24,6 +24,7 @@ use mapsloth_application::{
     testing::EmptyAssetLibrary,
 };
 use mapsloth_domain::{
+    door::{Door, DoorKind},
     geometry::Point,
     scene::{ContentHash, Scene},
 };
@@ -163,10 +164,11 @@ fn a_command_fills_the_map_in_one_step_to_undo() {
         assert_eq!(command.title(), "Make dungeon rooms");
         let mut h = Harness::new(20.0);
         let said = h.run(command).unwrap();
-        let doors = h.scene().doors.len();
-        assert_eq!(said, format!("Made {} rooms", doors + 1));
-        assert!(doors > 3);
-        assert_eq!(h.scene().walls.len(), doors + 1);
+        assert!(
+            said.starts_with("Made ") && said.ends_with(" rooms"),
+            "{said}"
+        );
+        assert!(h.scene().walls.len() > 3 && !h.scene().doors.is_empty());
         h.editor.undo().unwrap();
         assert!(h.scene().walls.is_empty() && h.scene().doors.is_empty());
     }
@@ -206,15 +208,33 @@ fn a_tool_draws_while_dragging_and_its_panel_changes_what_it_makes() {
     }
 }
 
-/// Where one gets from `from` without passing a wall, in steps of a quarter
+/// Where one gets from `from`, through doors but not through walls, in steps of a quarter
 /// cell.
 fn reached(scene: &Scene, from: Point) -> HashSet<(i32, i32)> {
     let side = |a: Point, b: Point, p: Point| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    let along = |s: &[Point], t: f64| {
+        let part = |a: f64, b: f64| a + (b - a) * t;
+        Point::new(part(s[0].x, s[1].x), part(s[0].y, s[1].y))
+    };
+    // What is left of the walls between the doors.
+    let mut solid: Vec<[Point; 2]> = Vec::new();
+    for wall in &scene.walls {
+        for (n, s) in wall.points.windows(2).enumerate() {
+            let in_it = |d: &&Door| d.wall == wall.id && d.segment == n;
+            let mut spans: Vec<_> = (scene.doors.iter().filter(in_it)).map(|d| d.span).collect();
+            spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut from = 0.0;
+            for (start, end) in spans.into_iter().chain([(1.0, 1.0)]) {
+                solid.push([along(s, from), along(s, start)]);
+                from = end;
+            }
+        }
+    }
     let blocked = |a: Point, b: Point| {
-        let mut parts = scene.walls.iter().flat_map(|w| w.points.windows(2));
-        parts.any(|s| {
+        solid.iter().any(|s| {
             side(a, b, s[0]) * side(a, b, s[1]) <= 0.0
                 && side(s[0], s[1], a) * side(s[0], s[1], b) <= 0.0
+                && s[0] != s[1]
         })
     };
     let at =
@@ -281,6 +301,68 @@ fn the_cave_tool_digs_one_cave_into_the_area_and_another_in_its_place() {
         assert_eq!(h.scene().walls, first, "one step to undo");
         h.with(|cx| tool.panel_event(cx, &again));
         assert_eq!(h.scene().fills.len(), 1, "also after an undo");
+    }
+}
+
+#[test]
+fn the_dungeon_tool_joins_all_rooms_by_corridors_and_doors() {
+    for (_folder, runtime) in both() {
+        let mut parts = start(&runtime, "dungeon-rooms");
+        let tool = parts.tools[0].as_mut();
+        let mut h = Harness::new(44.0);
+        h.with(|cx| tool.activate(cx));
+        let floor = ContentHash::parse(&format!("sha256-{}", "a".repeat(64))).unwrap();
+        h.with(|cx| tool.asset_picked(cx, &floor));
+        h.pointer(tool, PointerPhase::Press, 2.0, 3.0);
+        h.pointer(tool, PointerPhase::Drag, 42.0, 33.0);
+        h.pointer(tool, PointerPhase::Release, 42.0, 33.0);
+        assert!(h.status.starts_with("Built "), "{}", h.status);
+
+        let scene = h.scene();
+        let points = || scene.walls.iter().flat_map(|w| &w.points);
+        let inside = |p: &Point| (2.0..=42.0).contains(&p.x) && (3.0..=33.0).contains(&p.y);
+        assert!(points().all(inside));
+        let secret = |d: &&Door| d.kind == DoorKind::Secret;
+        assert_eq!(scene.doors.iter().filter(secret).count(), 1);
+
+        // The floors of all rooms and corridors hang together.
+        let cells = (0..40).flat_map(|x| (0..30).map(move |y| (x, y)));
+        let floors: Vec<(i32, i32)> = cells
+            .filter(|&(x, y)| {
+                let p = Point::new(2.5 + f64::from(x), 3.5 + f64::from(y));
+                scene.fills.iter().any(|f| f.contains(p))
+            })
+            .collect();
+        let (x, y) = floors[floors.len() / 2];
+        let reached = reached(scene, Point::new(2.5 + f64::from(x), 3.5 + f64::from(y)));
+        let missed = |c: &&(i32, i32)| !reached.contains(&((c.0 - x) * 4, (c.1 - y) * 4));
+        let missed: Vec<_> = floors.iter().filter(missed).collect();
+        assert!(floors.len() > 200);
+        // Where a corner is cut off, the wall runs through a cell's middle.
+        let lone = |c: &&(i32, i32)| {
+            let near = |o: &&&(i32, i32)| (o.0 - c.0).abs() + (o.1 - c.1).abs() == 1;
+            missed.iter().filter(near).count() == 0
+        };
+        assert!(
+            missed.iter().copied().all(|c| lone(&c)),
+            "cut off: {missed:?}"
+        );
+
+        let (walls, doors) = (scene.walls.clone(), scene.doors.clone());
+        let again = PanelEvent::Button { id: "again".into() };
+        h.with(|cx| tool.panel_event(cx, &again));
+        let kept = |w| h.scene().walls.contains(w);
+        assert!(!walls.iter().any(kept), "in place of the first");
+        h.editor.undo().unwrap();
+        assert_eq!((&h.scene().walls, &h.scene().doors), (&walls, &doors));
+
+        h.pointer(tool, PointerPhase::Press, 3.0, 3.0);
+        h.pointer(tool, PointerPhase::Release, 9.0, 40.0);
+        assert!(
+            h.status.starts_with("Too small for a dungeon"),
+            "{}",
+            h.status
+        );
     }
 }
 
